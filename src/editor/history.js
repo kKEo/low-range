@@ -1,5 +1,5 @@
 // Undo and redo for terrain edits. A stroke records the 64 x 64 vertex tiles it touches, before and after,
-// together with the tree and mud-pit lists if they changed. Nothing here draws.
+// together with the lists of trees, mud pits and roads if they changed. Nothing here draws.
 
 import { TILE, tileSpan, tilesAcross } from '../terrainEdit.js';
 
@@ -17,8 +17,11 @@ export class History {
   /** Start a stroke. Call touch() before each change to the ground, then commit(). */
   begin(label) {
     const t = this.t;
-    this.open = { label, tiles: new Map(), rect: null, trees: t.trees, edited: !!t.treesEdited, mud: t.mudPits };
+    this.open = { label, tiles: new Map(), rect: null, trees: t.trees, edited: !!t.treesEdited, mud: t.mudPits, roads: t.roads };
   }
+
+  /** Give up the stroke that is open: for one that turned out to change nothing. */
+  cancel() { this.open = null; }
 
   /** The vertices in grid rectangle rc are about to change. */
   touch(rc) {
@@ -37,8 +40,8 @@ export class History {
     const o = this.open, t = this.t;
     this.open = null;
     if (!o) return null;
-    o.treesAfter = t.trees; o.editedAfter = !!t.treesEdited; o.mudAfter = t.mudPits;
-    if (!o.tiles.size && o.trees === o.treesAfter && o.mud === o.mudAfter) return null;
+    o.treesAfter = t.trees; o.editedAfter = !!t.treesEdited; o.mudAfter = t.mudPits; o.roadsAfter = t.roads;
+    if (!o.tiles.size && o.trees === o.treesAfter && o.mud === o.mudAfter && o.roads === o.roadsAfter) return null;
     for (const [id, e] of o.tiles) e.after = this._copy(id);
     o.bytes = o.tiles.size * TILE_BYTES;
     for (const u of this.undone) this.bytes -= u.bytes;
@@ -53,7 +56,7 @@ export class History {
     const o = this.done.pop();
     if (!o) return null;
     for (const [id, e] of o.tiles) this._write(id, e.before);
-    this._lists(o.trees, o.edited, o.mud);
+    this._lists(o.trees, o.edited, o.mud, o.roads);
     this.undone.push(o);
     return o;
   }
@@ -62,15 +65,15 @@ export class History {
     const o = this.undone.pop();
     if (!o) return null;
     for (const [id, e] of o.tiles) this._write(id, e.after);
-    this._lists(o.treesAfter, o.editedAfter, o.mudAfter);
+    this._lists(o.treesAfter, o.editedAfter, o.mudAfter, o.roadsAfter);
     this.done.push(o);
     return o;
   }
 
-  _lists(trees, edited, mud) {
+  _lists(trees, edited, mud, roads) {
     const t = this.t;
     if (t.trees !== trees) { t.trees = trees; t.indexTrees(); }
-    t.treesEdited = edited; t.mudPits = mud;
+    t.treesEdited = edited; t.mudPits = mud; t.roads = roads;
   }
 
   _copy(id) {
