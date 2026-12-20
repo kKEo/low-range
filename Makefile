@@ -5,25 +5,36 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test
+.PHONY: help dev test labs starter-labs bench node
 
 help: ## List the tasks
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-5s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
-dev: ## Start the dev server (another port: make dev PORT=8400)
-	@command -v python3 >/dev/null 2>&1 || { \
-		echo "python3 was not found. Install Python 3, or serve this folder with any static file server."; \
+node:
+	@command -v node >/dev/null 2>&1 || { \
+		echo "Node.js was not found. Install Node.js 20 or newer from https://nodejs.org, then run this again."; \
 		exit 1; \
 	}
+
+dev: node ## Start the dev server, which also saves lab tracks (another port: make dev PORT=8400)
 	@if lsof -nP -iTCP:$(PORT) -sTCP:LISTEN >/dev/null 2>&1; then \
 		echo "Port $(PORT) is already in use. If that is this server, just open $(URL)"; \
 		echo "Otherwise start it on a free port, for example: make dev PORT=8400"; \
 		exit 1; \
 	fi
-	@echo "Low Range is at $(URL)  (Ctrl-C stops the server)"
-	@python3 -m http.server $(PORT) --bind $(HOST)
+	@node tools/serve.mjs --port $(PORT) --host $(HOST)
 
-test: ## Run the physics, world and terrain editor tests
+test: node ## Run the physics, world, terrain editor and lab tests
 	node test/physics.test.mjs
 	node test/world.test.mjs
 	node test/editor.test.mjs
+	node test/labs.test.mjs
+
+labs: node ## Rebuild the list of lab tracks after adding or removing a file in labs/ by hand
+	@node tools/labs.mjs index
+
+starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all afresh)
+	@node tools/make-labs.mjs $(if $(FORCE),--force,)
+
+bench: node ## Drive every lab start to its finish, without graphics, and print what happened
+	@node tools/bench.mjs
