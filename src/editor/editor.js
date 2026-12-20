@@ -6,7 +6,9 @@ import { simplex } from '../terrain.js';
 import { SURFACES } from '../physics/config.js';
 import * as E from '../terrainEdit.js';
 import { History } from './history.js';
-import { saveEdits, clearEdits, toFile, toJsonText, fromFile } from './store.js';
+import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft } from './store.js';
+import { askServer, saveToProject } from './labs.js';
+import { labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
 import { TONES } from '../render/terrainMesh.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,20 +30,25 @@ const TOOLS = [
   { id: 'block', name: 'Block', uses: 's', hint: 'Drag along the block: as wide as the brush, level on top, the set height above where the drag starts. Shift digs a trench.' },
 ];
 const KINDS = ['Conifer', 'Broadleaf', 'Mixed'];
-const SIZE = { lo: 1, hi: 80 };   // brush radius, metres
 const MAP = 256;
 
 export class Editor {
   /**
    * @param {object} o terrain, base (snapshot of the generated world), ground (TerrainView), trees, markers,
-   *   atmosphere, scene, camera, canvas, hud, truckAt() -> [x, z], onDrive(x, z, heading) (x is null for "back to where the truck was")
+   *   atmosphere, scene, camera, canvas, hud, truckAt() -> [x, z], onDrive(x, z, heading) (x is null for "back to where the truck was").
+   *   On a lab pad also: saved (the lab as it is in the project, or null), draft (true when what is shown is this
+   *   browser's unsaved version), onLabs() (the list of labs changed), onOpenLab(def) (a lab file was imported)
    */
   constructor(o) {
     Object.assign(this, o);
     this.active = false;
     this.history = new History(this.terrain);
     this.noise = simplex(4242);
-    this.tool = 0; this.size = 8; this.strength = 0.5; this.hard = 0.4;
+    this.lab = this.terrain.lab;
+    // Brush radius, metres. A lab is for obstacles with exact sizes, so its brush goes down to a couple of grid cells.
+    this.sizes = this.lab ? { lo: 0.4, hi: Math.min(80, this.terrain.half * 0.6) } : { lo: 1, hi: 80 };
+    this.metaDirty = false; this.atSaved = false; this.saveJob = null;
+    this.tool = 0; this.size = this.lab ? 2 : 8; this.strength = 0.5; this.hard = 0.4;
     this.surface = 3; this.feature = 2; this.kind = 2; this.level = 0; this.lock = false;
     this.cam = { x: 0, z: 0, y: 10, yaw: 0, pitch: 0.75, dist: 70 };
     this.target = new THREE.Vector3(); this.hit = null; this.over = false; this.px = 0; this.py = 0;
@@ -56,7 +63,8 @@ export class Editor {
     this.downloads = typeof use === 'function' ? Promise.resolve().then(() => window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
     this._dom(); this._events();
     if (this.hosted) { $('ed-export').hidden = true; this.downloads.then((d) => { $('ed-export').hidden = !d; }); }
-    this._saved(E.isEmpty(E.collectEdits(this.terrain, this.base)) ? 'none' : 'saved');
+    if (this.lab) this._saved(this.draft ? 'saved' : this.saved ? 'project' : 'none');
+    else this._saved(E.isEmpty(E.collectEdits(this.terrain, this.base)) ? 'none' : 'saved');
   }
 
   // --- in and out --------------------------------------------------------------------------------
@@ -64,10 +72,10 @@ export class Editor {
   enter(x, z, heading) {
     if (this.active) return;
     this.active = true;
-    Object.assign(this.cam, { x, z, y: this.terrain.heightAt(x, z), yaw: heading, pitch: 0.75, dist: 70 });
+    Object.assign(this.cam, { x, z, y: this.terrain.heightAt(x, z), yaw: heading, pitch: 0.75, dist: this.lab ? 40 : 70 });
     this.fog0 = this.scene.fog.density;
     document.body.classList.add('editing'); this.root.hidden = false;
-    this.hud.zone('Terrain editor');
+    this.hud.zone(this.lab ? `Lab editor · ${this.lab.name}` : 'Terrain editor');
     this._overlay(); this._tool(this.tool); this._buttons(); this._drawMap();
     this.canvas.focus();
   }
@@ -81,6 +89,13 @@ export class Editor {
     this.scene.fog.density = this.fog0; this.atmosphere.shadowSpan(26);
     this.ground.overlay.uEd.value.set(0, 0, 0);
     if (this.saveAt) this._save();
+  }
+
+  /** Write whatever is not saved yet. Await it before the page is left. */
+  async flush() {
+    this._endStroke(true);
+    if (this.saveJob) await this.saveJob;
+    if (this.saveAt) await this._save();
   }
 
   // --- every frame -------------------------------------------------------------------------------
@@ -125,12 +140,14 @@ export class Editor {
     let s = 0, prev = 0;
     for (let i = 0; i < 600 && s < 4000; i++) {
       const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s;
-      if (Math.abs(x) > t.half || Math.abs(z) > t.half) { if (d.y >= 0 || s > 10) return null; }
+      // Off the map there is nothing to hit. A lab pad is small enough for the camera to stand outside it, looking in.
+      if (Math.abs(x) > t.half || Math.abs(z) > t.half) { if (d.y >= 0 || (s > 10 && !this.lab)) return null; }
       const gap = y - t.heightAt(x, z);
       if (gap <= 0) {
         let a = prev, b = s;
         for (let j = 0; j < 12; j++) { const m = (a + b) / 2; if (o.y + d.y * m - t.heightAt(o.x + d.x * m, o.z + d.z * m) > 0) a = m; else b = m; }
         const hx = o.x + d.x * b, hz = o.z + d.z * b;
+        if (Math.abs(hx) > t.half || Math.abs(hz) > t.half) return null;   // the level ground round a lab pad is not part of it
         return { x: hx, z: hz, y: t.heightAt(hx, hz) };
       }
       if (d.y >= 0 && y > 280) return null;
@@ -227,8 +244,11 @@ export class Editor {
     if (entry.rect) { E.settle(t, entry.rect); if (redraw) this.ground.invalidate(entry.rect); } else t.rebuildFluid();
     this.trees.refresh(); this.ground.syncMud(); this.markers.seat();
     this._drawMap(); this._buttons();
-    this.saveAt = performance.now() / 1000 + 1.2; this._saved('pending');
+    this.atSaved = false; this._touch();
   }
+
+  /** Something changed: save it a moment from now. */
+  _touch() { this.saveAt = performance.now() / 1000 + 1.2; this._saved('pending'); }
 
   /** Height of a block, metres: 10 cm to 1.5 m in steps of 5 cm. */
   _blockHeight() { return Math.max(10, Math.round((5 + 145 * this.strength) / 5) * 5) / 100; }
@@ -238,26 +258,106 @@ export class Editor {
 
   // --- saving ------------------------------------------------------------------------------------
 
-  async _save() {
+  _save() { return (this.saveJob = this._saveNow().finally(() => { this.saveJob = null; })); }
+
+  async _saveNow() {
     this.saveAt = 0; this.saving = true;
-    const edits = E.collectEdits(this.terrain, this.base);
     try {
-      if (E.isEmpty(edits)) { await clearEdits(); this._saved('none'); } else { await saveEdits(edits); this._saved('saved'); }
+      if (this.lab) {
+        // A lab's work in progress is a draft in this browser; Save lab puts it into the project.
+        if (this.atSaved && this.saved) { await clearDraft(this.lab.id); this._saved('project'); }
+        else { await saveDraft(await labDef(this.terrain, this.base)); this._saved('saved'); }
+      } else {
+        const edits = E.collectEdits(this.terrain, this.base);
+        if (E.isEmpty(edits)) { await clearEdits(); this._saved('none'); } else { await saveEdits(edits); this._saved('saved'); }
+      }
     } catch (e) {
       console.warn('Terrain not saved:', e);
       this._saved('failed');
-      if (!this.warned) { this.warned = true; this.hud.toast('This browser will not store the terrain for this page, so it will be gone after a reload. Use Export to keep your work in a file.', 9); }
+      if (!this.warned) { this.warned = true; this.hud.toast(`This browser will not store the ${this.lab ? 'lab' : 'terrain'} for this page, so it will be gone after a reload. Use ${this.lab ? 'Save lab or ' : ''}Export to keep your work in a file.`, 9); }
     }
     this.saving = false;
   }
 
   _saved(state) {
     const label = $('ed-saved');
-    label.textContent = { none: 'Generated terrain', pending: 'Saving…', saved: 'Saved in this browser', failed: 'Not saved: use Export' }[state];
+    label.textContent = (this.lab
+      ? { none: 'Not in the project yet', pending: 'Saving…', saved: 'Draft kept in this browser', failed: 'Not saved: use Export', project: 'Saved in the project' }
+      : { none: 'Generated terrain', pending: 'Saving…', saved: 'Saved in this browser', failed: 'Not saved: use Export' })[state];
     label.dataset.state = state;
   }
 
+  /** Write the lab into the project's labs/ folder, where it stays and from where the track list offers it. */
+  async _saveLab() {
+    this._endStroke(true); this.saveAt = 0;
+    if (this.saveJob) await this.saveJob;
+    const def = await labDef(this.terrain, this.base), draft = async () => { try { await saveDraft(def); this._saved('saved'); } catch { this._saved('failed'); } };
+    if (!(await askServer())) {
+      await draft();
+      this.hud.toast(this.hosted ? 'This copy of the simulator has no project folder to write to, so the lab stays in this browser. To keep labs for good, run the simulator on your computer with "make dev".'
+        : 'This page is not served by the simulator\'s own server, so it cannot write into the labs folder. Start it with "make dev" and press Save lab again, or press Export, put the file into labs/ and run "make labs". The lab is kept in this browser meanwhile.', 14);
+      return;
+    }
+    try {
+      await saveToProject(def);
+      this.saved = def; this.metaDirty = false;
+      try { await clearDraft(def.id); } catch { /* no storage, so no draft to clear */ }
+      this._saved('project');
+      this.hud.toast(`Saved to labs/${def.id}.js in the project. The track list offers it from now on.`, 5);
+      if (this.onLabs) this.onLabs();
+    } catch (e) { console.warn(e); await draft(); this.hud.toast(e.message, 10); }
+  }
+
+  async _exportLab() {
+    const def = await labDef(this.terrain, this.base);
+    try {
+      if (this.hosted) {
+        const downloads = await this.downloads;
+        if (!downloads) throw new Error('no save service');
+        await downloads.save({ filename: `${def.id}.json`, data: JSON.stringify(def) });
+      } else {
+        const url = URL.createObjectURL(new Blob([labToText(def)], { type: 'text/javascript' })), a = el('a', { href: url, download: `${def.id}.js` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+      this.hud.toast(`Exported the lab "${def.name}". To add it to a Low Range project, use Import in its editor, or put the file into its labs folder and run "make labs".`, 8);
+    } catch (e) {
+      console.warn('Export failed:', e);
+      const code = e && e.code;
+      this.hud.toast(code === 'declined' ? 'Export cancelled.'
+        : code === 'rate_limited' ? 'A save prompt is already open, or there were several in a row. Wait a moment, then press Export again.'
+        : this.hosted ? 'Files cannot be saved from this view. Open the page in a browser on a computer and press Export again.'
+        : 'The file could not be made. Free some memory by closing other tabs, then press Export again.', 6);
+    }
+  }
+
+  // --- starts and finishes of a lab ------------------------------------------------------------------
+
+  _starts(change) {
+    const lab = this.lab, c = this.cam, n = lab.starts.length;
+    if (change === 'add') {
+      if (n >= MAX_STARTS) { this.hud.toast(`A lab holds ${MAX_STARTS} starts at most, one for each number key. Remove one first.`, 4); return; }
+      lab.starts.push({ name: `Start ${n + 1}`, x: c.x, z: c.z, heading: c.yaw, tip: '' });
+      this.hud.toast(`Start ${n + 1} is where the view is centred, facing the way you look. Key ${(n + 1) % 10} puts the truck there.`, 5);
+    } else if (change === 'goal') {
+      if (!n) { this.hud.toast('Add a start first: a finish belongs to the start added last.', 4); return; }
+      lab.starts[n - 1].goal = [c.x, c.z, 3];
+      this.hud.toast(`${lab.starts[n - 1].name} now has its finish where the view is centred. Driving from the start to the green poles is timed.`, 6);
+    } else if (change === 'remove') {
+      if (!n) { this.hud.toast('This lab has no starts of its own to remove.', 3); return; }
+      const gone = lab.starts.pop();
+      this.hud.toast(`Removed ${gone.name}${gone.goal ? ' and its finish' : ''}.`, 3);
+    }
+    if (change) {
+      this.terrain.zones = labZones(lab); this.markers.rebuild();
+      this.metaDirty = true; this.atSaved = false; this._touch();
+    }
+    const m = lab.starts.length, timed = lab.starts.filter((q) => q.goal).length;
+    $('ed-starts').textContent = m ? `${m} start${m === 1 ? '' : 's'}, ${timed ? `${timed} with a finish` : 'none with a finish yet'}. ${m === 1 ? 'Key 1 puts the truck there' : `Keys 1 to ${m % 10} put the truck at them`} when driving.` : 'No starts yet: the truck begins near the south edge. Centre the view where a run should begin, face the way to go, and press Add start.';
+  }
+
   async _export() {
+    if (this.lab) return this._exportLab();
     const edits = E.collectEdits(this.terrain, this.base);
     if (E.isEmpty(edits)) { this.hud.toast('Nothing to export yet: the terrain is as generated.', 3); return; }
     const d = new Date(), p = (n) => String(n).padStart(2, '0');
@@ -286,6 +386,15 @@ export class Editor {
   }
 
   async _import(file) {
+    // A lab file is opened as a lab of its own, whatever is on screen now.
+    if (/"low-range-lab"/.test(await file.slice(0, 4096).text())) {
+      let def;
+      try { def = labFromText(await file.text()); } catch (e) { console.warn(e); this.hud.toast(e.message, 7); return; }
+      await this.flush();
+      this.onOpenLab(def);
+      return;
+    }
+    if (this.lab) { this.hud.toast('That file is not a lab. If it is terrain exported from the open world, load the open world from the track list and import it there.', 8); return; }
     let edits;
     try { edits = await fromFile(file); } catch (e) { console.warn(e); this.hud.toast(e.message, 7); return; }
     const t = this.terrain, h = this.history, now = E.collectEdits(t, this.base);
@@ -298,8 +407,23 @@ export class Editor {
       : 'Imported. Undo brings back what was here.', 6);
   }
 
-  _reset() {
+  async _reset() {
     const t = this.terrain, h = this.history, now = E.collectEdits(t, this.base);
+    if (this.lab) {
+      // On a lab pad Reset goes back to the lab as the project has it, or to the bare pad for a lab not saved there yet.
+      let kept = null;
+      try { if (this.saved && this.saved.data) kept = await unpack(this.saved.data, this.lab.name); } catch (e) { console.warn(e); this.hud.toast(e.message, 7); return; }
+      if (E.isEmpty(now) && !kept) { this.hud.toast('The pad is already bare.', 2.5); return; }
+      this._endStroke(true);
+      h.begin('Reset');
+      for (const tile of now.tiles.concat(kept ? kept.tiles : [])) h.touch(E.tileSpan(t, tile.id));
+      E.restoreBase(t, this.base);
+      if (kept) E.applyEdits(t, kept);
+      this._finish(h.commit(), true);
+      this.atSaved = !this.metaDirty;
+      this.hud.toast(`${this.saved ? 'Back to the lab as it is saved in the project.' : 'Back to the bare pad.'} Undo brings your work back.`, 5);
+      return;
+    }
     if (E.isEmpty(now)) { this.hud.toast('The terrain is already as generated.', 2.5); return; }
     h.begin('Reset');
     for (const tile of now.tiles) h.touch(E.tileSpan(t, tile.id));
@@ -355,7 +479,8 @@ export class Editor {
     });
     KINDS.forEach((name, i) => $('ed-kinds').append(radio(() => { this.kind = i; this._tool(this.tool); }, name)));
     const slider = (id, get, set) => { const input = $(id); input.value = get(); input.addEventListener('input', () => { set(Number(input.value)); this._labels(); }); };
-    slider('ed-size', () => Math.round(100 * Math.log(this.size / SIZE.lo) / Math.log(SIZE.hi / SIZE.lo)), (v) => { this.size = SIZE.lo * Math.pow(SIZE.hi / SIZE.lo, v / 100); });
+    const S = this.sizes;
+    slider('ed-size', () => Math.round(100 * Math.log(this.size / S.lo) / Math.log(S.hi / S.lo)), (v) => { this.size = S.lo * Math.pow(S.hi / S.lo, v / 100); });
     slider('ed-strength', () => this.strength * 100, (v) => { this.strength = v / 100; });
     slider('ed-edge', () => (1 - this.hard) * 100, (v) => { this.hard = 1 - v / 100; });
     slider('ed-feature', () => Math.round(100 * Math.log(this.feature / 0.6) / Math.log(20 / 0.6)), (v) => { this.feature = 0.6 * Math.pow(20 / 0.6, v / 100); });
@@ -367,6 +492,18 @@ export class Editor {
     $('ed-drive').onclick = () => this.onDrive(this.cam.x, this.cam.z, this.cam.yaw);
     $('ed-back').onclick = () => this.onDrive(null);
     this._surface(this.surface);
+    const lab = this.lab;
+    $('ed-lab').hidden = $('ed-savelab').hidden = !lab;
+    if (lab) {
+      $('ed-lab-name').textContent = lab.name;
+      $('ed-lab-pad').textContent = `${lab.size} m pad, ${lab.cell} m grid`;
+      $('ed-start-add').onclick = () => this._starts('add'); $('ed-goal').onclick = () => this._starts('goal'); $('ed-start-del').onclick = () => this._starts('remove');
+      $('ed-savelab').onclick = () => this._saveLab();
+      $('ed-savelab').hidden = this.hosted;
+      $('ed-reset').title = 'Back to the lab as it is saved in the project';
+      this.map.setAttribute('aria-label', 'Map of the lab pad. Click to move the view there.');
+      this._starts();
+    }
   }
 
   _tool(i) {
@@ -399,7 +536,7 @@ export class Editor {
     $('ed-strength-out').textContent = tool === 'mud' ? `${Math.round(25 + 75 * this.strength)} cm` : tool === 'block' ? `${Math.round(this._blockHeight() * 100)} cm` : `${Math.round(this.strength * 100)} %`;
     $('ed-edge-out').textContent = `${Math.round((1 - this.hard) * 100)} %`;
     $('ed-feature-out').textContent = `${m(this.feature)} m`;
-    $('ed-size').value = Math.round(100 * Math.log(this.size / SIZE.lo) / Math.log(SIZE.hi / SIZE.lo));
+    $('ed-size').value = Math.round(100 * Math.log(this.size / this.sizes.lo) / Math.log(this.sizes.hi / this.sizes.lo));
   }
 
   _buttons() { $('ed-undo').disabled = !this.history.canUndo; $('ed-redo').disabled = !this.history.canRedo; }
@@ -473,7 +610,7 @@ export class Editor {
     window.addEventListener('keydown', (e) => {
       if (!this.active) return;
       this.shift = e.shiftKey;
-      const typing = e.target instanceof HTMLInputElement, mod = e.metaKey || e.ctrlKey;
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement, mod = e.metaKey || e.ctrlKey;
       if (mod && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
       if (mod && e.code === 'KeyY') { e.preventDefault(); this.redo(); return; }
       if (mod || e.altKey) return;
@@ -483,7 +620,7 @@ export class Editor {
       if (e.repeat && !/^Bracket/.test(e.code)) return;
       const digit = /^Digit(\d)$/.exec(e.code);
       if (digit) this._tool((Number(digit[1]) + 9) % 10);
-      else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { this.size = clamp(this.size * (e.code === 'BracketRight' ? 1.15 : 1 / 1.15), SIZE.lo, SIZE.hi); this._labels(); }
+      else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { this.size = clamp(this.size * (e.code === 'BracketRight' ? 1.15 : 1 / 1.15), this.sizes.lo, this.sizes.hi); this._labels(); }
       else if (e.code === 'KeyC') { $('ed-contours').checked = !$('ed-contours').checked; }
       else if (e.code === 'KeyV') { $('ed-steep').checked = !$('ed-steep').checked; }
       else if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) this.onDrive(c.x, c.z, c.yaw);

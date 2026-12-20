@@ -13,6 +13,8 @@ import { Sound } from './audio.js';
 import { snapshotBase, applyEdits, isEmpty, isStale } from './terrainEdit.js';
 import { loadEdits } from './editor/store.js';
 import { Editor } from './editor/editor.js';
+import { buildLab, labDef, newLab, slug, Run, EDGE, SIZES, CELLS, NEW_LAB } from './lab.js';
+import { listLabs, loadLab, keepLab, openLab, freeId } from './editor/labs.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -41,32 +43,52 @@ async function boot() {
   const resize = () => { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
   window.addEventListener('resize', resize); resize();
 
-  status.textContent = 'Shaping the terrain';
-  const terrain = new Terrain();
-  await terrain.generate((f) => { bar.style.width = `${Math.round(f * 85)}%`; });
-
-  // Lay the terrain edited earlier in this browser over the generated one.
-  const base = snapshotBase(terrain);
-  let terrainNote = '';
-  try {
-    const edits = await loadEdits();
-    if (edits && !isEmpty(edits)) {
-      applyEdits(terrain, edits);
-      terrainNote = isStale(edits, base)
-        ? 'Your edited terrain was made on an older version of the generated world. It is loaded, but some changes may not sit as they did: check them in the editor (L).'
-        : 'Your edited terrain is loaded. Press L to change it.';
+  // The address says what to load: #lab=<id> a lab track, nothing the open world; "edit" opens the editor.
+  const route = new URLSearchParams(location.hash.slice(1));
+  let terrain = null, base = null, terrainNote = '', labSaved = null, labDraft = false, labError = '';
+  if (route.get('lab')) {
+    status.textContent = 'Setting out the lab';
+    try {
+      const got = await loadLab(route.get('lab'));
+      ({ terrain, base } = await buildLab(got.def));
+      labSaved = got.saved; labDraft = got.draft;
+      if (labDraft) terrainNote = labSaved ? `${got.def.name} has changes that are kept in this browser only. To put them into the project, open the editor (L) and press Save lab.` : `${got.def.name} is kept in this browser only. To put it into the project, open the editor (L) and press Save lab.`;
+      bar.style.width = '85%';
+    } catch (e) {
+      console.warn('Lab not loaded:', e);
+      terrain = null; labError = `${e instanceof Error ? e.message : 'The lab could not be loaded.'} The open world is loaded instead.`;
     }
-  } catch (e) {
-    console.warn('Saved terrain not loaded:', e);
-    if (e instanceof Error && /terrain file/i.test(e.message)) terrainNote = 'The terrain saved in this browser could not be read, so the generated one is shown. If you exported it, open the editor (L) and use Import.';
+  }
+  const lab = terrain ? terrain.lab : null;
+
+  if (!terrain) {
+    status.textContent = 'Shaping the terrain';
+    terrain = new Terrain();
+    await terrain.generate((f) => { bar.style.width = `${Math.round(f * 85)}%`; });
+
+    // Lay the terrain edited earlier in this browser over the generated one.
+    base = snapshotBase(terrain);
+    try {
+      const edits = await loadEdits();
+      if (edits && !isEmpty(edits)) {
+        applyEdits(terrain, edits);
+        terrainNote = isStale(edits, base)
+          ? 'Your edited terrain was made on an older version of the generated world. It is loaded, but some changes may not sit as they did: check them in the editor (L).'
+          : 'Your edited terrain is loaded. Press L to change it.';
+      }
+    } catch (e) {
+      console.warn('Saved terrain not loaded:', e);
+      if (e instanceof Error && /terrain file/i.test(e.message)) terrainNote = 'The terrain saved in this browser could not be read, so the generated one is shown. If you exported it, open the editor (L) and use Import.';
+    }
   }
 
-  const saved = window.claude?.hot?.data;
+  let saved = window.claude?.hot?.data;
+  if (saved && (saved.lab || null) !== (lab ? lab.id : null)) saved = null;   // a position kept from another track means nothing here
   const vehicle = new Vehicle(terrain);
   const start = terrain.zones[0];
   vehicle.reset(saved?.x ?? start.x, saved?.z ?? start.z, saved?.heading ?? start.heading);
   if (saved) { vehicle.drive.transfer = saved.transfer ?? 1; vehicle.drive.lockF = !!saved.lockF; vehicle.drive.lockR = !!saved.lockR; vehicle.aired = !!saved.aired; }
-  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired }));
+  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null }));
 
   status.textContent = 'Building the scene';
   const atmosphere = buildAtmosphere(scene, renderer);
@@ -80,19 +102,40 @@ async function boot() {
     if (ground.update(focus, 40) === 0) break;
     bar.style.width = `${85 + i}%`; await pause();
   }
-  bar.style.width = '100%'; status.textContent = terrainNote ? 'Ready, edited terrain' : 'Ready'; go.disabled = false; edit.disabled = false; go.focus();
+  bar.style.width = '100%'; status.textContent = lab ? `Ready: ${lab.name}` : terrainNote ? 'Ready, edited terrain' : 'Ready'; go.disabled = false; edit.disabled = false; go.focus();
+  if (lab) {
+    const n = terrain.zones.length;
+    $('lede').textContent = `Lab track: ${lab.name}. ${lab.tip}`.trim();
+    edit.textContent = 'Edit lab'; $('key-edit').textContent = 'edit lab'; $('key-jump').textContent = 'starts';
+    $('help-jump').textContent = n > 1 ? `Jump to one of the ${n} starts. A run from a start to its green poles is timed.` : 'Back to the start';
+  }
 
   // --- input -------------------------------------------------------------------------------
   const keys = new Set();
   let driving = false, paused = false, camMode = 0, roofT = 0;
+  // On a lab pad, driving from a start to its finish is a timed run.
+  let run = null;
+  const arm = (zone) => { run = lab && zone && zone.goal ? new Run(zone) : null; };
+  if (!saved) arm(start);
   const cam = { yaw: 0.6, pitch: 0.24, dist: 9, heading: vehicle.heading, drag: -10, pos: new THREE.Vector3(), ready: false };
-  const jump = (i) => { const z = terrain.zones[i]; if (!z) return; vehicle.reset(z.x, z.z, z.heading); cam.heading = z.heading; cam.yaw = 0; cam.ready = false; hud.toast(`${z.name}. ${z.tip}`, 6); };
-  const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.classList.add('hidden'); driving = true; paused = false; canvas.focus(); if (!cam.started) { cam.started = true; cam.yaw = 0; hud.toast(terrainNote || start.tip, terrainNote ? 7 : 5); } };
+  const jump = (i) => { const z = terrain.zones[i]; if (!z) return; vehicle.reset(z.x, z.z, z.heading); cam.heading = z.heading; cam.yaw = 0; cam.ready = false; arm(z); hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
+  const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.classList.add('hidden'); driving = true; paused = false; canvas.focus(); if (!cam.started) { cam.started = true; cam.yaw = 0; hud.toast(terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5); } };
   go.addEventListener('click', begin);
 
   // --- terrain editor ----------------------------------------------------------------------
   const editor = new Editor({
     terrain, base, ground, trees, markers, atmosphere, scene, camera, canvas, hud,
+    saved: labSaved, draft: labDraft,
+    onLabs: () => fillLabs(),
+    // A lab file was imported: keep it under a name of its own, then open it.
+    async onOpenLab(def) {
+      try {
+        const { labs } = await listLabs(), id = freeId(def.id, labs);
+        if (id !== def.id) { def = { ...def, id, name: `${def.name} (imported)`.slice(0, 60) }; delete def.order; }
+        await keepLab(def);
+        openLab(def.id, true);
+      } catch (e) { console.warn(e); hud.toast(e instanceof Error ? e.message : 'The lab could not be imported. Export it again and retry.', 9); }
+    },
     truckAt: () => [vehicle.chassis.px, vehicle.chassis.pz],
     // Leave the editor and drive: at the spot the editor looks at, or (x null) where the truck already was.
     onDrive(x, z, heading) {
@@ -100,7 +143,7 @@ async function boot() {
       const c = vehicle.chassis, lim = terrain.half - 14;
       if (x === null) vehicle.reset(c.px, c.pz, vehicle.heading);
       else vehicle.reset(clamp(x, -lim, lim), clamp(z, -lim, lim), heading);
-      cam.heading = vehicle.heading; cam.yaw = 0; cam.ready = false; cam.started = true;
+      cam.heading = vehicle.heading; cam.yaw = 0; cam.ready = false; cam.started = true; run = null;
       sound.quiet(false); begin();
       hud.zone(terrain.placeName(c.px, c.pz));
       hud.toast(x === null ? 'Back in the truck.' : 'Dropped in. Press L to go back to the editor.', 2.5);
@@ -109,9 +152,50 @@ async function boot() {
   const openEditor = () => {
     card.classList.add('hidden'); driving = false; paused = false; sound.quiet(true);
     editor.enter(vehicle.chassis.px, vehicle.chassis.pz, vehicle.heading);
-    hud.toast('Terrain editor. Shape the ground, then press Drive here.', 4);
+    hud.toast(lab ? 'Lab editor. Build the obstacle, add a start and a finish, then press Save lab.' : 'Terrain editor. Shape the ground, then press Drive here.', 4);
   };
   edit.addEventListener('click', openEditor);
+
+  // --- lab tracks: the list on the start card -------------------------------------------------
+  const pick = $('lab-pick'), form = $('lab-form'), note = $('lab-note');
+  const say = (text, warn = false) => { note.textContent = text; note.classList.toggle('warn', warn); };
+  let labList = [];
+  async function fillLabs() {
+    try {
+      const { labs, writable } = await listLabs();
+      labList = labs;
+      const opt = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
+      pick.replaceChildren(opt('', 'Open world, 1 km²'), ...labs.map((l) => opt(l.id, `Lab: ${l.name}${!l.inProject ? ' (this browser only)' : l.draft ? ' (unsaved changes)' : ''}`)));
+      pick.value = lab ? lab.id : '';
+      $('labs').hidden = false;
+      if (!labError && !note.textContent) say(labs.length ? (writable ? '' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.') : 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.');
+    } catch (e) { console.warn('Lab list not loaded:', e); }
+  }
+  if (labError) say(labError, true);
+  for (const m of SIZES) $('lab-size').append(Object.assign(document.createElement('option'), { value: m, textContent: `${m} m`, selected: m === NEW_LAB.size }));
+  for (const c of CELLS) $('lab-cell').append(Object.assign(document.createElement('option'), { value: c, textContent: `${c} m`, selected: c === NEW_LAB.cell }));
+  SURFACES.forEach((sf, i) => $('lab-surface').append(Object.assign(document.createElement('option'), { value: i, textContent: sf.name, selected: i === NEW_LAB.surface })));
+  $('lab-copy-row').hidden = !lab;
+  $('lab-copy').addEventListener('change', (e) => { for (const id of ['lab-size', 'lab-cell', 'lab-surface']) $(id).disabled = e.target.checked; });
+  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value); });
+  $('lab-new').addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) $('lab-name').focus(); });
+  $('lab-cancel').addEventListener('click', () => { form.hidden = true; say(''); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('lab-name').value.trim();
+    if (!name) { say('Give the new lab a name first, for example "Logs, 30 cm".', true); $('lab-name').focus(); return; }
+    $('lab-create').disabled = true;
+    try {
+      const { labs } = await listLabs(), id = freeId(slug(name), labs);
+      let def;
+      if (lab && $('lab-copy').checked) { def = { ...(await labDef(terrain, base)), id, name }; delete def.order; }
+      else def = newLab(id, name, { size: Number($('lab-size').value), cell: Number($('lab-cell').value), surface: Number($('lab-surface').value) });
+      await keepLab(def);
+      await editor.flush();
+      openLab(id, true);
+    } catch (err) { console.warn(err); say(err instanceof Error ? err.message : 'The lab could not be created. Reload the page and try again.', true); $('lab-create').disabled = false; }
+  });
+  fillLabs();
 
   const actions = {
     KeyT() {
@@ -128,7 +212,7 @@ async function boot() {
     KeyB() { vehicle.aired = !vehicle.aired; hud.toast(vehicle.aired ? 'Tyres aired down to 1.2 bar: longer footprint, more grip on sand, mud and rock.' : 'Tyres back at 2.4 bar road pressure.'); },
     KeyK() { vehicle.abs = !vehicle.abs; hud.toast(vehicle.abs ? 'ABS on (it switches itself off in low range).' : 'ABS off: the wheels can lock.'); },
     KeyC() { camMode = (camMode + 1) % CAMERAS.length; cam.ready = false; hud.toast(`Camera: ${CAMERAS[camMode]}`, 1.5); },
-    KeyR() { vehicle.reset(vehicle.chassis.px, vehicle.chassis.pz, vehicle.heading); hud.toast('Recovered: back on your wheels.', 2); },
+    KeyR() { vehicle.reset(vehicle.chassis.px, vehicle.chassis.pz, vehicle.heading); if (run && run.state === 'running') run.recoveries++; hud.toast('Recovered: back on your wheels.', 2); },
     KeyN() { hud.toast(sound.toggle() ? 'Sound off.' : 'Sound on.', 1.5); },
     KeyP() { paused = !paused; hud.toast(paused ? 'Paused. Press P to carry on.' : 'Running.', paused ? 1e6 : 1.5); },
     KeyH() { if (card.classList.contains('hidden')) { card.classList.remove('hidden'); go.textContent = 'Back to the truck'; driving = false; go.focus(); } else begin(); },
@@ -136,6 +220,7 @@ async function boot() {
   };
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!editor.active && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) return;   // typing a lab's name, or choosing a track
     if (editor.active) { if (!e.repeat && (e.code === 'KeyL' || e.code === 'Escape')) editor.onDrive(null); return; }   // the editor has its own keys
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
@@ -233,13 +318,14 @@ async function boot() {
       const [fwd, back, steer, hand] = driving ? readDriver() : [0, 0, 0, 0];
       vehicle.applyDriver(fwd, back, steer, hand, dt);
       vehicle.update(dt);
-      const c = vehicle.chassis, lim = terrain.half - 12;
-      if (!Number.isFinite(c.px + c.py + c.pz) || Math.abs(c.px) > lim || Math.abs(c.pz) > lim || c.py < -30) { jump(0); hud.toast('That was the edge of the map. Back at base camp.', 4); }
+      const c = vehicle.chassis, lim = terrain.half - (lab ? EDGE : 12);
+      if (!Number.isFinite(c.px + c.py + c.pz) || Math.abs(c.px) > lim || Math.abs(c.pz) > lim || c.py < -30) { jump(0); hud.toast(lab ? 'That was the edge of the lab pad. Back at the first start.' : 'That was the edge of the map. Back at base camp.', 4); }
+      if (run) { const out = run.update(vehicle, dt); if (out) hud.toast(run.summary(out), 10); }
       roofT = vehicle.upsideDown ? roofT + dt : 0;
       if (roofT > 2.5) { hud.toast('The truck is on its side or roof. Press R to recover.', 3); roofT = -6; }
-      if ((zoneT += dt) > 0.5) {
+      if ((zoneT += dt) > (run ? 0.1 : 0.5)) {
         zoneT = 0;
-        hud.zone(terrain.placeName(c.px, c.pz));
+        hud.zone(run ? `${lab.name} · ${run.label}` : terrain.placeName(c.px, c.pz));
       }
       effects(dt); fx.update(dt, canvas.clientHeight);
     }
@@ -251,9 +337,9 @@ async function boot() {
     hud.update(vehicle, dt);
     renderer.render(scene, camera);
   }
-  window.lowRange = { vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor };   // for the console and for tests
+  window.lowRange = { vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, get run() { return run; } };   // for the console and for tests
   requestAnimationFrame(frame);
-  if (location.hash === '#edit') openEditor();
+  if (route.has('edit')) openEditor();
 }
 
 boot().catch((e) => fail('The simulator stopped while starting up.', e));

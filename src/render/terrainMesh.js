@@ -87,12 +87,32 @@ export class TerrainView {
       this.chunks.push({ cx, cz, mesh, lod: -1, geos: [null, null, null, null], wx: (cx + 0.5) * CH * terrain.cell - terrain.half, wz: (cz + 0.5) * CH * terrain.cell - terrain.half });
     }
 
+    if (terrain.lab) this.group.add(this._apron(terrain.lab));
+
     const water = new THREE.Mesh(new THREE.PlaneGeometry(terrain.size, terrain.size), new THREE.MeshStandardMaterial({ color: 0x2c6a70, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.78, depthWrite: false }));
     water.rotation.x = -Math.PI / 2; water.position.y = terrain.waterY; water.renderOrder = 2; scene.add(water);
     this.mudGeo = new THREE.CircleGeometry(1, 48);
     this.mudMat = new THREE.MeshStandardMaterial({ color: 0x4a3320, roughness: 0.5, metalness: 0, envMapIntensity: 0.35 });
     this.mud = [];
     this.syncMud();
+  }
+
+  // A lab pad is small, so its edge would be in plain view: level ground at the pad's height carries on to the horizon.
+  _apron(lab) {
+    const h = this.t.half, R = 3000, y = lab.level, a = TONES[lab.surface][0], b = TONES[lab.surface][1];
+    const rects = [[-R, -R, R, -h], [-R, h, R, R], [-R, -h, -h, h], [h, -h, R, h]];   // x0, z0, x1, z1
+    const pos = [], nor = [], col = [], uv = [];
+    for (const [x0, z0, x1, z1] of rects) for (const [x, z] of [[x0, z0], [x0, z1], [x1, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+      pos.push(x, y, z); nor.push(0, 1, 0); col.push((a.r + b.r) / 2, (a.g + b.g) / 2, (a.b + b.b) / 2); uv.push(x / 6, z / 6);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const mesh = new THREE.Mesh(geo, this.material);
+    mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.frustumCulled = false;
+    return mesh;
   }
 
   /** One wet disc per mud pit. Call again when the pits change. */
@@ -173,7 +193,7 @@ export class TerrainView {
         const sf = S[k], a = TONES[sf][0], b = TONES[sf][1];
         const tone = clamp(0.5 + 0.42 * noise(wx * 0.03, wz * 0.03) + 0.2 * noise(wx * 0.8 + 50, wz * 0.8), 0, 1);
         let r = a.r + (b.r - a.r) * tone, g = a.g + (b.g - a.g) * tone, bl = a.b + (b.b - a.b) * tone;
-        if (sf === 6 && Math.abs(wz + 80) < 0.3 && (Math.floor(wx / 6) & 1) === 0) { r = PAINT.r; g = PAINT.g; bl = PAINT.b; }
+        if (sf === 6 && !t.lab && Math.abs(wz + 80) < 0.3 && (Math.floor(wx / 6) & 1) === 0) { r = PAINT.r; g = PAINT.g; bl = PAINT.b; }
         if (h > 70) { const sn = clamp((h - 70 + 25 * noise(wx * 0.02, wz * 0.02)) / 45, 0, 1) * clamp(il * 2.4 - 0.9, 0, 1); r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
         if (h < 0.2) { const wet = 1 - 0.5 * clamp((0.2 - h) / 0.5, 0, 1); r *= wet; g *= wet; bl *= wet; }
         col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl;

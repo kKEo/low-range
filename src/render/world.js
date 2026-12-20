@@ -126,19 +126,31 @@ export function buildTrees(scene, terrain) {
   return { refresh };
 }
 
-/** A striped pole with a pennant at every proving-ground obstacle. */
+/** A striped pole with a pennant at every place the number keys jump to, and a pair of green ones at each finish. */
 export function buildMarkers(scene, terrain) {
-  const pole = merged([[new THREE.CylinderGeometry(0.035, 0.035, 3.2, 6).translate(0, 1.6, 0), 0xe9e2cd], [new THREE.BoxGeometry(0.02, 0.42, 0.75).translate(0, 2.95, 0.4), 0xff7a1a]]);
+  const pole = (flag) => merged([[new THREE.CylinderGeometry(0.035, 0.035, 3.2, 6).translate(0, 1.6, 0), 0xe9e2cd], [new THREE.BoxGeometry(0.02, 0.42, 0.75).translate(0, 2.95, 0.4), flag]]);
+  const start = pole(0xff7a1a), finish = pole(0x4fc46a);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
-  const poles = terrain.zones.map((z) => {
-    const side = Math.cos(z.heading) * 4.5, fwd = Math.sin(z.heading) * 4.5;
-    const m = new THREE.Mesh(pole, mat), x = z.x - side, zz = z.z + fwd;
-    m.position.set(x, terrain.heightAt(x, zz) - 0.1, zz); m.rotation.y = z.heading; m.castShadow = true;
-    scene.add(m);
-    return m;
-  });
-  /** Stand the poles back on the ground after it was edited. */
-  return { seat() { for (const m of poles) m.position.y = terrain.heightAt(m.position.x, m.position.z) - 0.1; } };
+  let poles = [];
+  const put = (geo, x, z, rot) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, terrain.heightAt(x, z) - 0.1, z); m.rotation.y = rot; m.castShadow = true;
+    scene.add(m); poles.push(m);
+  };
+  /** Set the poles out afresh. Call again when the starts or finishes change. */
+  const rebuild = () => {
+    for (const m of poles) scene.remove(m);
+    poles = [];
+    for (const z of terrain.zones) {
+      put(start, z.x - Math.cos(z.heading) * 4.5, z.z + Math.sin(z.heading) * 4.5, z.heading);
+      if (!z.goal) continue;
+      const [gx, gz, r] = z.goal, dir = Math.atan2(gx - z.x, gz - z.z), ox = Math.cos(dir) * (r + 0.8), oz = -Math.sin(dir) * (r + 0.8);
+      put(finish, gx - ox, gz - oz, dir); put(finish, gx + ox, gz + oz, dir);
+    }
+  };
+  rebuild();
+  /** seat: stand the poles back on the ground after it was edited. */
+  return { rebuild, seat() { for (const m of poles) m.position.y = terrain.heightAt(m.position.x, m.position.z) - 0.1; } };
 }
 
 /** Dust, mud clods and spray: a fixed pool of soft sprites. */

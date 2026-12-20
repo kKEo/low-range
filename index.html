@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Low Range 4x4 simulator</title>
-<meta name="claude:search" content="Low Range is a 3D off-road driving simulator that runs in the browser. You drive a four-wheel-drive truck with solid axles across a proving ground of rocks, ledges, hill climbs, mud, sand and a river ford, using low range and differential locks. A built-in terrain editor lets you raise, dig, smooth and repaint the land, build ramps, plant trees and dig mud pits, then drive what you made. A dashboard with speed, revs, roll and pitch gauges sits over a sunlit landscape; also called a 4x4 simulator, off-road sandbox or rock crawling game.">
+<meta name="claude:search" content="Low Range is a 3D off-road driving simulator that runs in the browser. You drive a four-wheel-drive truck with solid axles across a proving ground of rocks, ledges, hill climbs, mud, sand and a river ford, using low range and differential locks. A built-in terrain editor lets you raise, dig, smooth and repaint the land, build ramps, plant trees and dig mud pits, then drive what you made. Lab tracks are small test pads with one kind of obstacle each, such as steps, climbs, side slopes, mud and fords, with timed runs; you can build and keep your own. A dashboard with speed, revs, roll and pitch gauges sits over a sunlit landscape; also called a 4x4 simulator, off-road sandbox or rock crawling game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -87,6 +87,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 #editor button[aria-checked="true"] { color: var(--soot); background: var(--amber); }
 #editor button:focus-visible, #editor input:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
 .ed-side { left: 16px; top: 78px; width: 256px; max-height: calc(100% - 94px); overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 11px; }
+.ed-side > * { flex: none; }
 .ed-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .ed-tools button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 6px 7px 5px; text-align: left; }
 .ed-tools b { font: 700 10px/1 var(--mono); color: var(--khaki); }
@@ -118,11 +119,30 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 #editor #ed-drive:hover { background: var(--bone); }
 #ed-map { right: 16px; bottom: 16px; width: 208px; height: 208px; cursor: pointer; touch-action: none; }
 #ed-status { left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 560px); padding: 7px 14px 6px; font: 12px/1.4 var(--mono); white-space: pre-wrap; font-variant-numeric: tabular-nums; border-top: 0; border-left: 3px solid var(--amber); }
-#edit { padding: 9px 14px 7px; border: 1px solid var(--khaki); font: 700 14px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bone); background: none; cursor: pointer; }
-#edit:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
-#edit:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); cursor: progress; }
-#edit:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
-#card.error #edit { display: none; }
+#edit, .ghost { padding: 9px 14px 7px; border: 1px solid var(--khaki); font: 700 14px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bone); background: none; cursor: pointer; white-space: nowrap; }
+#edit:hover, .ghost:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
+#edit:disabled, .ghost:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); cursor: progress; }
+#edit:focus-visible, .ghost:focus-visible, .labs select:focus-visible, .labs input:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
+#card.error #edit, #card.error .labs { display: none; }
+
+/* Lab tracks on the start card: pick one, or start a new one. */
+.labs { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(236, 229, 208, 0.18); display: flex; flex-direction: column; gap: 10px; }
+.labs-row { display: flex; align-items: center; gap: 8px; }
+.labs label { font: 700 12px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--khaki); }
+.labs select, .labs input[type="text"] { min-width: 0; padding: 7px 8px 5px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; color: var(--bone); background: var(--soot); }
+.labs-row select { flex: 1; }
+#lab-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+#lab-form label { display: flex; flex-direction: column; gap: 4px; }
+#lab-form .wide { grid-column: 1 / -1; }
+#lab-form .ed-check { flex-direction: row; font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); }
+#lab-note { margin: 0; min-height: 1.3em; font-size: 14px; line-height: 1.3; color: var(--khaki); }
+#lab-note.warn { color: var(--bone); }
+.ed-lab { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); }
+.ed-lab b { font: 700 13px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
+.ed-lab small { font-size: 12px; line-height: 1.25; color: var(--khaki); }
+.ed-lab .ed-pick button { justify-content: center; padding: 7px 4px 6px; font-size: 13px; }
+#editor #ed-savelab { color: var(--soot); background: var(--bone); }
+#editor #ed-savelab:hover { background: var(--amber); }
 
 @media (max-width: 900px) {
   #attitude, #driveline, .keys { display: none; }
@@ -145,7 +165,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 <canvas id="view" tabindex="0" aria-label="3D view of the truck and the terrain"></canvas>
 
 <div class="hud top"><div class="brand">LOW RANGE</div><div id="zone">Base camp</div></div>
-<div class="hud keys panel"><span><b>H</b>help</span><span><b>C</b>camera</span><span><b>R</b>recover</span><span><b>L</b>edit terrain</span><span><b>1–0</b>obstacles</span></div>
+<div class="hud keys panel"><span><b>H</b>help</span><span><b>C</b>camera</span><span><b>R</b>recover</span><span><b>L</b><span id="key-edit">edit terrain</span></span><span><b>1–0</b><span id="key-jump">obstacles</span></span></div>
 <div class="hud" id="toast" role="status" aria-live="polite"></div>
 
 <div class="hud dash">
@@ -164,13 +184,30 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 
 <section id="card" aria-labelledby="title">
   <h1 id="title">Low Range</h1>
-  <p class="lede">A four-wheel-drive truck on live axles, simulated a thousand times a second: link suspension, tyres that grip, slide and sink, a torque converter, a two-speed transfer case and locking differentials. Pick an obstacle and get across it.</p>
+  <p class="lede" id="lede">A four-wheel-drive truck on live axles, simulated a thousand times a second: link suspension, tyres that grip, slide and sink, a torque converter, a two-speed transfer case and locking differentials. Pick an obstacle and get across it.</p>
   <div class="start">
     <button id="go" type="button" disabled>Drive</button>
     <button id="edit" type="button" disabled>Edit terrain</button>
     <div class="progress"><div class="load"><div id="bar"></div></div><div id="status">Starting</div></div>
   </div>
   <div id="detail"></div>
+  <div class="labs" id="labs" hidden>
+    <div class="labs-row">
+      <label for="lab-pick">Track</label>
+      <select id="lab-pick"></select>
+      <button id="lab-load" type="button" class="ghost">Load</button>
+      <button id="lab-new" type="button" class="ghost">New lab</button>
+    </div>
+    <form id="lab-form" hidden>
+      <label class="wide">Name of the new lab<input id="lab-name" type="text" maxlength="60" autocomplete="off" placeholder="Logs, 30 cm"></label>
+      <label>Pad<select id="lab-size"></select></label>
+      <label>Grid<select id="lab-cell"></select></label>
+      <label>Ground<select id="lab-surface"></select></label>
+      <label class="ed-check wide" id="lab-copy-row" hidden><input id="lab-copy" type="checkbox">Start as a copy of the lab that is open</label>
+      <div class="labs-row wide"><button id="lab-create" type="submit" class="ghost">Create and edit</button><button id="lab-cancel" type="button" class="ghost">Cancel</button></div>
+    </form>
+    <p id="lab-note" role="status"></p>
+  </div>
   <dl class="controls">
     <dt>W S · ↑ ↓</dt><dd>Throttle and brake. Hold the brake at a standstill for reverse.</dd>
     <dt>A D · ← →</dt><dd>Steer</dd>
@@ -180,7 +217,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
     <dt>F · G</dt><dd>Lock the front or rear differential</dd>
     <dt>B</dt><dd>Air the tyres down, or back up</dd>
     <dt>M, then E Q</dt><dd>Manual gearbox, shift up and down</dd>
-    <dt>1 … 9, 0</dt><dd>Jump to an obstacle</dd>
+    <dt>1 … 9, 0</dt><dd id="help-jump">Jump to an obstacle</dd>
     <dt>C</dt><dd>Camera. Drag to look round, scroll to zoom.</dd>
     <dt>R</dt><dd>Recover: back on your wheels</dd>
     <dt>L</dt><dd>Terrain editor: reshape the land, then drive it</dd>
@@ -199,6 +236,12 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
     <div id="ed-surfaces" class="ed-pick two" role="radiogroup" aria-label="Surface"></div>
     <div id="ed-kinds" class="ed-pick three" role="radiogroup" aria-label="Kind of tree"></div>
     <label class="ed-check" id="ed-lock-row"><input id="ed-lock" type="checkbox">Keep the level at <output id="ed-level">the last one used</output></label>
+    <div class="ed-lab" id="ed-lab" hidden>
+      <b id="ed-lab-name"></b>
+      <small id="ed-lab-pad"></small>
+      <div class="ed-pick three"><button id="ed-start-add" type="button">Add start</button><button id="ed-goal" type="button">Set finish</button><button id="ed-start-del" type="button">Remove</button></div>
+      <small id="ed-starts"></small>
+    </div>
     <div class="ed-view">
       <label class="ed-check"><input id="ed-contours" type="checkbox" checked>Contour lines, 1 m and 5 m<b>C</b></label>
       <label class="ed-check"><input id="ed-steep" type="checkbox">Mark steep ground<b>V</b></label>
@@ -219,8 +262,9 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
   <div class="ed-bar panel">
     <button id="ed-undo" type="button">Undo</button><button id="ed-redo" type="button">Redo</button>
     <span class="gap"></span>
+    <button id="ed-savelab" type="button" hidden>Save lab</button>
     <button id="ed-export" type="button">Export</button><button id="ed-import" type="button">Import</button><button id="ed-reset" type="button">Reset</button>
-    <input id="ed-file" type="file" accept=".lrt,.json" hidden aria-label="Terrain file to import">
+    <input id="ed-file" type="file" accept=".lrt,.json,.js" hidden aria-label="Terrain or lab file to import">
     <span id="ed-saved" role="status"></span>
     <button id="ed-back" type="button">Back to the truck</button>
     <button id="ed-drive" type="button">Drive here</button>
