@@ -2,6 +2,8 @@
 
 A 3D 4x4 simulator that runs in a web browser. You drive a body-on-frame truck with live axles over a
 1 km² world: a proving ground with purpose-built obstacles, a river, trails, hills and boundary mountains.
+Next to the world there are **lab tracks**: small pads with one kind of obstacle each, for finding out what
+the truck can do on a given ground. They are kept in the project and loaded when you pick one.
 
 ## Run it
 
@@ -11,8 +13,10 @@ The page uses ES modules, so it needs to be served over HTTP (opening `index.htm
 make dev             # or: npm start
 ```
 
-Then open <http://127.0.0.1:8377/>. To use another port: `make dev PORT=8400`. Run `make` to list all tasks. No build step and no install: three.js r187 is vendored in `vendor/`.
+Then open <http://127.0.0.1:8377/>. To use another port: `make dev PORT=8400`. Run `make` to list all tasks. No build step and no install: three.js r187 is vendored in `vendor/`, and the dev server (`tools/serve.mjs`) needs only Node.js 20 or newer.
 The fonts come from Google Fonts; offline, the page falls back to system fonts.
+
+Any static file server shows the simulator too, but only `make dev` can save lab tracks into the project.
 
 ## Controls
 
@@ -26,13 +30,68 @@ The fonts come from Google Fonts; offline, the page falls back to system fonts.
 | `F`, `G` | Lock the front, rear differential |
 | `B` | Air the tyres down, or back up |
 | `M`, then `E` `Q` | Manual gearbox, shift up and down |
-| `1` … `9`, `0` | Jump to an obstacle |
+| `1` … `9`, `0` | Jump to an obstacle (on a lab track: to a start) |
 | `C` | Camera: chase, bonnet, front axle, rear axle, overhead. Drag to look round, scroll to zoom. |
 | `R` | Recover: back on your wheels |
 | `K`, `N`, `P`, `H` | ABS, sound, pause, help |
-| `L` | Terrain editor |
+| `L` | Terrain editor (on a lab track: the lab editor) |
 
 A gamepad works too: left stick steers, the triggers are the pedals.
+
+## Lab tracks
+
+A lab is a level pad, 64 to 256 m across, with one obstacle or a short track on it. Pick one under **Track** on
+the start card (`H` brings the card back while driving) and press **Load**; the address then reads
+`#lab=<id>`, so a lab can be bookmarked. Loading takes a moment, because no world is generated.
+
+| Lab | What is on it |
+| --- | --- |
+| Steps | Square steps of 20, 30, 40 and 50 cm on rock |
+| Climbs | Gravel ramps at 20°, 25°, 30°, 35° and 40°, each 5 m high |
+| Twist | Offset bumps 25, 40 and 55 cm high |
+| Side slopes | Banks to drive along at 20° to 40° |
+| Ridges and ditches | Ridges with 12°, 18° and 25° faces, ditches with 20° and 30° faces, 1 m high or deep |
+| Mud | Troughs of mud 30, 50 and 80 cm deep |
+| Wading | Fords 40 cm, 70 cm and 1 m deep |
+| Surfaces | 100 m from a standstill on asphalt, gravel, dirt, grass and sand |
+| Rocks | Rock fields with rocks up to 25, 40 and 60 cm |
+
+Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving
+from a start to its finish is a timed run: the name plate counts the seconds, and at the finish you are told
+the time and the most roll and pitch on the way.
+
+**Making your own.** **New lab** on the start card asks for a name, the pad size, the grid and the ground,
+and opens the lab editor on a bare pad; tick "Start as a copy" to begin from the lab that is open. The lab
+editor is the terrain editor (below) on the pad, with three additions:
+
+- **Add start** puts a start where the view is centred, facing the way you look; **Set finish** gives the
+  start added last its finish; **Remove** takes the last start away.
+- **Save lab** writes the lab into the project as `labs/<id>.js`. From then on it is in the track list for
+  good, for every browser that opens this project. Until you press it, your work is a draft in this browser.
+- **Reset** goes back to the lab as it is saved in the project.
+
+A 0.25 m grid gives steps and ledges faces of about 60°; 0.5 m is enough for ramps, mud and long tracks. The
+**Block** tool makes steps, kerbs, logs and trenches of an exact height.
+
+**Where labs live.** `labs/<id>.js` holds one lab: its name, tip, pad, starts and the ground, as a module
+that the page fetches only when the lab is picked. `labs/index.js` is the list; the dev server rebuilds it
+on every save, and `make labs` rebuilds it after you add, rename or delete a lab file by hand. The name, the
+tips and the starts in a lab file may be edited by hand. **Export** downloads the lab's file and **Import**
+takes one in, so labs can be passed on. `make starter-labs` puts back any starter lab that is missing
+(`FORCE=1` writes them all afresh from `tools/make-labs.mjs`).
+
+**The bench.** `make bench` drives the truck from every start to its finish, without graphics, and prints
+what happened:
+
+```
+Climbs             30° climb              4L locked              cleared in  11.0 s  roll  2°  pitch 34°
+Climbs             35° climb              4L locked              stopped  13.1 m short  roll  2°  pitch 40°
+```
+
+A start may carry `"run"` (how the bench drives it: `mode` 2H, 4H or 4L, `locks`, `aired`, `throttle`, the
+speed `cap` in km/h, `seconds`) and `"expect"` (`true`: the truck clears it; `false`: it does not). The tests
+fail when a start no longer does what its lab expects, so a change to the truck that costs it a climb shows
+up at once. Starts made in the editor have no `"expect"` and are only reported.
 
 ## Terrain editor
 
@@ -50,6 +109,7 @@ drops the truck at the spot you are looking at, with no reload.
 | Surface | `7` | Paints grass, dirt, gravel, rock, mud, sand or asphalt; grip and sinkage follow. `Shift`-click picks up a surface. |
 | Trees | `8` | Plants conifers, broadleaves or a mix; `Shift` clears. Trunks are solid. |
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
+| Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
 
 | Mouse and keys | Action |
 | --- | --- |
@@ -117,7 +177,8 @@ make test            # or: npm test
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings). `test/world.test.mjs` generates the real world and drives every obstacle.
 `test/editor.test.mjs` checks every brush, undo and redo, the saved record and its file format, and drives the
-truck up a ramp made with the Ramp tool.
+truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the Block tool, the
+labs folder tools and the dev server, and drives every lab start to its finish.
 
 ## Layout
 
@@ -126,7 +187,10 @@ index.html              page, dashboard markup and styles
 src/main.js             boot, input, cameras, effects, frame loop
 src/terrain.js          world generation and ground queries
 src/terrainEdit.js      brushes, the record of edits and its file format (no drawing, runs under Node)
-src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files
+src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
+src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
+labs/                   the lab tracks, one module each, and their list
+tools/                  dev server, labs folder upkeep, the starter labs, the bench
 src/physics/            body, vehicle, drivetrain, config
 src/render/             terrain mesh, truck model, sky, trees, particles
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
