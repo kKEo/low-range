@@ -2,15 +2,16 @@
 // Run: node test/world.test.mjs
 import { Terrain, WORLD, riverX } from '../src/terrain.js';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE, SURFACES } from '../src/physics/config.js';
+import { VEHICLE, SURFACES, SURF, RUTS } from '../src/physics/config.js';
+import { fillRuts } from '../src/terrainEdit.js';
 
 const DT = VEHICLE.substep;
 let t0 = performance.now();
 const T = await new Terrain().generate();
 console.log(`generated ${T.nv}x${T.nv} heights in ${(performance.now() - t0).toFixed(0)} ms, ${T.trees.length} trees`);
 let lo = 1e9, hi = -1e9; for (const h of T.heights) { if (h < lo) lo = h; if (h > hi) hi = h; }
-const count = new Array(7).fill(0); for (const s of T.surf) count[s]++;
-console.log(`height range ${lo.toFixed(1)} .. ${hi.toFixed(1)} m; surfaces ${count.map((c, i) => SURFACES[i].name + ' ' + (100 * c / T.surf.length).toFixed(1) + '%').join(', ')}`);
+const count = new Array(7).fill(0); let rutted = 0; for (const s of T.surf) { count[s & 7]++; if (s > 7) rutted++; }
+console.log(`height range ${lo.toFixed(1)} .. ${hi.toFixed(1)} m; surfaces ${count.map((c, i) => SURFACES[i].name + ' ' + (100 * c / T.surf.length).toFixed(1) + '%').join(', ')}; ${rutted} points worn into ruts`);
 console.log(`camp ${T.heightAt(0, 0).toFixed(2)}, strip ${T.heightAt(100, -80).toFixed(2)}, river mid ${T.heightAt(riverX(100), 100).toFixed(2)}, ford ${T.heightAt(riverX(20), 20).toFixed(2)}, mud ${T.heightAt(45, -30).toFixed(2)}, hill top ${T.heightAt(0, 79).toFixed(2)}`);
 console.log(`fluid: river ${T.fluid(riverX(100), 100)}, mud ${T.fluid(45, -30)}, camp ${T.fluid(0, 0)}`);
 
@@ -18,13 +19,32 @@ const places = [[0, -6], [-16, 30], [26, 30], [0, 78], [45, -30], [100, -80], [r
 console.log(`places: ${places.join(', ')}`);
 if (places.join() !== 'Base camp,Twist course,Rock garden,Hill climbs,Mud pit,Asphalt strip,River,Open country') { console.log('FAIL place names'); process.exitCode = 1; }
 // Trails must be smooth along their length: a stepped trail throws the truck into the air on every gradient.
+// That is about how the trail was graded, so it is measured on the ground under the ruts.
 {
+  const G = Object.assign(Object.create(Object.getPrototypeOf(T)), T, { heights: T.heights.slice(), surf: T.surf.slice() });
+  fillRuts(G, 0, 0, 2000);
+  // The ruts themselves: a pair along the whole trail, as deep as the dirt wears, and nowhere broken.
+  {
+    const P = T.roads[0]; let lo = 1e9, hi = 0, n = 0;
+    for (let i = 4; i < P.length - 5; i++) {
+      const dx = P[i + 1][0] - P[i][0], dz = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dz) || 1;
+      for (const side of [-1, 1]) {
+        const x = P[i][0] - dz / l * 0.8 * side, z = P[i][1] + dx / l * 0.8 * side;
+        if (T.surface(x, z) !== SURF.DIRT) continue;   // the fords are gravel and sand, which wear differently
+        let d = 0; for (const [ox, oz] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]) { const qx = Math.floor(x * 2) / 2 + ox, qz = Math.floor(z * 2) / 2 + oz; d = Math.max(d, G.heightAt(qx, qz) - T.heightAt(qx, qz)); }
+        lo = Math.min(lo, d); hi = Math.max(hi, d); n++;
+      }
+    }
+    const ok = n > 1500 && lo > 0.04 && hi < RUTS[SURF.DIRT].depth * 0.5 && T.roads.length === 2;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} trail ruts: ${(lo * 100).toFixed(1)} to ${(hi * 100).toFixed(1)} cm deep at ${n} spots along the first trail, none missing`);
+    if (!ok) process.exitCode = 1;
+  }
   const P = T.roads[0]; let sq = 0, m = 0;
   for (let i = 0; i < P.length - 1; i++) {
     if (Math.abs(P[i][0] - riverX(P[i][1])) < 45) continue;   // the fords keep the river's own profile
     const dx = P[i + 1][0] - P[i][0], dz = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dz) || 1;
-    T.sample(P[i][0], P[i][1]); const g1 = (T.gx * dx + T.gz * dz) / l;
-    T.sample(P[i][0] + dx * 0.25, P[i][1] + dz * 0.25); const g2 = (T.gx * dx + T.gz * dz) / l;
+    G.sample(P[i][0], P[i][1]); const g1 = (G.gx * dx + G.gz * dz) / l;
+    G.sample(P[i][0] + dx * 0.25, P[i][1] + dz * 0.25); const g2 = (G.gx * dx + G.gz * dz) / l;
     sq += (g2 - g1) ** 2; m++;
   }
   const kink = Math.sqrt(sq / m) * 100;

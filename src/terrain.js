@@ -4,6 +4,7 @@
 // origin carries purpose-built obstacles (see `zones`).
 
 import { SURF, RUT } from './physics/config.js';
+import { ruts } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
 const DEG = Math.PI / 180;
@@ -21,6 +22,7 @@ export const pause = () => new Promise((resolve) => {
 });
 
 export const WORLD = { size: 1024, cell: 0.5, waterY: 0, campY: 10, campR: 105, fords: [20, 250] };
+const TRAIL_WEAR = 0.45;   // how worn the generated trails are, 0 .. 1
 export const riverX = (z) => 260 + 45 * Math.sin(z * 0.011) + 18 * Math.sin(z * 0.027 + 1.3);
 
 function mulberry32(a) {
@@ -216,6 +218,8 @@ export class Terrain {
     ]);
     await tick(0.86);
     this._provingGround(rand);
+    // Traffic has worn ruts into the trails. The first trail runs out at both ends; the second ends on the first.
+    this.roads.forEach((P, i) => ruts(this, P, TRAIL_WEAR, { fade: [true, i === 0] }));
     await tick(0.9);
 
     this.rebuildFluid();
