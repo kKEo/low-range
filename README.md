@@ -25,7 +25,7 @@ Any static file server shows the simulator too, but only `make dev` can save lab
 | `W` `S` or `↑` `↓` | Throttle and brake. Hold the brake at a standstill for reverse. |
 | `A` `D` or `←` `→` | Steer |
 | `Shift` | Gentle pedal, for crawling |
-| `Space` | Handbrake |
+| `Space` | Handbrake. On the move in 2H or 4H it locks the rear wheels for a handbrake turn (in 4H the front axle is let go while it is pulled); in 4L it holds all four. |
 | `T` | Transfer case: 2H, 4H, 4L (low range needs less than 8 km/h) |
 | `F`, `G` | Lock the front, rear differential |
 | `B` | Air the tyres down, or back up |

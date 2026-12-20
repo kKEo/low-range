@@ -171,6 +171,10 @@ export class Vehicle {
       this.brakeTq[i] = tq;
     }
     const d = this.drive;
+    // In 4H the transfer case ties the rear wheels to the front ones, so a handbrake on the rear axle would have
+    // to stop all four and locks none. Pulled on the move it lets the front axle go, as a rally car's does, and
+    // the rear wheels lock. In low range, and at a crawl, the axles stay tied: there the handbrake is for holding.
+    d.release = d.transfer === 1 && this.handbrake > 0.5 && c.vx * c.vx + c.vz * c.vz > 6;
     d.step(dt, W, this.throttle, this.brakeTq);
 
     // Reactions. A live axle housing takes the opposite of the torque its wheels receive, plus the

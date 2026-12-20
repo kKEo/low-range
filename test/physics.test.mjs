@@ -241,6 +241,28 @@ test('stays composed over a 40 cm crest at 80 km/h', () => {
   return `body rises ${(rise * 100).toFixed(0)} cm and changes vertical direction ${flips} times before it settles`;
 });
 
+test('handbrake turn', () => {
+  // From 50 km/h on dirt: wheel hard over and the handbrake pulled for 3 s. Returns how far the truck turned
+  // and how fast the rear wheels kept turning, as a share of the road speed.
+  const turn = (mode) => {
+    const v = new Vehicle(new Ground(() => 0, SURF.DIRT)); v.drive.transfer = mode;
+    for (let i = 0; i < 30 / DT && v.kmh < (mode === 2 ? 30 : 50); i++) { if (i % 16 === 0) v.applyDriver(1, 0, 0, 0, 0.016); v.step(DT); }
+    const h0 = v.heading; let rear = 0, n = 0;
+    for (let i = 0; i < 3 / DT; i++) {
+      if (i % 16 === 0) v.applyDriver(0, 0, 1, 1, 0.016);
+      v.step(DT);
+      if (i < 1000 && v.speed > 3) { rear += (v.wheels[2].omega + v.wheels[3].omega) * v.cfg.tire.radius / 2 / v.speed; n++; }
+    }
+    assert.ok(finite(v) && !v.upsideDown);
+    return [Math.abs(Math.atan2(Math.sin(v.heading - h0), Math.cos(v.heading - h0))) * 57.3, rear / n];
+  };
+  const [h2, r2] = turn(0), [h4, r4] = turn(1), [hl, rl] = turn(2);
+  assert.ok(h2 > 90 && r2 < 0.4, `2H: turned ${h2.toFixed(0)} deg, rear wheels at ${(r2 * 100).toFixed(0)} %`);
+  assert.ok(h4 > 90 && r4 < 0.4, `4H: turned ${h4.toFixed(0)} deg, rear wheels at ${(r4 * 100).toFixed(0)} %`);
+  assert.ok(rl > 0.4, `4L: the axles must stay tied, rear wheels at ${(rl * 100).toFixed(0)} %`);
+  return `from 50 km/h the truck swings round ${h2.toFixed(0)} deg in 2H and ${h4.toFixed(0)} deg in 4H with the rear wheels locked; in 4L the axles stay tied (rear wheels at ${(rl * 100).toFixed(0)} % of road speed, ${hl.toFixed(0)} deg)`;
+});
+
 test('speed of the solver', () => {
   const v = new Vehicle(new Ground((x, z) => 0.2 * Math.sin(x * 0.7) * Math.cos(z * 0.5), SURF.DIRT));
   const t0 = performance.now(); drive(v, 10, 0.5, 0, 0.2); const ms = performance.now() - t0;

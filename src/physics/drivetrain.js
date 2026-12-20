@@ -29,6 +29,7 @@ export class Drivetrain {
     this.brakeOut = new Float64Array(4);  // brake torque actually applied to each wheel
     this.wheelTq = new Float64Array(4);   // half-shaft torque at each wheel
     this.transfer = 1;
+    this.release = false;   // the transfer case lets go of the front axle for a moment (see Vehicle.step: the handbrake)
     this.lockF = false; this.lockR = false;
     this.manual = false;
     this.reset();
@@ -132,7 +133,7 @@ export class Drivetrain {
 
     // Constraint rows.
     const G = this.totalRatio();
-    const four = this.transfer !== 0;
+    const four = this.transfer !== 0 && !this.release;
     const wf = four ? 0.25 : 0, wr = four ? 0.25 : 0.5;
     const iw = iI[2];
     const a0 = G !== 0, a2 = this.lockF, a3 = this.lockR;
