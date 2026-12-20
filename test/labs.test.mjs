@@ -1,11 +1,12 @@
-// Checks the lab tracks: the file format, the block tool, the tools that keep labs/ in order, the dev
+// Checks the lab tracks: the file format, the block tool, ruts on a pad, the tools that keep labs/ in order, the dev
 // server that saves labs, and every lab in labs/ driven from each start to its finish.
 // Run: node test/labs.test.mjs
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { SURF } from '../src/physics/config.js';
+import { SURF, VEHICLE } from '../src/physics/config.js';
+import { Vehicle } from '../src/physics/vehicle.js';
 import * as E from '../src/terrainEdit.js';
 import { FORMAT, EDGE, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
@@ -55,6 +56,25 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   check(ground && JSON.stringify(back) === JSON.stringify(def) && t2.zones.length === 1 && z.goal[1] === 12 && z.run.cap === 5 && z.expect === true && t2.fluid(15, 15) === 2,
     `lab file: ${(text.length / 1024).toFixed(1)} KB of text; read back, the ground, mud, trees, start and finish are the same`);
   check((await import(`data:text/javascript,${encodeURIComponent(text)}`)).default.id === 'block', 'lab file: it loads as a module, which is how the page fetches a lab on demand');
+}
+
+// Ruts on a lab pad steer the truck, and they and their road are kept with the lab.
+{
+  const { terrain: t, base } = await buildLab(newLab('track', 'Track')), road = [];
+  for (let z = -50; z <= 50; z++) road.push([0, z]);
+  /** Set off 3 degrees askew, hands off the wheel: how far from the line the truck is after 10 s. */
+  const drift = () => {
+    const v = new Vehicle(t); v.reset(0, -44, 3 * Math.PI / 180);
+    for (let i = 0; i < 10 / VEHICLE.substep; i++) { if (i % 16 === 0) v.applyDriver(i < 1000 || v.kmh > 25 ? 0 : 0.5, 0, 0, 0, 0.016); v.step(VEHICLE.substep); }
+    return [Math.abs(v.chassis.px), v.wheels.every((w) => w.rut > 0.3)];
+  };
+  const [free] = drift();
+  E.ruts(t, road, 0.6); E.addRoad(t, road); E.settle(t);
+  const [held, inRuts] = drift();
+  check(free > 2 && held < 0.2 && inRuts, `ruts: set off 3° askew with no hand on the wheel, the truck ends ${free.toFixed(1)} m off the line on bare dirt and ${held.toFixed(2)} m off it in 10 cm ruts`);
+  const { terrain: t2 } = await buildLab(labFromText(labToText(await labDef(t, base))));
+  check(same(t.heights, t2.heights) && same(t.surf, t2.surf) && t2.roads.length === 1 && t2.roads[0].length === road.length && E.nearRoad(t2, 1, 51, 3).end === 1,
+    'ruts: the lab file brings back the ruts and the road, ready to be carried on from its end');
 }
 
 // A timed run: waits at the start, counts while driving, ends at the finish or on the roof.

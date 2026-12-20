@@ -2,13 +2,13 @@
 // Run: node test/editor.test.mjs
 import { Terrain, simplex } from '../src/terrain.js';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE, SURF } from '../src/physics/config.js';
+import { VEHICLE, SURF, RUTS, RUT } from '../src/physics/config.js';
 import * as E from '../src/terrainEdit.js';
 import { History } from '../src/editor/history.js';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const hash = (a) => { const u = new Uint32Array(a.buffer, a.byteOffset, a.byteLength >> 2); let h = 2166136261; for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 16777619); return h >>> 0; };
-const state = (t) => `${hash(t.heights)}/${hash(t.surf.subarray(0, t.surf.length & ~3))}/${t.trees.length}/${t.mudPits.length}`;
+const state = (t) => `${hash(t.heights)}/${hash(t.surf.subarray(0, t.surf.length & ~3))}/${t.trees.length}/${t.mudPits.length}/${t.roads.length}`;
 
 const T = await new Terrain().generate();
 const base = E.snapshotBase(T), pristine = state(T);
@@ -115,6 +115,66 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   hist.redo(); hist.redo();
 }
 
+// Ruts: wear on the surface, laid along a path, as deep as each surface makes them.
+{
+  const cx = -200, cz = 300, nv = T.nv, cm = (m) => (m * 100).toFixed(1);
+  const all = E.brushRect(T, cx, cz, 34), at = (x, z) => Math.round((z + T.half) * T.inv) * nv + Math.round((x + T.half) * T.inv);
+  stroke('road bed', all, () => { E.paint(T, cx, cz, 32, SURF.DIRT); E.paint(T, cx + 12, cz, 5, SURF.MUD); E.paint(T, cx - 12, cz, 5, SURF.ROCK); });
+  const bed = T.heights.slice(), path = [];
+  for (let x = -26; x <= 26; x++) path.push([cx + x, cz + 3 * Math.sin(x * 0.12)]);
+  /** Deepest rut, and the shallowest spot along the two rut lines, over the points of the path from i0 to i1. */
+  const depths = (i0, i1) => {
+    let deep = 0, shallow = 1e9;
+    for (let i = i0; i < i1; i++) for (let u = 0; u < 1; u += 0.25) for (const side of [-1, 1]) {
+      const a = path[i], b = path[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz), x = a[0] + dx * u - dz / l * 0.8 * side, z = a[1] + dz * u + dx / l * 0.8 * side;
+      let d = 0; for (const [ox, oz] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]) { const k = at(Math.floor(x * 2) / 2 + ox, Math.floor(z * 2) / 2 + oz); d = Math.max(d, bed[k] - T.heights[k]); }
+      deep = Math.max(deep, d); shallow = Math.min(shallow, d);
+    }
+    return [deep, shallow];
+  };
+  hist.begin('ruts'); hist.touch(E.pathRect(T, path));
+  const worn = E.ruts(T, path, 0.5), again = E.ruts(T, path, 0.5);
+  E.addRoad(T, path); E.settle(T, hist.commit().rect);
+  const want = (s) => RUTS[s].depth * Math.round(0.5 * RUT.levels) / RUT.levels;
+  const [dirt, dirtMin] = depths(20, 31), [mud, mudMin] = depths(36, 40), [rock] = depths(12, 16), crown = bed[at(cx, cz)] - T.heights[at(cx, cz)];
+  check(worn > 300 && again === 0 && Math.abs(dirt - want(SURF.DIRT)) < 1e-4 && Math.abs(mud - want(SURF.MUD)) < 1e-4 && rock === 0,
+    `ruts: one road is ${cm(dirt)} cm deep in dirt, ${cm(mud)} cm in mud and absent on rock; laying it again changes nothing`);
+  check(dirtMin > 0.75 * dirt && mudMin > 0.75 * mud && crown < 0.5 * dirt, `ruts: unbroken along a bend, never shallower than ${cm(dirtMin)} cm in dirt and ${cm(mudMin)} cm in mud; the crown between them sinks ${cm(crown)} cm`);
+  check(T.surface(cx, cz + 0.8) === SURF.DIRT && T.rut > 0.4 && T.surface(cx, cz + 10) === SURF.DIRT && T.rut === 0, `ruts: the surface is still dirt, worn ${(T.surface(cx, cz + 0.8), T.rut * 100).toFixed(0)} % in the rut and not at all beside the road`);
+
+  // A road laid in two strokes, the second carried on from the end of the first, is the same road.
+  const whole = [T.heights.slice(), T.surf.slice()];
+  hist.undo();
+  hist.begin('first half'); hist.touch(E.pathRect(T, path)); E.ruts(T, path.slice(0, 27), 0.5); E.addRoad(T, path.slice(0, 27)); hist.commit();
+  const end = E.nearRoad(T, path[26][0] + 1, path[26][1] + 1, 3), lead = T.roads[end.road].slice(-8);
+  hist.begin('carried on'); hist.touch(E.pathRect(T, path)); E.ruts(T, lead.concat(path.slice(27)), 0.5, { fade: [false, true] }); E.addRoad(T, path.slice(27), end); E.settle(T, hist.commit().rect);
+  let seam = 0, same = true;
+  for (let iz = all[1]; iz <= all[3]; iz++) for (let ix = all[0]; ix <= all[2]; ix++) { const k = iz * nv + ix; seam = Math.max(seam, Math.abs(T.heights[k] - whole[0][k])); if (T.surf[k] !== whole[1][k]) same = false; }
+  check(end.end === 1 && same && seam < 1e-4 && T.roads[end.road].length === path.length, `roads: carried on from its end, the road is one line of ${T.roads[end.road].length} points and its ruts differ from a road laid in one go by ${(seam * 1e6).toFixed(0)} micrometres`);
+
+  // Painting another surface over a road changes its ruts, and painting the first one back restores them.
+  const k = at(cx + 3, Math.round((cz + 3 * Math.sin(0.36) + 0.8) * 2) / 2), d0 = bed[k] - T.heights[k];
+  stroke('asphalt', E.brushRect(T, cx + 3, cz, 4), () => E.paint(T, cx + 3, cz, 4, SURF.ASPHALT));
+  const d1 = bed[k] - T.heights[k];
+  stroke('dirt again', E.brushRect(T, cx + 3, cz, 4), () => E.paint(T, cx + 3, cz, 4, SURF.DIRT));
+  const d2 = bed[k] - T.heights[k];
+  check(d0 > 0.05 && Math.abs(d1 / d0 - RUTS[SURF.ASPHALT].depth / RUTS[SURF.DIRT].depth) < 0.01 && Math.abs(d2 - d0) < 1e-5, `ruts follow the surface: ${cm(d0)} cm in dirt, ${cm(d1)} cm once painted asphalt, ${cm(d2)} cm as dirt again`);
+
+  // Grading works on the ground under the ruts: flattened ground is level and the ruts are still in it.
+  stroke('flatten', E.brushRect(T, cx + 3, cz, 6), () => { for (let i = 0; i < 60; i++) E.flatten(T, cx + 3, cz, 6, 0.9, 30, 0.3); });
+  const off = at(cx + 3, cz + 4.5);
+  check(Math.abs(30 - T.heights[off]) < 1e-3 && Math.abs(30 - T.heights[k] - d0) < 1e-3, `ruts ride on the ground: flattened to 30 m, the ground beside the road is at ${T.heights[off].toFixed(3)} m and the rut is still ${cm(30 - T.heights[k])} cm deep`);
+  hist.undo(); E.settle(T);
+
+  // Filling the ruts in gives the road bed back, and a road without ruts is no road.
+  const roads = T.roads.length;
+  hist.begin('fill'); hist.touch(all); E.fillRuts(T, cx, cz, 34); const pruned = E.pruneRoads(T, all); E.settle(T, hist.commit().rect);
+  let left = 0; for (let iz = all[1]; iz <= all[3]; iz++) for (let ix = all[0]; ix <= all[2]; ix++) { const j = iz * nv + ix; left = Math.max(left, Math.abs(T.heights[j] - bed[j])); if (T.surf[j] > 7) left = 1; }
+  check(left < 1e-4 && pruned && T.roads.length === roads - 1, `fill: the road bed is back to within ${(left * 1e6).toFixed(0)} micrometres and the road is off the list`);
+  hist.undo(); E.settle(T);
+  check(T.roads.length === roads && T.surface(cx, cz + 0.8) === SURF.DIRT && T.rut > 0.4, 'fill: undo brings the ruts and the road back');
+}
+
 // The saved record, written out and laid over a freshly generated world, gives the same world.
 {
   const edits = E.collectEdits(T, base), file = E.encode(edits), back = E.decode(file);
@@ -125,8 +185,10 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   let surfSame = true; for (let k = 0; k < T.surf.length; k++) if (T.surf[k] !== T2.surf[k]) { surfSame = false; break; }
   const treesSame = T.trees.length === T2.trees.length && T.trees.every((o, i) => Math.abs(o.x - T2.trees[i].x) < 1e-3 && Math.abs(o.y - T2.trees[i].y) < 1e-3 && o.kind === T2.trees[i].kind);
   let fluidSame = true; for (let k = 0; k < T.fmask.length; k++) if (T.fmask[k] !== T2.fmask[k]) { fluidSame = false; break; }
-  check(!stale && worst < 1e-4 && surfSame && treesSame && fluidSame && T2.mudPits.length === T.mudPits.length,
-    `save: ${edits.tiles.length} of ${E.tilesAcross(T) ** 2} tiles, ${(file.byteLength / 1024).toFixed(0)} KB; reloaded world differs by at most ${(worst * 1e6).toFixed(1)} micrometres, same surfaces, trees, water and mud`);
+  const roadsSame = T2.roads.length === T.roads.length && T2.roads.every((P, i) => P.length === T.roads[i].length && P.every((p, j) => Math.hypot(p[0] - T.roads[i][j][0], p[1] - T.roads[i][j][1]) < 0.01));
+  check(!stale && worst < 1e-4 && surfSame && treesSame && fluidSame && roadsSame && T2.mudPits.length === T.mudPits.length,
+    `save: ${edits.tiles.length} of ${E.tilesAcross(T) ** 2} tiles, ${(file.byteLength / 1024).toFixed(0)} KB; reloaded world differs by at most ${(worst * 1e6).toFixed(1)} micrometres, same surfaces, ruts, ${T2.roads.length} roads, trees, water and mud`);
+  check(edits.roads.length === 3 && E.collectEdits(T2, E.snapshotBase(T2)).roads === null, 'save: the roads go into the record when they differ from the generated ones, and only then');
   const other = E.snapshotBase(await new Terrain({ seed: 77 }).generate());
   check(E.isStale(back, other), 'save: a record made on another generated world is recognised as such');
 }
