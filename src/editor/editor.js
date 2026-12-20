@@ -25,6 +25,7 @@ const TOOLS = [
   { id: 'paint', name: 'Surface', uses: '', hint: 'Drag to change what the ground is made of: grip and sinkage follow. Shift-click picks up the surface under the cursor.' },
   { id: 'trees', name: 'Trees', uses: 's', hint: 'Drag to plant; strength sets how densely. Hold Shift to clear trees.' },
   { id: 'mud', name: 'Mud pit', uses: 's', hint: 'Click to dig a pit of deep mud the size of the brush; strength sets its depth. Shift-click drains a pit.' },
+  { id: 'block', name: 'Block', uses: 's', hint: 'Drag along the block: as wide as the brush, level on top, the set height above where the drag starts. Shift digs a trench.' },
 ];
 const KINDS = ['Conifer', 'Broadleaf', 'Mixed'];
 const SIZE = { lo: 1, hi: 80 };   // brush radius, metres
@@ -144,7 +145,7 @@ export class Editor {
     if (h) u.uBrush.value.set(h.x, h.z, this.size, this.size * (soft ? Math.min(this.hard, 0.98) : 0.98)); else u.uBrush.value.set(1e6, 1e6, 1, 0.5);
     const f = this.rampFrom;
     if (f) u.uMark.value.set(f.x, f.z, this.size); else u.uMark.value.set(0, 0, 0);
-    u.uBrushCol.value.set(this.shift && 'raise lower trees mud paint'.includes(tool.id) ? 0xff5a36 : 0xffb320);
+    u.uBrushCol.value.set(this.shift && 'raise lower trees mud paint block'.includes(tool.id) ? 0xff5a36 : 0xffb320);
   }
 
   // --- strokes -----------------------------------------------------------------------------------
@@ -163,7 +164,7 @@ export class Editor {
       this._finish(this.history.commit());
       return;
     }
-    if (tool === 'ramp') { this.rampFrom = { x: h.x, z: h.z, y: h.y }; return; }
+    if (tool === 'ramp' || tool === 'block') { this.rampFrom = { x: h.x, z: h.z, y: h.y }; return; }
     if (tool === 'flatten') { if (!this.lock) this.level = h.y; $('ed-level').textContent = `${this.level.toFixed(2)} m`; }
     this.history.begin(TOOLS[this.tool].name);
     this.stroke = { x: h.x, z: h.z, acc: 0, trees: false };
@@ -206,10 +207,12 @@ export class Editor {
     const f = this.rampFrom, h = this.hit, t = this.terrain;
     if (f) {
       this.rampFrom = null;
-      if (!cancelRamp && h && Math.hypot(h.x - f.x, h.z - f.z) > 1) {
+      const block = TOOLS[this.tool].id === 'block';
+      if (!cancelRamp && h && Math.hypot(h.x - f.x, h.z - f.z) > (block ? t.cell : 1)) {
         const rc = E.segmentRect(t, f.x, f.z, h.x, h.z, this.size);
-        this.history.begin('Ramp'); this.history.touch(rc);
-        E.ramp(t, f.x, f.z, f.y, h.x, h.z, h.y, this.size * 2, this.hard);
+        this.history.begin(block ? 'Block' : 'Ramp'); this.history.touch(rc);
+        if (block) E.block(t, f.x, f.z, h.x, h.z, this.size * 2, f.y + (this.shift ? -1 : 1) * this._blockHeight());
+        else E.ramp(t, f.x, f.z, f.y, h.x, h.z, h.y, this.size * 2, this.hard);
         if (rc) this.ground.invalidate(rc);
         this._finish(this.history.commit());
       }
@@ -226,6 +229,9 @@ export class Editor {
     this._drawMap(); this._buttons();
     this.saveAt = performance.now() / 1000 + 1.2; this._saved('pending');
   }
+
+  /** Height of a block, metres: 10 cm to 1.5 m in steps of 5 cm. */
+  _blockHeight() { return Math.max(10, Math.round((5 + 145 * this.strength) / 5) * 5) / 100; }
 
   undo() { this._endStroke(true); const e = this.history.undo(); if (e) this._finish(e, true); else this.hud.toast('Nothing to undo.', 1.5); }
   redo() { this._endStroke(true); const e = this.history.redo(); if (e) this._finish(e, true); else this.hud.toast('Nothing to redo.', 1.5); }
@@ -342,7 +348,7 @@ export class Editor {
     this.root = $('editor'); this.map = $('ed-map');
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.map.width = this.map.height = Math.round(208 * dpr);
-    TOOLS.forEach((tool, i) => $('ed-tools').append(radio(() => this._tool(i), el('b', { textContent: String(i + 1) }), tool.name)));
+    TOOLS.forEach((tool, i) => $('ed-tools').append(radio(() => this._tool(i), el('b', { textContent: String((i + 1) % 10) }), tool.name)));
     SURFACES.forEach((s, i) => {
       const chip = el('i'); chip.style.background = `#${TONES[i][1].getHexString()}`;
       $('ed-surfaces').append(radio(() => this._surface(i), chip, s.name));
@@ -386,10 +392,11 @@ export class Editor {
 
   _labels() {
     const tool = TOOLS[this.tool].id, m = (v) => (v < 10 ? v.toFixed(1) : v.toFixed(0));
-    $('ed-size-name').textContent = tool === 'ramp' ? 'Width' : 'Radius';
-    $('ed-size-out').textContent = `${m(tool === 'ramp' ? this.size * 2 : this.size)} m`;
-    $('ed-strength-name').textContent = tool === 'trees' ? 'Density' : tool === 'mud' ? 'Depth' : 'Strength';
-    $('ed-strength-out').textContent = tool === 'mud' ? `${Math.round(25 + 75 * this.strength)} cm` : `${Math.round(this.strength * 100)} %`;
+    const strip = tool === 'ramp' || tool === 'block';
+    $('ed-size-name').textContent = strip ? 'Width' : 'Radius';
+    $('ed-size-out').textContent = `${m(strip ? this.size * 2 : this.size)} m`;
+    $('ed-strength-name').textContent = tool === 'trees' ? 'Density' : tool === 'mud' ? 'Depth' : tool === 'block' ? 'Height' : 'Strength';
+    $('ed-strength-out').textContent = tool === 'mud' ? `${Math.round(25 + 75 * this.strength)} cm` : tool === 'block' ? `${Math.round(this._blockHeight() * 100)} cm` : `${Math.round(this.strength * 100)} %`;
     $('ed-edge-out').textContent = `${Math.round((1 - this.hard) * 100)} %`;
     $('ed-feature-out').textContent = `${m(this.feature)} m`;
     $('ed-size').value = Math.round(100 * Math.log(this.size / SIZE.lo) / Math.log(SIZE.hi / SIZE.lo));
@@ -402,7 +409,8 @@ export class Editor {
     let text = 'Move the pointer over the ground';
     if (f && h) {
       const run = Math.hypot(h.x - f.x, h.z - f.z), rise = h.y - f.y, deg = Math.atan2(Math.abs(rise), run || 1e-9) * 57.2958;
-      text = `Ramp ${run.toFixed(1)} m long, ${rise >= 0 ? 'rises' : 'drops'} ${Math.abs(rise).toFixed(1)} m: ${deg.toFixed(0)}°${deg > 40 ? ', steeper than the truck can climb' : ''}`;
+      if (TOOLS[this.tool].id === 'block') text = `${this.shift ? 'Trench' : 'Block'} ${run.toFixed(1)} m long, ${(this.size * 2).toFixed(1)} m wide, ${Math.round(this._blockHeight() * 100)} cm ${this.shift ? 'deep' : 'high'}`;
+      else text = `Ramp ${run.toFixed(1)} m long, ${rise >= 0 ? 'rises' : 'drops'} ${Math.abs(rise).toFixed(1)} m: ${deg.toFixed(0)}°${deg > 40 ? ', steeper than the truck can climb' : ''}`;
     } else if (h) {
       t.sample(h.x, h.z);
       const wet = t.fluid(h.x, h.z), under = wet === 1 ? t.waterY - t.h : wet === 2 ? t.fluidY - t.h : 0;
@@ -437,7 +445,12 @@ export class Editor {
         c.x += (fz * dx + fx * dy / Math.max(0.25, Math.sin(c.pitch))) * m; c.z += (-fx * dx + fz * dy / Math.max(0.25, Math.sin(c.pitch))) * m;
       }
     });
-    const up = () => { if (!this.active) return; if (this.drag === 'tool') this._endStroke(); this.drag = null; };
+    const up = (e) => {
+      if (!this.active) return;
+      // A ramp or block ends where the pointer is let go, even when no frame was drawn since it last moved.
+      if (this.drag === 'tool') { if (this.rampFrom) { this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.hit = this._pick(this.px, this.py); } this._endStroke(); }
+      this.drag = null;
+    };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', () => { if (this.active) { this._endStroke(true); this.drag = null; } });
     cv.addEventListener('wheel', (e) => {
@@ -468,8 +481,8 @@ export class Editor {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       this.keys.add(e.code);
       if (e.repeat && !/^Bracket/.test(e.code)) return;
-      const digit = /^Digit([1-9])$/.exec(e.code);
-      if (digit) this._tool(Number(digit[1]) - 1);
+      const digit = /^Digit(\d)$/.exec(e.code);
+      if (digit) this._tool((Number(digit[1]) + 9) % 10);
       else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { this.size = clamp(this.size * (e.code === 'BracketRight' ? 1.15 : 1 / 1.15), SIZE.lo, SIZE.hi); this._labels(); }
       else if (e.code === 'KeyC') { $('ed-contours').checked = !$('ed-contours').checked; }
       else if (e.code === 'KeyV') { $('ed-steep').checked = !$('ed-steep').checked; }

@@ -105,6 +105,22 @@ export function ramp(t, ax, az, ha, bx, bz, hb, width, hard) {
   return rc;
 }
 
+/**
+ * A flat-topped block, or a trench, from (ax, az) to (bx, bz) and `width` metres across: every point inside
+ * is set to `level`. No soft edge, so the faces are as steep as the grid allows: one cell wide.
+ */
+export function block(t, ax, az, bx, bz, width, level) {
+  const r = width / 2, rc = segmentRect(t, ax, az, bx, bz, r);
+  if (!rc) return null;
+  const H = t.heights, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9, len = Math.sqrt(l2), e = 1e-6;
+  for (let iz = rc[1]; iz <= rc[3]; iz++) for (let ix = rc[0]; ix <= rc[2]; ix++) {
+    const x = ix * cell - half - ax, z = iz * cell - half - az, u = (x * dx + z * dz) / l2;
+    if (u < -e || u > 1 + e || Math.abs(x * dz - z * dx) / len > r + e) continue;
+    H[iz * nv + ix] = bound(level);
+  }
+  return rc;
+}
+
 /** Dig a round basin of deep mud. Returns the rectangle changed; the pit is added to terrain.mudPits. */
 export function digMudPit(t, x, z, r, depth) {
   const H = t.heights, S = t.surf, y = t.heightAt(x, z);
