@@ -55,6 +55,7 @@ the start card (`H` brings the card back while driving) and press **Load**; the 
 | Wading | Fords 40 cm, 70 cm and 1 m deep |
 | Surfaces | 100 m from a standstill on asphalt, gravel, dirt, grass and sand |
 | Rocks | Rock fields with rocks up to 25, 40 and 60 cm |
+| Ruts | Rutted tracks on grass, dirt, sand and mud, 7 to 30 cm deep, to follow and to steer out of |
 
 Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving
 from a start to its finish is a timed run: the name plate counts the seconds, and at the finish you are told
@@ -71,7 +72,8 @@ editor is the terrain editor (below) on the pad, with three additions:
 - **Reset** goes back to the lab as it is saved in the project.
 
 A 0.25 m grid gives steps and ledges faces of about 60°; 0.5 m is enough for ramps, mud and long tracks. The
-**Block** tool makes steps, kerbs, logs and trenches of an exact height.
+**Block** tool makes steps, kerbs, logs and trenches of an exact height, and the **Ruts** tool lays a rutted
+track.
 
 **Where labs live.** `labs/<id>.js` holds one lab: its name, tip, pad, starts and the ground, as a module
 that the page fetches only when the lab is picked. `labs/index.js` is the list; the dev server rebuilds it
@@ -110,6 +112,29 @@ drops the truck at the spot you are looking at, with no reload.
 | Trees | `8` | Plants conifers, broadleaves or a mix; `Shift` clears. Trunks are solid. |
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
 | Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
+| Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. |
+
+**Ruts** are part of the surface, not a shape dug by hand: every ground point holds its surface type and how
+worn it is, and sits that share of the surface's rut depth below the ground. So one road is deep in mud,
+shallow on gravel and absent on rock:
+
+| Surface | Fully worn rut | In the rut |
+| --- | --- | --- |
+| Grass | 12 cm | Worn through to bare soil: more grip, rolls easier |
+| Dirt | 16 cm | Packed hard: rolls easier |
+| Gravel | 8 cm | Loose stones swept aside: more grip, rolls easier |
+| Rock | none | Rock does not rut |
+| Mud | 30 cm | Churned to slop: less grip, more drag, and deeper than the axles clear |
+| Sand | 18 cm | Packed by the wheels before: rolls easier |
+| Asphalt | 4 cm | Shallow polished troughs: slightly less grip |
+
+Painting another surface over a road changes its ruts to match, and painting the first one back restores
+them. The grading tools (Raise, Lower, Smooth, Flatten, Ramp, Block, Roughen) work on the ground under the
+ruts, so a road keeps its ruts when the ground under it is reshaped; only `Shift` with the Ruts tool, or a
+mud pit dug through the road, removes them. A rut means something only as a line, so ruts are always laid
+along a path, and the centre lines of the roads are kept (they show on the map): that is what lets a road be
+carried on from where it stops without a seam. The two trails of the generated world carry ruts too. The
+numbers are in `RUTS` in `src/physics/config.js`.
 
 | Mouse and keys | Action |
 | --- | --- |
@@ -133,7 +158,7 @@ host each keep their own. **Export** writes a `.lrt` file you can keep or move; 
 save prompt and writes the same data as a `.json` file; Import reads both.)
 
 A saved terrain is not a copy of the world but the difference from the generated one: the 64 × 64 vertex
-tiles that changed (height difference and surface), plus the tree list and mud pits if those were touched
+tiles that changed (height difference and surface, ruts included), plus the trees, mud pits and roads if those were touched
 (`src/terrainEdit.js`). If the world generator in `src/terrain.js` is changed later, old edits are laid over
 the new ground and the simulator says so.
 
@@ -152,7 +177,9 @@ Everything in `src/physics/` is plain JavaScript with no dependency on the rende
   and contact point over ledges and rocks. Grip is a transient brush model: tread deflection is a state fed by
   slip velocity and washed out as the wheel rolls. That gives true static friction at rest, the usual slip
   curve at speed, combined slip, load sensitivity and a friction that fades with sliding speed. Seven surfaces
-  have their own stiffness, grip and rolling resistance; mud and water add drag and buoyancy.
+  have their own stiffness, grip and rolling resistance; mud and water add drag and buoyancy. Ruts are real
+  troughs in the ground, so their walls steer the tyres and the crown between them can ground the axles; the
+  worn surface in a rut also has its own grip and rolling resistance.
 - **Driveline** (`drivetrain.js`). V8 torque curve with idle control and rev limiter, torque converter
   with lock-up clutch, five-speed automatic with manual mode, part-time transfer case with low range, open
   differentials with lockers, and brakes with ABS. Rigid couplings and friction elements are velocity
@@ -176,9 +203,10 @@ make test            # or: npm test
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings). `test/world.test.mjs` generates the real world and drives every obstacle.
-`test/editor.test.mjs` checks every brush, undo and redo, the saved record and its file format, and drives the
-truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the Block tool, the
-labs folder tools and the dev server, and drives every lab start to its finish.
+`test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
+and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
+Block tool, how ruts steer the truck, the labs folder tools and the dev server, and drives every lab start to
+its finish.
 
 ## Layout
 
@@ -186,7 +214,7 @@ labs folder tools and the dev server, and drives every lab start to its finish.
 index.html              page, dashboard markup and styles
 src/main.js             boot, input, cameras, effects, frame loop
 src/terrain.js          world generation and ground queries
-src/terrainEdit.js      brushes, the record of edits and its file format (no drawing, runs under Node)
+src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list
