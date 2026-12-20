@@ -1,0 +1,72 @@
+// Generates the real world and drives the truck over every obstacle of the proving ground.
+// Run: node test/world.test.mjs
+import { Terrain, WORLD, riverX } from '../src/terrain.js';
+import { Vehicle } from '../src/physics/vehicle.js';
+import { VEHICLE, SURFACES } from '../src/physics/config.js';
+
+const DT = VEHICLE.substep;
+let t0 = performance.now();
+const T = await new Terrain().generate();
+console.log(`generated ${T.nv}x${T.nv} heights in ${(performance.now() - t0).toFixed(0)} ms, ${T.trees.length} trees`);
+let lo = 1e9, hi = -1e9; for (const h of T.heights) { if (h < lo) lo = h; if (h > hi) hi = h; }
+const count = new Array(7).fill(0); for (const s of T.surf) count[s]++;
+console.log(`height range ${lo.toFixed(1)} .. ${hi.toFixed(1)} m; surfaces ${count.map((c, i) => SURFACES[i].name + ' ' + (100 * c / T.surf.length).toFixed(1) + '%').join(', ')}`);
+console.log(`camp ${T.heightAt(0, 0).toFixed(2)}, strip ${T.heightAt(100, -80).toFixed(2)}, river mid ${T.heightAt(riverX(100), 100).toFixed(2)}, ford ${T.heightAt(riverX(20), 20).toFixed(2)}, mud ${T.heightAt(45, -30).toFixed(2)}, hill top ${T.heightAt(0, 79).toFixed(2)}`);
+console.log(`fluid: river ${T.fluid(riverX(100), 100)}, mud ${T.fluid(45, -30)}, camp ${T.fluid(0, 0)}`);
+
+const places = [[0, -6], [-16, 30], [26, 30], [0, 78], [45, -30], [100, -80], [riverX(100), 100], [-300, 200]].map(([x, z]) => T.placeName(x, z));
+console.log(`places: ${places.join(', ')}`);
+if (places.join() !== 'Base camp,Twist course,Rock garden,Hill climbs,Mud pit,Asphalt strip,River,Open country') { console.log('FAIL place names'); process.exitCode = 1; }
+// Trails must be smooth along their length: a stepped trail throws the truck into the air on every gradient.
+{
+  const P = T.roads[0]; let sq = 0, m = 0;
+  for (let i = 0; i < P.length - 1; i++) {
+    if (Math.abs(P[i][0] - riverX(P[i][1])) < 45) continue;   // the fords keep the river's own profile
+    const dx = P[i + 1][0] - P[i][0], dz = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dz) || 1;
+    T.sample(P[i][0], P[i][1]); const g1 = (T.gx * dx + T.gz * dz) / l;
+    T.sample(P[i][0] + dx * 0.25, P[i][1] + dz * 0.25); const g2 = (T.gx * dx + T.gz * dz) / l;
+    sq += (g2 - g1) ** 2; m++;
+  }
+  const kink = Math.sqrt(sq / m) * 100;
+  console.log(`${kink < 3 ? 'ok  ' : 'FAIL'} trail surface: slope changes by ${kink.toFixed(1)} % rms between points half a metre apart`);
+  if (!(kink < 3)) process.exitCode = 1;
+}
+const v = new Vehicle(T);
+const go = (zone, setup, seconds, fwd, opts = {}) => {
+  const z = T.zones.find((q) => q.name === zone);
+  v.reset(z.x, z.z, z.heading);
+  v.drive.transfer = 1; v.drive.lockF = false; v.drive.lockR = false; v.drive.manual = false; v.aired = false;
+  setup(v);
+  let maxRoll = 0, maxPitch = 0, maxN = 0, hits = 0, minSpeed = 1e9, maxArt = 0;
+  const n = Math.round(seconds / DT);
+  t0 = performance.now();
+  for (let i = 0; i < n; i++) {
+    if (i % 16 === 0) v.applyDriver(i * DT < 1 ? 0 : (opts.cap && v.kmh > opts.cap ? 0 : fwd), 0, opts.steer ? opts.steer(v) : 0, 0, 0.016);
+    v.step(DT);
+    maxRoll = Math.max(maxRoll, Math.abs(v.roll)); maxPitch = Math.max(maxPitch, Math.abs(v.pitch));
+    maxArt = Math.max(maxArt, Math.abs(v.axles[0].roll - v.axles[1].roll));
+    for (const w of v.wheels) maxN = Math.max(maxN, w.N);
+    hits += v.hullHits ? 1 : 0;
+  }
+  const ms = performance.now() - t0, c = v.chassis;
+  const ok = [c.px, c.py, c.pz, c.qw].every(Number.isFinite);
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${zone.padEnd(14)} moved ${Math.hypot(c.px - z.x, c.pz - z.z).toFixed(1).padStart(6)} m, now ${v.kmh.toFixed(1).padStart(6)} km/h gear ${v.drive.gearLabel} | max roll ${(maxRoll * 57.3).toFixed(0)} pitch ${(maxPitch * 57.3).toFixed(0)} twist ${(maxArt * 57.3).toFixed(0)} deg | peak load ${(maxN / 1000).toFixed(0)} kN | belly on ground ${hits} ms | reseats ${v.reseats} | upside down ${v.upsideDown} | ${(ms / seconds / 10).toFixed(1)}% rt`);
+  if (!ok) process.exitCode = 1;
+};
+const low = (lock) => (q) => { q.drive.transfer = 2; q.drive.lockF = lock; q.drive.lockR = lock; };
+go('Base camp', () => {}, 8, 0.5);
+go('Twist course', low(false), 30, 0.25, { cap: 6 });
+go('Twist course', low(true), 30, 0.25, { cap: 6 });
+go('Rock garden', low(true), 40, 0.3, { cap: 5 });
+go('Ledges', low(true), 40, 0.35, { cap: 5 });
+go('Hill climbs', low(true), 25, 0.5, { cap: 15 });
+go('Hill climbs', (q) => { low(true)(q); q.reset(19, 44, 0); }, 30, 0.6, { cap: 12 });
+go('Hill climbs', (q) => { q.drive.transfer = 0; q.reset(19, 44, 0); }, 20, 0.6, { cap: 12 });
+go('Side slope', low(false), 25, 0.3, { cap: 8 });
+go('Mud pit', low(false), 20, 0.6, { cap: 20 });
+go('Mud pit', (q) => { low(true)(q); q.aired = true; }, 20, 0.8, { cap: 25 });
+go('Sand', low(false), 15, 0.5, { cap: 20 });
+go('Asphalt strip', (q) => { q.drive.transfer = 0; }, 14, 1);
+go('River ford', low(false), 25, 0.35, { cap: 10 });
+// deep water: drive straight into the river away from the ford
+go('River ford', (q) => { low(true)(q); q.reset(riverX(120) - 22, 120, Math.PI / 2); }, 25, 0.4, { cap: 10 });

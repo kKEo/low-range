@@ -1,0 +1,385 @@
+// The world: a 1024 m square heightfield on a 0.5 m grid, generated from a seed.
+// Physics samples the exact triangles the renderer draws, so tyres sit on what you see.
+// Besides natural hills, a river valley and boundary mountains, a flat proving ground at the
+// origin carries purpose-built obstacles (see `zones`).
+
+import { SURF } from './physics/config.js';
+
+const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
+const DEG = Math.PI / 180;
+const NONE = [];
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smooth = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
+
+// Let the page breathe during generation. A message channel is not slowed down in background tabs the way timers are.
+export const pause = () => new Promise((resolve) => {
+  if (typeof MessageChannel === 'undefined') { setTimeout(resolve, 0); return; }
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => { ch.port1.close(); resolve(); };
+  ch.port2.postMessage(0);
+});
+
+export const WORLD = { size: 1024, cell: 0.5, waterY: 0, campY: 10, campR: 105, fords: [20, 250] };
+export const riverX = (z) => 260 + 45 * Math.sin(z * 0.011) + 18 * Math.sin(z * 0.027 + 1.3);
+
+function mulberry32(a) {
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// 2D simplex noise, roughly in [-1, 1].
+export function simplex(seed) {
+  const rnd = mulberry32(seed), perm = new Uint8Array(256), p = new Uint8Array(512);
+  for (let i = 0; i < 256; i++) perm[i] = i;
+  for (let i = 255; i > 0; i--) { const j = (rnd() * (i + 1)) | 0, t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+  for (let i = 0; i < 512; i++) p[i] = perm[i & 255];
+  const d = Math.SQRT1_2, G = [d, d, -d, d, d, -d, -d, -d, 1, 0, -1, 0, 0, 1, 0, -1];
+  const F2 = 0.5 * (Math.sqrt(3) - 1), G2 = (3 - Math.sqrt(3)) / 6;
+  return (x, y) => {
+    const s = (x + y) * F2, i = Math.floor(x + s), j = Math.floor(y + s), t = (i + j) * G2;
+    const x0 = x - (i - t), y0 = y - (j - t), i1 = x0 > y0 ? 1 : 0, j1 = 1 - i1;
+    const x1 = x0 - i1 + G2, y1 = y0 - j1 + G2, x2 = x0 - 1 + 2 * G2, y2 = y0 - 1 + 2 * G2;
+    const ii = i & 255, jj = j & 255;
+    let n = 0, a = 0.5 - x0 * x0 - y0 * y0;
+    if (a > 0) { const g = (p[ii + p[jj]] & 7) * 2; a *= a; n += a * a * (G[g] * x0 + G[g + 1] * y0); }
+    a = 0.5 - x1 * x1 - y1 * y1;
+    if (a > 0) { const g = (p[ii + i1 + p[jj + j1]] & 7) * 2; a *= a; n += a * a * (G[g] * x1 + G[g + 1] * y1); }
+    a = 0.5 - x2 * x2 - y2 * y2;
+    if (a > 0) { const g = (p[ii + 1 + p[jj + 1]] & 7) * 2; a *= a; n += a * a * (G[g] * x2 + G[g + 1] * y2); }
+    return 70 * n;
+  };
+}
+const fbm = (n, x, y, oct) => { let s = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { s += a * n(x * f, y * f); a *= 0.5; f *= 2; } return s * 2 / (2 - Math.pow(0.5, oct - 1)); };
+const ridged = (n, x, y, oct) => { let s = 0, a = 0.5, f = 1, w = 0; for (let i = 0; i < oct; i++) { const v = 1 - Math.abs(n(x * f, y * f)); s += a * v * v; w += a; a *= 0.5; f *= 2; } return s / w; };
+
+export class Terrain {
+  constructor(opts = {}) {
+    this.size = opts.size ?? WORLD.size; this.cell = opts.cell ?? WORLD.cell; this.seed = opts.seed ?? 4104;
+    this.n = Math.round(this.size / this.cell); this.nv = this.n + 1;
+    this.half = this.size / 2; this.inv = 1 / this.cell;
+    this.heights = new Float32Array(this.nv * this.nv);
+    this.surf = new Uint8Array(this.nv * this.nv);
+    this.waterY = WORLD.waterY;
+    this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0;
+    this.mudPits = []; this.trees = []; this.roads = [];
+    this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
+    this.gridN = Math.ceil(this.size / 8);
+    this.fmask = new Uint8Array(this.gridN * this.gridN);
+    this.treeCells = new Array(this.gridN * this.gridN);
+    const Y = WORLD.campY;
+    // x, z, heading: where a jump puts the truck. at: centre and radius of the obstacle itself, for the name on the dash.
+    this.zones = [
+      { name: 'Base camp', x: 0, z: -6, heading: 0, at: [0, -6, 14], tip: 'Flat ground. Try the controls, then pick an obstacle.' },
+      { name: 'Twist course', x: -16, z: 6, heading: 0, at: [-16, 27, 20], tip: 'Offset bumps lift opposite corners. Open differentials spin a hanging wheel: lock them.' },
+      { name: 'Rock garden', x: 26, z: 5, heading: 0, at: [26, 29, 22], tip: 'Low range, first gear, light throttle. Put tyres on top of the rocks, not the diff.' },
+      { name: 'Ledges', x: -32.5, z: 6, heading: 0, at: [-32.5, 28, 19], tip: 'Three steps up, 25 to 45 cm, then two drops. Square up and keep the wheels turning slowly.' },
+      { name: 'Hill climbs', x: 0, z: 40, heading: 0, at: [0, 74, 34], tip: '20° dirt on the left, 30° gravel in the middle, 40° rock on the right.' },
+      { name: 'Side slope', x: -64.5, z: 6, heading: 0, at: [-60, 40, 30], tip: 'The bank steepens to 35°. Watch the roll gauge and steer downhill if it starts to go.' },
+      { name: 'Mud pit', x: 20, z: -30, heading: Math.PI / 2, at: [45, -30, 24], tip: 'Momentum and wheel speed. Air down for a longer footprint.' },
+      { name: 'Sand', x: -50, z: -8, heading: Math.PI, at: [-50, -38, 26], tip: 'Soft dunes sap power. Air down and keep moving.' },
+      { name: 'Asphalt strip', x: -160, z: -80, heading: Math.PI / 2, at: [0, -80, 0], tip: '340 m of tarmac for acceleration and braking runs. Use 2H here.' },
+      { name: 'River ford', x: 244, z: 19, heading: Math.PI / 2, at: [riverX(20), 20, 40], tip: 'About 40 cm deep at the ford. Elsewhere the river is deep enough to float the truck.' },
+    ];
+    this.spawnY = Y;
+  }
+
+  /** Height and gradient at (x, z), written to this.h, this.gx, this.gz. */
+  sample(x, z) {
+    const n = this.n, nv = this.nv, inv = this.inv, H = this.heights;
+    let fx = (x + this.half) * inv, fz = (z + this.half) * inv;
+    if (!(fx > 0)) fx = 0; else if (fx > n - 0.001) fx = n - 0.001;
+    if (!(fz > 0)) fz = 0; else if (fz > n - 0.001) fz = n - 0.001;
+    const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, i = iz * nv + ix;
+    const h10 = H[i + 1], h01 = H[i + nv];
+    if (tx + tz <= 1) {
+      const h00 = H[i];
+      this.gx = (h10 - h00) * inv; this.gz = (h01 - h00) * inv;
+      this.h = h00 + (h10 - h00) * tx + (h01 - h00) * tz;
+    } else {
+      const h11 = H[i + nv + 1];
+      this.gx = (h11 - h01) * inv; this.gz = (h11 - h10) * inv;
+      this.h = h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
+    }
+  }
+
+  heightAt(x, z) { this.sample(x, z); return this.h; }
+
+  surface(x, z) {
+    const n = this.n;
+    const ix = clamp(Math.round((x + this.half) * this.inv), 0, n), iz = clamp(Math.round((z + this.half) * this.inv), 0, n);
+    return this.surf[iz * this.nv + ix];
+  }
+
+  /** 0 none, 1 water, 2 mud. The surface level goes to this.fluidY. */
+  fluid(x, z) {
+    const m = this.fmask[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)];
+    if (!m) return 0;
+    if (m & 2) {
+      for (const p of this.mudPits) { const a = (x - p.x) / p.rx, b = (z - p.z) / p.rz; if (a * a + b * b < 1) { this.fluidY = p.y; return 2; } }
+    }
+    if (m & 1) { this.fluidY = this.waterY; return 1; }
+    return 0;
+  }
+
+  /** Name of the place the truck is in. */
+  placeName(x, z) {
+    let best = null, bd = 1;
+    for (const q of this.zones) { const d = Math.hypot(x - q.at[0], z - q.at[1]) / (q.at[2] || 1e-9); if (d < bd) { bd = d; best = q.name; } }
+    if (best) return best;
+    if (Math.abs(z + 80) < 8 && Math.abs(x) < 175) return 'Asphalt strip';
+    if (Math.hypot(x, z) < WORLD.campR + 20) return 'Proving ground';
+    if (Math.abs(x - riverX(z)) < 9) return 'River';
+    return 'Open country';
+  }
+
+  treesNear(x, z) {
+    return this.treeCells[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)] || NONE;
+  }
+
+  _stamp(x0, x1, z0, z1, fn) {
+    const nv = this.nv, inv = this.inv, half = this.half, c = this.cell;
+    const ix0 = Math.max(0, Math.floor((x0 + half) * inv)), ix1 = Math.min(nv - 1, Math.ceil((x1 + half) * inv));
+    const iz0 = Math.max(0, Math.floor((z0 + half) * inv)), iz1 = Math.min(nv - 1, Math.ceil((z1 + half) * inv));
+    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) fn(ix * c - half, iz * c - half, iz * nv + ix);
+  }
+
+  async generate(progress) {
+    const nv = this.nv, c = this.cell, half = this.half, H = this.heights, S = this.surf;
+    const nA = simplex(this.seed), nB = simplex(this.seed + 101), nC = simplex(this.seed + 202);
+    const rand = mulberry32(this.seed + 7);
+    const Y = WORLD.campY, fords = WORLD.fords;
+    const tick = async (f) => { if (progress) progress(f); await pause(); };
+
+    // 1. Natural ground.
+    for (let iz = 0; iz < nv; iz++) {
+      const z = iz * c - half, rx = riverX(z);
+      let fordW = 0;
+      for (const f of fords) fordW = Math.max(fordW, 1 - smooth(8, 20, Math.abs(z - f)));
+      for (let ix = 0; ix < nv; ix++) {
+        const x = ix * c - half, dR = Math.abs(x - rx);
+        let hills = 16 + 17 * fbm(nA, x * 0.0022, z * 0.0022, 4) + 6 * fbm(nB, x * 0.009 + 40, z * 0.009 - 70, 3);
+        if (hills < 3) hills = 3 + (hills - 3) * 0.2;
+        const am = Math.max(Math.abs(x), Math.abs(z));
+        let edge = 0, mount = 0;
+        if (am > 365) { edge = smooth(365, 500, am); const w = smooth(466, 508, am); mount = edge * (20 + 60 * ridged(nC, x * 0.007, z * 0.007, 3)) + w * w * 110; }
+        let h = 1.5 + (hills - 1.5) * Math.pow(smooth(9, 190, dR), 1.2) + mount * smooth(8, 60, dR);
+        const rk = smooth(0.30, 0.62, nA(x * 0.006 + 90, z * 0.006 - 40));
+        // Ground roughness: gentle swells some 13 m long plus small lumps. Shorter, taller waves than this
+        // sit on the truck's pitch resonance at 30 to 50 km/h and throw it into the air every few metres.
+        const rough = 0.13 * fbm(nB, x * 0.075 + 31, z * 0.075 - 17, 2) + 0.03 * nC(x * 0.6, z * 0.6);
+        const rr = smooth(0.45, 0.9, rk);   // broken ground only where the surface is visibly rock
+        let r = rough * (1 + 1.5 * rr);
+        if (rr > 0) r += rr * 0.26 * ridged(nC, x * 0.19 + 5, z * 0.19, 2);
+        let s = edge > 0.8 || rk > 0.55 ? ROCK : nB(x * 0.02 + 7, z * 0.02 + 3) > 0.36 ? DIRT : GRASS;
+        const rc = Math.sqrt(x * x + z * z);
+        if (rc < 155) { const bf = 1 - smooth(WORLD.campR, 155, rc); h = lerp(h, Y, bf); r *= 1 - 0.8 * bf; if (bf > 0.5) s = DIRT; }
+        h += r;
+        if (dR < 28) {
+          const depth = lerp(1.05, 0.40, fordW);
+          const prof = dR < 6.5 ? -depth * (1 - (dR / 6.5) * (dR / 6.5)) : lerp(1.5 * smooth(6.5, 13, dR), Math.min(1.5, 0.085 * (dR - 6.5)), fordW);
+          const w = lerp(1 - smooth(13, 26, dR), 1 - smooth(22, 28, dR), fordW);
+          h = lerp(h, prof + rough * 0.25, w);
+          if (dR < 8) s = GRAVEL; else if (dR < 16) s = fordW > 0.5 ? GRAVEL : SAND;
+        }
+        H[iz * nv + ix] = h; S[iz * nv + ix] = s;
+      }
+      if ((iz & 63) === 0) await tick(0.75 * iz / nv);
+    }
+
+    // 2. Steep natural ground is bare rock.
+    for (let iz = 1; iz < nv - 1; iz++) {
+      for (let ix = 1; ix < nv - 1; ix++) {
+        const k = iz * nv + ix, gx = (H[k + 1] - H[k - 1]) * this.inv * 0.5, gz = (H[k + nv] - H[k - nv]) * this.inv * 0.5;
+        if (gx * gx + gz * gz > 0.40 && S[k] !== GRAVEL) S[k] = ROCK;
+      }
+    }
+    await tick(0.8);
+
+    // 3. Trails, then the proving ground.
+    this._roads([
+      [[100, 8], [150, 16], [205, 20], [244, 19], [riverX(20), 20], [riverX(20) + 45, 24], [352, 80], [345, 160], [riverX(250) + 40, 235], [riverX(250), 250], [250, 258], [150, 244], [40, 222], [-60, 232], [-170, 200], [-252, 120], [-272, 0], [-232, -110], [-140, -172], [-30, -162], [40, -126], [64, -98]],
+      [[0, 100], [6, 140], [30, 180], [40, 222]],
+    ]);
+    await tick(0.86);
+    this._provingGround(rand);
+    await tick(0.9);
+
+    this.rebuildFluid();
+
+    this._plantTrees(rand, nA);
+    await tick(1);
+    return this;
+  }
+
+  /** Where there is water or mud, on an 8 m grid. Run again after the ground or the mud pits change. */
+  rebuildFluid() {
+    const nv = this.nv, c = this.cell, half = this.half, H = this.heights, gn = this.gridN, level = this.waterY + 0.02;
+    this.fmask.fill(0);
+    for (let iz = 0; iz < nv; iz++) {
+      const row = Math.min(gn - 1, (iz * c) >> 3) * gn;
+      for (let ix = 0, k = iz * nv; ix < nv; ix++, k++) if (H[k] < level) this.fmask[row + Math.min(gn - 1, (ix * c) >> 3)] |= 1;
+    }
+    for (let k = 0; k < this.fmask.length; k++) {   // grow by one cell so the bank next to the water is covered
+      if (this.fmask[k] & 1) for (const o of [-1, 1, -gn, gn]) { const j = k + o; if (j >= 0 && j < this.fmask.length && !(this.fmask[j] & 1)) this.fmask[j] |= 4; }
+    }
+    for (let k = 0; k < this.fmask.length; k++) if (this.fmask[k] & 4) this.fmask[k] = (this.fmask[k] & ~4) | 1;
+    for (const p of this.mudPits) {
+      for (let z = p.z - p.rz; z <= p.z + p.rz + 8; z += 8) for (let x = p.x - p.rx; x <= p.x + p.rx + 8; x += 8) {
+        const gx = (x + half) >> 3, gz = (z + half) >> 3;
+        if (gx >= 0 && gz >= 0 && gx < gn && gz < gn) this.fmask[gz * gn + gx] |= 2;
+      }
+    }
+  }
+
+  /** The 8 m grid the truck uses to find trunks near it. Run again after trees are planted or removed. */
+  indexTrees() {
+    const half = this.half, gn = this.gridN;
+    this.treeCells = new Array(gn * gn);
+    for (const t of this.trees) {
+      const rr = t.r + 0.1;
+      for (const [ox, oz] of [[-rr, -rr], [rr, -rr], [-rr, rr], [rr, rr]]) {
+        const gx = (t.x + ox + half) >> 3, gz = (t.z + oz + half) >> 3;
+        if (gx < 0 || gz < 0 || gx >= gn || gz >= gn) continue;
+        const k = gz * gn + gx, list = this.treeCells[k] || (this.treeCells[k] = []);
+        if (!list.includes(t)) list.push(t);
+      }
+    }
+  }
+
+  // Trails: smooth the ground along a spline and level it across.
+  _roads(lines) {
+    const nv = this.nv, H = this.heights, S = this.surf, W = 2.6, R = 8;
+    const D = new Float32Array(nv * nv).fill(99), T = new Float32Array(nv * nv);
+    for (const pts of lines) {
+      const P = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(i - 1, 0)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(i + 2, pts.length - 1)];
+        const n = Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 2);
+        for (let j = 0; j < n; j++) {
+          const t = j / n, t2 = t * t, t3 = t2 * t;
+          P.push([0, 1].map((a) => 0.5 * (2 * p1[a] + (p2[a] - p0[a]) * t + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t2 + (3 * p1[a] - p0[a] - 3 * p2[a] + p3[a]) * t3)));
+        }
+      }
+      P.push(pts[pts.length - 1]);
+      const raw = P.map(([x, z]) => (this.heightAt(x, z) + this.heightAt(x + 3, z) + this.heightAt(x - 3, z) + this.heightAt(x, z + 3) + this.heightAt(x, z - 3)) / 5);
+      let t = raw.slice();
+      for (let it = 0; it < 4; it++) {
+        const o = t.slice();
+        for (let i = 1; i < t.length - 1; i++) { let s = 0, n = 0; for (let j = Math.max(0, i - 6); j <= Math.min(t.length - 1, i + 6); j++) { s += o[j]; n++; } t[i] = s / n; }
+      }
+      // Keep the natural profile where the trail dips into the river.
+      t = t.map((v, i) => lerp(v, this.heightAt(P[i][0], P[i][1]), 1 - smooth(26, 44, Math.abs(P[i][0] - riverX(P[i][1])))));
+      // Each ground point takes the trail height at the nearest spot on the centre line, interpolated
+      // along the segment. Taking it from the nearest sample instead turns every gradient into a staircase.
+      for (let i = 0; i < P.length - 1; i++) {
+        const ax = P[i][0], az = P[i][1], dx = P[i + 1][0] - ax, dz = P[i + 1][1] - az, l2 = dx * dx + dz * dz || 1e-9;
+        this._stamp(Math.min(ax, ax + dx) - R, Math.max(ax, ax + dx) + R, Math.min(az, az + dz) - R, Math.max(az, az + dz) + R, (x, z, k) => {
+          const u = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1), d = Math.hypot(x - ax - u * dx, z - az - u * dz);
+          if (d < D[k]) { D[k] = d; T[k] = t[i] + (t[i + 1] - t[i]) * u; }
+        });
+      }
+      this.roads.push(P);
+    }
+    for (let k = 0; k < D.length; k++) {
+      const d = D[k];
+      if (d >= R) continue;
+      H[k] = lerp(H[k], T[k], 1 - smooth(W, R, d));
+      if (d < W + 0.4 && H[k] > 0.3) S[k] = DIRT;
+    }
+  }
+
+  _provingGround(rand) {
+    const H = this.heights, S = this.surf, Y = WORLD.campY;
+    const pad = (x0, x1, z0, z1, s) => this._stamp(x0 - 2, x1 + 2, z0 - 2, z1 + 2, (x, z, k) => {
+      const d = Math.max(x0 - x, x - x1, z0 - z, z - z1, 0);
+      H[k] = lerp(H[k], Y, 1 - smooth(0, 2, d));
+      if (d === 0) S[k] = s;
+    });
+
+    // Asphalt strip.
+    this._stamp(-190, 190, -102, -58, (x, z, k) => {
+      const d = Math.hypot(Math.max(Math.abs(x) - 170, 0), Math.max(Math.abs(z + 80) - 4, 0));
+      H[k] = lerp(H[k], Y, 1 - smooth(0.5, 18, d));
+      if (d < 0.01) S[k] = ASPHALT; else if (d < 1.6) S[k] = GRAVEL;
+    });
+
+    // Twist course: offset bumps, one wheel track apart.
+    pad(-19.5, -12.5, 9, 46, DIRT);
+    for (let i = 0; i < 12; i++) {
+      const cz = 15 + i * 2.3, cx = -16 + (i % 2 ? 0.8 : -0.8);
+      this._stamp(cx - 1.3, cx + 1.3, cz - 1.3, cz + 1.3, (x, z, k) => { const r = Math.hypot(x - cx, z - cz) / 1.25; if (r < 1) H[k] = Math.max(H[k], Y + 0.29 * (1 + Math.cos(Math.PI * r))); });
+    }
+
+    // Rock garden.
+    pad(10, 42, 9, 49, ROCK);
+    for (let i = 0; i < 170; i++) {
+      const cx = 12 + rand() * 28, cz = 15 + rand() * 31, R = 0.7 + rand(), hgt = (0.16 + rand() * 0.42) * (rand() < 0.15 ? 1.5 : 1), e = 0.6 + rand() * 0.5;
+      this._stamp(cx - R, cx + R, cz - R, cz + R, (x, z, k) => { const q = 1 - ((x - cx) * (x - cx) + (z - cz) * (z - cz)) / (R * R); if (q > 0) H[k] = Math.max(H[k], Y + hgt * Math.pow(q, e)); });
+    }
+
+    // Ledges: three steps up, two drops down.
+    pad(-36, -29, 9, 48, ROCK);
+    this._stamp(-35.5, -29.5, 12, 44, (_x, z, k) => {
+      const st = (z0, hgt) => hgt * clamp((z - z0) / 0.5, 0, 1);
+      H[k] = Y + st(16, 0.25) + st(21, 0.35) + st(26, 0.45) - st(31, 0.45) - st(36, 0.6);
+    });
+
+    // Hill climbs: 20, 30 and 40 degrees up, 22 degrees down the back.
+    const HH = 7.5, back = Math.tan(22 * DEG);
+    this._stamp(-31, 31, 50, 103, (x, z, k) => {
+      const tn = Math.tan((20 + 10 * smooth(-12, -7, x) + 10 * smooth(7, 12, x)) * DEG);
+      const p = Math.min((z - (76 - HH / tn)) * tn, HH, (82 + HH / back - z) * back) * (1 - smooth(26, 30, Math.abs(x)));
+      if (p <= 0) return;
+      H[k] = Math.max(H[k], Y + p);
+      S[k] = x < -9.5 ? DIRT : x < 9.5 ? GRAVEL : ROCK;
+    });
+
+    // Side slope: a bank that steepens from 0 to 35 degrees.
+    this._stamp(-68, -52, 14, 70, (x, z, k) => {
+      const t = Math.tan(35 * DEG * smooth(18, 58, z) * (1 - smooth(62, 69, z)));
+      const p = x < -61 ? (x + 68) * t : (-52 - x) * 7 * t / 9;
+      if (p > 0) { H[k] = Y + p; S[k] = DIRT; }
+    });
+
+    // Mud pit.
+    const mud = { x: 45, z: -30, rx: 17, rz: 8, y: Y - 0.07 };
+    this.mudPits.push(mud);
+    this._stamp(mud.x - 21, mud.x + 21, mud.z - 11, mud.z + 11, (x, z, k) => {
+      const q = ((x - mud.x) / mud.rx) ** 2 + ((z - mud.z) / mud.rz) ** 2;
+      if (q < 1) H[k] = Y - 0.5 * Math.pow(1 - q, 0.7);
+      if (q < 1.4) S[k] = MUD;
+    });
+
+    // Sand dunes.
+    this._stamp(-76, -24, -64, -12, (x, z, k) => {
+      const w = 1 - smooth(18, 25, Math.hypot(x + 50, z + 38));
+      if (w <= 0) return;
+      H[k] += w * (0.5 * Math.sin(x * 0.5 + 1.3 * Math.sin(z * 0.21)) + 0.22 * Math.sin(z * 0.9 + x * 0.2));
+      if (w > 0.25) S[k] = SAND;
+    });
+  }
+
+  _plantTrees(rand, noise) {
+    const half = this.half, gn = this.gridN, step = 8;
+    const road = new Uint8Array(gn * gn);
+    for (const P of this.roads) for (const [x, z] of P) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const gx = ((x + half) >> 3) + a, gz = ((z + half) >> 3) + b;
+      if (gx >= 0 && gz >= 0 && gx < gn && gz < gn) road[gz * gn + gx] = 1;
+    }
+    for (let z = -half + 24; z < half - 24; z += step) {
+      for (let x = -half + 24; x < half - 24; x += step) {
+        const tx = x + (rand() - 0.5) * step * 0.9, tz = z + (rand() - 0.5) * step * 0.9, r1 = rand(), r2 = rand(), r3 = rand(), r4 = rand();
+        const dens = noise(tx * 0.004 + 300, tz * 0.004 - 200) * 0.5 + 0.5;
+        if (r1 > dens * 1.3 - 0.15) continue;
+        if (Math.hypot(tx, tz) < 168 || (Math.abs(tz + 80) < 30 && Math.abs(tx) < 200)) continue;
+        if (road[((tz + half) >> 3) * gn + ((tx + half) >> 3)]) continue;
+        if (this.surface(tx, tz) !== GRASS) continue;
+        this.sample(tx, tz);
+        if (this.h < 1.9 || this.gx * this.gx + this.gz * this.gz > 0.17) continue;
+        const t = { x: tx, z: tz, y: this.h - 0.3, r: 0.17 + r2 * 0.14, h: 7 + r3 * 8, kind: r4 < 0.78 ? 0 : 1, rot: r4 * 40 };
+        this.trees.push(t);
+      }
+    }
+    this.indexTrees();
+  }
+}

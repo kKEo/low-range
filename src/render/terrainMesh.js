@@ -1,0 +1,212 @@
+// Draws the heightfield as 64 x 64 cell chunks at four levels of detail.
+// The finest level uses exactly the triangles the physics samples.
+
+import * as THREE from '../../vendor/three.module.js';
+import { simplex } from '../terrain.js';
+
+const CH = 64;
+const STRIDE = [1, 2, 4, 8], DIST = [70, 180, 400];
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+// Two tones per surface: grass, dirt, gravel, rock, mud, sand, asphalt.
+export const TONES = [
+  [0x4d6a25, 0x76873a], [0x7a573a, 0x9a7650], [0x8f877a, 0xaaa294], [0x77706a, 0x9d958b],
+  [0x3d2a1b, 0x533a25], [0xcbb07a, 0xe0c998], [0x2b2b2e, 0x38383b],
+].map((p) => p.map((h) => new THREE.Color(h)));
+const PAINT = new THREE.Color(0xd8d2bd), SNOW = new THREE.Color(0xeef1f2);
+
+function detailTexture(renderer) {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c9c9c9'; g.fillRect(0, 0, 512, 512);
+  let s = 12345; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 9000; i++) {
+    const v = 120 + rnd() * 135 | 0, r = 0.6 + rnd() * rnd() * 7;
+    g.fillStyle = `rgba(${v},${v},${v},${0.10 + rnd() * 0.25})`;
+    const x = rnd() * 512, y = rnd() * 512;
+    for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) { g.beginPath(); g.ellipse(x + ox, y + oy, r, r * (0.5 + rnd() * 0.5), rnd() * 3, 0, 6.3); g.fill(); }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return t;
+}
+
+// Drawn into the ground shader for the terrain editor: contour lines, a tint on steep ground, and the brush.
+// All of it is off (zero) while driving.
+function addOverlay(material, u) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEdPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdPos = transformed;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEdPos; uniform vec3 uEd; uniform vec4 uBrush; uniform vec3 uMark; uniform vec3 uBrushCol;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (uEd.x > 0.0) {   // a line every metre, a heavier one every five; offset so level pads do not sit on a line
+          float h = vEdPos.y - 0.25, w = fwidth(h), on = step(2e-4, w);
+          float minor = (1.0 - smoothstep(0.0, 1.5 * w, abs(fract(h + 0.5) - 0.5))) * (1.0 - smoothstep(0.12, 0.3, w));
+          float major = (1.0 - smoothstep(0.0, 2.2 * w, abs(fract(h / 5.0 + 0.5) - 0.5) * 5.0)) * (1.0 - smoothstep(0.7, 1.6, w));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.06, 0.04), on * max(minor * 0.3, major * 0.55));
+        }
+        if (uEd.y > 0.0) {   // amber above 25 degrees, red above 40
+          vec3 fn = normalize(cross(dFdx(vEdPos), dFdy(vEdPos)));
+          float steep = degrees(acos(clamp(abs(fn.y), 0.0, 1.0)));
+          vec3 tint = mix(vec3(1.0, 0.66, 0.1), vec3(0.95, 0.16, 0.1), smoothstep(36.0, 42.0, steep));
+          diffuseColor.rgb = mix(diffuseColor.rgb, tint, 0.62 * smoothstep(23.0, 27.0, steep));
+        }
+        if (uEd.z > 0.0) {   // brush: outer ring, a fainter ring where the full effect ends, and a wash between
+          float d = distance(vEdPos.xz, uBrush.xy), px = fwidth(d);
+          float ring = 1.0 - smoothstep(px, px * 2.5, abs(d - uBrush.z));
+          float core = (1.0 - smoothstep(px * 0.5, px * 1.5, abs(d - uBrush.w))) * 0.4;
+          float wash = (1.0 - smoothstep(uBrush.w, uBrush.z, d)) * 0.12;
+          float dm = distance(vEdPos.xz, uMark.xy), pm = fwidth(dm);
+          float mark = uMark.z > 0.0 ? 1.0 - smoothstep(pm, pm * 2.5, abs(dm - uMark.z)) : 0.0;
+          float a = max(max(ring, mark), max(core, wash));
+          diffuseColor.rgb = mix(diffuseColor.rgb, uBrushCol, a);
+          totalEmissiveRadiance += uBrushCol * max(ring, mark) * 0.7;
+        }`);
+  };
+}
+
+export class TerrainView {
+  constructor(terrain, scene, renderer) {
+    this.t = terrain; this.noise = simplex(977); this.scene = scene;
+    const tex = detailTexture(renderer);
+    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, bumpMap: tex, bumpScale: 1.2, roughness: 0.96, metalness: 0 });
+    // uEd: contours on, steepness on, brush on. uBrush: x, z, radius, inner radius. uMark: x, z, radius of a second ring.
+    this.overlay = { uEd: { value: new THREE.Vector3() }, uBrush: { value: new THREE.Vector4() }, uMark: { value: new THREE.Vector3() }, uBrushCol: { value: new THREE.Color(0xffb320) } };
+    addOverlay(this.material, this.overlay);
+    this.group = new THREE.Group(); scene.add(this.group);
+    this.chunks = []; this.dirty = [];
+    const nc = this.nc = terrain.n / CH;
+    for (let cz = 0; cz < nc; cz++) for (let cx = 0; cx < nc; cx++) {
+      const mesh = new THREE.Mesh(undefined, this.material);
+      mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.visible = false;
+      this.group.add(mesh);
+      this.chunks.push({ cx, cz, mesh, lod: -1, geos: [null, null, null, null], wx: (cx + 0.5) * CH * terrain.cell - terrain.half, wz: (cz + 0.5) * CH * terrain.cell - terrain.half });
+    }
+
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(terrain.size, terrain.size), new THREE.MeshStandardMaterial({ color: 0x2c6a70, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.78, depthWrite: false }));
+    water.rotation.x = -Math.PI / 2; water.position.y = terrain.waterY; water.renderOrder = 2; scene.add(water);
+    this.mudGeo = new THREE.CircleGeometry(1, 48);
+    this.mudMat = new THREE.MeshStandardMaterial({ color: 0x4a3320, roughness: 0.5, metalness: 0, envMapIntensity: 0.35 });
+    this.mud = [];
+    this.syncMud();
+  }
+
+  /** One wet disc per mud pit. Call again when the pits change. */
+  syncMud() {
+    for (const m of this.mud) this.scene.remove(m);
+    this.mud = this.t.mudPits.map((p) => {
+      const m = new THREE.Mesh(this.mudGeo, this.mudMat);
+      m.rotation.x = -Math.PI / 2; m.scale.set(p.rx, p.rz, 1); m.position.set(p.x, p.y, p.z); m.receiveShadow = true;
+      this.scene.add(m);
+      return m;
+    });
+  }
+
+  /**
+   * The heights or surfaces in grid rectangle rc = [ix0, iz0, ix1, iz1] changed. The chunks that show them
+   * are redrawn by the next update() calls, nearest first, a few per frame so a huge brush stays fluid.
+   */
+  invalidate(rc) {
+    const reach = 9, nc = this.nc;   // a vertex's shading looks up to 8 cells to each side at the coarsest detail
+    const cx0 = Math.max(0, Math.floor((rc[0] - reach) / CH)), cx1 = Math.min(nc - 1, Math.floor((rc[2] + reach) / CH));
+    const cz0 = Math.max(0, Math.floor((rc[1] - reach) / CH)), cz1 = Math.min(nc - 1, Math.floor((rc[3] + reach) / CH));
+    for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
+      const ch = this.chunks[cz * nc + cx];
+      for (let k = 0; k < 4; k++) if (k !== ch.lod && ch.geos[k]) { ch.geos[k].dispose(); ch.geos[k] = null; }
+      if (ch.lod >= 0 && !ch.dirty) { ch.dirty = true; this.dirty.push(ch); }
+    }
+  }
+
+  _redraw(p, most = 10) {
+    const list = this.dirty;
+    if (list.length > most) list.sort((a, b) => Math.hypot(a.wx - p.x, a.wz - p.z) - Math.hypot(b.wx - p.x, b.wz - p.z));
+    for (const ch of list.splice(0, most)) {
+      if (!ch.dirty) continue;   // already rebuilt by a change of detail
+      ch.dirty = false;
+      const old = ch.geos[ch.lod];
+      ch.mesh.geometry = ch.geos[ch.lod] = this._build(ch.cx, ch.cz, STRIDE[ch.lod]);
+      if (old) old.dispose();
+    }
+  }
+
+  /**
+   * Pick a level of detail for every chunk around the camera. Builds at most `budget` meshes per call.
+   * `near` is an optional second point that also gets full detail: the spot the editor is working on.
+   */
+  update(cam, budget = 6, near = null) {
+    if (this.dirty.length) this._redraw(near || cam);
+    let built = 0;
+    for (const ch of this.chunks) {
+      let d = Math.hypot(cam.x - ch.wx, cam.z - ch.wz) - 23;
+      if (near) d = Math.min(d, Math.hypot(near.x - ch.wx, near.z - ch.wz) - 23);
+      const lod = d < DIST[0] ? 0 : d < DIST[1] ? 1 : d < DIST[2] ? 2 : 3;
+      if (lod === ch.lod) continue;
+      if (!ch.geos[lod]) {
+        if (built >= budget && ch.lod >= 0) continue;
+        ch.geos[lod] = this._build(ch.cx, ch.cz, STRIDE[lod]); built++;
+      }
+      if (ch.dirty) { ch.dirty = false; if (ch.geos[ch.lod]) { ch.geos[ch.lod].dispose(); ch.geos[ch.lod] = null; } }   // what it showed was out of date
+      ch.mesh.geometry = ch.geos[lod]; ch.mesh.visible = true; ch.lod = lod;
+      if (lod >= 2) for (const k of [0, 1]) if (ch.geos[k]) { ch.geos[k].dispose(); ch.geos[k] = null; }
+    }
+    return built;
+  }
+
+  _build(cx, cz, s) {
+    const t = this.t, H = t.heights, S = t.surf, nv = t.nv, cell = t.cell, half = t.half, N = t.n, noise = this.noise;
+    const n = CH / s, w = n + 1, base = w * w, count = base + 4 * w;
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+    const x0 = cx * CH, z0 = cz * CH, id = 1 / (2 * s * cell);
+    for (let j = 0, v = 0; j <= n; j++) {
+      for (let i = 0; i <= n; i++, v++) {
+        const gi = x0 + i * s, gj = z0 + j * s, k = gj * nv + gi, h = H[k], wx = gi * cell - half, wz = gj * cell - half;
+        pos[v * 3] = wx; pos[v * 3 + 1] = h; pos[v * 3 + 2] = wz;
+        const gx = (H[gj * nv + Math.min(N, gi + s)] - H[gj * nv + Math.max(0, gi - s)]) * id;
+        const gz = (H[Math.min(N, gj + s) * nv + gi] - H[Math.max(0, gj - s) * nv + gi]) * id;
+        const il = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
+        nor[v * 3] = -gx * il; nor[v * 3 + 1] = il; nor[v * 3 + 2] = -gz * il;
+        uv[v * 2] = wx / 6; uv[v * 2 + 1] = wz / 6;
+        const sf = S[k], a = TONES[sf][0], b = TONES[sf][1];
+        const tone = clamp(0.5 + 0.42 * noise(wx * 0.03, wz * 0.03) + 0.2 * noise(wx * 0.8 + 50, wz * 0.8), 0, 1);
+        let r = a.r + (b.r - a.r) * tone, g = a.g + (b.g - a.g) * tone, bl = a.b + (b.b - a.b) * tone;
+        if (sf === 6 && Math.abs(wz + 80) < 0.3 && (Math.floor(wx / 6) & 1) === 0) { r = PAINT.r; g = PAINT.g; bl = PAINT.b; }
+        if (h > 70) { const sn = clamp((h - 70 + 25 * noise(wx * 0.02, wz * 0.02)) / 45, 0, 1) * clamp(il * 2.4 - 0.9, 0, 1); r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
+        if (h < 0.2) { const wet = 1 - 0.5 * clamp((0.2 - h) / 0.5, 0, 1); r *= wet; g *= wet; bl *= wet; }
+        col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl;
+      }
+    }
+    const idx = new Uint16Array(n * n * 6 + 4 * n * 12);
+    let q = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
+      idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d;
+    }
+    // Skirts hide the cracks between neighbours of different detail.
+    const drop = 1 + s * 0.8;
+    const edges = [(m) => m, (m) => n * w + m, (m) => m * w, (m) => m * w + n];
+    for (let e = 0; e < 4; e++) {
+      for (let m = 0; m <= n; m++) {
+        const src = edges[e](m), dst = base + e * w + m;
+        for (let a = 0; a < 3; a++) { pos[dst * 3 + a] = pos[src * 3 + a]; nor[dst * 3 + a] = nor[src * 3 + a]; col[dst * 3 + a] = col[src * 3 + a]; }
+        pos[dst * 3 + 1] -= drop; uv[dst * 2] = uv[src * 2]; uv[dst * 2 + 1] = uv[src * 2 + 1];
+        if (m < n) {
+          const a = src, b = edges[e](m + 1), c = dst, d = dst + 1;
+          idx[q++] = a; idx[q++] = b; idx[q++] = c; idx[q++] = b; idx[q++] = d; idx[q++] = c;
+          idx[q++] = a; idx[q++] = c; idx[q++] = b; idx[q++] = b; idx[q++] = c; idx[q++] = d;
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeBoundingSphere();
+    return geo;
+  }
+}

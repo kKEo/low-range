@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Low Range 4x4 simulator</title>
+<meta name="claude:search" content="Low Range is a 3D off-road driving simulator that runs in the browser. You drive a four-wheel-drive truck with solid axles across a proving ground of rocks, ledges, hill climbs, mud, sand and a river ford, using low range and differential locks. A built-in terrain editor lets you raise, dig, smooth and repaint the land, build ramps, plant trees and dig mud pits, then drive what you made. A dashboard with speed, revs, roll and pitch gauges sits over a sunlit landscape; also called a 4x4 simulator, off-road sandbox or rock crawling game.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=B612+Mono:wght@400;700&amp;family=Saira+Condensed:wght@400;600;700&amp;family=Saira+Stencil+One&amp;display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout: the 3D view fills the window; instruments sit along the bottom edge like a dash, notes hang from the top corners. */
+  --soot: #14140f;
+  --bone: #ece5d0;
+  --khaki: #a59d83;
+  --amber: #ffb320;
+  --signal: #ff5a36;
+  --moss: #9bbf6a;
+  --display: 'Saira Stencil One', 'Arial Narrow', Impact, sans-serif;
+  --body: 'Saira Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
+  --mono: 'B612 Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --panel: rgba(20, 20, 15, 0.64);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot); color: var(--bone); font: 16px/1.4 var(--body); }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; cursor: grab; }
+#view:active { cursor: grabbing; }
+.hud { position: fixed; pointer-events: none; }
+.panel { background: var(--panel); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border-top: 2px solid rgba(236, 229, 208, 0.22); }
+
+.top { top: 16px; left: 16px; display: flex; flex-direction: column; gap: 3px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+.brand { font: 24px/1 var(--display); letter-spacing: 0.1em; }
+#zone { font: 700 15px/1.2 var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--amber); }
+.keys { top: 16px; right: 16px; padding: 6px 12px; font: 600 14px/1.3 var(--body); letter-spacing: 0.04em; color: var(--khaki); display: flex; gap: 14px; }
+.keys b { font: 700 12px var(--mono); color: var(--bone); margin-right: 5px; }
+#toast { top: 68px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(600px, calc(100% - 32px)); padding: 9px 16px; font-size: 17px; line-height: 1.3; background: var(--panel); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border-left: 3px solid var(--amber); opacity: 0; transition: opacity 0.25s; }
+#toast.on { opacity: 1; }
+
+.dash { left: 16px; right: 16px; bottom: 16px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 16px; }
+#attitude { width: 230px; height: 128px; justify-self: start; }
+#driveline { width: 230px; height: 176px; justify-self: end; }
+.cluster { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 18px 8px; }
+#tach { width: 340px; height: 44px; }
+.readout { display: flex; align-items: flex-end; gap: 14px; }
+#gear { font: 44px/1 var(--display); min-width: 50px; text-align: center; padding: 5px 6px 1px; color: var(--soot); background: var(--bone); }
+#gear.manual { background: var(--amber); }
+#speed { font: 100px/0.8 var(--display); min-width: 2.3ch; text-align: right; }
+.unit { display: flex; flex-direction: column; gap: 2px; padding-bottom: 2px; font: 700 13px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--khaki); }
+#mode { font: 700 22px/1 var(--mono); letter-spacing: 0; color: var(--bone); }
+#mode.low { color: var(--amber); }
+.sub { display: flex; align-items: center; gap: 12px; min-height: 20px; font: 12px/1 var(--mono); color: var(--khaki); font-variant-numeric: tabular-nums; }
+#flags { display: flex; gap: 5px; }
+#flags span { padding: 2px 6px 1px; border: 1px solid var(--khaki); font: 700 11px/1.2 var(--body); letter-spacing: 0.12em; color: var(--bone); }
+
+#card { position: fixed; left: 24px; top: 50%; transform: translateY(-50%); width: min(460px, calc(100% - 48px)); max-height: calc(100% - 120px); overflow: auto; padding: 24px 28px 22px; background: rgba(20, 20, 15, 0.88); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-left: 4px solid var(--amber); }
+#card.hidden { display: none; }
+#card.error { border-left-color: var(--signal); }
+#card h1 { margin: 0; font: 400 50px/0.9 var(--display); letter-spacing: 0.05em; text-transform: uppercase; text-wrap: balance; }
+.lede { margin: 12px 0 16px; max-width: 48ch; font-size: 16px; line-height: 1.36; }
+.start { display: flex; align-items: center; gap: 18px; margin-bottom: 6px; }
+.progress { flex: 1; min-width: 0; }
+.controls { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid rgba(236, 229, 208, 0.18); font-size: 15px; line-height: 1.25; }
+.controls dt { padding-top: 2px; font: 700 12px/1.4 var(--mono); color: var(--amber); white-space: nowrap; }
+.controls dd { margin: 0; }
+.load { height: 3px; margin-bottom: 8px; background: rgba(236, 229, 208, 0.18); }
+#bar { width: 0; height: 100%; background: var(--amber); transition: width 0.2s; }
+#status { min-height: 1.5em; font: 12px/1.5 var(--mono); color: var(--khaki); }
+#card.error #status { color: var(--bone); font: 16px/1.4 var(--body); }
+#detail { font: 11px/1.4 var(--mono); color: var(--khaki); word-break: break-word; }
+#go { padding: 11px 26px 7px; border: 0; font: 24px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--soot); background: var(--amber); cursor: pointer; }
+#go:hover { background: var(--bone); }
+#go:disabled { background: rgba(236, 229, 208, 0.18); color: var(--khaki); cursor: progress; }
+#go:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
+#card.error #go, #card.error .load { display: none; }
+
+/* Terrain editor: tools down the left, undo and files along the top right, map bottom right, readout bottom centre. */
+[hidden] { display: none !important; }
+body.editing .dash, body.editing .keys { display: none; }
+body.editing #view, body.editing #view:active { cursor: crosshair; }
+#editor { position: fixed; inset: 0; pointer-events: none; }
+#editor > * { position: absolute; pointer-events: auto; }
+#editor button { border: 0; font: 600 14px/1.1 var(--body); letter-spacing: 0.05em; color: var(--bone); background: rgba(236, 229, 208, 0.1); cursor: pointer; }
+#editor button:hover { background: rgba(236, 229, 208, 0.22); }
+#editor button:disabled { color: rgba(165, 157, 131, 0.5); background: rgba(236, 229, 208, 0.05); cursor: default; }
+#editor button[aria-checked="true"] { color: var(--soot); background: var(--amber); }
+#editor button:focus-visible, #editor input:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.ed-side { left: 16px; top: 78px; width: 256px; max-height: calc(100% - 94px); overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 11px; }
+.ed-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.ed-tools button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 6px 7px 5px; text-align: left; }
+.ed-tools b { font: 700 10px/1 var(--mono); color: var(--khaki); }
+.ed-tools button[aria-checked="true"] b { color: var(--soot); }
+#ed-hint { margin: 0; min-height: 3.9em; font-size: 14px; line-height: 1.3; color: var(--khaki); }
+.ed-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font: 700 12px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--khaki); }
+.ed-row output { font: 12px/1.2 var(--mono); letter-spacing: 0; text-transform: none; color: var(--bone); }
+.ed-row input { grid-column: 1 / -1; width: 100%; margin: 2px 0 0; accent-color: var(--amber); }
+.ed-pick { display: grid; gap: 4px; }
+.ed-pick.two { grid-template-columns: 1fr 1fr; }
+.ed-pick.three { grid-template-columns: repeat(3, 1fr); }
+.ed-pick button { display: flex; align-items: center; gap: 7px; padding: 6px 7px 5px; }
+.ed-pick i { width: 14px; height: 14px; flex: none; border: 1px solid rgba(20, 20, 15, 0.6); }
+.ed-check { display: flex; align-items: center; gap: 7px; font-size: 14px; line-height: 1.2; }
+.ed-check input { margin: 0; accent-color: var(--amber); }
+.ed-check output { font: 12px var(--mono); }
+.ed-check b { margin-left: auto; font: 700 10px var(--mono); color: var(--khaki); }
+.ed-view { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); }
+.ed-view small { font-size: 12px; line-height: 1.25; color: var(--khaki); }
+.ed-keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); font-size: 13px; line-height: 1.25; color: var(--khaki); }
+.ed-keys dt { font: 700 10px/1.6 var(--mono); color: var(--bone); white-space: nowrap; }
+.ed-keys dd { margin: 0; }
+.ed-bar { top: 16px; right: 16px; display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
+.ed-bar button { padding: 8px 11px 6px; }
+.ed-bar .gap { width: 10px; }
+#ed-saved { min-width: 13ch; padding: 0 6px; font: 11px/1.2 var(--mono); color: var(--khaki); }
+#ed-saved[data-state="failed"] { color: var(--signal); }
+#editor #ed-drive { padding: 8px 14px 4px; font: 18px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--soot); background: var(--amber); }
+#editor #ed-drive:hover { background: var(--bone); }
+#ed-map { right: 16px; bottom: 16px; width: 208px; height: 208px; cursor: pointer; touch-action: none; }
+#ed-status { left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 560px); padding: 7px 14px 6px; font: 12px/1.4 var(--mono); white-space: pre-wrap; font-variant-numeric: tabular-nums; border-top: 0; border-left: 3px solid var(--amber); }
+#edit { padding: 9px 14px 7px; border: 1px solid var(--khaki); font: 700 14px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bone); background: none; cursor: pointer; }
+#edit:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
+#edit:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); cursor: progress; }
+#edit:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
+#card.error #edit { display: none; }
+
+@media (max-width: 900px) {
+  #attitude, #driveline, .keys { display: none; }
+  #ed-map, #ed-saved, .ed-keys { display: none; }
+  .ed-side { width: 216px; }
+  #ed-status { left: 248px; right: 16px; transform: none; width: auto; max-width: none; }
+  .dash { grid-template-columns: 1fr; justify-items: center; }
+  #speed { font-size: 68px; }
+  #tach { width: 250px; }
+}
+@media (max-height: 640px) {
+  #card { padding: 18px 22px 16px; }
+  #card h1 { font-size: 38px; }
+  .lede, .controls { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { #toast, #bar { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D view of the truck and the terrain"></canvas>
+
+<div class="hud top"><div class="brand">LOW RANGE</div><div id="zone">Base camp</div></div>
+<div class="hud keys panel"><span><b>H</b>help</span><span><b>C</b>camera</span><span><b>R</b>recover</span><span><b>L</b>edit terrain</span><span><b>1–0</b>obstacles</span></div>
+<div class="hud" id="toast" role="status" aria-live="polite"></div>
+
+<div class="hud dash">
+  <canvas id="attitude" class="panel" aria-label="Roll and pitch gauges"></canvas>
+  <div class="cluster panel">
+    <canvas id="tach" aria-label="Rev counter"></canvas>
+    <div class="readout">
+      <div id="gear">1</div>
+      <div id="speed">0</div>
+      <div class="unit"><span id="mode">4H</span><span>km/h</span></div>
+    </div>
+    <div class="sub"><span><span id="rpm">750</span> rpm</span><span id="flags"></span></div>
+  </div>
+  <canvas id="driveline" class="panel" aria-label="Driveline diagram: load and grip at each wheel"></canvas>
+</div>
+
+<section id="card" aria-labelledby="title">
+  <h1 id="title">Low Range</h1>
+  <p class="lede">A four-wheel-drive truck on live axles, simulated a thousand times a second: link suspension, tyres that grip, slide and sink, a torque converter, a two-speed transfer case and locking differentials. Pick an obstacle and get across it.</p>
+  <div class="start">
+    <button id="go" type="button" disabled>Drive</button>
+    <button id="edit" type="button" disabled>Edit terrain</button>
+    <div class="progress"><div class="load"><div id="bar"></div></div><div id="status">Starting</div></div>
+  </div>
+  <div id="detail"></div>
+  <dl class="controls">
+    <dt>W S · ↑ ↓</dt><dd>Throttle and brake. Hold the brake at a standstill for reverse.</dd>
+    <dt>A D · ← →</dt><dd>Steer</dd>
+    <dt>Shift</dt><dd>Gentle pedal, for crawling</dd>
+    <dt>Space</dt><dd>Handbrake</dd>
+    <dt>T</dt><dd>Transfer case: 2H, 4H, 4L</dd>
+    <dt>F · G</dt><dd>Lock the front or rear differential</dd>
+    <dt>B</dt><dd>Air the tyres down, or back up</dd>
+    <dt>M, then E Q</dt><dd>Manual gearbox, shift up and down</dd>
+    <dt>1 … 9, 0</dt><dd>Jump to an obstacle</dd>
+    <dt>C</dt><dd>Camera. Drag to look round, scroll to zoom.</dd>
+    <dt>R</dt><dd>Recover: back on your wheels</dd>
+    <dt>L</dt><dd>Terrain editor: reshape the land, then drive it</dd>
+    <dt>K · N · P</dt><dd>ABS, sound, pause. A gamepad works too.</dd>
+  </dl>
+</section>
+
+<section id="editor" hidden aria-label="Terrain editor">
+  <div class="ed-side panel">
+    <div id="ed-tools" class="ed-tools" role="radiogroup" aria-label="Tool"></div>
+    <p id="ed-hint"></p>
+    <label class="ed-row"><span id="ed-size-name">Radius</span><output id="ed-size-out"></output><input id="ed-size" type="range" min="0" max="100"></label>
+    <label class="ed-row" id="ed-strength-row"><span id="ed-strength-name">Strength</span><output id="ed-strength-out"></output><input id="ed-strength" type="range" min="2" max="100"></label>
+    <label class="ed-row" id="ed-edge-row"><span>Soft edge</span><output id="ed-edge-out"></output><input id="ed-edge" type="range" min="0" max="100"></label>
+    <label class="ed-row" id="ed-feature-row"><span>Feature size</span><output id="ed-feature-out"></output><input id="ed-feature" type="range" min="0" max="100"></label>
+    <div id="ed-surfaces" class="ed-pick two" role="radiogroup" aria-label="Surface"></div>
+    <div id="ed-kinds" class="ed-pick three" role="radiogroup" aria-label="Kind of tree"></div>
+    <label class="ed-check" id="ed-lock-row"><input id="ed-lock" type="checkbox">Keep the level at <output id="ed-level">the last one used</output></label>
+    <div class="ed-view">
+      <label class="ed-check"><input id="ed-contours" type="checkbox" checked>Contour lines, 1 m and 5 m<b>C</b></label>
+      <label class="ed-check"><input id="ed-steep" type="checkbox">Mark steep ground<b>V</b></label>
+      <small>Amber is steeper than 25°, red steeper than 40°: about the limit in low range on rock.</small>
+    </div>
+    <dl class="ed-keys">
+      <dt>Drag</dt><dd>Use the tool</dd>
+      <dt>Right-drag</dt><dd>Look round (or Alt-drag)</dd>
+      <dt>Space-drag</dt><dd>Slide the view (or middle button)</dd>
+      <dt>Scroll</dt><dd>Zoom</dd>
+      <dt>W A S D</dt><dd>Move. Q and E turn.</dd>
+      <dt>[ ]</dt><dd>Brush size</dd>
+      <dt>Ctrl Z</dt><dd>Undo. With Shift: redo.</dd>
+      <dt>Enter</dt><dd>Drive here</dd>
+      <dt>L · Esc</dt><dd>Back to the truck</dd>
+    </dl>
+  </div>
+  <div class="ed-bar panel">
+    <button id="ed-undo" type="button">Undo</button><button id="ed-redo" type="button">Redo</button>
+    <span class="gap"></span>
+    <button id="ed-export" type="button">Export</button><button id="ed-import" type="button">Import</button><button id="ed-reset" type="button">Reset</button>
+    <input id="ed-file" type="file" accept=".lrt,.json" hidden aria-label="Terrain file to import">
+    <span id="ed-saved" role="status"></span>
+    <button id="ed-back" type="button">Back to the truck</button>
+    <button id="ed-drive" type="button">Drive here</button>
+  </div>
+  <canvas id="ed-map" class="panel" aria-label="Map of the whole world. Click to move the view there."></canvas>
+  <div id="ed-status" class="panel" role="status"></div>
+</section>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

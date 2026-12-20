@@ -1,0 +1,193 @@
+// Sky, sun, trees, zone markers and particles.
+
+import * as THREE from '../../vendor/three.module.js';
+
+export const SUN_DIR = new THREE.Vector3(0.52, 0.56, 0.64).normalize();
+const HORIZON = new THREE.Color(0xc9d9df);
+
+/** Merge pre-transformed geometries into one, painting each part with a flat vertex colour. */
+export function merged(parts) {
+  const list = parts.map(([g, c]) => [g.index ? g.toNonIndexed() : g, new THREE.Color(c)]);
+  const n = list.reduce((s, [g]) => s + g.attributes.position.count, 0);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  let o = 0;
+  for (const [g, c] of list) {
+    pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3);
+    for (let i = 0; i < g.attributes.position.count; i++) { col[(o + i) * 3] = c.r; col[(o + i) * 3 + 1] = c.g; col[(o + i) * 3 + 2] = c.b; }
+    o += g.attributes.position.count;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+
+function skyMaterial() {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {
+      uTop: { value: new THREE.Color(0x3f78b8) }, uHorizon: { value: HORIZON.clone() }, uGround: { value: new THREE.Color(0x6f6a5c) },
+      uSun: { value: SUN_DIR.clone() }, uSunCol: { value: new THREE.Color(0xfff1d0) }, uTime: { value: 0 },
+    },
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform vec3 uTop, uHorizon, uGround, uSun, uSunCol; uniform float uTime; varying vec3 vDir;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 c = mix(uHorizon, uTop, pow(clamp(d.y, 0.0, 1.0), 0.5));
+        c = mix(c, uGround, smoothstep(0.0, -0.3, d.y));
+        float s = max(dot(d, uSun), 0.0);
+        c += uSunCol * (pow(s, 700.0) * 8.0 + pow(s, 10.0) * 0.16);
+        if (d.y > 0.0) {
+          vec2 p = d.xz / (d.y + 0.12) * 1.6 + vec2(uTime * 0.006, 0.0);
+          float n = vnoise(p) * 0.5 + vnoise(p * 2.1) * 0.3 + vnoise(p * 4.3) * 0.2;
+          c = mix(c, vec3(1.0, 0.98, 0.95), smoothstep(0.55, 0.85, n) * 0.75 * smoothstep(0.0, 0.25, d.y));
+        }
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+export function buildAtmosphere(scene, renderer) {
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), skyMaterial());
+  sky.scale.setScalar(4000); sky.frustumCulled = false; sky.renderOrder = -10;
+  scene.add(sky);
+  scene.fog = new THREE.FogExp2(HORIZON.getHex(), 0.0015);
+
+  // Image-based ambient light from the same sky.
+  const envScene = new THREE.Scene();
+  const envSky = new THREE.Mesh(sky.geometry, sky.material); envSky.scale.setScalar(50); envScene.add(envSky);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(envScene, 0.02, 0.1, 200).texture;
+  scene.environmentIntensity = 0.55;
+  pmrem.dispose();
+
+  const sun = new THREE.DirectionalLight(0xfff0d8, 3.1);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  const sc = sun.shadow.camera; sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26; sc.near = 1; sc.far = 260;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
+  scene.add(sun, sun.target);
+  scene.add(new THREE.HemisphereLight(0xcfe2f5, 0x5d5040, 0.35));
+
+  let span = 26;
+  return {
+    sky, sun,
+    update(camera, focus, time) {
+      sky.position.copy(camera.position); sky.material.uniforms.uTime.value = time;
+      sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(SUN_DIR, 120 * span / 26);
+    },
+    /** Half-width in metres of the square around the focus that gets shadows: 26 for driving, more for the editor's wide views. */
+    shadowSpan(half) {
+      if (Math.abs(half - span) < span * 0.08) return;
+      span = half;
+      sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.far = 260 * half / 26;
+      sc.updateProjectionMatrix();
+    },
+  };
+}
+
+export function buildTrees(scene, terrain) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
+  const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 7).translate(0, y + h / 2, 0);
+  const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 1).translate(x, y, z);
+  const kinds = [
+    merged([[new THREE.CylinderGeometry(0.12, 0.22, 3.4, 6).translate(0, 1.7, 0), 0x4a3524],
+      [cone(2.1, 3.4, 2.4), 0x2c4a2a], [cone(1.65, 3.0, 4.5), 0x325230], [cone(1.2, 2.6, 6.3), 0x375a33], [cone(0.72, 2.2, 7.8), 0x3d6338]]),
+    merged([[new THREE.CylinderGeometry(0.13, 0.22, 4.8, 6).translate(0, 2.4, 0), 0x5a4630],
+      [blob(2.3, 0, 6.3, 0), 0x5d7a2c], [blob(1.7, 1.3, 5.3, 0.4), 0x6a8733], [blob(1.6, -1.0, 5.6, -0.9), 0x55702a]]),
+  ];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  let meshes = [];
+  /** Draw terrain.trees as it is now. Call again after trees are planted, removed or moved. */
+  const refresh = () => {
+    for (const old of meshes) { scene.remove(old); old.dispose(); }
+    meshes = kinds.map((geo, kind) => {
+      const list = terrain.trees.filter((t) => t.kind === kind);
+      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
+      mesh.count = list.length;
+      list.forEach((t, i) => {
+        const w = t.r / 0.2;
+        p.set(t.x, t.y, t.z); q.setFromAxisAngle(up, t.rot); s.set(w, t.h / 10, w);
+        mesh.setMatrixAt(i, m.compose(p, q, s));
+        mesh.setColorAt(i, c.setScalar(0.8 + ((t.rot * 7.3) % 1) * 0.4));
+      });
+      mesh.castShadow = true; mesh.frustumCulled = false;
+      scene.add(mesh);
+      return mesh;
+    });
+  };
+  refresh();
+  return { refresh };
+}
+
+/** A striped pole with a pennant at every proving-ground obstacle. */
+export function buildMarkers(scene, terrain) {
+  const pole = merged([[new THREE.CylinderGeometry(0.035, 0.035, 3.2, 6).translate(0, 1.6, 0), 0xe9e2cd], [new THREE.BoxGeometry(0.02, 0.42, 0.75).translate(0, 2.95, 0.4), 0xff7a1a]]);
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+  const poles = terrain.zones.map((z) => {
+    const side = Math.cos(z.heading) * 4.5, fwd = Math.sin(z.heading) * 4.5;
+    const m = new THREE.Mesh(pole, mat), x = z.x - side, zz = z.z + fwd;
+    m.position.set(x, terrain.heightAt(x, zz) - 0.1, zz); m.rotation.y = z.heading; m.castShadow = true;
+    scene.add(m);
+    return m;
+  });
+  /** Stand the poles back on the ground after it was edited. */
+  return { seat() { for (const m of poles) m.position.y = terrain.heightAt(m.position.x, m.position.z) - 0.1; } };
+}
+
+/** Dust, mud clods and spray: a fixed pool of soft sprites. */
+export class Particles {
+  constructor(scene, count = 900) {
+    this.n = count; this.next = 0;
+    this.pos = new Float32Array(count * 3); this.vel = new Float32Array(count * 3);
+    this.col = new Float32Array(count * 4); this.size = new Float32Array(count);
+    this.life = new Float32Array(count); this.age = new Float32Array(count).fill(1e9);
+    this.grow = new Float32Array(count); this.grav = new Float32Array(count); this.alpha = new Float32Array(count);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { uScale: { value: 600 } },
+      vertexShader: 'attribute vec4 aCol; attribute float aSize; uniform float uScale; varying vec4 vCol; void main() { vCol = aCol; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / max(-mv.z, 0.3); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: `varying vec4 vCol; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = vCol.a * smoothstep(1.0, 0.25, d); if (a < 0.004) discard; gl_FragColor = vec4(vCol.rgb, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    });
+    this.points = new THREE.Points(geo, this.mat);
+    this.points.frustumCulled = false; this.points.renderOrder = 5;
+    scene.add(this.points);
+  }
+
+  emit(x, y, z, vx, vy, vz, r, g, b, alpha, size, life, grow, grav) {
+    const i = this.next; this.next = (i + 1) % this.n;
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
+    this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
+    this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b;
+    this.alpha[i] = alpha; this.size[i] = size; this.life[i] = life; this.age[i] = 0; this.grow[i] = grow; this.grav[i] = grav;
+  }
+
+  update(dt, viewportHeight) {
+    const { pos, vel, col, age, life, size, grow, grav, alpha } = this;
+    for (let i = 0; i < this.n; i++) {
+      if (age[i] >= life[i]) { if (col[i * 4 + 3] !== 0) { col[i * 4 + 3] = 0; size[i] = 0; } continue; }
+      age[i] += dt;
+      const drag = grav[i] > 0 ? 0.4 : 1.6, k = Math.max(0, 1 - drag * dt);
+      vel[i * 3] *= k; vel[i * 3 + 1] = vel[i * 3 + 1] * k - grav[i] * dt; vel[i * 3 + 2] *= k;
+      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      size[i] += grow[i] * dt;
+      const t = age[i] / life[i];
+      col[i * 4 + 3] = alpha[i] * Math.min(1, t * 8) * (1 - t) * (1 - t);
+    }
+    const a = this.points.geometry.attributes;
+    a.position.needsUpdate = true; a.aCol.needsUpdate = true; a.aSize.needsUpdate = true;
+    this.mat.uniforms.uScale.value = viewportHeight * 0.9;
+  }
+}
