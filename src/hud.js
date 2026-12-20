@@ -131,7 +131,7 @@ export class Hud {
       g.fillStyle = col ? c.bone : c.khaki; g.font = `10px ${this.font.mono}`; g.textAlign = wl.side > 0 ? 'right' : 'left';
       const tx = x + (wl.side > 0 ? -ww / 2 - 6 : ww / 2 + 6);
       g.fillText(wl.contact ? `${(wl.N / 1000).toFixed(1)}` : 'air', tx, y - 2);
-      g.fillStyle = c.khaki; g.fillText(wl.fluid === 1 ? 'water' : wl.contact ? SURFACES[wl.surf].name.toLowerCase() : '', tx, y + 10);
+      g.fillStyle = c.khaki; g.fillText(wl.fluid === 1 ? 'water' : wl.contact ? `${SURFACES[wl.surf].name.toLowerCase()}${wl.rut > 0.15 ? ' rut' : ''}` : '', tx, y + 10);
     });
     g.fillStyle = c.khaki; g.font = `10px ${this.font.body}`; g.textAlign = 'center';
     g.fillText('LOAD kN · GRIP', cx, 10);

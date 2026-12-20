@@ -3,6 +3,7 @@
 
 import * as THREE from '../../vendor/three.module.js';
 import { simplex } from '../terrain.js';
+import { RUT } from '../physics/config.js';
 
 const CH = 64;
 const STRIDE = [1, 2, 4, 8], DIST = [70, 180, 400];
@@ -13,6 +14,14 @@ export const TONES = [
   [0x4d6a25, 0x76873a], [0x7a573a, 0x9a7650], [0x8f877a, 0xaaa294], [0x77706a, 0x9d958b],
   [0x3d2a1b, 0x533a25], [0xcbb07a, 0xe0c998], [0x2b2b2e, 0x38383b],
 ].map((p) => p.map((h) => new THREE.Color(h)));
+// What the wheels leave in a rut, per surface: bare soil in grass, damp packed dirt, gravel with the fines showing,
+// polished rock, wet slop in mud, firm damp sand, darkened asphalt.
+export const RUT_TONES = [
+  [0x644830, 0x826443], [0x573c27, 0x705238], [0x736b5f, 0x8b8477], [0x827b74, 0xa39b91],
+  [0x24170e, 0x332216], [0xa9905f, 0xc0a878], [0x1d1d20, 0x29292c],
+].map((p) => p.map((h) => new THREE.Color(h)));
+/** How strongly a rut `wear` levels worn (of RUT.levels) shows: lightly worn tracks already read as a road. */
+export const rutShow = (wear) => Math.min(1, 1.8 * wear / RUT.levels);
 const PAINT = new THREE.Color(0xd8d2bd), SNOW = new THREE.Color(0xeef1f2);
 
 function detailTexture(renderer) {
@@ -190,9 +199,21 @@ export class TerrainView {
         const il = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
         nor[v * 3] = -gx * il; nor[v * 3 + 1] = il; nor[v * 3 + 2] = -gz * il;
         uv[v * 2] = wx / 6; uv[v * 2 + 1] = wz / 6;
-        const sf = S[k], a = TONES[sf][0], b = TONES[sf][1];
+        const sf = S[k] & 7, a = TONES[sf][0], b = TONES[sf][1];
         const tone = clamp(0.5 + 0.42 * noise(wx * 0.03, wz * 0.03) + 0.2 * noise(wx * 0.8 + 50, wz * 0.8), 0, 1);
         let r = a.r + (b.r - a.r) * tone, g = a.g + (b.g - a.g) * tone, bl = a.b + (b.b - a.b) * tone;
+        // Ruts. A coarser mesh skips ground points, so it takes the wear of all those it stands for: a road
+        // far off is a faint band, not a row of dots.
+        let wear = S[k] >> 3;
+        if (s > 1) {
+          let sum = 0;
+          for (let dj = -s / 2; dj < s / 2; dj++) { const row = clamp(gj + dj, 0, N) * nv; for (let di = -s / 2; di < s / 2; di++) sum += S[row + clamp(gi + di, 0, N)] >> 3; }
+          wear = sum / (s * s);
+        }
+        if (wear > 0) {
+          const m = rutShow(wear), c = RUT_TONES[sf][0], d = RUT_TONES[sf][1];
+          r += (c.r + (d.r - c.r) * tone - r) * m; g += (c.g + (d.g - c.g) * tone - g) * m; bl += (c.b + (d.b - c.b) * tone - bl) * m;
+        }
         if (sf === 6 && !t.lab && Math.abs(wz + 80) < 0.3 && (Math.floor(wx / 6) & 1) === 0) { r = PAINT.r; g = PAINT.g; bl = PAINT.b; }
         if (h > 70) { const sn = clamp((h - 70 + 25 * noise(wx * 0.02, wz * 0.02)) / 45, 0, 1) * clamp(il * 2.4 - 0.9, 0, 1); r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
         if (h < 0.2) { const wet = 1 - 0.5 * clamp((0.2 - h) / 0.5, 0, 1); r *= wet; g *= wet; bl *= wet; }
