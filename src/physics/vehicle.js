@@ -12,7 +12,7 @@
 
 import { Body } from './body.js';
 import { Drivetrain } from './drivetrain.js';
-import { VEHICLE, SURFACES } from './config.js';
+import { VEHICLE, SURFACES, RUTS } from './config.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -52,7 +52,7 @@ export class Vehicle {
           axle: ai, side, lx: side * cfg.track / 2,
           omega: 0, angle: 0, steer: 0, tq: 0,
           dx: 0, dy: 0, psi: 0,                 // tread deflection state and its saturation
-          N: 0, Fx: 0, Fy: 0, defl: 0, vLong: 0, slip: 0, slide: 0, surf: 1, contact: false,
+          N: 0, Fx: 0, Fy: 0, defl: 0, vLong: 0, slip: 0, slide: 0, surf: 1, rut: 0, contact: false,
           fluid: 0, sub: 0, absK: 1, absTarget: 1,
           cx: 0, cy: 0, cz: 0, sx: 1, sy: 0, sz: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0,
         });
@@ -345,9 +345,11 @@ export class Vehicle {
     const vsx = w.omega * re - Vx, vsy = -Vy;
     const vs = Math.sqrt(vsx * vsx + vsy * vsy);
 
-    const si = T.surface(px, pz), S = SURFACES[si];
+    // The shape of a rut is in the ground the probes found. What the wheels before did to the surface is here.
+    const si = T.surface(px, pz), S = SURFACES[si], rut = T.rut || 0, RS = RUTS[si];
     let grip = clamp(1 - 0.14 * (N / tc.N0 - 1), 0.66, 1.12);          // load sensitivity
     if (aired) grip *= 1 + S.air;
+    if (rut > 0) grip *= 1 + (RS.mu - 1) * rut;
     if (w.fluid === 1 && si !== 4) grip *= 0.8;                         // wet
     const mu = (S.muK + (S.muS - S.muK) * Math.exp(-vs * w.psi * w.psi / S.vSt)) * grip;
     const Ck = S.ck * N, Ca = S.ca * N * (aired ? tc.airedCa : 1);
@@ -372,10 +374,10 @@ export class Vehicle {
     // at hub height, because its moment about the spin axis goes into the wheel instead.
     b.addForceAt(N * nx + Fx * fx + Fy * lx, N * ny + Fx * fy + Fy * ly, N * nz + Fx * fz + Fy * lz, px, py, pz);
     b.addTorque(sx * rl * Fx, sy * rl * Fx, sz * rl * Fx);
-    const crr = S.crr * (aired ? 1.3 - 0.65 * S.soft : 1);
+    const crr = S.crr * (aired ? 1.3 - 0.65 * S.soft : 1) * (1 + (RS.crr - 1) * rut);
     w.tq += -rl * Fx - crr * N * rl * Math.tanh(w.omega * 4);
 
-    w.contact = true; w.N = N; w.Fx = Fx; w.Fy = Fy; w.defl = defl; w.surf = si; w.vLong = Vx;
+    w.contact = true; w.N = N; w.Fx = Fx; w.Fy = Fy; w.defl = defl; w.surf = si; w.rut = rut; w.vLong = Vx;
     w.slip = vsx / Math.max(Math.abs(Vx), 1); w.slide = vs * psi * psi;
     w.px = px; w.py = py; w.pz = pz; w.nx = nx; w.ny = ny; w.nz = nz;
   }
