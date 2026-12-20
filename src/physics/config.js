@@ -19,6 +19,22 @@ export const SURFACES = [
   { name: 'Asphalt', muS: 1.00, muK: 0.82, vSt: 6, ck: 22, ca: 12.5, crr: 0.013, air: -0.03, soft: 0.0, dust: 0 },
 ];
 
+// Ruts: the pair of wheel tracks that traffic wears into a road. They belong to the surface, so each ground
+// point stores its surface type in the low three bits and how worn it is (0 .. RUT.levels) above them, and
+// what that wear looks like depends on the type. One row per surface, in the order of SURF:
+// depth  how deep a fully worn rut is, metres (rock does not rut)
+// half   half the width of one rut, metres; a coarse grid widens it to what it can show
+// mu     grip in a fully worn rut against the ground beside it; crr the same for rolling resistance
+export const RUTS = [
+  { depth: 0.12, half: 0.34, mu: 1.25, crr: 0.70 },   // grass: worn through to bare soil
+  { depth: 0.16, half: 0.34, mu: 1.00, crr: 0.85 },   // dirt: packed hard
+  { depth: 0.08, half: 0.40, mu: 1.12, crr: 0.75 },   // gravel: the loose stones are swept aside
+  { depth: 0.00, half: 0.34, mu: 1.00, crr: 1.00 },   // rock
+  { depth: 0.30, half: 0.45, mu: 0.85, crr: 1.35 },   // mud: churned to slop, deep enough to ground the axles
+  { depth: 0.18, half: 0.48, mu: 1.05, crr: 0.70 },   // sand: packed by the wheels before, so it rolls easier
+  { depth: 0.04, half: 0.45, mu: 0.95, crr: 1.00 },   // asphalt: shallow, polished troughs
+];
+
 const FRONT_Z = 1.32, REAR_Z = -1.43, AXLE_Y = -0.49;
 
 export const VEHICLE = {
@@ -129,6 +145,10 @@ export const VEHICLE = {
 
   body: { k: 2.0e5, c: 9000, kt: 1.5e5, ct: 2000, mu: 0.5 },   // shell-to-ground contact
 };
+
+// levels: steps of wear a ground point can hold. gauge: the ruts are one wheel track apart.
+// fade: the ruts of a road that ends in the open run out over this many metres.
+export const RUT = { levels: 31, gauge: VEHICLE.track, fade: 2.5 };
 
 // Sidewall points: four on the outer face of each wheel, so a truck on its side rests on its tyres and body.
 for (const a of VEHICLE.axles) {

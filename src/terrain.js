@@ -3,7 +3,7 @@
 // Besides natural hills, a river valley and boundary mountains, a flat proving ground at the
 // origin carries purpose-built obstacles (see `zones`).
 
-import { SURF } from './physics/config.js';
+import { SURF, RUT } from './physics/config.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
 const DEG = Math.PI / 180;
@@ -60,7 +60,8 @@ export class Terrain {
     this.heights = new Float32Array(this.nv * this.nv);
     this.surf = new Uint8Array(this.nv * this.nv);
     this.waterY = WORLD.waterY;
-    this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0;
+    this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0; this.rut = 0;
+    // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
     this.lab = null;            // on a lab pad: its name, starts and pad (see lab.js); null in the open world
@@ -113,10 +114,13 @@ export class Terrain {
 
   heightAt(x, z) { this.sample(x, z); return this.h; }
 
+  /** Surface type at (x, z). How worn into ruts it is there, 0 .. 1, goes to this.rut. */
   surface(x, z) {
     const n = this.n;
     const ix = clamp(Math.round((x + this.half) * this.inv), 0, n), iz = clamp(Math.round((z + this.half) * this.inv), 0, n);
-    return this.surf[iz * this.nv + ix];
+    const s = this.surf[iz * this.nv + ix];
+    this.rut = (s >> 3) / RUT.levels;
+    return s & 7;
   }
 
   /** 0 none, 1 water, 2 mud. The surface level goes to this.fluidY. */

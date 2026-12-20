@@ -2,10 +2,10 @@
 // format for that record. No drawing and no browser storage here, so the tests can run it under Node.
 //
 // A saved terrain is not a copy of the world. It is the list of 64 x 64 vertex tiles that were changed,
-// each holding the height difference from the generated ground and the surface types, plus the trees and
-// mud pits if those were touched. Loading generates the world from its seed and lays the record on top.
+// each holding the height difference from the generated ground and the surfaces, plus the trees, the mud
+// pits and the roads if those were touched. Loading generates the world from its seed and lays the record on top.
 
-import { SURF } from './physics/config.js';
+import { SURF, RUTS, RUT } from './physics/config.js';
 
 export const TILE = 64;
 export const LIMITS = { lo: -30, hi: 260 };   // metres: how deep and how high the ground may be pushed
@@ -16,6 +16,13 @@ const bound = (h) => (h < LIMITS.lo ? LIMITS.lo : h > LIMITS.hi ? LIMITS.hi : h)
 
 /** Brush weight at q = distance / radius. `hard` is the share of the radius that gets the full effect. */
 export const weight = (q, hard) => (q <= hard ? 1 : q >= 1 ? 0 : 1 - smooth(hard, 1, q));
+
+/**
+ * How far a ground point with surface byte s sits below the ground it was worn into: the depth of its rut, metres.
+ * Ruts are wear on the surface (see "ruts and roads" below), so the brushes that grade the ground work on the
+ * ground under them and the ruts ride along.
+ */
+export const rutDepth = (s) => (s > 7 ? RUTS[s & 7].depth * (s >> 3) / RUT.levels : 0);
 
 /** Grid rectangle [ix0, iz0, ix1, iz1] of the vertices within r of (x, z), or null when off the map. */
 export function brushRect(t, x, z, r) {
@@ -53,8 +60,8 @@ export function raise(t, x, z, r, hard, dh) {
 
 /** Pull the ground towards one level. k is the share of the gap closed at the centre, 0..1. */
 export function flatten(t, x, z, r, hard, level, k) {
-  const H = t.heights;
-  return each(t, x, z, r, (i, q) => { H[i] = bound(H[i] + (level - H[i]) * k * weight(q, hard)); });
+  const H = t.heights, S = t.surf;
+  return each(t, x, z, r, (i, q) => { H[i] = bound(H[i] + (level - rutDepth(S[i]) - H[i]) * k * weight(q, hard)); });
 }
 
 let scratch = new Float32Array(0);
@@ -62,17 +69,17 @@ let scratch = new Float32Array(0);
 export function smoothen(t, x, z, r, hard, k) {
   const rc = brushRect(t, x, z, r);
   if (!rc) return null;
-  const H = t.heights, nv = t.nv, n = t.n, m = clamp(Math.round(r * t.inv / 8), 1, 6);
+  const H = t.heights, S = t.surf, nv = t.nv, n = t.n, m = clamp(Math.round(r * t.inv / 8), 1, 6);
   const w = rc[2] - rc[0] + 1, rows = rc[3] - rc[1] + 1 + 2 * m, inv = 1 / ((2 * m + 1) * (2 * m + 1));
   if (scratch.length < w * rows) scratch = new Float32Array(w * rows);
   for (let j = 0; j < rows; j++) {   // sums along x, for every row the vertical pass will need
     const row = clamp(rc[1] - m + j, 0, n) * nv;
-    for (let i = 0; i < w; i++) { let s = 0; for (let a = -m; a <= m; a++) s += H[row + clamp(rc[0] + i + a, 0, n)]; scratch[j * w + i] = s; }
+    for (let i = 0; i < w; i++) { let s = 0; for (let a = -m; a <= m; a++) { const c = row + clamp(rc[0] + i + a, 0, n); s += H[c] + rutDepth(S[c]); } scratch[j * w + i] = s; }
   }
   return each(t, x, z, r, (i, q) => {
     const col = (i % nv) - rc[0], j = ((i / nv) | 0) - rc[1];
     let s = 0; for (let b = 0; b <= 2 * m; b++) s += scratch[(j + b) * w + col];
-    H[i] = bound(H[i] + (s * inv - H[i]) * k * weight(q, hard));
+    H[i] = bound(H[i] + (s * inv - rutDepth(S[i]) - H[i]) * k * weight(q, hard));
   });
 }
 
@@ -84,23 +91,27 @@ export function roughen(t, x, z, r, hard, amp, scale, noise) {
   });
 }
 
-/** Set the surface type inside the brush. */
+/** Set the surface type inside the brush. Ruts stay as worn as they were, and become as deep as the new surface makes them. */
 export function paint(t, x, z, r, surface) {
-  const S = t.surf;
-  return each(t, x, z, r, (k) => { S[k] = surface; });
+  const H = t.heights, S = t.surf;
+  return each(t, x, z, r, (k) => {
+    const was = S[k], now = (was & ~7) | surface;
+    if (was > 7) H[k] = bound(H[k] + rutDepth(was) - rutDepth(now));
+    S[k] = now;
+  });
 }
 
 /** A straight graded strip from (ax, az) at height ha to (bx, bz) at height hb, `width` metres across. */
 export function ramp(t, ax, az, ha, bx, bz, hb, width, hard) {
   const r = width / 2, rc = segmentRect(t, ax, az, bx, bz, r);
   if (!rc) return null;
-  const H = t.heights, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9;
+  const H = t.heights, S = t.surf, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9;
   for (let iz = rc[1]; iz <= rc[3]; iz++) for (let ix = rc[0]; ix <= rc[2]; ix++) {
     const x = ix * cell - half, z = iz * cell - half;
     const u = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1), q = Math.hypot(x - ax - u * dx, z - az - u * dz) / r;
     if (q >= 1) continue;
     const k = iz * nv + ix;
-    H[k] = bound(H[k] + (ha + (hb - ha) * u - H[k]) * weight(q, hard));
+    H[k] = bound(H[k] + (ha + (hb - ha) * u - rutDepth(S[k]) - H[k]) * weight(q, hard));
   }
   return rc;
 }
@@ -112,11 +123,12 @@ export function ramp(t, ax, az, ha, bx, bz, hb, width, hard) {
 export function block(t, ax, az, bx, bz, width, level) {
   const r = width / 2, rc = segmentRect(t, ax, az, bx, bz, r);
   if (!rc) return null;
-  const H = t.heights, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9, len = Math.sqrt(l2), e = 1e-6;
+  const H = t.heights, S = t.surf, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9, len = Math.sqrt(l2), e = 1e-6;
   for (let iz = rc[1]; iz <= rc[3]; iz++) for (let ix = rc[0]; ix <= rc[2]; ix++) {
     const x = ix * cell - half - ax, z = iz * cell - half - az, u = (x * dx + z * dz) / l2;
     if (u < -e || u > 1 + e || Math.abs(x * dz - z * dx) / len > r + e) continue;
-    H[iz * nv + ix] = bound(level);
+    const k = iz * nv + ix;
+    H[k] = bound(level - rutDepth(S[k]));
   }
   return rc;
 }
@@ -126,9 +138,9 @@ export function digMudPit(t, x, z, r, depth) {
   const H = t.heights, S = t.surf, y = t.heightAt(x, z);
   const rc = each(t, x, z, r * 1.5, (k, q15) => {
     const q = q15 * 1.5;   // distance in pit radii
-    if (q < 1) H[k] = bound(y - depth * Math.pow(1 - q * q, 0.7));
-    else H[k] = bound(y + (H[k] - y) * smooth(1, 1.5, q));
-    if (q < 1.18) S[k] = SURF.MUD;
+    const rut = rutDepth(S[k]), g = q < 1 ? y - depth * Math.pow(1 - q * q, 0.7) : y + (H[k] + rut - y) * smooth(1, 1.5, q);
+    if (q < 1.18) { H[k] = bound(g); S[k] = SURF.MUD; }   // fresh mud: any ruts are gone
+    else H[k] = bound(g - rut);
   });
   if (rc) t.mudPits = t.mudPits.concat({ x, z, rx: r, rz: r, y: y - 0.07 });
   return rc;
@@ -140,6 +152,145 @@ export function removeMudPit(t, x, z) {
   if (keep.length === t.mudPits.length) return false;
   t.mudPits = keep;
   return true;
+}
+
+// --- ruts and roads ---------------------------------------------------------------------------------
+//
+// A rut is wear on the surface, not a shape dug by hand. Every ground point holds its surface type and how
+// worn it is, and sits that share of the type's rut depth (RUTS in config.js) below the ground. So one road
+// is deep in mud, shallow on gravel and absent on rock, and painting a road with another surface changes
+// its ruts. A rut only means something as a line, so ruts are laid along a path, and the centre lines of
+// the paths are kept in terrain.roads: that is what lets a road be carried on from where it stops.
+
+/** Half the width of one rut on this terrain's grid, which cannot show a trough much narrower than its cells. */
+const rutHalf = (t, type) => Math.max(RUTS[type].half, 1.4 * t.cell);
+
+/** How far a road reaches to each side of its centre line. */
+export function roadReach(t) {
+  let w = 0;
+  for (let i = 0; i < RUTS.length; i++) if (RUTS[i].depth > 0) w = Math.max(w, rutHalf(t, i));
+  return RUT.gauge / 2 + w;
+}
+
+/** Grid rectangle round a path from its point `from` on, or null when that is off the map. */
+export function pathRect(t, pts, from = 0) {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = Math.max(0, from); i < pts.length; i++) { x0 = Math.min(x0, pts[i][0]); x1 = Math.max(x1, pts[i][0]); z0 = Math.min(z0, pts[i][1]); z1 = Math.max(z1, pts[i][1]); }
+  return x0 > x1 ? null : segmentRect(t, x0, z0, x1, z1, roadReach(t));
+}
+
+/**
+ * Wear a pair of ruts, one wheel track apart, along the path pts = [[x, z], ...]. `wear` is 0 .. 1, or a
+ * function of (x, z) that gives it. How deep and how wide the ruts come out is up to the surface at each point.
+ * Wear only deepens: ground worn at least this much already stays as it is, so a path can be laid again longer,
+ * carried on from its end, or crossed by another, and the ruts join without a seam.
+ *   opts.fade  [first, last]: whether the ruts run out towards that end of the path (the default) or stop
+ *              square, as they should where the path joins ruts that are already there
+ *   opts.from  work only round the path from this point on; the part before it is already laid
+ * Returns how many ground points got deeper.
+ */
+export function ruts(t, pts, wear, opts = {}) {
+  const n = pts.length;
+  if (n < 2) return 0;
+  const H = t.heights, S = t.surf, nv = t.nv, cell = t.cell, half = t.half, g = RUT.gauge / 2, reach = roadReach(t), L = RUT.levels;
+  const fadeIn = opts.fade ? opts.fade[0] : true, fadeOut = opts.fade ? opts.fade[1] : true, fn = typeof wear === 'function' ? wear : null;
+  const cum = new Float64Array(n);
+  for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  const total = cum[n - 1];
+  let worn = 0;
+  for (let i = clamp(opts.from || 0, 0, n - 2); i < n - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1], rc = segmentRect(t, ax, az, bx, bz, reach);
+    if (!rc) continue;
+    // A point's distance from the road is to the nearest of the segments round this one, so a bend makes no
+    // second pair of ruts. Segments further along that come back here are another road crossing this one.
+    let j0 = i, j1 = i;
+    while (j0 > 0 && cum[i] - cum[j0] < 2 * reach) j0--;
+    while (j1 < n - 2 && cum[j1 + 1] - cum[i + 1] < 2 * reach) j1++;
+    for (let iz = rc[1]; iz <= rc[3]; iz++) for (let ix = rc[0]; ix <= rc[2]; ix++) {
+      const k = iz * nv + ix, s = S[k], R = RUTS[s & 7];
+      if (!(R.depth > 0)) continue;
+      const x = ix * cell - half, z = iz * cell - half;
+      let best = Infinity, arc = 0, beyond = false, near = Infinity;
+      for (let j = j0; j <= j1; j++) {
+        const px = pts[j][0], pz = pts[j][1], dx = pts[j + 1][0] - px, dz = pts[j + 1][1] - pz, l2 = dx * dx + dz * dz || 1e-9;
+        const raw = ((x - px) * dx + (z - pz) * dz) / l2, u = clamp(raw, 0, 1), ex = x - px - u * dx, ez = z - pz - u * dz, d2 = ex * ex + ez * ez;
+        if (j === i) near = d2;
+        if (d2 < best) { best = d2; arc = cum[j] + u * (cum[j + 1] - cum[j]); beyond = (j === 0 && raw < 0) || (j === n - 2 && raw > 1); }
+      }
+      if (beyond || near >= reach * reach) continue;   // the ends are square: nothing past the first or the last point
+      const hw = rutHalf(t, s & 7), e = Math.abs(Math.sqrt(best) - g);
+      if (e >= hw) continue;
+      let f = (fn ? fn(x, z) : wear) * (1 - smooth(Math.max(hw * 0.25, cell * 0.5), hw, e));   // a bottom wide enough for the grid to find
+      if (fadeIn) f *= smooth(0, RUT.fade, arc);
+      if (fadeOut) f *= smooth(0, RUT.fade, total - arc);
+      const was = s >> 3, now = Math.round(L * clamp(f, 0, 1));
+      if (now <= was) continue;
+      H[k] = bound(H[k] - R.depth * (now - was) / L);
+      S[k] = (s & 7) | (now << 3);
+      worn++;
+    }
+  }
+  return worn;
+}
+
+/** Fill in the ruts inside the brush: the ground comes back as it was under them. */
+export function fillRuts(t, x, z, r) {
+  const H = t.heights, S = t.surf;
+  return each(t, x, z, r, (k) => { const s = S[k]; if (s > 7) { H[k] = bound(H[k] + rutDepth(s)); S[k] = s & 7; } });
+}
+
+/**
+ * The nearest spot on a road within `reach` of (x, z), or null: { road, end, x, z }. `road` is its place in
+ * terrain.roads; `end` is -1 at the road's first point, 1 at its last and 0 along it. An end within reach
+ * wins over a nearer spot along a road, because carrying a road on matters more than branching off it.
+ */
+export function nearRoad(t, x, z, reach) {
+  let side = null, sd = reach * reach, tip = null, td = reach * reach;
+  t.roads.forEach((P, road) => {
+    for (const end of [-1, 1]) {
+      const p = end < 0 ? P[0] : P[P.length - 1], d = (p[0] - x) * (p[0] - x) + (p[1] - z) * (p[1] - z);
+      if (d < td) { td = d; tip = { road, end, x: p[0], z: p[1] }; }
+    }
+    for (let i = 0; i < P.length - 1; i++) {
+      const ax = P[i][0], az = P[i][1], dx = P[i + 1][0] - ax, dz = P[i + 1][1] - az;
+      const u = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1e-9), 0, 1), px = ax + u * dx, pz = az + u * dz, d = (px - x) * (px - x) + (pz - z) * (pz - z);
+      if (d < sd) { sd = d; side = { road, end: 0, x: px, z: pz }; }
+    }
+  });
+  return tip || side;
+}
+
+/** Add a road's centre line to the terrain. With `onto`, an end found by nearRoad, the points carry that road on from there instead. */
+export function addRoad(t, pts, onto = null) {
+  const old = onto && onto.end ? t.roads[onto.road] : null;
+  if (!old) { t.roads = t.roads.concat([pts]); return; }
+  const longer = onto.end > 0 ? old.concat(pts) : pts.slice().reverse().concat(old);
+  t.roads = t.roads.map((P) => (P === old ? longer : P));
+}
+
+/** After ruts were filled in or dug away inside grid rectangle rc: drop the stretches of road that have none left. Returns true when a road changed. */
+export function pruneRoads(t, rc) {
+  const S = t.surf, n = t.n, nv = t.nv, half = t.half, inv = t.inv, g = RUT.gauge / 2;
+  const x0 = rc[0] * t.cell - half, x1 = rc[2] * t.cell - half, z0 = rc[1] * t.cell - half, z1 = rc[3] * t.cell - half;
+  const worn = (x, z) => S[clamp(Math.round((z + half) * inv), 0, n) * nv + clamp(Math.round((x + half) * inv), 0, n)] > 7;
+  const out = [];
+  let changed = false;
+  for (const P of t.roads) {
+    const live = P.map((p, i) => {
+      if (p[0] < x0 || p[0] > x1 || p[1] < z0 || p[1] > z1) return true;
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+      const ox = -dz / l * g, oz = dx / l * g;   // out to the ruts on either side
+      return worn(p[0] + ox, p[1] + oz) || worn(p[0] - ox, p[1] - oz);
+    });
+    if (live.every(Boolean)) { out.push(P); continue; }
+    changed = true;
+    for (let i = 0, run = []; i <= P.length; i++) {
+      if (i < P.length && live[i]) run.push(P[i]);
+      else { if (run.length > 1) out.push(run); run = []; }
+    }
+  }
+  if (changed) t.roads = out;
+  return changed;
 }
 
 /** Try to plant `count` trees inside the brush. kind: 0 conifer, 1 broadleaf, 2 mixed. Returns how many took. */
@@ -185,24 +336,29 @@ export function tileSpan(t, id) {
 }
 
 // A few heights at fixed spots. If a saved record was made on a different generated world, they differ.
+// GENERATOR goes last: raise it when the generator builds something new that the spots may miss (2: ruts on the trails).
+const GENERATOR = 2;
 function probe(t) {
   const out = [], len = t.heights.length;
   for (let i = 0; i < 48; i++) out.push(Math.round(t.heights[(i * 86243 + 4099) % len] * 1000) / 1000);
+  out.push(GENERATOR);
   return out;
 }
 
 const copyPit = (p) => ({ x: p.x, z: p.z, rx: p.rx, rz: p.rz, y: p.y });
 const samePits = (a, b) => a.length === b.length && a.every((p, i) => p.x === b[i].x && p.z === b[i].z && p.rx === b[i].rx && p.rz === b[i].rz && p.y === b[i].y);
+// Roads are written to the centimetre, so one that went through a file still counts as the same road.
+const sameRoads = (a, b) => a.length === b.length && a.every((P, i) => P === b[i] || (P.length === b[i].length && P.every((p, j) => Math.abs(p[0] - b[i][j][0]) < 0.006 && Math.abs(p[1] - b[i][j][1]) < 0.006)));
 
 /** Remember the generated world, so edits can be measured against it and undone wholesale. */
 export function snapshotBase(t) {
-  return { heights: t.heights.slice(), surf: t.surf.slice(), trees: t.trees.map((o) => ({ ...o })), mudPits: t.mudPits.map(copyPit), probe: probe(t) };
+  return { heights: t.heights.slice(), surf: t.surf.slice(), trees: t.trees.map((o) => ({ ...o })), mudPits: t.mudPits.map(copyPit), roads: t.roads.slice(), probe: probe(t) };
 }
 
 /** Put the generated world back. */
 export function restoreBase(t, base) {
   t.heights.set(base.heights); t.surf.set(base.surf);
-  t.trees = base.trees.map((o) => ({ ...o })); t.treesEdited = false; t.mudPits = base.mudPits.map(copyPit);
+  t.trees = base.trees.map((o) => ({ ...o })); t.treesEdited = false; t.mudPits = base.mudPits.map(copyPit); t.roads = base.roads.slice();
   t.indexTrees(); t.rebuildFluid();
 }
 
@@ -223,10 +379,10 @@ export function collectEdits(t, base) {
     trees = new Float32Array(t.trees.length * 6);
     t.trees.forEach((o, i) => trees.set([o.x, o.z, o.r, o.h, o.kind, o.rot], i * 6));
   }
-  return { version: 1, seed: t.seed, probe: base.probe, tiles, trees, mudPits: samePits(t.mudPits, base.mudPits) ? null : t.mudPits.map(copyPit) };
+  return { version: 1, seed: t.seed, probe: base.probe, tiles, trees, mudPits: samePits(t.mudPits, base.mudPits) ? null : t.mudPits.map(copyPit), roads: sameRoads(t.roads, base.roads) ? null : t.roads.slice() };
 }
 
-export const isEmpty = (edits) => !edits.tiles.length && !edits.trees && !edits.mudPits;
+export const isEmpty = (edits) => !edits.tiles.length && !edits.trees && !edits.mudPits && !edits.roads;
 
 /** True when the record was made on a generated world that is not the one in `base`: the edits still apply, but may not sit as they did. */
 export function isStale(edits, base) {
@@ -243,7 +399,7 @@ export function applyEdits(t, edits) {
     for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) {
       const k = iz * nv + ix, j = (iz - z0) * TILE + ix - x0;
       H[k] = bound(H[k] + tile.dh[j]);
-      if (tile.s[j] < 7) S[k] = tile.s[j];
+      if ((tile.s[j] & 7) < 7) S[k] = tile.s[j];
     }
   }
   if (edits.trees) {
@@ -252,10 +408,12 @@ export function applyEdits(t, edits) {
     t.treesEdited = true;
   }
   if (edits.mudPits) t.mudPits = edits.mudPits.map(copyPit);
+  if (edits.roads) t.roads = edits.roads.slice();
   t.indexTrees(); settle(t);
 }
 
 // --- file format: 'LRT1', header length, JSON header, then the tile heights, the trees and the tile surfaces ---
+// Roads go into the header, each as a flat list x, z, x, z, ... in centimetre steps. A file without them is an older one.
 
 const MAGIC = 0x3154524c;   // 'LRT1', little-endian
 
@@ -263,6 +421,7 @@ export function encode(edits) {
   const header = new TextEncoder().encode(JSON.stringify({
     format: 'low-range-terrain', version: 1, seed: edits.seed, probe: edits.probe, tile: TILE,
     tiles: edits.tiles.map((x) => x.id), trees: edits.trees ? edits.trees.length / 6 : -1, mudPits: edits.mudPits,
+    roads: edits.roads ? edits.roads.map((P) => P.flatMap((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100])) : null,
   }));
   const pad = (4 - (header.length & 3)) & 3, n = edits.tiles.length, nTrees = edits.trees ? edits.trees.length : 0;
   const buf = new ArrayBuffer(8 + header.length + pad + n * T2 * 4 + nTrees * 4 + n * T2);
@@ -294,5 +453,6 @@ export function decode(buf) {
   for (const x of tiles) { x.s = new Uint8Array(buf.slice(o, o + T2)); o += T2; }
   for (const x of tiles) for (let i = 0; i < T2; i++) if (!Number.isFinite(x.dh[i])) throw new Error(damaged);
   const pits = Array.isArray(h.mudPits) ? h.mudPits.filter((p) => p && [p.x, p.z, p.rx, p.rz, p.y].every(Number.isFinite) && p.rx > 0 && p.rz > 0).map(copyPit) : null;
-  return { version: 1, seed: h.seed, probe: h.probe, tiles, trees, mudPits: pits };
+  const roads = Array.isArray(h.roads) ? h.roads.filter((P) => Array.isArray(P) && P.length >= 4 && P.length % 2 === 0 && P.every(Number.isFinite)).map((P) => P.reduce((out, v, i) => { if (i & 1) out[out.length - 1].push(v); else out.push([v]); return out; }, [])) : null;
+  return { version: 1, seed: h.seed, probe: h.probe, tiles, trees, mudPits: pits, roads };
 }
