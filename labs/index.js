@@ -80,5 +80,14 @@ export default [
     "cell": 0.25,
     "starts": 3,
     "order": 9
+  },
+  {
+    "id": "ruts",
+    "name": "Ruts",
+    "tip": "Six rutted tracks, 64 m each: grass, dirt, sand and mud. Ruts steer the truck, and deep ones leave the axles little room over the crown between them.",
+    "size": 128,
+    "cell": 0.25,
+    "starts": 8,
+    "order": 10
   }
 ];

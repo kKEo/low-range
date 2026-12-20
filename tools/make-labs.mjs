@@ -6,7 +6,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Terrain } from '../src/terrain.js';
 import { SURF } from '../src/physics/config.js';
-import { snapshotBase, settle } from '../src/terrainEdit.js';
+import { snapshotBase, settle, ruts, addRoad } from '../src/terrainEdit.js';
+import { RUTS } from '../src/physics/config.js';
 import { NEW_LAB, labDef } from '../src/lab.js';
 import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 
@@ -21,7 +22,9 @@ const LOW = 'Low range, both differentials locked.';
 // What the truck does today, from `make bench`: it clears every start but these. Each start carries that
 // as "expect", and the tests fail when a start no longer matches, which is how a change to the physics
 // shows up. (35° is past what gravel can hold: its grip gives out near 33°.)
-const NOT_CLEARED = new Set(['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud']);
+// Mud ruts 30 cm deep are deeper than the axles clear, so the truck grounds on the crown between them; and
+// mud has too little grip to climb the wall of a 15 cm rut, so the truck cannot steer out of those.
+const NOT_CLEARED = new Set(['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts']);
 
 const LABS = [
   {
@@ -139,6 +142,26 @@ const LABS = [
         }
         add({ name: `Rocks to ${cm(h)}`, x, z: -18, tip: `30 m of rocks up to ${cm(h)} high. ${LOW} Walking pace.`, goal: [x, 30, 3], run: { throttle: 0.35, cap: 5, seconds: 60 } });
       });
+    },
+  },
+  {
+    id: 'ruts', name: 'Ruts', surface: SURF.GRASS,
+    tip: 'Six rutted tracks, 64 m each: grass, dirt, sand and mud. Ruts steer the truck, and deep ones leave the axles little room over the crown between them.',
+    build(t, _L, add) {
+      const tracks = [[SURF.GRASS, 0.6], [SURF.DIRT, 0.5], [SURF.DIRT, 1], [SURF.SAND, 1], [SURF.MUD, 0.5], [SURF.MUD, 1]];
+      const named = tracks.map(([s, wear], i) => {
+        const x = -40 + i * 16, kind = ['Grass', 'Dirt', 'Gravel', 'Rock', 'Mud', 'Sand'][s], deep = cm(RUTS[s].depth * wear);
+        lane(t, x, 6, -36, 36, (_u, _z, k) => { t.surf[k] = s; });
+        const line = []; for (let z = -32; z <= 32; z++) line.push([x, z]);
+        ruts(t, line, wear); addRoad(t, line);
+        add({ name: `${kind} ruts, ${deep}`, x, z: -26, tip: `A ${kind.toLowerCase()} track with ruts ${deep} deep. ${s === SURF.MUD ? LOW : 'High range will do.'} Let the ruts steer.`, goal: [x, 27, 2.5], run: s === SURF.MUD ? { throttle: 0.6, cap: 12 } : { mode: '4H', locks: false, throttle: 0.5, cap: 25 } });
+        return [x, kind, deep, s];
+      });
+      // Getting out of ruts is its own skill: these two finish beside the track.
+      for (const i of [2, 4]) {
+        const [x, kind, deep, s] = named[i];
+        add({ name: `Out of ${kind.toLowerCase()} ruts`, x, z: -26, tip: `Leave the ${deep} ${kind.toLowerCase()} ruts to the left and stop between the poles beside the track. Turn in firmly: a wheel that only brushes the wall slides back.`, goal: [x + 6, 6, 2.5], run: s === SURF.MUD ? { throttle: 0.6, cap: 12 } : { mode: '4H', locks: false, throttle: 0.5, cap: 15 } });
+      }
     },
   },
 ];
