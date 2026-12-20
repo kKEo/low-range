@@ -35,6 +35,14 @@ export async function loadEdits() {
   return buf ? decode(buf) : null;
 }
 
+// Lab drafts: a lab as it stands in this browser, kept until Save lab writes it into the project's labs/ folder.
+// The value is the lab itself, in the shape of its file (see lab.js).
+const draftKey = (id) => `lab:${id}`;
+export const saveDraft = (def) => run('readwrite', (s) => s.put(def, draftKey(def.id)));
+export const clearDraft = (id) => run('readwrite', (s) => s.delete(draftKey(id)));
+export const loadDraft = async (id) => (await run('readonly', (s) => s.get(draftKey(id)))) || null;
+export const listDrafts = async () => (await run('readonly', (s) => s.getAll(IDBKeyRange.bound('lab:', 'lab:\uffff')))) || [];
+
 const pipe = (buf, Stream) => new Response(new Blob([buf]).stream().pipeThrough(new Stream('gzip'))).arrayBuffer();
 const packed = async (edits) => { const raw = encode(edits); return typeof CompressionStream === 'function' ? pipe(raw, CompressionStream) : raw; };
 const DAMAGED = 'The terrain file is cut short or damaged. Export it again from the editor.';

@@ -1,0 +1,175 @@
+// Lab tracks: small pads that hold one obstacle or a short track, for finding out what the truck can do on
+// one kind of ground. A lab is a level pad plus the same record of edits the world editor saves, with a
+// name, its starts (where the number keys put the truck) and, for a timed run, a finish for each start.
+//
+// Labs are kept as small modules in the project's labs/ folder, so they are permanent and travel with the
+// project, and each one is loaded only when it is picked. Nothing here draws or touches browser storage,
+// so the tools and the tests run it under Node.
+
+import { Terrain } from './terrain.js';
+import { SURF } from './physics/config.js';
+import { snapshotBase, applyEdits, collectEdits, isEmpty, encode, decode } from './terrainEdit.js';
+
+export const FORMAT = 'low-range-lab';
+export const SIZES = [64, 96, 128, 192, 256];   // pad edge, metres
+export const CELLS = [0.25, 0.5];                // grid, metres: the finer one gives steeper steps and ledges
+export const NEW_LAB = { size: 128, cell: 0.25, level: 10, surface: SURF.DIRT };
+export const MAX_STARTS = 10;
+export const EDGE = 6;                           // the truck is put back this far from the pad's edge
+
+const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const NOT_LAB = 'This is not a Low Range lab file. Pick a file made with Save lab or Export in the lab editor.';
+const DAMAGED = 'is cut short or damaged. Save or export the lab again from the editor.';
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const clean = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '');
+const fail = (text) => { throw new Error(text); };
+
+/** A lab id made from a name: lower-case letters, digits and hyphens. */
+export function slug(name) {
+  return clean(String(name), 80).toLowerCase().normalize('NFKD').replace(/\p{M}+/gu, '').replace(/ł/g, 'l').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'lab';
+}
+
+const RUN_MODES = ['2H', '4H', '4L'];
+function checkStart(raw, i, half) {
+  if (!raw || typeof raw !== 'object' || ![raw.x, raw.z].every(Number.isFinite)) fail(`Start ${i + 1} of the lab has no position. Give it numbers for "x" and "z", in metres from the middle of the pad.`);
+  const lim = half - EDGE - 2, s = { name: clean(raw.name, 40) || `Start ${i + 1}`, x: clamp(raw.x, -lim, lim), z: clamp(raw.z, -lim, lim), heading: Number.isFinite(raw.heading) ? raw.heading : 0, tip: clean(raw.tip, 200) };
+  const g = raw.goal;
+  if (Array.isArray(g) && g.length === 3 && g.every(Number.isFinite)) s.goal = [clamp(g[0], -lim, lim), clamp(g[1], -lim, lim), clamp(g[2], 1, 20)];
+  const r = raw.run;
+  if (r && typeof r === 'object') {
+    s.run = {};
+    if (RUN_MODES.includes(r.mode)) s.run.mode = r.mode;
+    for (const k of ['locks', 'aired']) if (typeof r[k] === 'boolean') s.run[k] = r[k];
+    for (const [k, lo, hi] of [['throttle', 0.05, 1], ['cap', 1, 300], ['seconds', 2, 120]]) if (Number.isFinite(r[k])) s.run[k] = clamp(r[k], lo, hi);
+  }
+  if (typeof raw.expect === 'boolean') s.expect = raw.expect;
+  return s;
+}
+
+/** Check a lab as read from a file or sent to the server. Returns a clean copy; throws an Error that says what to do. */
+export function checkLab(raw) {
+  if (!raw || typeof raw !== 'object' || raw.format !== FORMAT) fail(NOT_LAB);
+  if (raw.version !== 1) fail('This lab file was saved by a newer version of the simulator. Update the simulator to open it.');
+  const id = String(raw.id ?? '');
+  if (!ID.test(id)) fail('The lab file has no usable id. Give it an "id" of lower-case letters, digits and hyphens, 40 characters at most.');
+  const name = clean(raw.name, 60) || id, size = Number(raw.size), cell = Number(raw.cell), n = size / cell;
+  if (!(cell >= 0.125 && cell <= 1) || !Number.isInteger(n) || n % 64 !== 0 || n < 128 || n > 1024) fail(`The lab "${name}" has a ${raw.size} m pad on a ${raw.cell} m grid, which the simulator cannot draw. Use a pad of ${SIZES.join(', ')} m with a grid of ${CELLS.join(' or ')} m.`);
+  const level = Number(raw.level), surface = Number(raw.surface);
+  if (!(level >= -20 && level <= 150)) fail(`The lab "${name}" needs a pad "level" between -20 and 150 m. Water stands at 0 m, so 10 keeps the pad dry.`);
+  if (!Number.isInteger(surface) || surface < 0 || surface > 6) fail(`The lab "${name}" needs a pad "surface" from 0 to 6: grass, dirt, gravel, rock, mud, sand, asphalt.`);
+  if (raw.starts != null && !Array.isArray(raw.starts)) fail(`The "starts" of the lab "${name}" must be a list.`);
+  const starts = (raw.starts || []).slice(0, MAX_STARTS).map((s, i) => checkStart(s, i, size / 2));
+  if (raw.data != null && (typeof raw.data !== 'string' || !/^[A-Za-z0-9+/=]*$/.test(raw.data))) fail(`The lab file "${name}" ${DAMAGED}`);
+  const def = { format: FORMAT, version: 1, id, name, tip: clean(raw.tip, 300) };
+  if (Number.isFinite(raw.order)) def.order = raw.order;
+  return Object.assign(def, { size, cell, level, surface, starts, data: raw.data || '' });
+}
+
+// --- the record of the ground, packed into text -------------------------------------------------
+
+const gz = (buf, Stream) => new Response(new Blob([buf]).stream().pipeThrough(new Stream('gzip'))).arrayBuffer();
+
+export async function pack(edits) {
+  const raw = encode(edits), bytes = new Uint8Array(typeof CompressionStream === 'function' ? await gz(raw, CompressionStream) : raw);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+export async function unpack(text, name = 'lab') {
+  let buf;
+  try { const bin = atob(text), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); buf = bytes.buffer; } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
+  const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+  if (head[0] === 0x1f && head[1] === 0x8b) {
+    if (typeof DecompressionStream !== 'function') fail('This browser cannot unpack lab files. Open the simulator in a current Chrome, Edge, Firefox or Safari.');
+    try { buf = await gz(buf, DecompressionStream); } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
+  }
+  try { return decode(buf); } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
+}
+
+// --- building and saving --------------------------------------------------------------------------
+
+/** Where the number keys put the truck: the lab's starts, or one near the pad's edge when it has none. */
+export function labZones(lab) {
+  const half = lab.size / 2;
+  const list = lab.starts.length ? lab.starts : [{ name: 'Start', x: 0, z: -Math.max(half - 20, half / 2), heading: 0, tip: '' }];
+  return list.map((s) => ({ name: s.name, x: s.x, z: s.z, heading: s.heading, at: [s.x, s.z, 0], tip: s.tip || '', goal: s.goal || null, run: s.run || null, expect: s.expect }));
+}
+
+/**
+ * The ground of a lab. Returns the terrain and `base`, the bare pad its edits are measured against.
+ * `def` must have passed checkLab.
+ */
+export async function buildLab(def) {
+  const terrain = Terrain.flat(def);
+  const { id, name, tip, order, size, cell, level, surface } = def;
+  terrain.lab = { id, name, tip, order, size, cell, level, surface, starts: def.starts.map((s) => ({ ...s })) };
+  terrain.zones = labZones(terrain.lab);
+  const base = snapshotBase(terrain);
+  if (def.data) {
+    const edits = await unpack(def.data, name);
+    if (edits.tiles.some((x) => !(x.id >= 0 && x.id < Math.ceil(terrain.nv / 64) ** 2))) fail(`The lab file "${name}" holds ground for a pad of another size. Check its "size" and "cell", or save the lab again from the editor.`);
+    applyEdits(terrain, edits);
+  }
+  return { terrain, base };
+}
+
+/** The lab as it stands, in the shape of its file. */
+export async function labDef(terrain, base) {
+  const lab = terrain.lab, edits = collectEdits(terrain, base);
+  return checkLab({ format: FORMAT, version: 1, ...lab, data: isEmpty(edits) ? '' : await pack(edits) });
+}
+
+/** An empty lab. */
+export function newLab(id, name, opts = {}) {
+  return checkLab({ format: FORMAT, version: 1, id, name, tip: '', ...NEW_LAB, ...opts, starts: [], data: '' });
+}
+
+/** A lab file is a module with one default export, so the page can load it on demand like any other script. */
+export function labToText(def) {
+  return `// A Low Range lab track. Written by Save lab in the lab editor. The name, the tip and the starts may be edited by hand; leave "data" alone.\nexport default ${JSON.stringify(def, null, 2)};\n`;
+}
+
+/** Read the text of a lab file (or the plain JSON the hosted page exports). Throws an Error that says what to do. */
+export function labFromText(text) {
+  let raw;
+  try { raw = JSON.parse(String(text).replace(/^\uFEFF?(\s*\/\/[^\n]*\n)*\s*export\s+default\s+/, '').replace(/;\s*$/, '')); } catch { fail(NOT_LAB); }
+  return checkLab(raw);
+}
+
+// --- a timed run from a start to its finish ---------------------------------------------------------
+
+const DEG = 180 / Math.PI;
+
+export class Run {
+  /** @param zone one of terrain.zones, with a goal [x, z, radius] */
+  constructor(zone) { this.zone = zone; this.state = 'ready'; this.time = 0; this.roll = 0; this.pitch = 0; this.down = 0; this.recoveries = 0; }
+
+  /** Advance by dt seconds. Returns 'cleared' or 'failed' once, when the run ends; otherwise null. */
+  update(v, dt) {
+    if (this.state === 'done') return null;
+    const c = v.chassis, z = this.zone, g = z.goal;
+    if (this.state === 'ready') {
+      if (Math.hypot(c.px - z.x, c.pz - z.z) < 0.6 && Math.abs(v.speed) < 0.3) return null;
+      this.state = 'running';
+    }
+    this.time += dt;
+    const roll = Math.abs(v.roll), pitch = Math.abs(v.pitch);
+    if (roll > this.roll) this.roll = roll;
+    if (pitch > this.pitch) this.pitch = pitch;
+    this.down = v.upsideDown ? this.down + dt : 0;
+    if (this.down > 2) { this.state = 'done'; return 'failed'; }
+    if (!v.upsideDown && Math.hypot(c.px - g[0], c.pz - g[1]) < g[2]) { this.state = 'done'; return 'cleared'; }
+    return null;
+  }
+
+  /** For the name plate on the dash. */
+  get label() { return this.state === 'ready' ? this.zone.name : `${this.zone.name} · ${this.time.toFixed(1)} s`; }
+
+  /** One sentence for the driver when the run ends. */
+  summary(outcome) {
+    const lean = `Most roll ${(this.roll * DEG).toFixed(0)}°, most pitch ${(this.pitch * DEG).toFixed(0)}°`;
+    if (outcome === 'cleared') return `${this.zone.name}: cleared in ${this.time.toFixed(1)} s${this.recoveries ? `, with ${this.recoveries} ${this.recoveries === 1 ? 'recovery' : 'recoveries'}` : ''}. ${lean}.`;
+    return `${this.zone.name}: not cleared, the truck went over after ${this.time.toFixed(1)} s. Press R to recover, or the start's number key to try again.`;
+  }
+}

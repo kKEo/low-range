@@ -63,6 +63,7 @@ export class Terrain {
     this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0;
     this.mudPits = []; this.trees = []; this.roads = [];
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
+    this.lab = null;            // on a lab pad: its name, starts and pad (see lab.js); null in the open world
     this.gridN = Math.ceil(this.size / 8);
     this.fmask = new Uint8Array(this.gridN * this.gridN);
     this.treeCells = new Array(this.gridN * this.gridN);
@@ -81,6 +82,14 @@ export class Terrain {
       { name: 'River ford', x: 244, z: 19, heading: Math.PI / 2, at: [riverX(20), 20, 40], tip: 'About 40 cm deep at the ford. Elsewhere the river is deep enough to float the truck.' },
     ];
     this.spawnY = Y;
+  }
+
+  /** A level pad with nothing on it: the ground a lab track is built on. */
+  static flat({ size, cell, level, surface }) {
+    const t = new Terrain({ size, cell });
+    t.heights.fill(level); t.surf.fill(surface); t.zones = []; t.spawnY = level;
+    t.rebuildFluid(); t.indexTrees();
+    return t;
   }
 
   /** Height and gradient at (x, z), written to this.h, this.gx, this.gz. */
@@ -123,6 +132,7 @@ export class Terrain {
 
   /** Name of the place the truck is in. */
   placeName(x, z) {
+    if (this.lab) return this.lab.name;
     let best = null, bd = 1;
     for (const q of this.zones) { const d = Math.hypot(x - q.at[0], z - q.at[1]) / (q.at[2] || 1e-9); if (d < bd) { bd = d; best = q.name; } }
     if (best) return best;
