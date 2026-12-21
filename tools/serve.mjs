@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
+import { rebuildIndex as rebuildVehicles } from './vehicles.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
 const MAX_BODY = 32e6;
@@ -79,6 +80,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!Number.isInteger(port) || port < 1 || port > 65535) { console.error(`"${arg('port', '')}" is not a port number. Use one between 1024 and 65535, for example: --port 8400`); process.exit(1); }
   const { labs, skipped } = await rebuildIndex(root);
   for (const s of skipped) console.log(`Lab left out of the list, ${s.file}: ${s.why}`);
+  for (const s of (await rebuildVehicles(root)).skipped) console.log(`Vehicle left out of the list, ${s.file}: ${s.why}`);
   const server = createServer({ root, host });
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE') console.error(`Port ${port} is already in use. If that is this server, just open http://${host}:${port}/\nOtherwise start it on a free port, for example: make dev PORT=8400`);

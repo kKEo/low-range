@@ -11,7 +11,7 @@
 //              torque twists axle against chassis, as on a real live axle.
 
 import { Body } from './body.js';
-import { Drivetrain } from './drivetrain.js';
+import { Drivetrain, TRANSFER } from './drivetrain.js';
 import { VEHICLE, ENV } from './config.js';
 import { SURFACES, FLUIDS } from '../surfaces.js';
 
@@ -69,9 +69,12 @@ export class Vehicle {
     }
 
     this.drive = new Drivetrain(cfg);
+    // What it is fitted with (cfg.features) decides how it starts: in 4H when it has that, and with ABS when it has it.
+    const fit = cfg.features;
+    if (!fit.transfer.includes(TRANSFER[this.drive.transfer])) this.drive.transfer = TRANSFER.indexOf(fit.transfer[0]);
     this.brakeTq = new Float64Array(4);
     this.throttle = 0; this.brake = 0; this.handbrake = 0; this.steerIn = 0; this.steer = 0;
-    this.abs = true; this.autoHold = true; this.hold = false; this.aired = false;
+    this.abs = fit.abs; this.autoHold = true; this.hold = false; this.aired = false;
     this.speed = 0; this.time = 0; this.scrape = 0; this.hullHits = 0; this.wading = 0;
     this._dirT = 0; this.reseats = 0;
     this.reset(0, 0, 0);

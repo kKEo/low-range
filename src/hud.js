@@ -41,7 +41,7 @@ export class Hud {
     if ((this.slow += dt) < 0.05) return;
     this.slow = 0;
     e.rpm.textContent = String(Math.round(d.rpm / 10) * 10);
-    const flags = [[v.hold, 'HOLD'], [d.lockup > 0.5, 'LOCK-UP'], [v.abs && d.transfer !== 2, 'ABS'], [v.aired, '1.2 BAR'], [d.manual, 'MANUAL']];
+    const flags = [[v.hold, 'HOLD'], [d.lockup > 0.5, 'LOCK-UP'], [v.abs && d.transfer !== 2, 'ABS'], [v.aired, `${v.cfg.features.airDown ? v.cfg.features.airDown.low : ''} BAR`], [d.manual, 'MANUAL']];
     const on = flags.filter((f) => f[0]).map((f) => f[1]), key = on.join('|');
     if (this.flagKey !== key) {
       this.flagKey = key;

@@ -23,7 +23,9 @@ const LOW = 'Low range, both differentials locked.';
 // shows up. (35° is past what gravel can hold: its grip gives out near 33°.)
 // Mud ruts 30 cm deep are deeper than the axles clear, so the truck grounds on the crown between them; and
 // mud has too little grip to climb the wall of a 15 cm rut, so the truck cannot steer out of those.
-const NOT_CLEARED = new Set(['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts']);
+// The short-wheelbase truck (vehicles/swb.js) stops at the same six.
+const STOPS = ['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts'];
+const NOT_CLEARED = { stock: new Set(STOPS), swb: new Set(STOPS) };
 
 const LABS = [
   {
@@ -171,7 +173,7 @@ for (const [order, lab] of LABS.entries()) {
   if (!force && await fs.stat(path.join(ROOT, 'labs', `${lab.id}.js`)).catch(() => null)) { console.log(`kept   labs/${lab.id}.js (already there; --force writes it afresh)`); continue; }
   const pad = { ...NEW_LAB, surface: lab.surface, ...(lab.size ? { size: lab.size, cell: lab.cell } : {}), ...(lab.level !== undefined ? { level: lab.level } : {}) };
   const t = Terrain.flat(pad), base = snapshotBase(t), starts = [];
-  lab.build(t, pad.level, (s) => starts.push({ heading: 0, ...s, expect: !NOT_CLEARED.has(`${lab.id}/${s.name}`) }));
+  lab.build(t, pad.level, (s) => starts.push({ heading: 0, ...s, expect: Object.fromEntries(Object.entries(NOT_CLEARED).map(([car, stops]) => [car, !stops.has(`${lab.id}/${s.name}`)])) }));
   settle(t);
   t.lab = { id: lab.id, name: lab.name, tip: lab.tip, order: order + 1, ...pad, starts };
   const def = await writeLab(ROOT, await labDef(t, base));

@@ -95,6 +95,50 @@ speed `cap` in km/h, `seconds`) and `"expect"` (`true`: the truck clears it; `fa
 fail when a start no longer does what its lab expects, so a change to the truck that costs it a climb shows
 up at once. Starts made in the editor have no `"expect"` and are only reported.
 
+## Vehicles
+
+The start card has a vehicle list next to the track list. The choice is part of the address, so
+`#lab=steps&car=swb` opens the steps lab with the short-wheelbase truck.
+
+The stock truck is built in (its spec is `STOCK` in `src/physics/config.js`). Every other vehicle is a small
+file in `vehicles/` that names a vehicle to start from and lists what differs:
+
+```js
+export default {
+  format: 'low-range-vehicle', version: 1,
+  id: 'swb', name: 'Short wheelbase', tip: 'Two-door truck, 40 cm shorter between the axles.',
+  base: 'stock',                       // or the id of another vehicle file
+  paint: '#55693b',
+  overrides: {                         // the shape of STOCK; only what differs
+    chassis: { mass: 1650, ix: 1820, iy: 1950, iz: 665 },
+    axles: [{ z: 1.14, k: 29900 }, { z: -1.21, k: 34600 }],
+    features: { lockers: ['rear'] },   // what it is fitted with: transfer positions, lockers, ABS, air-down
+  },
+};
+```
+
+What follows from those values is worked out when the vehicle is built (`src/physics/build.js`): the spring
+preload for its weight, its ride height, and where the body and its contact points sit over the axles. The
+body keeps its overhangs and its middle is stretched or shortened to the wheelbase; wheels and axles are
+drawn to the tyre size and the track. A name that is not a value a vehicle has, or a value out of range, is
+refused with a message that names it.
+
+After adding or renaming a vehicle file:
+
+```sh
+make vehicles                              # rebuild vehicles/index.js
+make bench CAR=swb                         # drive it over every lab start
+node tools/bench.mjs --car swb --expect    # write what it did into the labs, as what the tests expect of it
+make baseline                              # record how it drives, next to the other vehicles
+```
+
+A lab start's `expect` is either `true` or `false` for the stock truck, or one answer per vehicle:
+`{ "stock": true, "swb": false }`. `make test` drives every vehicle over every start and fails when one no
+longer does what its labs expect.
+
+Limits for now: two solid axles and four wheels, a wheelbase of 2.0 to 3.4 m, tyres of 36 to 46 cm radius.
+The body shape itself is the stock one; other bodies wait for model loading.
+
 ## Terrain editor
 
 Press `L` while driving, or **Edit terrain** on the start card, or open <http://127.0.0.1:8377/#edit>. The
@@ -193,7 +237,8 @@ Everything in `src/physics/` is plain JavaScript with no dependency on the rende
 The terrain (`src/terrain.js`) is a seeded 2049 × 2049 heightfield on a 0.5 m grid. The physics samples the
 exact triangles the renderer draws at the closest level of detail.
 
-All tuning values of the truck are in `src/physics/config.js`, in SI units. The ground has its own list,
+All tuning values of the stock truck are in its spec in `src/physics/config.js`, in SI units; other vehicles
+change some of them (see Vehicles above). The ground has its own list,
 `src/surfaces.js`: one entry per surface (grip, rolling resistance, ruts, colours, dust) and per fluid (water,
 mud). To add a surface, add an entry at the end of that list; the physics, the editor, the dash and the drawing
 all read it. Saved labs and terrains name their surfaces by id, so the list can change without breaking them.
@@ -228,7 +273,10 @@ cornering, differential locks, landings). `test/world.test.mjs` generates the re
 `test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
 Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.
-`test/commands.test.mjs` checks the commands, record and replay, and the world's rules.
+`test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
+the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.
+`test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
+replay, and the world's rules.
 `test/baseline.test.mjs` is the safety net for changes that are meant to leave the driving alone: it drives
 every lab start to its finish, checks that the same inputs give the same truck twice, that the step leaves no
 memory behind, that a saved state restores exactly, and that all of it still matches `test/baseline.json` to
@@ -250,13 +298,16 @@ src/world.js            the world: ground, vehicles, rules, fixed-step clock (no
 src/commands.js         driver commands as data, and what a truck does with each
 src/input.js            keyboard and gamepad
 src/surfaces.js         the ground surfaces and fluids, and their ids in files
+src/vehicles.js         vehicle files: the format, its checker, building a vehicle from its base and changes
+src/garage.js           the vehicle list and loading a vehicle in the page
 src/terrain.js          world generation and ground queries
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list
-tools/                  dev server, labs folder upkeep, the starter labs, the bench, the baseline
-src/physics/            body, vehicle, drivetrain, config
+vehicles/               the vehicles besides the stock truck, one module each, and their list
+tools/                  dev server, labs and vehicles folder upkeep, the starter labs, the bench, the baseline
+src/physics/            body, vehicle, drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             terrain mesh, truck model, camera rig, wheel effects, sky, trees, particles
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT)

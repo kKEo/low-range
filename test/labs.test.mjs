@@ -9,7 +9,7 @@ import { ENV } from '../src/physics/config.js';
 import { SURF, surfaceTable } from '../src/surfaces.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import * as E from '../src/terrainEdit.js';
-import { EDGE, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
+import { EDGE, expected, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 import { createServer } from '../tools/serve.mjs';
 
@@ -31,6 +31,9 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   const e = await saidAsync(() => buildLab({ ...def, data: 'AAAA' })), f = said(() => labFromText('export default nonsense;'));
   check(/not a Low Range lab file/.test(a) && /Use a pad of 64, 96, 128, 192, 256 m/.test(b) && /lower-case letters/.test(c) && /newer version/.test(d) && /cut short or damaged/.test(e) && /not a Low Range lab file/.test(f),
     `bad labs: "${b.slice(0, 60)}…", "${e.slice(0, 44)}…"`);
+  const per = checkLab({ ...def, starts: [{ x: 0, z: 0, expect: true }, { x: 5, z: 0, expect: { stock: false, swb: true, 'Bad Id': true, other: 'yes' } }, { x: 9, z: 0 }] }).starts;
+  check(expected(per[0]) === true && expected(per[0], 'swb') === undefined && expected(per[1]) === false && expected(per[1], 'swb') === true && Object.keys(per[1].expect).join() === 'stock,swb' && expected(per[2], 'swb') === undefined,
+    'expect: a plain true or false is about the stock truck; a start may also say what to expect of each vehicle by its id');
   const far = checkLab({ ...def, starts: [{ x: 900, z: -900 }] }).starts[0];
   check(Math.abs(far.x) === 32 - EDGE - 2 && far.name === 'Start 1' && far.heading === 0, 'starts: one set outside the pad is brought back inside it');
 }
