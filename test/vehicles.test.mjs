@@ -4,7 +4,14 @@ import { Vehicle } from '../src/physics/vehicle.js';
 import { STOCK, STOCK_TYPED, VEHICLE, ENV } from '../src/physics/config.js';
 import { buildVehicle, mergeSpec, stretch, overrideFaults, configFaults } from '../src/physics/build.js';
 import { SURF } from '../src/surfaces.js';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { FORMAT, checkVehicle, resolveVehicle } from '../src/vehicles.js';
+import { ROOT, loadVehicle, rebuildIndex } from '../tools/vehicles.mjs';
 
+const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
+const saidAsync = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const DT = ENV.substep, NONE = [];
 /** Level ground of one surface. */
@@ -53,4 +60,49 @@ const SHORT = { chassis: { mass: 1650, ix: 1820, iy: 1950, iz: 665 }, axles: [{ 
   check(slips.length === 6 && /"chasis" is not a value a vehicle has/.test(slips[0]) && /"tire.radius" must be a number, not text/.test(slips[1]) && axle.length === 1 && /"axles\[0\].zz"/.test(axle[0]) && slips.some((s) => /at most 2 entries/.test(s)) && slips.some((s) => /"gears" must be a list/.test(s))
     && overrideFaults(STOCK, SHORT).length === 0 && configFaults(VEHICLE).length === 0 && /chassis.mass is not a number/.test(blown[0]) && long.some((s) => /wheelbase is 3.9 m; it must be between 2 and 3.4 m/.test(s)) && long.some((s) => /tyre radius/.test(s)) && long.some((s) => /"gears" must list/.test(s)),
     `faults: "${slips[0].slice(0, 44)}…", "${slips[1]}", "${long[0]}"`);
+}
+
+// Vehicle files: what a file may say, and what it is told when it says something else.
+const FILE = { format: FORMAT, version: 1, id: 'shorty', name: 'Shorty', tip: 'A test.', base: 'stock', paint: '#3F6B4A', overrides: SHORT };
+{
+  const def = checkVehicle(FILE), { cfg, spec } = await resolveVehicle(def, null);
+  check(def.paint === '#3f6b4a' && cfg.id === 'shorty' && cfg.name === 'Shorty' && cfg.paint === 0x3f6b4a && cfg.roof === STOCK.roof && Math.abs(cfg.wheelbase - 2.35) < 1e-9 && spec.axles[1].kArb === 4000 && cfg.axles[0].load < 4300 && STOCK.id === 'stock',
+    `vehicle file: "${def.name}" builds from the stock truck and ${Object.keys(def.overrides).length} groups of changes; its spring loads come out at ${cfg.axles.map((a) => a.load.toFixed(0)).join(' and ')} N`);
+  const a = said(() => checkVehicle({ hello: 1 })), b = said(() => checkVehicle({ ...FILE, id: 'stock' })), c = said(() => checkVehicle({ ...FILE, paint: 'green' })), d = said(() => checkVehicle({ ...FILE, overrides: { ...SHORT, name: 'x' } })), e = said(() => checkVehicle({ ...FILE, version: 2 })), f = said(() => checkVehicle({ ...FILE, id: 'Bad Id' }));
+  check(/not a Low Range vehicle file/.test(a) && /built into the simulator/.test(b) && /"#rrggbb"/.test(c) && /Move it to the top of the file/.test(d) && /newer version/.test(e) && /lower-case letters/.test(f), `bad files: "${c.slice(0, 58)}…", "${d.slice(0, 50)}…"`);
+  const typo = await saidAsync(() => resolveVehicle(checkVehicle({ ...FILE, overrides: { chassis: { mas: 1500 } } }), null)), wide = await saidAsync(() => resolveVehicle(checkVehicle({ ...FILE, overrides: { track: 2.4 } }), null));
+  check(/vehicles\/shorty.js\) cannot be built. "chassis.mas" is not a value a vehicle has/.test(typo) && /The track is 2.4 m; it must be between 1.45 and 1.75 m/.test(wide), `bad values: "${typo.slice(34, 96)}…", "${wide.slice(55)}"`);
+  // A vehicle may start from another file; a ring of files is refused.
+  const files = { mid: { ...FILE, id: 'mid', name: 'Mid' }, top: { ...FILE, id: 'top', name: 'Top', base: 'mid', overrides: { chassis: { mass: 1500 } } }, ring: { ...FILE, id: 'ring', base: 'gnir' }, gnir: { ...FILE, id: 'gnir', base: 'ring' } };
+  const read = async (id) => files[id] ?? Promise.reject(new Error('none'));
+  const top = await resolveVehicle(checkVehicle(files.top), read), ring = await saidAsync(() => resolveVehicle(checkVehicle(files.ring), read)), lost = await saidAsync(() => resolveVehicle(checkVehicle({ ...FILE, base: 'nowhere' }), read));
+  check(top.cfg.chassis.mass === 1500 && Math.abs(top.cfg.wheelbase - 2.35) < 1e-9 && top.cfg.chassis.iy === 1950 && /starts from it in turn/.test(ring) && /there is no vehicles\/nowhere.js/.test(lost), 'base: a vehicle that starts from another file gets that file\'s changes and then its own; a ring of files is refused');
+}
+
+// The vehicles folder: the list is rebuilt from the files, and a broken file is left out with the reason.
+const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-vehicles-'));
+try {
+  await fs.mkdir(path.join(tmp, 'vehicles'));
+  const text = (v) => `// a comment\nexport default ${JSON.stringify(v)};\n`;
+  await fs.writeFile(path.join(tmp, 'vehicles', 'shorty.js'), text(FILE));
+  await fs.writeFile(path.join(tmp, 'vehicles', 'other.js'), text({ ...FILE, id: 'another' }));
+  await fs.writeFile(path.join(tmp, 'vehicles', 'broken.js'), 'export default { format: ');
+  const { vehicles, skipped } = await rebuildIndex(tmp), listed = (await import(`${path.join(tmp, 'vehicles', 'index.js')}?${Date.now()}`)).default;
+  const none = await saidAsync(() => loadVehicle(tmp, 'missing'));
+  check(vehicles.length === 1 && listed[0].id === 'shorty' && listed[0].wheelbase === 2.35 && skipped.length === 2 && /must be called another.js/.test(skipped.find((s) => /other/.test(s.file)).why) && /could not be read as a module/.test(skipped.find((s) => /broken/.test(s.file)).why) && /no vehicle called "missing"/.test(none) && (await loadVehicle(tmp, 'stock')).cfg === VEHICLE,
+    `vehicles folder: listed ${vehicles.map((v) => v.id).join(', ')}; left out ${skipped.map((s) => s.file).join(' and ')}`);
+} finally { await fs.rm(tmp, { recursive: true, force: true }); }
+
+// Every vehicle in vehicles/: the list is in step with the folder, and each one sits level and drives.
+{
+  const { vehicles, skipped, text } = await rebuildIndex(ROOT, false), onDisk = await fs.readFile(path.join(ROOT, 'vehicles', 'index.js'), 'utf8').catch(() => '');
+  check(skipped.length === 0 && text === onDisk, skipped.length ? `vehicles/: ${skipped.map((s) => `${s.file}: ${s.why}`).join('; ')}` : text === onDisk ? `vehicles/: all ${vehicles.length} vehicle files are sound and listed` : 'vehicles/: the list vehicles/index.js is out of step with the folder. Run: make vehicles');
+  for (const entry of vehicles) {
+    const { cfg } = await loadVehicle(ROOT, entry.id), v = settle(cfg), pitch = v.pitch * 57.2958, level = Math.abs(pitch) < 0.5 && Math.abs(v.roll) < 0.005;
+    for (let i = 0; i < 8 / DT; i++) { if (i % 16 === 0) v.applyDriver(1, 0, 0, 0, 0.016); v.step(DT); }
+    const top = v.kmh;
+    let stop = 0;
+    for (; stop < 10 / DT && v.kmh > 1; stop++) { if (stop % 16 === 0) v.applyDriver(0, 1, 0, 0, 0.016); v.step(DT); }
+    check(level && top > 50 && stop * DT < 6 && !v.upsideDown && Number.isFinite(v.chassis.px), `${cfg.name}: rests level (${pitch.toFixed(2)}° pitch), reaches ${top.toFixed(0)} km/h in 8 s on asphalt and stops from there in ${(stop * DT).toFixed(1)} s`);
+  }
 }
