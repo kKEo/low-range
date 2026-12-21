@@ -10,6 +10,7 @@ import { readGlb, writeGlb, modelInfo, modelPoints, modelFaults, rigFaults, RIG,
 import { STOCK, ENV } from '../src/physics/config.js';
 import { buildVehicle, mergeSpec } from '../src/physics/build.js';
 import { Vehicle } from '../src/physics/vehicle.js';
+import { analyticGround } from '../src/physics/ground.js';
 import { checkVehicle, resolveVehicle } from '../src/vehicles.js';
 import { TruckView } from '../src/render/truck.js';
 import { ModelView } from '../src/render/modelView.js';
@@ -21,7 +22,7 @@ const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if
 const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
 const saidAsync = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
 const NONE = [], DT = ENV.substep;
-const flat = () => ({ h: 0, gx: 0, gz: 0, fluidY: 0, sample() { this.h = 0; }, surface: () => 1, fluid: () => 0, treesNear: () => NONE });
+const flat = () => analyticGround(() => 0, 1);
 
 // A .glb goes out and comes back the same; what is not one is refused in words.
 {

@@ -100,6 +100,7 @@ export const STOCK = {
   },
 
   tire: {
+    model: 'brush',              // how the tread turns slip into grip: one of the models in tyres.js
     radius: 0.41, width: 0.28,
     k: 255000, c: 2200,          // radial stiffness and damping at road pressure
     kRim: 9.0e5, cRim: 9000, rimAt: 0.14,    // the rim bottoms out on the ground past this deflection

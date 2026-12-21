@@ -1,6 +1,7 @@
 // Checks how a vehicle is built from its spec, the vehicle files and the vehicles in vehicles/.
 // Run: node test/vehicles.test.mjs
 import { Vehicle } from '../src/physics/vehicle.js';
+import { analyticGround } from '../src/physics/ground.js';
 import { STOCK, STOCK_TYPED, VEHICLE, ENV } from '../src/physics/config.js';
 import { buildVehicle, mergeSpec, stretch, overrideFaults, configFaults } from '../src/physics/build.js';
 import { SURF } from '../src/surfaces.js';
@@ -16,7 +17,7 @@ const saidAsync = async (fn) => { try { await fn(); return ''; } catch (e) { ret
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const DT = ENV.substep, NONE = [];
 /** Level ground of one surface. */
-const flat = (surf = SURF.ASPHALT) => ({ h: 0, gx: 0, gz: 0, fluidY: 0, sample() { this.h = 0; }, surface: () => surf, fluid: () => 0, treesNear: () => NONE });
+const flat = (surf = SURF.ASPHALT) => analyticGround(() => 0, surf);
 /** Put a vehicle down and let it come to rest. */
 const settle = (cfg, seconds = 4) => { const v = new Vehicle(flat(), cfg); for (let i = 0, n = seconds / DT; i < n; i++) { if (i % 16 === 0) v.applyDriver(0, 0, 0, 0, 0.016); v.step(DT); } return v; };
 

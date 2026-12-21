@@ -1,16 +1,17 @@
 // Headless checks of the vehicle physics on analytic ground. Run: node test/physics.test.mjs
 import assert from 'node:assert/strict';
 import { Vehicle } from '../src/physics/vehicle.js';
+import { analyticGround, checkGround, GROUND } from '../src/physics/ground.js';
+import { STOCK } from '../src/physics/config.js';
+import { buildVehicle, mergeSpec, configFaults } from '../src/physics/build.js';
+import { TYRE_MODELS } from '../src/physics/tyres.js';
+import { Terrain } from '../src/terrain.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
 import { SURF, SURFACES, FLUIDS, LEGACY_SURFACES, FILE_VERSION, surfaceTable } from '../src/surfaces.js';
 
-const NONE = [];
+/** Ground given by a formula: its height at (x, z), and one surface or a function that gives it. */
 class Ground {
-  constructor(fn, surf = SURF.ASPHALT) { this.fn = fn; this.surf = typeof surf === 'function' ? surf : () => surf; this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0; }
-  sample(x, z) { const e = 1e-3, h = this.fn(x, z); this.h = h; this.gx = (this.fn(x + e, z) - h) / e; this.gz = (this.fn(x, z + e) - h) / e; }
-  surface(x, z) { return this.surf(x, z); }
-  fluid() { return 0; }
-  treesNear() { return NONE; }
+  constructor(fn, surf = SURF.ASPHALT) { return analyticGround(fn, surf); }
 }
 
 const DT = ENV.substep;
@@ -281,6 +282,71 @@ test('handbrake turn', () => {
   assert.ok(h4 > 90 && r4 < 0.4, `4H: turned ${h4.toFixed(0)} deg, rear wheels at ${(r4 * 100).toFixed(0)} %`);
   assert.ok(rl > 0.4, `4L: the axles must stay tied, rear wheels at ${(rl * 100).toFixed(0)} %`);
   return `from 50 km/h the truck swings round ${h2.toFixed(0)} deg in 2H and ${h4.toFixed(0)} deg in 4H with the rear wheels locked; in 4L the axles stay tied (rear wheels at ${(rl * 100).toFixed(0)} % of road speed, ${hl.toFixed(0)} deg)`;
+});
+
+test('the ground answers into the caller\'s array and keeps nothing', () => {
+  const T = Terrain.flat({ size: 64, cell: 0.5, level: 10, surface: SURF.DIRT }), out = new Float64Array(3);
+  T.heights[T.nv * 70 + 70] = 10.4; T.surf[T.nv * 64 + 64] = SURF.SAND | (16 << 3); T.mudPits = [{ x: 10, z: 10, rx: 3, rz: 3, y: 9.9 }]; T.rebuildFluid();
+  T.probe(3.1, 3.2, out); T.sample(3.1, 3.2);
+  assert.ok(out[0] === T.h && out[1] === T.gx && out[2] === T.gz && T.h > 10, 'probe and sample disagree');
+  assert.ok(T.surfaceAt(0, 0, out) === SURF.SAND && Math.abs(out[0] - 16 / 31) < 1e-12 && T.fluidAt(10, 10, out) === 2 && out[0] === 9.9 && T.fluidAt(-20, -20, out) === 0 && T.propsNear(0, 0).length === 0);
+  // A truck driving on it leaves the terrain's own readings alone: the physics reads nothing off the ground but the answers.
+  T.h = 123; T.gx = 4; T.rut = 0.25; T.fluidY = -7;
+  const v = new Vehicle(T); v.reset(9, 2, 0.4); drive(v, 3, 0.6, 0, 0.3);
+  assert.ok(finite(v) && Math.hypot(v.chassis.px - 9, v.chassis.pz - 2) > 1, 'the truck did not drive');
+  assert.ok(T.h === 123 && T.gx === 4 && T.rut === 0.25 && T.fluidY === -7, 'the step wrote to the terrain');
+  let said = ''; try { new Vehicle({ probe() {}, sample() {} }); } catch (e) { said = e.message; }
+  assert.match(said, /cannot be driven on: it has no surfaceAt, fluidAt, propsNear/);
+  assert.equal(checkGround(analyticGround()) && GROUND.length, 4);
+  return `a ground is anything with ${GROUND.join(', ')}; after 3 s of driving the terrain's own h, gx, rut and fluidY are as they were`;
+});
+
+test('which wheels steer, brake and take the handbrake comes from the config', () => {
+  const stock = new Vehicle(new Ground(() => 0, SURF.DIRT));
+  assert.deepEqual(stock.wheels.map((w) => [w.steers, w.brakeMax, w.handMax]), [[true, 3850, 0], [true, 3850, 0], [false, 2350, 2900], [false, 2350, 2900]]);
+  // The same truck steered by its rear axle: the rear wheels turn, the front ones stay straight, and it yaws the other way.
+  const cfg = buildVehicle(mergeSpec(STOCK, { axles: [{ steer: false }, { steer: true }] }), ENV), rear = new Vehicle(new Ground(() => 0, SURF.DIRT), cfg);
+  drive(stock, 4, 0.5, 0, 0.5); drive(rear, 4, 0.5, 0, 0.5);
+  assert.ok(rear.wheels[0].steer === 0 && rear.wheels[1].steer === 0 && rear.wheels[2].steer > 0.1 && rear.wheels[3].steer > 0.1, 'the rear wheels did not steer');
+  assert.ok(stock.wheels[0].steer > 0.1 && stock.wheels[2].steer === 0 && stock.heading * rear.heading < 0 && Math.abs(rear.heading) > 0.2 && finite(rear), `headings ${stock.heading.toFixed(2)} and ${rear.heading.toFixed(2)}`);
+  return `front-steered the truck turns ${(stock.heading * 57.3).toFixed(0)}° in 4 s, rear-steered ${(rear.heading * 57.3).toFixed(0)}°`;
+});
+
+test('the step is a list of parts, and a new part is added without touching it', () => {
+  const v = new Vehicle(new Ground(() => 0, SURF.ASPHALT)), plain = new Vehicle(new Ground(() => 0, SURF.ASPHALT));
+  const names = v.parts.map((p) => p.constructor.name).join(', ');
+  assert.equal(names, 'Steering, SolidAxle, SolidAxle, Tyres, BodyContacts, Trunks, Aero, Wading, Brakes, Driveline');
+  // A dead weight dragged on a rope: it pulls back on the chassis, harder the faster it goes, and counts the metres.
+  class Drag {
+    constructor(truck) { this.v = truck; this.state = new Float64Array(1); this.afters = 0; }
+    apply() { const c = this.v.chassis, k = 600 + 120 * Math.abs(this.v.speed); c.addForceAt(-k * c.r02 * Math.sign(this.v.speed), 0, -k * c.r22 * Math.sign(this.v.speed), c.px, c.py, c.pz); }
+    after(dt) { this.state[0] += Math.abs(this.v.speed) * dt; this.afters++; }
+  }
+  const size = v.stateSize, drag = v.addPart(new Drag(v));
+  drive(v, 6, 1, 0); drive(plain, 6, 1, 0);
+  assert.ok(v.stateSize === size + 1 && drag.afters === 6000 && Math.abs(drag.state[0] - (v.chassis.pz - 0)) < 0.5, `the part counted ${drag.state[0].toFixed(1)} m`);
+  assert.ok(v.kmh < plain.kmh - 3 && v.kmh > 20, `with the drag ${v.kmh.toFixed(0)} km/h, without ${plain.kmh.toFixed(0)}`);
+  // What the part carries is part of the vehicle's state.
+  const s = v.getState(), metres = drag.state[0];
+  drive(v, 1, 1, 0); v.setState(s);
+  assert.ok(drag.state[0] === metres && s[s.length - 1] === metres);
+  v.reset(0, 0, 0); assert.equal(drag.state[0], 0);
+  return `${v.parts.length - 1} parts make up the step (${names}); with a drag added as an eleventh the truck reaches ${v.kmh.toFixed(0)} km/h in 6 s instead of ${plain.kmh.toFixed(0)}, and the drag's own count travels with the vehicle's state`;
+});
+
+test('tyre models: the brush model against a steady-state slip model', () => {
+  const cfgOf = (model) => buildVehicle(mergeSpec(STOCK, { tire: { model } }), ENV);
+  assert.deepEqual(Object.keys(TYRE_MODELS), ['brush', 'slip']);
+  assert.match(configFaults(cfgOf('magic'))[0], /"tire.model" is "magic"; the tyre models are: brush, slip/);
+  // At speed the two agree: a full-throttle run, then a full stop, on asphalt.
+  const sprint = (model) => { const v = new Vehicle(new Ground(() => 0, SURF.ASPHALT), cfgOf(model)); drive(v, 6, 1, 0); const top = v.kmh, at = v.chassis.pz; drive(v, 3, 0, 1); assert.ok(finite(v)); return [top, at, v.chassis.pz - at]; };
+  const [bTop, bRun, bStop] = sprint('brush'), [sTop, sRun, sStop] = sprint('slip');
+  assert.ok(Math.abs(sTop / bTop - 1) < 0.08 && Math.abs(sRun / bRun - 1) < 0.1 && Math.abs(sStop / bStop - 1) < 0.25, `brush ${bTop.toFixed(0)} km/h, ${bRun.toFixed(0)} m, stops in ${bStop.toFixed(0)} m; slip ${sTop.toFixed(0)} km/h, ${sRun.toFixed(0)} m, ${sStop.toFixed(0)} m`);
+  // Parked on a 15 degree slope, held by its brakes, they differ: the brush model holds, the slip model has nothing to hold with.
+  const park = (model) => { const s = Math.tan(15 * Math.PI / 180), v = new Vehicle(new Ground((_, z) => z * s, SURF.DIRT), cfgOf(model)); run(v, 2); const at = v.chassis.pz; run(v, 6); return (at - v.chassis.pz) * 100; };
+  const held = park('brush'), crept = park('slip');
+  assert.ok(Math.abs(held) < 1 && crept > 5, `brush moved ${held.toFixed(1)} cm, slip ${crept.toFixed(1)} cm`);
+  return `on asphalt both reach about ${bTop.toFixed(0)} km/h in 6 s (slip model ${sTop.toFixed(0)}) and stop in ${bStop.toFixed(0)} and ${sStop.toFixed(0)} m; parked on a 15° slope for 6 s the brush model moves ${Math.abs(held).toFixed(1)} cm and the slip model creeps ${crept.toFixed(0)} cm`;
 });
 
 test('speed of the solver', () => {

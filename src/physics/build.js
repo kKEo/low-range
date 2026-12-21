@@ -9,6 +9,8 @@
 // Frame: +X left, +Y up, +Z forward, metres. Chassis coordinates are relative to the sprung-mass centre of
 // gravity, so the axles' z say how the weight is shared: move the rear axle forward and the front carries less.
 
+import { TYRE_MODELS } from './tyres.js';
+
 /** The layout this simulator can drive: two solid axles, four wheels. */
 export const AXLES = 2;
 
@@ -108,6 +110,7 @@ export function configFaults(cfg) {
   if (faults.length) return faults.slice(0, 6);
   within('The wheelbase', Math.round(cfg.wheelbase * 1000) / 1000, 2.0, 3.4, ' m');
   within('The track', cfg.track, 1.45, 1.75, ' m');
+  if (!Object.hasOwn(TYRE_MODELS, cfg.tire.model)) faults.push(`"tire.model" is "${cfg.tire.model}"; the tyre models are: ${Object.keys(TYRE_MODELS).join(', ')}`);
   within('The tyre radius', cfg.tire.radius, 0.36, 0.46, ' m');
   within('The tyre width', cfg.tire.width, 0.20, 0.36, ' m');
   within('The sprung mass (chassis.mass)', cfg.chassis.mass, 900, 4000, ' kg');
