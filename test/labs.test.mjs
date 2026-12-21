@@ -1,5 +1,5 @@
 // Checks the lab tracks: the file format, the block tool, ruts on a pad, the tools that keep labs/ in order, the dev
-// server that saves labs, and every lab in labs/ driven from each start to its finish.
+// server that saves labs, and that every lab in labs/ loads. Driving them is in baseline.test.mjs.
 // Run: node test/labs.test.mjs
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -8,10 +8,9 @@ import http from 'node:http';
 import { SURF, VEHICLE } from '../src/physics/config.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import * as E from '../src/terrainEdit.js';
-import { FORMAT, EDGE, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
+import { EDGE, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 import { createServer } from '../tools/serve.mjs';
-import { benchAll, line } from '../tools/bench.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
@@ -138,13 +137,3 @@ for (const entry of labs) {
   const level = t.zones.every((z) => { t.sample(z.x, z.z); return Math.hypot(t.gx, t.gz) < 0.2 && t.h > t.waterY + 0.3; });
   check(onPad && level, `${def.name}: ${def.size} m pad, ${t.zones.length} start${t.zones.length === 1 ? '' : 's'} on level dry ground inside it`);
 }
-
-// The bench: each start that has a finish is driven to it. A start that says what to expect must still do that.
-let checked = 0, noted = 0;
-for (const r of await benchAll(ROOT)) {
-  const want = r.zone.expect;
-  if (typeof want !== 'boolean') { console.log(`note ${line(r)}`); noted++; continue; }
-  checked++;
-  check(r.finite && r.cleared === want, `${line(r)}${r.cleared === want ? '' : `   expected ${want ? 'to clear it' : 'not to clear it'}: if the truck or the lab was changed on purpose, set "expect" in labs/${r.lab.id}.js to match`}`);
-}
-console.log(`bench: ${checked} start${checked === 1 ? '' : 's'} checked against what their lab expects${noted ? `, ${noted} reported only` : ''}`);

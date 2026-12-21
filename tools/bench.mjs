@@ -6,6 +6,7 @@ import { Vehicle } from '../src/physics/vehicle.js';
 import { VEHICLE } from '../src/physics/config.js';
 import { buildLab, Run } from '../src/lab.js';
 import { ROOT, readLab, rebuildIndex } from './labs.mjs';
+import { digest } from './digest.mjs';
 
 const DT = VEHICLE.substep, DEG = 180 / Math.PI;
 export const RUN_DEFAULTS = { mode: '4L', locks: true, aired: false, throttle: 0.5, cap: 8, seconds: 30 };
@@ -27,7 +28,7 @@ export function driveStart(terrain, zone) {
     outcome = run.update(v, DT);
   }
   const c = v.chassis, finite = [c.px, c.py, c.pz, c.qw].every(Number.isFinite);
-  return { cleared: outcome === 'cleared', finite, time: run.time, roll: run.roll * DEG, pitch: run.pitch * DEG, left: Math.hypot(g[0] - c.px, g[1] - c.pz), over: v.upsideDown, ms: performance.now() - t0, setup: `${r.mode}${r.locks ? ' locked' : ''}${r.aired ? ' aired down' : ''}` };
+  return { cleared: outcome === 'cleared', finite, time: run.time, roll: run.roll * DEG, pitch: run.pitch * DEG, left: Math.hypot(g[0] - c.px, g[1] - c.pz), over: v.upsideDown, hash: digest(v), ms: performance.now() - t0, setup: `${r.mode}${r.locks ? ' locked' : ''}${r.aired ? ' aired down' : ''}` };
 }
 
 /** Every start with a finish, in every lab asked for (all of them when `ids` is empty). */
