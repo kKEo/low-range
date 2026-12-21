@@ -38,7 +38,8 @@ export default {
       },
       "expect": {
         "stock": true,
-        "swb": true
+        "swb": true,
+        "truck-model": true
       }
     },
     {
@@ -59,7 +60,8 @@ export default {
       },
       "expect": {
         "stock": true,
-        "swb": true
+        "swb": true,
+        "truck-model": true
       }
     },
     {
@@ -80,7 +82,8 @@ export default {
       },
       "expect": {
         "stock": true,
-        "swb": true
+        "swb": true,
+        "truck-model": true
       }
     }
   ],

@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs vehicles models bench baseline node
+.PHONY: help dev test labs starter-labs vehicles models truck-model bench baseline node
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -42,6 +42,9 @@ vehicles: node ## Rebuild the list of vehicles after adding or removing a file i
 
 models: node ## List the models in models/ and check each against the size budget
 	@node tools/models.mjs
+
+truck-model: node ## Write the stock truck out as a model, models/truck.glb
+	@node tools/make-model.mjs
 
 starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all afresh)
 	@node tools/make-labs.mjs $(if $(FORCE),--force,)

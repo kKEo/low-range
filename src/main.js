@@ -11,6 +11,8 @@ import { TRANSFER } from './physics/drivetrain.js';
 import { TerrainView } from './render/terrainMesh.js';
 import { buildAtmosphere, buildTrees, buildMarkers } from './render/world.js';
 import { TruckView } from './render/truck.js';
+import { ModelView } from './render/modelView.js';
+import { loadModel } from './render/models.js';
 import { CameraRig } from './render/cameraRig.js';
 import { Effects } from './render/effects.js';
 import { Hud } from './hud.js';
@@ -123,7 +125,12 @@ async function boot() {
   const atmosphere = buildAtmosphere(scene, renderer);
   const ground = new TerrainView(terrain, scene, renderer);
   const trees = buildTrees(scene, terrain), markers = buildMarkers(scene, terrain);
-  const truck = new TruckView(scene, vehicle);
+  // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
+  let truck = null, modelError = '';
+  if (car.cfg.model) {
+    try { truck = new ModelView(scene, vehicle, await loadModel(car.cfg.model)); } catch (e) { console.warn('Model not used:', e); modelError = `${e instanceof Error ? e.message : 'The model could not be loaded.'} The truck is drawn from the built-in shapes instead.`; }
+  }
+  if (!truck) truck = new TruckView(scene, vehicle);
   const effects = new Effects(scene, terrain);
   const hud = new Hud(), sound = new Sound();
   const focus = new THREE.Vector3(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz);
@@ -196,7 +203,7 @@ async function boot() {
       if (!labError && !note.textContent) say(labs.length ? (writable ? '' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.') : 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.');
     } catch (e) { console.warn('Lab list not loaded:', e); }
   }
-  if (labError || carError) say([labError, carError].filter(Boolean).join(' '), true);
+  if (labError || carError || modelError) say([labError, carError, modelError].filter(Boolean).join(' '), true);
   // The vehicles: the stock truck and the files in vehicles/. Load brings up the picked track with the picked vehicle.
   const carPick = $('car-pick');
   listVehicles().then((list) => {

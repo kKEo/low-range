@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkVehicle, resolveVehicle, stockVehicle, STOCK_ID } from '../src/vehicles.js';
 import { ROOT } from './labs.mjs';
+import { readModel } from './models.mjs';
 
 export { ROOT };
 const dir = (root) => path.join(root, 'vehicles');
@@ -24,7 +25,7 @@ export async function loadVehicle(root, id) {
   try { content = await raw(root, id); } catch (e) { throw new Error(e && e.code === 'ENOENT' ? `There is no vehicle called "${id}". The vehicles are the files in vehicles/, and "${STOCK_ID}".` : `The vehicle file vehicles/${id}.js could not be read as a module: ${e.message}. Check its commas, quotes and braces against vehicles/swb.js.`); }
   const def = checkVehicle(content);
   if (def.id !== id) throw new Error(`Its "id" is "${def.id}", so the file must be called ${def.id}.js.`);
-  return resolveVehicle(def, (base) => raw(root, base));
+  return resolveVehicle(def, (base) => raw(root, base), undefined, [], (model) => readModel(root, model));
 }
 
 async function put(file, text) {   // never leave half a file behind, and leave a file that is already right untouched
@@ -42,7 +43,7 @@ export async function rebuildIndex(root, write = true) {
     if (!name.endsWith('.js') || name === 'index.js') continue;
     try {
       const { def, cfg } = await loadVehicle(root, name.slice(0, -3));
-      const e = { id: def.id, name: def.name, tip: def.tip, base: def.base, wheelbase: Math.round(cfg.wheelbase * 100) / 100, mass: Math.round(cfg.chassis.mass + cfg.axles[0].mass + cfg.axles[1].mass) };
+      const e = { id: def.id, name: def.name, tip: def.tip, base: def.base, ...(def.model ? { model: def.model } : {}), wheelbase: Math.round(cfg.wheelbase * 100) / 100, mass: Math.round(cfg.chassis.mass + cfg.axles[0].mass + cfg.axles[1].mass) };
       if (def.order !== undefined) e.order = def.order;
       vehicles.push(e);
     } catch (err) { skipped.push({ file: `vehicles/${name}`, why: err.message }); }
