@@ -10,6 +10,7 @@
 //   { type: 'lock', axle: 'front' | 'rear', value: true | false }
 //   { type: 'air', value: true | false }            true: tyres aired down
 //   { type: 'abs', value: true | false }
+//   (a vehicle takes these four only as far as it is fitted for them: see "features" in its spec)
 //   { type: 'gearbox', value: 'manual' | 'auto' }
 //   { type: 'shift', value: 1 | -1 }                manual gearbox: one gear up or down, through R, N, 1 ..
 //   { type: 'recover' }                             back on its wheels, where it is
@@ -21,6 +22,7 @@ import { TRANSFER } from './physics/drivetrain.js';
 
 export const REFUSED = {
   UNKNOWN: 'unknown',            // not a command, or a value it cannot take
+  NOT_FITTED: 'not-fitted',      // this vehicle does not have it: that transfer position, locker, ABS or air-down
   TOO_FAST: 'too-fast',          // low range is engaged and left at a crawl only
   AUTOMATIC: 'automatic',        // shifting by hand needs the manual gearbox
   ROLLING_BACK: 'rolling-back',  // stop before leaving reverse
@@ -32,22 +34,25 @@ export const REFUSED = {
  * not take it; the caller puts that into words for the driver.
  */
 export function applyCommand(v, cmd) {
-  const d = v.drive;
+  const d = v.drive, fit = v.cfg.features;
   switch (cmd.type) {
     case 'drive': v.applyDriver(cmd.fwd, cmd.back, cmd.steer, cmd.hand, cmd.dt); return null;
     case 'transfer': {
       const next = TRANSFER.indexOf(cmd.value);
       if (next < 0) return REFUSED.UNKNOWN;
+      if (!fit.transfer.includes(cmd.value)) return REFUSED.NOT_FITTED;
       if (next === d.transfer) return null;
       if ((next === 2 || d.transfer === 2) && Math.abs(v.speed) > 2.2) return REFUSED.TOO_FAST;
       d.transfer = next;
       return null;
     }
     case 'lock':
-      if (cmd.axle === 'front') d.lockF = !!cmd.value; else if (cmd.axle === 'rear') d.lockR = !!cmd.value; else return REFUSED.UNKNOWN;
+      if (cmd.axle !== 'front' && cmd.axle !== 'rear') return REFUSED.UNKNOWN;
+      if (cmd.value && !fit.lockers.includes(cmd.axle)) return REFUSED.NOT_FITTED;
+      if (cmd.axle === 'front') d.lockF = !!cmd.value; else d.lockR = !!cmd.value;
       return null;
-    case 'air': v.aired = !!cmd.value; return null;
-    case 'abs': v.abs = !!cmd.value; return null;
+    case 'air': if (cmd.value && !fit.airDown) return REFUSED.NOT_FITTED; v.aired = !!cmd.value; return null;
+    case 'abs': if (cmd.value && !fit.abs) return REFUSED.NOT_FITTED; v.abs = !!cmd.value; return null;
     case 'gearbox':
       if (cmd.value !== 'manual' && cmd.value !== 'auto') return REFUSED.UNKNOWN;
       d.manual = cmd.value === 'manual';

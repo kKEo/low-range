@@ -4,7 +4,8 @@
 // Run: node test/commands.test.mjs
 import { World } from '../src/world.js';
 import { REFUSED } from '../src/commands.js';
-import { VEHICLE } from '../src/physics/config.js';
+import { VEHICLE, STOCK, ENV } from '../src/physics/config.js';
+import { buildVehicle, mergeSpec } from '../src/physics/build.js';
 import { buildLab, newLab, checkLab } from '../src/lab.js';
 import { digest } from '../tools/digest.mjs';
 import { mixedGround } from '../tools/baseline.mjs';
@@ -30,6 +31,18 @@ const ground = await mixedGround();
   const odd = [world.send({ type: 'transfer', value: '6x6' }), world.send({ type: 'lock', axle: 'middle', value: true }), world.send({ type: 'fly' }), world.send({ type: 'air', value: true, car: 5 })];
   check(set && v.kmh > 20 && fast === REFUSED.TOO_FAST && v.drive.transfer === 1 && same === null && auto === REFUSED.AUTOMATIC && up === null && v.drive.gear === gear + 1 && odd.every((r) => r === REFUSED.UNKNOWN),
     `commands: switches are set by value; at ${v.kmh.toFixed(0)} km/h low range is refused ("${fast}"), shifting by hand needs the manual gearbox ("${auto}"), nonsense is refused ("${odd[0]}")`);
+}
+
+// A truck takes a command only as far as it is fitted for it.
+{
+  const bare = buildVehicle(mergeSpec(STOCK, { features: { transfer: ['2H'], lockers: ['rear'], abs: false, airDown: null } }), ENV);
+  const world = new World(ground), v = world.add(bare), N = REFUSED.NOT_FITTED;
+  const starts = v.drive.transfer === 0 && v.abs === false;
+  const no = [world.send({ type: 'transfer', value: '4L' }), world.send({ type: 'lock', axle: 'front', value: true }), world.send({ type: 'air', value: true }), world.send({ type: 'abs', value: true })];
+  const yes = [world.send({ type: 'transfer', value: '2H' }), world.send({ type: 'lock', axle: 'rear', value: true }), world.send({ type: 'lock', axle: 'front', value: false }), world.send({ type: 'air', value: false }), world.send({ type: 'abs', value: false })];
+  const stock = new World(ground).add();
+  check(starts && no.every((r) => r === N) && yes.every((r) => r === null) && v.drive.lockR && !v.drive.lockF && !v.aired && v.drive.transfer === 0 && stock.drive.transfer === 1 && stock.abs === true,
+    `fitted: a truck with rear-wheel drive, a rear locker, no ABS and no air-down starts in 2H and refuses the rest ("${N}"); switching off what it lacks is no error`);
 }
 
 // A script of commands, used by the next three checks: every kind, at fixed steps.

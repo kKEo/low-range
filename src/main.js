@@ -215,19 +215,21 @@ async function boot() {
   fillLabs();
 
   // --- the keys: each one becomes a command to the world, and its answer a line on the dash ---
+  const fit = vehicle.cfg.features;   // what this truck is fitted with: the messages follow it
   const actions = {
     KeyT() {
-      const next = (vehicle.drive.transfer + 1) % TRANSFER.length;
-      if (send({ type: 'transfer', value: TRANSFER[next] }) === REFUSED.TOO_FAST) { hud.toast('Slow below 8 km/h to shift the transfer case into or out of low range.'); return; }
-      hud.toast(['2H: rear-wheel drive, for tarmac.', '4H: four-wheel drive, front and rear shafts locked together.', `4L: low range, ${vehicle.cfg.low} times the torque at a crawl.`][next]);
+      const now = TRANSFER[vehicle.drive.transfer], next = fit.transfer[(fit.transfer.indexOf(now) + 1) % fit.transfer.length];
+      if (fit.transfer.length < 2) { hud.toast(`${vehicle.cfg.name} has no transfer case to shift: it always drives in ${now}.`); return; }
+      if (send({ type: 'transfer', value: next }) === REFUSED.TOO_FAST) { hud.toast('Slow below 8 km/h to shift the transfer case into or out of low range.'); return; }
+      hud.toast({ '2H': '2H: rear-wheel drive, for tarmac.', '4H': '4H: four-wheel drive, front and rear shafts locked together.', '4L': `4L: low range, ${vehicle.cfg.low} times the torque at a crawl.` }[next]);
     },
-    KeyF() { const d = vehicle.drive; send({ type: 'lock', axle: 'front', value: !d.lockF }); hud.toast(d.lockF ? (d.transfer === 0 ? 'Front differential locked. It only drives in 4H or 4L.' : 'Front differential locked: both front wheels turn together.') : 'Front differential open.'); },
-    KeyG() { const d = vehicle.drive; send({ type: 'lock', axle: 'rear', value: !d.lockR }); hud.toast(d.lockR ? 'Rear differential locked: both rear wheels turn together.' : 'Rear differential open.'); },
+    KeyF() { const d = vehicle.drive; if (send({ type: 'lock', axle: 'front', value: !d.lockF }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} has no front differential lock.`); return; } hud.toast(d.lockF ? (d.transfer === 0 ? 'Front differential locked. It only drives in 4H or 4L.' : 'Front differential locked: both front wheels turn together.') : 'Front differential open.'); },
+    KeyG() { const d = vehicle.drive; if (send({ type: 'lock', axle: 'rear', value: !d.lockR }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} has no rear differential lock.`); return; } hud.toast(d.lockR ? 'Rear differential locked: both rear wheels turn together.' : 'Rear differential open.'); },
     KeyM() { const d = vehicle.drive; send({ type: 'gearbox', value: d.manual ? 'auto' : 'manual' }); hud.toast(d.manual ? 'Manual gearbox: E shifts up, Q shifts down, through R, N, 1 to 5.' : 'Automatic gearbox.'); },
     KeyE() { if (send({ type: 'shift', value: 1 }) === REFUSED.ROLLING_BACK) hud.toast('Stop before leaving reverse.'); },
     KeyQ() { if (send({ type: 'shift', value: -1 }) === REFUSED.ROLLING) hud.toast('Stop before selecting reverse.'); },
-    KeyB() { send({ type: 'air', value: !vehicle.aired }); hud.toast(vehicle.aired ? 'Tyres aired down to 1.2 bar: longer footprint, more grip on sand, mud and rock.' : 'Tyres back at 2.4 bar road pressure.'); },
-    KeyK() { send({ type: 'abs', value: !vehicle.abs }); hud.toast(vehicle.abs ? 'ABS on (it switches itself off in low range).' : 'ABS off: the wheels can lock.'); },
+    KeyB() { if (send({ type: 'air', value: !vehicle.aired }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} cannot air its tyres down on the move.`); return; } hud.toast(vehicle.aired ? `Tyres aired down to ${fit.airDown.low} bar: longer footprint, more grip on sand, mud and rock.` : `Tyres back at ${fit.airDown.road} bar road pressure.`); },
+    KeyK() { if (send({ type: 'abs', value: !vehicle.abs }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} has no ABS: its wheels can lock.`); return; } hud.toast(vehicle.abs ? 'ABS on (it switches itself off in low range).' : 'ABS off: the wheels can lock.'); },
     KeyC() { hud.toast(`Camera: ${rig.next()}`, 1.5); },
     KeyR() { send({ type: 'recover' }); hud.toast('Recovered: back on your wheels.', 2); },
     KeyN() { hud.toast(sound.toggle() ? 'Sound off.' : 'Sound on.', 1.5); },
