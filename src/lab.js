@@ -7,7 +7,7 @@
 // so the tools and the tests run it under Node.
 
 import { Terrain } from './terrain.js';
-import { SURF } from './physics/config.js';
+import { SURF, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
 import { snapshotBase, applyEdits, collectEdits, isEmpty, encode, decode } from './terrainEdit.js';
 
 export const FORMAT = 'low-range-lab';
@@ -49,20 +49,24 @@ function checkStart(raw, i, half) {
 /** Check a lab as read from a file or sent to the server. Returns a clean copy; throws an Error that says what to do. */
 export function checkLab(raw) {
   if (!raw || typeof raw !== 'object' || raw.format !== FORMAT) fail(NOT_LAB);
-  if (raw.version !== 1) fail('This lab file was saved by a newer version of the simulator. Update the simulator to open it.');
+  if (raw.version !== 1 && raw.version !== 2) fail('This lab file was saved by a newer version of the simulator. Update the simulator to open it.');
   const id = String(raw.id ?? '');
   if (!ID.test(id)) fail('The lab file has no usable id. Give it an "id" of lower-case letters, digits and hyphens, 40 characters at most.');
   const name = clean(raw.name, 60) || id, size = Number(raw.size), cell = Number(raw.cell), n = size / cell;
   if (!(cell >= 0.125 && cell <= 1) || !Number.isInteger(n) || n % 64 !== 0 || n < 128 || n > 1024) fail(`The lab "${name}" has a ${raw.size} m pad on a ${raw.cell} m grid, which the simulator cannot draw. Use a pad of ${SIZES.join(', ')} m with a grid of ${CELLS.join(' or ')} m.`);
-  const level = Number(raw.level), surface = Number(raw.surface);
+  // "surface" counts along the file's own list of surface ids, "surfaces"; a file without the list is in the first order.
+  let map;
+  try { map = surfaceMap(raw.surfaces); } catch (e) { fail(`The lab "${name}" cannot be opened. ${e.message}`); }
+  const level = Number(raw.level), place = Number(raw.surface);
   if (!(level >= -20 && level <= 150)) fail(`The lab "${name}" needs a pad "level" between -20 and 150 m. Water stands at 0 m, so 10 keeps the pad dry.`);
-  if (!Number.isInteger(surface) || surface < 0 || surface > 6) fail(`The lab "${name}" needs a pad "surface" from 0 to 6: grass, dirt, gravel, rock, mud, sand, asphalt.`);
+  if (!Number.isInteger(place) || place < 0 || place >= map.length) fail(`The lab "${name}" needs a pad "surface" from 0 to ${map.length - 1}: ${(raw.surfaces || surfaceTable()).join(', ')}.`);
+  const surface = map[place];
   if (raw.starts != null && !Array.isArray(raw.starts)) fail(`The "starts" of the lab "${name}" must be a list.`);
   const starts = (raw.starts || []).slice(0, MAX_STARTS).map((s, i) => checkStart(s, i, size / 2));
   if (raw.data != null && (typeof raw.data !== 'string' || !/^[A-Za-z0-9+/=]*$/.test(raw.data))) fail(`The lab file "${name}" ${DAMAGED}`);
-  const def = { format: FORMAT, version: 1, id, name, tip: clean(raw.tip, 300) };
+  const def = { format: FORMAT, version: FILE_VERSION, id, name, tip: clean(raw.tip, 300) };
   if (Number.isFinite(raw.order)) def.order = raw.order;
-  return Object.assign(def, { size, cell, level, surface, starts, data: raw.data || '' });
+  return Object.assign(def, { size, cell, level, surface, surfaces: surfaceTable(), starts, data: raw.data || '' });
 }
 
 // --- the record of the ground, packed into text -------------------------------------------------
@@ -84,7 +88,7 @@ export async function unpack(text, name = 'lab') {
     if (typeof DecompressionStream !== 'function') fail('This browser cannot unpack lab files. Open the simulator in a current Chrome, Edge, Firefox or Safari.');
     try { buf = await gz(buf, DecompressionStream); } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
   }
-  try { return decode(buf); } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
+  try { return decode(buf); } catch (e) { fail(e && e.surface ? `The lab "${name}" cannot be opened. ${e.message}` : `The lab file "${name}" ${DAMAGED}`); }
 }
 
 // --- building and saving --------------------------------------------------------------------------
@@ -117,12 +121,12 @@ export async function buildLab(def) {
 /** The lab as it stands, in the shape of its file. */
 export async function labDef(terrain, base) {
   const lab = terrain.lab, edits = collectEdits(terrain, base);
-  return checkLab({ format: FORMAT, version: 1, ...lab, data: isEmpty(edits) ? '' : await pack(edits) });
+  return checkLab({ format: FORMAT, version: FILE_VERSION, ...lab, surfaces: surfaceTable(), data: isEmpty(edits) ? '' : await pack(edits) });
 }
 
 /** An empty lab. */
 export function newLab(id, name, opts = {}) {
-  return checkLab({ format: FORMAT, version: 1, id, name, tip: '', ...NEW_LAB, ...opts, starts: [], data: '' });
+  return checkLab({ format: FORMAT, version: FILE_VERSION, id, name, tip: '', ...NEW_LAB, ...opts, surfaces: surfaceTable(), starts: [], data: '' });
 }
 
 /** A lab file is a module with one default export, so the page can load it on demand like any other script. */

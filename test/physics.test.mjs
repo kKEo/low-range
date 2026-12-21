@@ -1,7 +1,8 @@
 // Headless checks of the vehicle physics on analytic ground. Run: node test/physics.test.mjs
 import assert from 'node:assert/strict';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE, SURF } from '../src/physics/config.js';
+import { VEHICLE, ENV } from '../src/physics/config.js';
+import { SURF, SURFACES, FLUIDS, LEGACY_SURFACES, FILE_VERSION, surfaceTable } from '../src/surfaces.js';
 
 const NONE = [];
 class Ground {
@@ -12,7 +13,7 @@ class Ground {
   treesNear() { return NONE; }
 }
 
-const DT = VEHICLE.substep;
+const DT = ENV.substep;
 const run = (v, seconds, each) => { const n = Math.round(seconds / DT); for (let i = 0; i < n; i++) { if (i % 16 === 0) v.applyDriver(0, 0, 0, 0, 0.016); if (each) each(i * DT); v.step(DT); } };
 const drive = (v, seconds, fwd, back, steer = 0, each) => {
   const n = Math.round(seconds / DT);
@@ -27,12 +28,31 @@ const test = (name, fn) => {
   catch (e) { results.push(['FAIL', name, e.message.split('\n')[0], '']); process.exitCode = 1; }
 };
 
+test('the lists of surfaces and fluids are complete', () => {
+  const num = (o, keys) => keys.filter((k) => !Number.isFinite(o[k]));
+  for (const s of SURFACES) {
+    const missing = [...num(s, ['muS', 'muK', 'vSt', 'ck', 'ca', 'crr', 'air', 'soft', 'dust']), ...num(s.rut || {}, ['depth', 'half', 'mu', 'crr']).map((k) => `rut.${k}`)];
+    if (typeof s.wets !== 'boolean') missing.push('wets');
+    for (const k of ['tones', 'rutTones']) if (!(Array.isArray(s[k]) && s[k].length === 2 && s[k].every(Number.isInteger))) missing.push(k);
+    if (!(Array.isArray(s.dustTone) && s.dustTone.length === 3)) missing.push('dustTone');
+    assert.ok(/^[a-z][a-z0-9-]*$/.test(s.id) && s.name && !missing.length, `surface "${s.id}" in src/surfaces.js lacks: ${missing.join(', ') || 'an id of lower-case letters or a name'}`);
+  }
+  for (const f of FLUIDS.slice(1)) {
+    const missing = num(f, ['drag', 'dragV', 'tyreLift', 'churn', 'hullDrag', 'hullDragV', 'hullLift', 'grip']);
+    assert.ok(f.id && f.name && !missing.length && Array.isArray(f.tone), `fluid "${f.id}" in src/surfaces.js lacks: ${missing.join(', ') || 'an id, a name or a tone'}`);
+  }
+  assert.equal(new Set(surfaceTable()).size, SURFACES.length, 'two surfaces in src/surfaces.js share an id');
+  assert.ok(SURFACES.length <= 8 && FLUIDS[0] === null && SURF.MUD === surfaceTable().indexOf('mud'));
+  assert.equal(FILE_VERSION, surfaceTable().join() === LEGACY_SURFACES.join() ? 1 : 2);
+  return `${SURFACES.length} surfaces (${surfaceTable().join(', ')}) and ${FLUIDS.length - 1} fluids; files are written as version ${FILE_VERSION}`;
+});
+
 test('settles on flat ground', () => {
   const v = new Vehicle(new Ground(() => 0));
   run(v, 4);
   assert.ok(finite(v));
   const y0 = v.chassis.py; run(v, 1);
-  const total = v.wheels.reduce((s, w) => s + w.N, 0), weight = (VEHICLE.chassis.mass + VEHICLE.axles[0].mass + VEHICLE.axles[1].mass) * VEHICLE.gravity;
+  const total = v.wheels.reduce((s, w) => s + w.N, 0), weight = (VEHICLE.chassis.mass + VEHICLE.axles[0].mass + VEHICLE.axles[1].mass) * ENV.gravity;
   assert.ok(Math.abs(v.chassis.py - y0) < 1e-4, `still moving vertically: ${v.chassis.py - y0}`);
   assert.ok(Math.abs(total - weight) < 60, `tyre load ${total.toFixed(0)} vs weight ${weight.toFixed(0)}`);
   assert.ok(Math.abs(v.speed) < 0.01 && Math.abs(v.roll) < 0.008 && Math.abs(v.pitch) < 0.01, `speed ${v.speed} roll ${v.roll} pitch ${v.pitch}`);

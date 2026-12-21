@@ -5,7 +5,8 @@
 // each holding the height difference from the generated ground and the surfaces, plus the trees, the mud
 // pits and the roads if those were touched. Loading generates the world from its seed and lays the record on top.
 
-import { SURF, RUTS, RUT } from './physics/config.js';
+import { RUT } from './physics/config.js';
+import { SURF, SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
 
 export const TILE = 64;
 export const LIMITS = { lo: -30, hi: 260 };   // metres: how deep and how high the ground may be pushed
@@ -157,7 +158,7 @@ export function removeMudPit(t, x, z) {
 // --- ruts and roads ---------------------------------------------------------------------------------
 //
 // A rut is wear on the surface, not a shape dug by hand. Every ground point holds its surface type and how
-// worn it is, and sits that share of the type's rut depth (RUTS in config.js) below the ground. So one road
+// worn it is, and sits that share of the type's rut depth (its "rut" row in surfaces.js) below the ground. So one road
 // is deep in mud, shallow on gravel and absent on rock, and painting a road with another surface changes
 // its ruts. A rut only means something as a line, so ruts are laid along a path, and the centre lines of
 // the paths are kept in terrain.roads: that is what lets a road be carried on from where it stops.
@@ -399,7 +400,7 @@ export function applyEdits(t, edits) {
     for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) {
       const k = iz * nv + ix, j = (iz - z0) * TILE + ix - x0;
       H[k] = bound(H[k] + tile.dh[j]);
-      if ((tile.s[j] & 7) < 7) S[k] = tile.s[j];
+      if ((tile.s[j] & 7) < SURFACES.length) S[k] = tile.s[j];
     }
   }
   if (edits.trees) {
@@ -414,12 +415,15 @@ export function applyEdits(t, edits) {
 
 // --- file format: 'LRT1', header length, JSON header, then the tile heights, the trees and the tile surfaces ---
 // Roads go into the header, each as a flat list x, z, x, z, ... in centimetre steps. A file without them is an older one.
+// "surfaces" in the header lists the ids of the ground surfaces in the order the file's surface numbers count
+// them, so the list in surfaces.js may change without changing what the file means. A file without it is an
+// older one, written in the first order (see surfaceMap).
 
 const MAGIC = 0x3154524c;   // 'LRT1', little-endian
 
 export function encode(edits) {
   const header = new TextEncoder().encode(JSON.stringify({
-    format: 'low-range-terrain', version: 1, seed: edits.seed, probe: edits.probe, tile: TILE,
+    format: 'low-range-terrain', version: FILE_VERSION, surfaces: surfaceTable(), seed: edits.seed, probe: edits.probe, tile: TILE,
     tiles: edits.tiles.map((x) => x.id), trees: edits.trees ? edits.trees.length / 6 : -1, mudPits: edits.mudPits,
     roads: edits.roads ? edits.roads.map((P) => P.flatMap((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100])) : null,
   }));
@@ -443,7 +447,8 @@ export function decode(buf) {
   let h;
   try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))); } catch { throw new Error(damaged); }
   if (h.format !== 'low-range-terrain' || !Array.isArray(h.tiles)) throw new Error(damaged);
-  if (h.version !== 1 || h.tile !== TILE) throw new Error('This terrain file was saved by a newer version of the editor. Update the simulator to open it.');
+  if ((h.version !== 1 && h.version !== 2) || h.tile !== TILE) throw new Error('This terrain file was saved by a newer version of the editor. Update the simulator to open it.');
+  const map = surfaceMap(h.surfaces);   // throws when the file names a surface this version does not have
   const n = h.tiles.length, nTrees = h.trees > 0 ? h.trees * 6 : 0;
   let o = 8 + len + ((4 - (len & 3)) & 3);
   if (o + n * T2 * 4 + nTrees * 4 + n * T2 > buf.byteLength) throw new Error(damaged);
@@ -452,6 +457,9 @@ export function decode(buf) {
   const trees = h.trees >= 0 ? new Float32Array(buf.slice(o, o + nTrees * 4)) : null; o += nTrees * 4;
   for (const x of tiles) { x.s = new Uint8Array(buf.slice(o, o + T2)); o += T2; }
   for (const x of tiles) for (let i = 0; i < T2; i++) if (!Number.isFinite(x.dh[i])) throw new Error(damaged);
+  if (map.some((place, i) => place !== i)) {   // the file counts its surfaces in another order: turn its numbers into today's
+    for (const x of tiles) for (let i = 0; i < T2; i++) { const b = x.s[i], n = b & 7; if (n < map.length) x.s[i] = (b & ~7) | map[n]; }
+  }
   const pits = Array.isArray(h.mudPits) ? h.mudPits.filter((p) => p && [p.x, p.z, p.rx, p.rz, p.y].every(Number.isFinite) && p.rx > 0 && p.rz > 0).map(copyPit) : null;
   const roads = Array.isArray(h.roads) ? h.roads.filter((P) => Array.isArray(P) && P.length >= 4 && P.length % 2 === 0 && P.every(Number.isFinite)).map((P) => P.reduce((out, v, i) => { if (i & 1) out[out.length - 1].push(v); else out.push([v]); return out; }, [])) : null;
   return { version: 1, seed: h.seed, probe: h.probe, tiles, trees, mudPits: pits, roads };

@@ -2,16 +2,17 @@
 // Run: node test/world.test.mjs
 import { Terrain, WORLD, riverX } from '../src/terrain.js';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE, SURFACES, SURF, RUTS } from '../src/physics/config.js';
+import { ENV } from '../src/physics/config.js';
+import { SURFACES, SURF, RUTS } from '../src/surfaces.js';
 import { fillRuts } from '../src/terrainEdit.js';
 
-const DT = VEHICLE.substep;
+const DT = ENV.substep;
 let t0 = performance.now();
 const T = await new Terrain().generate();
 console.log(`generated ${T.nv}x${T.nv} heights in ${(performance.now() - t0).toFixed(0)} ms, ${T.trees.length} trees`);
 let lo = 1e9, hi = -1e9; for (const h of T.heights) { if (h < lo) lo = h; if (h > hi) hi = h; }
-const count = new Array(7).fill(0); let rutted = 0; for (const s of T.surf) { count[s & 7]++; if (s > 7) rutted++; }
-console.log(`height range ${lo.toFixed(1)} .. ${hi.toFixed(1)} m; surfaces ${count.map((c, i) => SURFACES[i].name + ' ' + (100 * c / T.surf.length).toFixed(1) + '%').join(', ')}; ${rutted} points worn into ruts`);
+const count = new Array(8).fill(0); let rutted = 0; for (const s of T.surf) { count[s & 7]++; if (s > 7) rutted++; }
+console.log(`height range ${lo.toFixed(1)} .. ${hi.toFixed(1)} m; surfaces ${SURFACES.map((s, i) => s.name + ' ' + (100 * count[i] / T.surf.length).toFixed(1) + '%').join(', ')}; ${rutted} points worn into ruts`);
 console.log(`camp ${T.heightAt(0, 0).toFixed(2)}, strip ${T.heightAt(100, -80).toFixed(2)}, river mid ${T.heightAt(riverX(100), 100).toFixed(2)}, ford ${T.heightAt(riverX(20), 20).toFixed(2)}, mud ${T.heightAt(45, -30).toFixed(2)}, hill top ${T.heightAt(0, 79).toFixed(2)}`);
 console.log(`fluid: river ${T.fluid(riverX(100), 100)}, mud ${T.fluid(45, -30)}, camp ${T.fluid(0, 0)}`);
 

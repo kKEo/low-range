@@ -1,0 +1,427 @@
+{
+ "note": "How the stock truck drove when this file was recorded. Written by \"make baseline\"; do not edit by hand.",
+ "engine": {
+  "v8": "14.6.202.33-node.19",
+  "arch": "arm64"
+ },
+ "bench": {
+  "steps/20 cm step": {
+   "cleared": true,
+   "time": 11.358,
+   "roll": 0.9,
+   "pitch": 6.4,
+   "left": 2.5,
+   "hash": "4511ffa052736c3e"
+  },
+  "steps/30 cm step": {
+   "cleared": true,
+   "time": 11.453,
+   "roll": 1.1,
+   "pitch": 9,
+   "left": 2.5,
+   "hash": "31b24dc995c277cf"
+  },
+  "steps/40 cm step": {
+   "cleared": true,
+   "time": 11.544,
+   "roll": 1.3,
+   "pitch": 11.6,
+   "left": 2.5,
+   "hash": "50e7527f8f6befad"
+  },
+  "steps/50 cm step": {
+   "cleared": true,
+   "time": 11.814,
+   "roll": 1.7,
+   "pitch": 13.5,
+   "left": 2.5,
+   "hash": "a46622ac70db4eaa"
+  },
+  "climbs/20° climb": {
+   "cleared": true,
+   "time": 12.062,
+   "roll": 2.1,
+   "pitch": 23.1,
+   "left": 3,
+   "hash": "3ad4c027bb7d4c93"
+  },
+  "climbs/25° climb": {
+   "cleared": true,
+   "time": 11.425,
+   "roll": 2,
+   "pitch": 29.3,
+   "left": 3,
+   "hash": "42db917da4b42be1"
+  },
+  "climbs/30° climb": {
+   "cleared": true,
+   "time": 10.952,
+   "roll": 2,
+   "pitch": 34.4,
+   "left": 3,
+   "hash": "6b2e86bf5d03250b"
+  },
+  "climbs/35° climb": {
+   "cleared": false,
+   "time": 28.797,
+   "roll": 2,
+   "pitch": 40,
+   "left": 13.12,
+   "hash": "fdd3821f3ffdeac5"
+  },
+  "climbs/40° climb": {
+   "cleared": false,
+   "time": 28.797,
+   "roll": 2.3,
+   "pitch": 46.8,
+   "left": 12.35,
+   "hash": "329605d84fe923ae"
+  },
+  "twist/25 cm bumps": {
+   "cleared": true,
+   "time": 24.415,
+   "roll": 7.6,
+   "pitch": 3.1,
+   "left": 2.5,
+   "hash": "c56544d22adf754c"
+  },
+  "twist/40 cm bumps": {
+   "cleared": true,
+   "time": 24.813,
+   "roll": 12.3,
+   "pitch": 5,
+   "left": 2.5,
+   "hash": "2368659c4e038394"
+  },
+  "twist/55 cm bumps": {
+   "cleared": true,
+   "time": 25.923,
+   "roll": 15.2,
+   "pitch": 6.8,
+   "left": 2.5,
+   "hash": "08617c864a472994"
+  },
+  "side-slopes/20° bank": {
+   "cleared": true,
+   "time": 28.766,
+   "roll": 24,
+   "pitch": 9.5,
+   "left": 3,
+   "hash": "29895238c0eebba8"
+  },
+  "side-slopes/25° bank": {
+   "cleared": true,
+   "time": 28.801,
+   "roll": 29.9,
+   "pitch": 11.9,
+   "left": 3,
+   "hash": "bf80b32e8e779e16"
+  },
+  "side-slopes/30° bank": {
+   "cleared": true,
+   "time": 28.849,
+   "roll": 35.7,
+   "pitch": 14.6,
+   "left": 3,
+   "hash": "c5222cc0b8ecb92a"
+  },
+  "side-slopes/35° bank": {
+   "cleared": true,
+   "time": 28.922,
+   "roll": 41.5,
+   "pitch": 17.3,
+   "left": 3,
+   "hash": "ee6147fa0f38e3ec"
+  },
+  "side-slopes/40° bank": {
+   "cleared": false,
+   "time": 17.398,
+   "roll": 89.8,
+   "pitch": 20.1,
+   "left": 33.71,
+   "hash": "289aea972b84532d"
+  },
+  "breakover/Ridge, 12° faces": {
+   "cleared": true,
+   "time": 18.09,
+   "roll": 0.9,
+   "pitch": 13.4,
+   "left": 2.5,
+   "hash": "bc91ba0699d30bda"
+  },
+  "breakover/Ridge, 18° faces": {
+   "cleared": true,
+   "time": 15.648,
+   "roll": 1.2,
+   "pitch": 19.9,
+   "left": 2.5,
+   "hash": "32cf714ba9c4e063"
+  },
+  "breakover/Ridge, 25° faces": {
+   "cleared": true,
+   "time": 14.421,
+   "roll": 1.5,
+   "pitch": 23.3,
+   "left": 2.5,
+   "hash": "fc5687c9abcd89ab"
+  },
+  "breakover/Ditch, 20° faces": {
+   "cleared": true,
+   "time": 15.372,
+   "roll": 1.3,
+   "pitch": 23.1,
+   "left": 2.5,
+   "hash": "98a6fd6b8c3680a3"
+  },
+  "breakover/Ditch, 30° faces": {
+   "cleared": true,
+   "time": 14.328,
+   "roll": 1.7,
+   "pitch": 20.4,
+   "left": 2.5,
+   "hash": "2b92829552566feb"
+  },
+  "mud/30 cm of mud": {
+   "cleared": true,
+   "time": 14.308,
+   "roll": 2.1,
+   "pitch": 4.7,
+   "left": 3,
+   "hash": "76080ab6050bfc84"
+  },
+  "mud/50 cm of mud": {
+   "cleared": true,
+   "time": 19.888,
+   "roll": 2.1,
+   "pitch": 6.7,
+   "left": 3,
+   "hash": "958523438067696b"
+  },
+  "mud/80 cm of mud": {
+   "cleared": false,
+   "time": 28.802,
+   "roll": 2.1,
+   "pitch": 8.9,
+   "left": 12.47,
+   "hash": "ec2357c4efd3409c"
+  },
+  "wading/40 cm ford": {
+   "cleared": true,
+   "time": 19.327,
+   "roll": 1.7,
+   "pitch": 14.4,
+   "left": 3,
+   "hash": "5e89f0fc26fb6cc8"
+  },
+  "wading/70 cm ford": {
+   "cleared": true,
+   "time": 20.387,
+   "roll": 1.4,
+   "pitch": 14.3,
+   "left": 3,
+   "hash": "5cec7f7d6ca5e69f"
+  },
+  "wading/100 cm ford": {
+   "cleared": true,
+   "time": 25.663,
+   "roll": 1.4,
+   "pitch": 14.2,
+   "left": 3,
+   "hash": "2f014bd15aa0b7a3"
+  },
+  "surfaces/Asphalt, 100 m": {
+   "cleared": true,
+   "time": 6.469,
+   "roll": 2.8,
+   "pitch": 4.1,
+   "left": 3.99,
+   "hash": "d4e05ea5934730d1"
+  },
+  "surfaces/Gravel, 100 m": {
+   "cleared": true,
+   "time": 6.731,
+   "roll": 2.5,
+   "pitch": 3.4,
+   "left": 3.98,
+   "hash": "f5b4d56d2446f49f"
+  },
+  "surfaces/Dirt, 100 m": {
+   "cleared": true,
+   "time": 6.586,
+   "roll": 2.8,
+   "pitch": 3.8,
+   "left": 3.99,
+   "hash": "320c6e9b2b8f489f"
+  },
+  "surfaces/Grass, 100 m": {
+   "cleared": true,
+   "time": 6.863,
+   "roll": 2.4,
+   "pitch": 3.2,
+   "left": 3.99,
+   "hash": "a2801a9ca3f7173a"
+  },
+  "surfaces/Sand, 100 m": {
+   "cleared": true,
+   "time": 7.524,
+   "roll": 2.5,
+   "pitch": 3.2,
+   "left": 4,
+   "hash": "d0d855a62fbe75d2"
+  },
+  "rocks/Rocks to 25 cm": {
+   "cleared": true,
+   "time": 32.681,
+   "roll": 7.9,
+   "pitch": 4.8,
+   "left": 3,
+   "hash": "6834440428bb65b6"
+  },
+  "rocks/Rocks to 40 cm": {
+   "cleared": true,
+   "time": 32.774,
+   "roll": 14.2,
+   "pitch": 6.6,
+   "left": 3,
+   "hash": "a9a612a77712b1eb"
+  },
+  "rocks/Rocks to 60 cm": {
+   "cleared": true,
+   "time": 33.142,
+   "roll": 20.2,
+   "pitch": 10.1,
+   "left": 3,
+   "hash": "499dd0ec508db10a"
+  },
+  "ruts/Grass ruts, 7 cm": {
+   "cleared": true,
+   "time": 8.766,
+   "roll": 1.1,
+   "pitch": 1.4,
+   "left": 2.5,
+   "hash": "9c2cb2559bd79d23"
+  },
+  "ruts/Dirt ruts, 8 cm": {
+   "cleared": true,
+   "time": 8.686,
+   "roll": 1.1,
+   "pitch": 1.4,
+   "left": 2.49,
+   "hash": "54809345ceb1dc03"
+  },
+  "ruts/Dirt ruts, 16 cm": {
+   "cleared": true,
+   "time": 8.671,
+   "roll": 1.1,
+   "pitch": 1.4,
+   "left": 2.49,
+   "hash": "cc44800fa848e827"
+  },
+  "ruts/Sand ruts, 18 cm": {
+   "cleared": true,
+   "time": 9.376,
+   "roll": 1.1,
+   "pitch": 1.3,
+   "left": 2.5,
+   "hash": "c52a39aa76656b02"
+  },
+  "ruts/Mud ruts, 15 cm": {
+   "cleared": true,
+   "time": 16.117,
+   "roll": 1.6,
+   "pitch": 2.3,
+   "left": 2.5,
+   "hash": "78d66494bb6274ea"
+  },
+  "ruts/Mud ruts, 30 cm": {
+   "cleared": false,
+   "time": 0,
+   "roll": 0,
+   "pitch": 0,
+   "left": 52.99,
+   "hash": "5fad59154ef085cb"
+  },
+  "ruts/Out of dirt ruts": {
+   "cleared": true,
+   "time": 8.007,
+   "roll": 4.7,
+   "pitch": 3.6,
+   "left": 2.5,
+   "hash": "4f46ceea1b444fd8"
+  },
+  "ruts/Out of mud ruts": {
+   "cleared": false,
+   "time": 28.753,
+   "roll": 5.1,
+   "pitch": 4.5,
+   "left": 3.81,
+   "hash": "00842e79de02851b"
+  }
+ },
+ "mixed": [
+  {
+   "name": "asphalt, 2H: full throttle, a full stop with ABS, and on into reverse",
+   "hash": "760e994fd43efb59",
+   "x": -99.748,
+   "z": 20.013,
+   "kmh": -1.4,
+   "finite": true
+  },
+  {
+   "name": "asphalt, 2H: the same with ABS off",
+   "hash": "d3a648b2ce36db5a",
+   "x": -99.911,
+   "z": 65.97,
+   "kmh": -7.6,
+   "finite": true
+  },
+  {
+   "name": "dirt, 4H: a swerve each way, then a handbrake turn",
+   "hash": "3d27c0d1392e89e1",
+   "x": -24.469,
+   "z": 64.648,
+   "kmh": -40,
+   "finite": true
+  },
+  {
+   "name": "dirt, 4H: reverse from rest, then forward again",
+   "hash": "d16398c3e2f8e581",
+   "x": 19.75,
+   "z": -70.53,
+   "kmh": 49.5,
+   "finite": true
+  },
+  {
+   "name": "mud pit, 4L locked, aired down",
+   "hash": "72f720805ddc9eb6",
+   "x": -0.054,
+   "z": 36.393,
+   "kmh": 7.3,
+   "finite": true
+  },
+  {
+   "name": "sand, 4H, aired down: a long bend",
+   "hash": "79d7e6b250225e7a",
+   "x": 43.851,
+   "z": 39.991,
+   "kmh": 55.3,
+   "finite": true
+  },
+  {
+   "name": "into a tree at a crawl",
+   "hash": "4fcdf7f0ae09200e",
+   "x": 80.004,
+   "z": 17.507,
+   "kmh": 0.7,
+   "finite": true
+  },
+  {
+   "name": "dirt, 4H: manual gearbox through three gears",
+   "hash": "b57706797e5415bb",
+   "x": -19.938,
+   "z": -46.195,
+   "kmh": 0.2,
+   "finite": true
+  }
+ ]
+}

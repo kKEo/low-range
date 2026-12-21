@@ -3,7 +3,7 @@
 
 import * as THREE from '../../vendor/three.module.js';
 import { simplex } from '../terrain.js';
-import { SURFACES, RUTS } from '../physics/config.js';
+import { SURFACES, RUTS, FLUIDS } from '../surfaces.js';
 import * as E from '../terrainEdit.js';
 import { History } from './history.js';
 import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft } from './store.js';
@@ -634,9 +634,9 @@ export class Editor {
       else text = `Ramp ${run.toFixed(1)} m long, ${rise >= 0 ? 'rises' : 'drops'} ${Math.abs(rise).toFixed(1)} m: ${deg.toFixed(0)}°${deg > 40 ? ', steeper than the truck can climb' : ''}`;
     } else if (h) {
       t.sample(h.x, h.z);
-      const wet = t.fluid(h.x, h.z), under = wet === 1 ? t.waterY - t.h : wet === 2 ? t.fluidY - t.h : 0;
+      const wet = t.fluid(h.x, h.z), under = wet ? t.fluidY - t.h : 0;
       const sf = t.surface(h.x, h.z), rut = RUTS[sf].depth * t.rut, name = SURFACES[sf].name;
-      text = `x ${h.x.toFixed(1)}  z ${h.z.toFixed(1)}  height ${t.h.toFixed(2)} m  slope ${(Math.atan(Math.hypot(t.gx, t.gz)) * 57.2958).toFixed(0)}°  ${name}${rut > 0.004 ? `, ruts ${cm(rut)}` : ''}${under > 0.02 ? `, ${wet === 1 ? 'water' : 'mud'} ${under.toFixed(2)} m deep` : ''}`;
+      text = `x ${h.x.toFixed(1)}  z ${h.z.toFixed(1)}  height ${t.h.toFixed(2)} m  slope ${(Math.atan(Math.hypot(t.gx, t.gz)) * 57.2958).toFixed(0)}°  ${name}${rut > 0.004 ? `, ruts ${cm(rut)}` : ''}${under > 0.02 ? `, ${FLUIDS[wet].name.toLowerCase()} ${under.toFixed(2)} m deep` : ''}`;
       // With the Ruts tool: what a road would come to on this surface, and whether it would join one.
       if (TOOLS[this.tool].id === 'ruts' && !this.shift) text += `\n${RUTS[sf].depth > 0 ? `Ruts wear ${cm(RUTS[sf].depth * this._wear())} into ${name.toLowerCase()}` : `${name} does not rut`}${this.snap ? (this.snap.end ? '. From here the road is carried on.' : '. From here a road branches off this one.') : '.'}`;
     }

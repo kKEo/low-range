@@ -12,7 +12,8 @@
 
 import { Body } from './body.js';
 import { Drivetrain } from './drivetrain.js';
-import { VEHICLE, SURFACES, RUTS } from './config.js';
+import { VEHICLE, ENV } from './config.js';
+import { SURFACES, FLUIDS } from '../surfaces.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -23,9 +24,17 @@ const ROW_OFF = [-0.085, 0, 0.085], ROW_DR = [0.010, 0, 0.010];   // three probe
 
 const _A = new Float64Array(3), _B = new Float64Array(3), _VA = new Float64Array(3), _VB = new Float64Array(3);
 
+// What getState and setState carry, by name. Everything else on a vehicle is worked out again by the next step.
+const BODY_STATE = ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'vx', 'vy', 'vz', 'wx', 'wy', 'wz'];
+const WHEEL_STATE = ['omega', 'angle', 'dx', 'dy', 'psi', 'absK', 'absTarget'];
+const OWN_STATE = ['throttle', 'brake', 'handbrake', 'steerIn', 'steer', 'speed', 'time', '_dirT', 'reseats'], OWN_FLAGS = ['hold', 'abs', 'autoHold', 'aired'];
+const DRIVE_STATE = ['transfer', 'gear', 'shiftT', 'cooldown', 'lockup', 'idleI'], DRIVE_FLAGS = ['lockF', 'lockR', 'manual', 'lockWanted', 'revCut', 'release'];
+const NO_SHIFT = -99;   // stands for "no gear change under way" (drive.pending is null)
+
 export class Vehicle {
-  constructor(terrain, cfg = VEHICLE) {
-    this.terrain = terrain; this.cfg = cfg;
+  /** env: the world's gravity and air (ENV in config.js). */
+  constructor(terrain, cfg = VEHICLE, env = ENV) {
+    this.terrain = terrain; this.cfg = cfg; this.env = env;
     const ch = cfg.chassis;
     this.chassis = new Body(ch.mass, ch.ix, ch.iy, ch.iz);
     this.hullB = new Float64Array(ch.hull.length * 3);
@@ -63,7 +72,7 @@ export class Vehicle {
     this.brakeTq = new Float64Array(4);
     this.throttle = 0; this.brake = 0; this.handbrake = 0; this.steerIn = 0; this.steer = 0;
     this.abs = true; this.autoHold = true; this.hold = false; this.aired = false;
-    this.speed = 0; this.time = 0; this.acc = 0; this.scrape = 0; this.hullHits = 0; this.wading = 0;
+    this.speed = 0; this.time = 0; this.scrape = 0; this.hullHits = 0; this.wading = 0;
     this._dirT = 0; this.reseats = 0;
     this.reset(0, 0, 0);
   }
@@ -92,10 +101,10 @@ export class Vehicle {
     for (const w of this.wheels) { w.omega = 0; w.dx = 0; w.dy = 0; w.psi = 0; w.absK = 1; w.tq = 0; }
     this.hullB.fill(0);
     this.drive.reset();
-    this.throttle = 0; this.brake = 0; this.steer = 0; this.steerIn = 0; this.handbrake = 0; this.acc = 0;
+    this.throttle = 0; this.brake = 0; this.steer = 0; this.steerIn = 0; this.handbrake = 0;
   }
 
-  /** Driver inputs, once per frame. fwd / back are the two pedals of a keyboard or pad (0..1). */
+  /** Driver inputs, once per frame (the 'drive' command). fwd / back are the two pedals of a keyboard or pad (0..1). */
   applyDriver(fwd, back, steer, handbrake, dt) {
     const d = this.drive, v = this.speed;
     let thr = fwd, brk = back;
@@ -112,17 +121,9 @@ export class Vehicle {
     this.hold = this.autoHold && thr < 0.02 && Math.abs(v) < 0.35;
   }
 
-  /** Advance by a frame of dt seconds using fixed 1 ms sub-steps. */
-  update(dt) {
-    const h = this.cfg.substep;
-    this.acc += Math.min(dt, 0.05);
-    let n = 0;
-    while (this.acc >= h && n < 60) { this.step(h); this.acc -= h; n++; }
-    return n;
-  }
-
+  /** One fixed step of dt seconds (ENV.substep). The world calls this; see World.update for the frame clock. */
   step(dt) {
-    const c = this.chassis, cfg = this.cfg, g = cfg.gravity, W = this.wheels;
+    const c = this.chassis, cfg = this.cfg, g = this.env.gravity, W = this.wheels;
     this.speed = c.vx * c.r02 + c.vy * c.r12 + c.vz * c.r22;
 
     // Steering: lock is limited at speed to what the tyres could use, with Ackermann geometry.
@@ -277,12 +278,15 @@ export class Vehicle {
     if (ft !== 0) {
       const sub = clamp((T.fluidY - (cy - R0)) / (2 * R0), 0, 1);
       if (sub > 0) {
+        const F = FLUIDS[ft];
         w.fluid = ft; w.sub = sub;
         b.velAt(cx, cy, cz, _VA);
         const vx = _VA[0], vy = _VA[1], vz = _VA[2], sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
-        const k = ft === 1 ? 115 * sub * sp : (2600 + 420 * sp) * sub;
-        b.addForceAt(-k * vx, -k * vy + (ft === 1 ? 1450 * sub : 0), -k * vz, cx, cy, cz);
-        w.tq -= (ft === 1 ? 6 : 45) * sub * w.omega;
+        // (drag + dragV * speed) * sub either way. A fluid without the constant part is multiplied in the order the
+        // first water model used, so that its runs still match the recorded baseline to the last bit.
+        const k = F.drag === 0 ? F.dragV * sub * sp : (F.drag + F.dragV * sp) * sub;
+        b.addForceAt(-k * vx, -k * vy + F.tyreLift * sub, -k * vz, cx, cy, cz);
+        w.tq -= F.churn * sub * w.omega;
         if (sub > this.wading) this.wading = sub;
       }
     }
@@ -350,11 +354,11 @@ export class Vehicle {
     const vs = Math.sqrt(vsx * vsx + vsy * vsy);
 
     // The shape of a rut is in the ground the probes found. What the wheels before did to the surface is here.
-    const si = T.surface(px, pz), S = SURFACES[si], rut = T.rut || 0, RS = RUTS[si];
+    const si = T.surface(px, pz), S = SURFACES[si], rut = T.rut || 0, RS = S.rut;
     let grip = clamp(1 - 0.14 * (N / tc.N0 - 1), 0.66, 1.12);          // load sensitivity
     if (aired) grip *= 1 + S.air;
     if (rut > 0) grip *= 1 + (RS.mu - 1) * rut;
-    if (w.fluid === 1 && si !== 4) grip *= 0.8;                         // wet
+    if (w.fluid !== 0 && S.wets) grip *= FLUIDS[w.fluid].grip;          // wet
     const mu = (S.muK + (S.muS - S.muK) * Math.exp(-vs * w.psi * w.psi / S.vSt)) * grip;
     const Ck = S.ck * N, Ca = S.ca * N * (aired ? tc.airedCa : 1);
 
@@ -419,7 +423,7 @@ export class Vehicle {
   }
 
   _trees() {
-    const T = this.terrain, c = this.chassis, pts = this.cfg.chassis.perimeter;
+    const T = this.terrain, c = this.chassis, pts = this.cfg.chassis.perimeter, tr = this.cfg.trees;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       c.toWorld(p[0], p[1], p[2], _A);
@@ -430,8 +434,8 @@ export class Vehicle {
         const d = Math.sqrt(d2), nx = dx / d, nz = dz / d;
         c.velAt(_A[0], _A[1], _A[2], _VA);
         const vn = _VA[0] * nx + _VA[2] * nz;
-        const N = Math.max(0, 6e5 * (t.r - d) - 1.5e4 * vn);
-        const tx = _VA[0] - vn * nx, tz = _VA[2] - vn * nz, tl = Math.sqrt(tx * tx + tz * tz) + 0.05, f = 0.4 * N / tl;
+        const N = Math.max(0, tr.k * (t.r - d) - tr.c * vn);
+        const tx = _VA[0] - vn * nx, tz = _VA[2] - vn * nz, tl = Math.sqrt(tx * tx + tz * tz) + 0.05, f = tr.mu * N / tl;
         c.addForceAt(N * nx - f * tx, 0, N * nz - f * tz, _A[0], _A[1], _A[2]);
         this.scrape += Math.abs(vn) * N * 2e-4;
       }
@@ -439,8 +443,8 @@ export class Vehicle {
   }
 
   _aeroAndWading() {
-    const c = this.chassis, ch = this.cfg.chassis, T = this.terrain;
-    const sp = Math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz), k = 0.5 * 1.2 * ch.cdA * sp;
+    const c = this.chassis, ch = this.cfg.chassis, T = this.terrain, env = this.env;
+    const sp = Math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz), k = 0.5 * env.airDensity * ch.cdA * sp;
     c.fx -= k * c.vx; c.fy -= k * c.vy; c.fz -= k * c.vz;
     for (let i = 0; i < ch.floats.length; i++) {
       const p = ch.floats[i];
@@ -451,11 +455,55 @@ export class Vehicle {
       if (hs <= 0) continue;
       c.velAt(_A[0], _A[1], _A[2], _VA);
       const v = Math.sqrt(_VA[0] * _VA[0] + _VA[1] * _VA[1] + _VA[2] * _VA[2]);
-      const lift = ft === 1 ? 1000 * 9.81 * ch.floatArea * hs * ch.floatLeak : 0;
-      const kd = (ft === 1 ? 350 + 420 * v : 3200 + 500 * v) * hs;
+      const F = FLUIDS[ft];
+      const lift = F.hullLift * env.gravity * ch.floatArea * hs * ch.floatLeak;
+      const kd = (F.hullDrag + F.hullDragV * v) * hs;
       c.addForceAt(-kd * _VA[0], lift - kd * _VA[1], -kd * _VA[2], _A[0], _A[1], _A[2]);
       this.wading = 1;
     }
+  }
+
+  // --- state ---------------------------------------------------------------------------------
+  // The whole vehicle as a flat list of numbers: the three bodies, the wheels, the tyre tread, the contact
+  // bristles, the pedals and switches, and the driveline. A vehicle given the state of another, on the same
+  // ground and with the same inputs, drives on exactly as that one does. This is what a replay, a network
+  // correction or a hot reload needs. Not for the step itself: these two make closures, so call them per
+  // frame at most.
+
+  /** How many numbers the state of this vehicle takes. It depends on its body and axles, not on where it is. */
+  get stateSize() {
+    return BODY_STATE.length * (1 + this.axles.length) + this.axles.reduce((n, a) => n + a.bristle.length, 0) + this.hullB.length + WHEEL_STATE.length * this.wheels.length
+      + OWN_STATE.length + OWN_FLAGS.length + this.drive.w.length + this.drive.lam.length + DRIVE_STATE.length + DRIVE_FLAGS.length + 1;
+  }
+
+  /** The state, written into `out` (a Float64Array of stateSize numbers) or into a new one. */
+  getState(out = new Float64Array(this.stateSize)) {
+    this._state(out, false);
+    return out;
+  }
+
+  /** Take over a state made by getState on a vehicle of the same build. Throws an Error that says what to do when it does not fit. */
+  setState(s) {
+    const n = s ? s.length : 0;
+    if (n !== this.stateSize) throw new Error(`This vehicle state holds ${n} numbers, but this vehicle takes ${this.stateSize}: it was saved from a vehicle with another body or driveline. Put the truck down with reset(x, z, heading) instead.`);
+    this._state(s, true);
+    this.chassis.updateR();
+    for (const ax of this.axles) ax.body.updateR();
+  }
+
+  _state(s, put) {
+    let n = 0;
+    const num = (o, keys) => { for (const k of keys) { if (put) o[k] = s[n]; else s[n] = o[k]; n++; } };
+    const flag = (o, keys) => { for (const k of keys) { if (put) o[k] = s[n] !== 0; else s[n] = o[k] ? 1 : 0; n++; } };
+    const list = (a) => { for (let i = 0; i < a.length; i++, n++) { if (put) a[i] = s[n]; else s[n] = a[i]; } };
+    const d = this.drive;
+    num(this.chassis, BODY_STATE);
+    for (const ax of this.axles) { num(ax.body, BODY_STATE); list(ax.bristle); }
+    list(this.hullB);
+    for (const w of this.wheels) num(w, WHEEL_STATE);
+    num(this, OWN_STATE); flag(this, OWN_FLAGS);
+    list(d.w); list(d.lam); num(d, DRIVE_STATE); flag(d, DRIVE_FLAGS);
+    if (put) d.pending = s[n] === NO_SHIFT ? null : s[n]; else s[n] = d.pending === null ? NO_SHIFT : d.pending;
   }
 
   // --- readouts ------------------------------------------------------------------------------

@@ -1,0 +1,11 @@
+# Node
+node_modules/
+npm-debug.log*
+
+# macOS and editors
+.DS_Store
+.idea/
+.vscode/
+
+# Settings of one person's Claude Code
+.claude/settings.local.json
