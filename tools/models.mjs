@@ -30,7 +30,7 @@ export async function listModels(root) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const models = await listModels(ROOT);
-  if (!models.length) console.log('There are no models in models/ yet. "make truck-model" writes the stock truck out as one.');
+  if (!models.length) console.log('There are no models in models/ yet. "make built-in-models" writes the stock truck and the post.');
   for (const m of models) {
     if (m.why) { console.log(`models/${m.id}.glb  cannot be read: ${m.why}`); process.exitCode = 1; continue; }
     const p = m.points, pts = p.hull ? `contact points: ${p.hull.length} hull, ${p.perimeter ? p.perimeter.length : 0} perimeter, ${p.floats ? p.floats.length : 0} float` : 'no contact points of its own';

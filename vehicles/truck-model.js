@@ -1,6 +1,6 @@
 // The stock truck, drawn from a model instead of from the shapes built into the simulator. "model" names a file
 // in models/: the rig pins its body, axles and wheels to the physics, and the body's contact points are read
-// from the model's hull_*, perimeter_* and float_* empties. models/truck.glb is written by "make truck-model";
+// from the model's hull_*, perimeter_* and float_* empties. models/truck.glb is written by "make built-in-models";
 // swap in a model of your own with the same part names (see src/model.js) to change how the truck looks.
 export default {
   format: 'low-range-vehicle',

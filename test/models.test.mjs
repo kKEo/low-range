@@ -15,7 +15,7 @@ import { TruckView } from '../src/render/truck.js';
 import { ModelView } from '../src/render/modelView.js';
 import { ROOT, loadVehicle } from '../tools/vehicles.mjs';
 import { readModel, listModels } from '../tools/models.mjs';
-import { truckModel } from '../tools/make-model.mjs';
+import { truckModel, builtIn } from '../tools/make-model.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
@@ -41,7 +41,9 @@ const bytes = truckModel(), truck = modelInfo(readGlb(bytes).json);
   const onDisk = await fs.readFile(path.join(ROOT, 'models', 'truck.glb')).catch(() => null), again = truckModel();
   check(rigFaults(truck, STOCK).length === 0 && modelFaults(truck, bytes.length).length === 0 && same(pts.hull, STOCK.chassis.hull) && same(pts.perimeter, STOCK.chassis.perimeter) && same(pts.floats, STOCK.chassis.floats) && truck.materials.includes('paint') && truck.materials.includes('tail'),
     `truck model: ${(bytes.length / 1024).toFixed(0)} KB and ${truck.triangles} triangles (the budget is ${BUDGET.bytes / 1024} KB and ${BUDGET.triangles}); all ${RIG.wheels.length + 3} rig parts sit where the stock truck has them; ${pts.hull.length + pts.perimeter.length + pts.floats.length} contact points match the spec exactly`);
-  check(Buffer.compare(again, bytes) === 0 && onDisk !== null && Buffer.compare(onDisk, bytes) === 0, onDisk && Buffer.compare(onDisk, bytes) === 0 ? 'truck model: models/truck.glb is what the simulator draws the truck from now' : 'truck model: models/truck.glb is out of step with the truck as it is drawn. Write it afresh with: make truck-model');
+  let stale = [];
+  for (const [name, made] of builtIn()) { const have = await fs.readFile(path.join(ROOT, 'models', name)).catch(() => null); if (!have || Buffer.compare(have, made) !== 0) stale.push(`models/${name}`); }
+  check(Buffer.compare(again, bytes) === 0 && onDisk !== null && stale.length === 0, stale.length ? `built-in models: ${stale.join(' and ')} ${stale.length === 1 ? 'is' : 'are'} out of step with what the simulator makes now. Write them afresh with: make built-in-models` : 'built-in models: models/truck.glb and models/post.glb are what the simulator makes now');
   const short = rigFaults(truck, mergeSpec(STOCK, { axles: [{ z: 1.14 }, { z: -1.21 }] })), bare = rigFaults(modelInfo({ asset: {}, nodes: [{ name: 'body' }] }), STOCK), heavy = modelFaults({ triangles: 90000 }, 5 * 1024 * 1024);
   check(short.length > 0 && /"axle_front" sits at 0.00, -0.49, 1.32 but the vehicle's is at 0.00, -0.49, 1.14/.test(short[0]) && /no part named "axle_front", "axle_rear", "wheel_0"/.test(bare[0]) && heavy.length === 2 && /over the limit of 3072 KB/.test(heavy[0]) && /90000 triangles/.test(heavy[1]),
     `fit: on a shorter wheelbase the model is refused ("${short[0].slice(0, 72)}…"), as is one without the named parts, or one over the budget`);
