@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { FORMAT, checkVehicle, resolveVehicle } from '../src/vehicles.js';
 import { ROOT, loadVehicle, rebuildIndex } from '../tools/vehicles.mjs';
+import { TruckView } from '../src/render/truck.js';
 
 const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
 const saidAsync = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
@@ -92,6 +93,14 @@ try {
   check(vehicles.length === 1 && listed[0].id === 'shorty' && listed[0].wheelbase === 2.35 && skipped.length === 2 && /must be called another.js/.test(skipped.find((s) => /other/.test(s.file)).why) && /could not be read as a module/.test(skipped.find((s) => /broken/.test(s.file)).why) && /no vehicle called "missing"/.test(none) && (await loadVehicle(tmp, 'stock')).cfg === VEHICLE,
     `vehicles folder: listed ${vehicles.map((v) => v.id).join(', ')}; left out ${skipped.map((s) => s.file).join(' and ')}`);
 } finally { await fs.rm(tmp, { recursive: true, force: true }); }
+
+// The drawn truck is fitted to the vehicle: the body to its wheelbase, the wheels to its tyres, the axles to its track.
+{
+  const draw = (cfg) => { const meshes = [], view = new TruckView({ add: (m) => meshes.push(m) }, new Vehicle(flat(), cfg)); view.update(false); const b = view.body.children[0].geometry.boundingBox; return { view, meshes, length: b.max.z - b.min.z, nose: b.max.z }; };
+  const stock = draw(VEHICLE), short = draw(buildVehicle(mergeSpec(STOCK, { ...SHORT, track: 1.70, tire: { radius: 0.44, width: 0.30 } }), ENV)), s = short.view.wheels[0].scale;
+  check(Math.abs(stock.length - 4.26) < 0.01 && Math.abs(stock.length - short.length - 0.40) < 0.01 && Math.abs(stock.nose - short.nose - 0.18) < 0.01 && stock.view.wheels[0].scale.x === 1 && Math.abs(s.y - 0.44 / 0.41) < 1e-9 && Math.abs(s.x - 0.30 / 0.28) < 1e-9 && Math.abs(short.view.axles[0].scale.x - 1.70 / 1.60) < 1e-9 && short.meshes.length === stock.meshes.length,
+    `drawing: the stock body is ${stock.length.toFixed(2)} m long; on a 2.35 m wheelbase it is drawn ${short.length.toFixed(2)} m long, with wheels ${(s.y * 100 - 100).toFixed(0)} % larger for 44 cm tyres`);
+}
 
 // Every vehicle in vehicles/: the list is in step with the folder, and each one sits level and drives.
 {
