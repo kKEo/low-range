@@ -1,6 +1,8 @@
 // Sky, sun, trees, zone markers and particles.
 
 import * as THREE from '../../vendor/three.module.js';
+import { PROPS, MARKERS } from '../props.js';
+import { loadModel } from './models.js';
 
 export const SUN_DIR = new THREE.Vector3(0.52, 0.56, 0.64).normalize();
 const HORIZON = new THREE.Color(0xc9d9df);
@@ -92,44 +94,60 @@ export function buildAtmosphere(scene, renderer) {
   };
 }
 
+// The shapes the built-in kinds of tree are drawn from (see "shape" in props.js).
+const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 7).translate(0, y + h / 2, 0);
+const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 1).translate(x, y, z);
+const SHAPES = {
+  conifer: () => merged([[new THREE.CylinderGeometry(0.12, 0.22, 3.4, 6).translate(0, 1.7, 0), 0x4a3524],
+    [cone(2.1, 3.4, 2.4), 0x2c4a2a], [cone(1.65, 3.0, 4.5), 0x325230], [cone(1.2, 2.6, 6.3), 0x375a33], [cone(0.72, 2.2, 7.8), 0x3d6338]]),
+  broadleaf: () => merged([[new THREE.CylinderGeometry(0.13, 0.22, 4.8, 6).translate(0, 2.4, 0), 0x5a4630],
+    [blob(2.3, 0, 6.3, 0), 0x5d7a2c], [blob(1.7, 1.3, 5.3, 0.4), 0x6a8733], [blob(1.6, -1.0, 5.6, -0.9), 0x55702a]]),
+};
+
+/** Everything planted on the ground (terrain.trees), each kind drawn as props.js says: from a built-in shape, or from a model. */
 export function buildTrees(scene, terrain) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
-  const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 7).translate(0, y + h / 2, 0);
-  const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 1).translate(x, y, z);
-  const kinds = [
-    merged([[new THREE.CylinderGeometry(0.12, 0.22, 3.4, 6).translate(0, 1.7, 0), 0x4a3524],
-      [cone(2.1, 3.4, 2.4), 0x2c4a2a], [cone(1.65, 3.0, 4.5), 0x325230], [cone(1.2, 2.6, 6.3), 0x375a33], [cone(0.72, 2.2, 7.8), 0x3d6338]]),
-    merged([[new THREE.CylinderGeometry(0.13, 0.22, 4.8, 6).translate(0, 2.4, 0), 0x5a4630],
-      [blob(2.3, 0, 6.3, 0), 0x5d7a2c], [blob(1.7, 1.3, 5.3, 0.4), 0x6a8733], [blob(1.6, -1.0, 5.6, -0.9), 0x55702a]]),
-  ];
+  // Per kind, the pieces to draw at every one of them. A kind with a model has none until the model has loaded.
+  const pieces = PROPS.map((k) => (k.shape ? [{ geo: SHAPES[k.shape](), mat, at: null, tint: true }] : []));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
   let meshes = [];
   /** Draw terrain.trees as it is now. Call again after trees are planted, removed or moved. */
   const refresh = () => {
     for (const old of meshes) { scene.remove(old); old.dispose(); }
-    meshes = kinds.map((geo, kind) => {
+    meshes = [];
+    PROPS.forEach((k, kind) => {
       const list = terrain.trees.filter((t) => t.kind === kind);
-      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
-      mesh.count = list.length;
-      list.forEach((t, i) => {
-        const w = t.r / 0.2;
-        p.set(t.x, t.y, t.z); q.setFromAxisAngle(up, t.rot); s.set(w, t.h / 10, w);
-        mesh.setMatrixAt(i, m.compose(p, q, s));
-        mesh.setColorAt(i, c.setScalar(0.8 + ((t.rot * 7.3) % 1) * 0.4));
-      });
-      mesh.castShadow = true; mesh.frustumCulled = false;
-      scene.add(mesh);
-      return mesh;
+      for (const piece of pieces[kind]) {
+        const mesh = new THREE.InstancedMesh(piece.geo, piece.mat, Math.max(1, list.length));
+        mesh.count = list.length;
+        list.forEach((t, i) => {
+          const wide = t.r / k.drawn[0];
+          p.set(t.x, t.y, t.z); q.setFromAxisAngle(up, t.rot); s.set(wide, t.h / k.drawn[1], wide);
+          m.compose(p, q, s); if (piece.at) m.multiply(piece.at);
+          mesh.setMatrixAt(i, m);
+          if (piece.tint) mesh.setColorAt(i, c.setScalar(0.8 + ((t.rot * 7.3) % 1) * 0.4));
+        });
+        mesh.castShadow = true; mesh.frustumCulled = false;
+        scene.add(mesh); meshes.push(mesh);
+      }
     });
   };
+  PROPS.forEach((k, kind) => {
+    if (!k.model) return;
+    loadModel(k.model).then((root) => {
+      root.updateMatrixWorld(true);
+      root.traverse((o) => { if (o.isMesh) pieces[kind].push({ geo: o.geometry, mat: o.material, at: o.matrixWorld.clone(), tint: false }); });
+      refresh();
+    }).catch((e) => console.warn(`${k.name} is not drawn:`, e.message));
+  });
   refresh();
   return { refresh };
 }
 
 /** A striped pole with a pennant at every place the number keys jump to, and a pair of green ones at each finish. */
 export function buildMarkers(scene, terrain) {
-  const pole = (flag) => merged([[new THREE.CylinderGeometry(0.035, 0.035, 3.2, 6).translate(0, 1.6, 0), 0xe9e2cd], [new THREE.BoxGeometry(0.02, 0.42, 0.75).translate(0, 2.95, 0.4), flag]]);
-  const start = pole(0xff7a1a), finish = pole(0x4fc46a);
+  const pole = (flag) => merged([[new THREE.CylinderGeometry(0.035, 0.035, 3.2, 6).translate(0, 1.6, 0), MARKERS.pole], [new THREE.BoxGeometry(0.02, 0.42, 0.75).translate(0, 2.95, 0.4), flag]]);
+  const start = pole(MARKERS.start), finish = pole(MARKERS.finish);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   let poles = [];
   const put = (geo, x, z, rot) => {

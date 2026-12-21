@@ -7,6 +7,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { ENV } from '../src/physics/config.js';
 import { SURF, surfaceTable } from '../src/surfaces.js';
+import { MIXED } from '../src/props.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import * as E from '../src/terrainEdit.js';
 import { EDGE, expected, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
@@ -51,7 +52,7 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   check(Math.abs(t.heightAt(0, 8) - 9.5) < 1e-6 && t.heightAt(-1, 9) === 10 && t.heightAt(2.5, 10.5) === 10, 'block: a diagonal trench 50 cm deep, nothing dug beyond its ends');
 
   // What the editor saves comes back as the same ground, through the file's text.
-  E.digMudPit(t, 15, 15, 4, 0.5); E.paint(t, -10, -10, 3, SURF.SAND); E.plantTrees(t, 10, -15, 6, 12, 2, (() => { let s = 7; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })()); E.settle(t);
+  E.digMudPit(t, 15, 15, 4, 0.5); E.paint(t, -10, -10, 3, SURF.SAND); E.plantTrees(t, 10, -15, 6, 12, MIXED, (() => { let s = 7; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })()); E.settle(t);
   t.lab.starts.push({ name: 'Over the block', x: 0, z: -12, heading: 0, tip: 'Slowly.', goal: [0, 12, 3], run: { mode: '4L', cap: 5 }, expect: true });
   const def = await labDef(t, base), text = labToText(def), back = labFromText(text), { terrain: t2 } = await buildLab(back);
   const ground = same(t.heights, t2.heights) && same(t.surf, t2.surf) && same(t.fmask, t2.fmask) && t2.mudPits.length === 1 && t2.trees.length === t.trees.length && t.trees.length > 3;

@@ -8,5 +8,15 @@ export default [
     "wheelbase": 2.35,
     "mass": 2010,
     "order": 1
+  },
+  {
+    "id": "truck-model",
+    "name": "Low Range, from a model",
+    "tip": "The stock truck drawn from models/truck.glb through the rig. It should look and drive like the built-in one.",
+    "base": "stock",
+    "model": "truck",
+    "wheelbase": 2.75,
+    "mass": 2260,
+    "order": 2
   }
 ];
