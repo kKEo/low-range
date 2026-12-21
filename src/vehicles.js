@@ -8,12 +8,13 @@
 
 import { STOCK, VEHICLE, ENV } from './physics/config.js';
 import { buildVehicle, mergeSpec, overrideFaults, configFaults } from './physics/build.js';
+import { readGlb, modelInfo, modelPoints, modelFaults, rigFaults } from './model.js';
 
 export const FORMAT = 'low-range-vehicle';
 export const STOCK_ID = STOCK.id;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const NOT_VEHICLE = 'This is not a Low Range vehicle file. A vehicle file starts with "format": "low-range-vehicle"; copy vehicles/swb.js to make a new one.';
-const OWN = ['id', 'name', 'tip', 'paint', 'roof'];   // said at the top of the file, not under "overrides"
+const OWN = ['id', 'name', 'tip', 'paint', 'roof', 'model'];   // said at the top of the file, not under "overrides"
 const clean = (s, max) => (typeof s === 'string' ? s.replace(/[\u{0}-\u{1f}\u{7f}]+/gu, ' ').trim().slice(0, max) : '');
 const fail = (text) => { throw new Error(text); };
 
@@ -41,6 +42,11 @@ export function checkVehicle(raw) {
     if (c === null) fail(`The vehicle "${name}" has a "${k}" that is not a colour. Write it as "#rrggbb", for example "#3f6b4a".`);
     def[k] = hex(c);
   }
+  // "model": the id of a file in models/ to draw the vehicle from, and to take its contact points from (see model.js).
+  if (raw.model !== undefined) {
+    if (typeof raw.model !== 'string' || !ID.test(raw.model)) fail(`The vehicle "${name}" has a "model" that is not the name of a model. Give the id of a file in models/, without ".glb": for example "truck".`);
+    def.model = raw.model;
+  }
   const over = raw.overrides === undefined ? {} : raw.overrides;
   if (!over || typeof over !== 'object' || Array.isArray(over)) fail(`The "overrides" of the vehicle "${name}" must be a group of values in braces, in the shape of the spec in src/physics/config.js.`);
   const misplaced = OWN.find((k) => k in over);
@@ -55,23 +61,36 @@ export const stockVehicle = () => ({ def: null, spec: STOCK, cfg: VEHICLE });
 
 /**
  * Build a vehicle from its checked file. `read(id)` gives the raw content of another vehicle file, for a
- * vehicle that starts from one. Returns { def, spec, cfg }: cfg is what World.add takes.
+ * vehicle that starts from one. `readModel(id)` gives the bytes of models/<id>.glb, for a vehicle that names
+ * a model. Returns { def, spec, cfg }: cfg is what World.add takes.
  * Throws an Error that names the value at fault and says what to do.
  */
-export async function resolveVehicle(def, read, env = ENV, chain = []) {
+export async function resolveVehicle(def, read, env = ENV, chain = [], readModel = null) {
   const where = `The vehicle "${def.name}" (vehicles/${def.id}.js)`;
   let base = STOCK;
   if (def.base !== STOCK_ID) {
     if (chain.includes(def.base) || chain.length > 4) fail(`${where} starts from "${def.base}", which starts from it in turn. Let one of them start from "${STOCK_ID}".`);
     let raw;
     try { raw = await read(def.base); } catch { fail(`${where} starts from "${def.base}", but there is no vehicles/${def.base}.js. Use "base": "${STOCK_ID}", or the id of a vehicle file that exists.`); }
-    base = (await resolveVehicle(checkVehicle(raw), read, env, [...chain, def.id])).spec;
+    base = (await resolveVehicle(checkVehicle(raw), read, env, [...chain, def.id], readModel)).spec;
+    delete base.model;   // a model belongs to the file that names it
   }
   const slips = overrideFaults(base, def.overrides);
   if (slips.length) fail(`${where} cannot be built. ${slips[0]}.${slips.length > 1 ? ` (${slips.length - 1} more of the kind.)` : ''}`);
   const spec = mergeSpec(base, def.overrides);
   Object.assign(spec, { id: def.id, name: def.name, tip: def.tip });
   for (const k of ['paint', 'roof']) if (def[k]) spec[k] = colour(def[k]);
+  if (def.model) {
+    // The model must fit the vehicle, and its contact points take the place of the spec's.
+    const file = `models/${def.model}.glb`;
+    let bytes, info;
+    try { if (!readModel) throw new Error('no reader'); bytes = await readModel(def.model); } catch { fail(`${where} names the model "${def.model}", but ${file} could not be read. Check that the file is there, or take "model" out of the vehicle file.`); }
+    try { info = modelInfo(readGlb(bytes).json); } catch (e) { fail(`${where} cannot use ${file}. ${e.message}`); }
+    const wrong = [...modelFaults(info, bytes.byteLength), ...rigFaults(info, spec)];
+    if (wrong.length) fail(`${where} cannot use ${file}: ${wrong[0]}.`);
+    for (const [k, pts] of Object.entries(modelPoints(info))) if (pts) spec.chassis[k] = pts;
+    spec.model = def.model;
+  }
   const cfg = buildVehicle(spec, env), faults = configFaults(cfg);
   if (faults.length) fail(`${where} cannot be built. ${faults[0]}.`);
   return { def, spec, cfg };

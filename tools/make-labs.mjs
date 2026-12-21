@@ -23,9 +23,9 @@ const LOW = 'Low range, both differentials locked.';
 // shows up. (35° is past what gravel can hold: its grip gives out near 33°.)
 // Mud ruts 30 cm deep are deeper than the axles clear, so the truck grounds on the crown between them; and
 // mud has too little grip to climb the wall of a 15 cm rut, so the truck cannot steer out of those.
-// The short-wheelbase truck (vehicles/swb.js) stops at the same six.
+// The short-wheelbase truck (vehicles/swb.js) and the truck drawn from a model (vehicles/truck-model.js) stop at the same six.
 const STOPS = ['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts'];
-const NOT_CLEARED = { stock: new Set(STOPS), swb: new Set(STOPS) };
+const NOT_CLEARED = { stock: new Set(STOPS), swb: new Set(STOPS), 'truck-model': new Set(STOPS) };
 
 const LABS = [
   {
