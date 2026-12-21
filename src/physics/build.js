@@ -56,13 +56,15 @@ export function mergeSpec(base, over = {}) {
 export function overrideFaults(base, over, path = '') {
   const faults = [], at = (k) => (path ? `${path}.${k}` : k), kind = (v) => (Array.isArray(v) ? 'a list' : v === null ? 'nothing' : isObject(v) ? 'a group of values' : typeof v === 'number' ? 'a number' : typeof v === 'boolean' ? 'true or false' : 'text');
   if (!isObject(over)) return [`${path || 'overrides'} must be a group of values in braces`];
+  const optional = (name) => name === 'features.airDown';   // may be given as null: the vehicle does not have it
   for (const [k, v] of Object.entries(over)) {
     const b = base[k];
     if (b === undefined) { faults.push(`"${at(k)}" is not a value a vehicle has. The names it has there are: ${Object.keys(base).join(', ')}`); continue; }
     if (k === 'axles' && !path) {
       if (!Array.isArray(v) || v.length > AXLES) faults.push(`"axles" must be a list of at most ${AXLES} entries, front first`);
       else v.forEach((a, i) => { if (a != null) faults.push(...overrideFaults(b[i], a, `axles[${i}]`)); });
-    } else if (isObject(b)) faults.push(...(isObject(v) ? overrideFaults(b, v, at(k)) : [`"${at(k)}" must be ${kind(b)}, not ${kind(v)}`]));
+    } else if (v === null && optional(at(k))) continue;
+    else if (isObject(b)) faults.push(...(isObject(v) ? overrideFaults(b, v, at(k)) : [`"${at(k)}" must be ${kind(b)}, not ${kind(v)}`]));
     else if (b !== null && kind(b) !== kind(v)) faults.push(`"${at(k)}" must be ${kind(b)}, not ${kind(v)}`);
   }
   return faults;
@@ -118,6 +120,10 @@ export function configFaults(cfg) {
   if (!Array.isArray(curve) || curve.length < 2 || curve.some((p, i) => !Array.isArray(p) || p.length !== 2 || !(p[1] >= 0 && p[1] < 2000) || (i > 0 && !(p[0] > curve[i - 1][0])))) faults.push('"engine.curve" must be a list of [rpm, N·m] pairs with the rpm rising and the torque between 0 and 2000');
   within('The idle speed (engine.idle)', cfg.engine.idle, 400, 1500, ' rpm');
   if (!(cfg.engine.limit > cfg.engine.idle + 1000)) faults.push('The rev limit (engine.limit) must be at least 1000 rpm above the idle speed');
+  const f = cfg.features, modes = ['2H', '4H', '4L'];
+  if (!Array.isArray(f.transfer) || !f.transfer.length || f.transfer.some((m) => !modes.includes(m)) || new Set(f.transfer).size !== f.transfer.length) faults.push('"features.transfer" must list the positions of the transfer case, out of "2H", "4H" and "4L", each once; a vehicle with no transfer case lists the one it always drives in');
+  if (!Array.isArray(f.lockers) || f.lockers.some((a) => a !== 'front' && a !== 'rear')) faults.push('"features.lockers" must list the axles with a differential lock: "front", "rear", both or none');
+  if (f.airDown !== null && !(f.airDown.road > f.airDown.low && f.airDown.low > 0.3)) faults.push('"features.airDown" needs a "road" pressure above its "low" pressure, in bar, or null for tyres that stay at road pressure');
   for (const k of ['hull', 'perimeter', 'floats']) if (!Array.isArray(cfg.chassis[k]) || !cfg.chassis[k].length || cfg.chassis[k].length > 80 || cfg.chassis[k].some((p) => !Array.isArray(p) || p.length !== 3)) faults.push(`"chassis.${k}" must be a list of 1 to 80 points, each [x, y, z]`);
   return faults.slice(0, 6);
 }

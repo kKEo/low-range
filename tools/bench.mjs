@@ -4,6 +4,7 @@
 import { pathToFileURL } from 'node:url';
 import { World } from '../src/world.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
+import { TRANSFER } from '../src/physics/drivetrain.js';
 import { buildLab } from '../src/lab.js';
 import { ROOT, readLab, rebuildIndex } from './labs.mjs';
 import { digest } from './digest.mjs';
@@ -30,7 +31,7 @@ export function driveStart(terrain, zone) {
     world.events.length = 0;
   }
   const c = v.chassis, finite = [c.px, c.py, c.pz, c.qw].every(Number.isFinite);
-  return { cleared: outcome === 'cleared', finite, time: run.time, roll: run.roll * DEG, pitch: run.pitch * DEG, left: Math.hypot(g[0] - c.px, g[1] - c.pz), over: v.upsideDown, hash: digest(v), ms: performance.now() - t0, setup: `${r.mode}${r.locks ? ' locked' : ''}${r.aired ? ' aired down' : ''}` };
+  return { cleared: outcome === 'cleared', finite, time: run.time, roll: run.roll * DEG, pitch: run.pitch * DEG, left: Math.hypot(g[0] - c.px, g[1] - c.pz), over: v.upsideDown, hash: digest(v), ms: performance.now() - t0, setup: `${TRANSFER[v.drive.transfer]}${v.drive.lockF && v.drive.lockR ? ' locked' : v.drive.lockR ? ' rear locked' : v.drive.lockF ? ' front locked' : ''}${v.aired ? ' aired down' : ''}` };
 }
 
 /** Every start with a finish, in every lab asked for (all of them when `ids` is empty). */
