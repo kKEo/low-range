@@ -5,7 +5,9 @@
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { ENV } from '../src/physics/config.js';
+import { VEHICLE, ENV } from '../src/physics/config.js';
+import { expected } from '../src/lab.js';
+import { loadVehicle, rebuildIndex } from '../tools/vehicles.mjs';
 import { ROOT } from '../tools/labs.mjs';
 import { digest } from '../tools/digest.mjs';
 import { benchAll, line } from '../tools/bench.mjs';
@@ -61,26 +63,32 @@ const ground = await mixedGround(), first = mixedDrive(ground), again = mixedDri
     `state: ${saved.length} numbers hold the whole truck. Given back, or given to a new truck, it drives the next 2.4 s exactly as the first time${back && again ? taken ? '' : ', but a new truck given the state does not: getState in src/physics/vehicle.js misses something the step reads' : ', but the same truck does not: getState in src/physics/vehicle.js misses something the step reads'}`);
 }
 
-// The bench: each start that has a finish is driven to it. A start that says what to expect must still do that.
-const rows = await benchAll(ROOT);
-let checked = 0, noted = 0;
-for (const r of rows) {
-  const want = r.zone.expect;
-  if (typeof want !== 'boolean') { console.log(`note ${line(r)}`); noted++; continue; }
-  checked++;
-  check(r.finite && r.cleared === want, `${line(r)}${r.cleared === want ? '' : `   expected ${want ? 'to clear it' : 'not to clear it'}: if the truck or the lab was changed on purpose, set "expect" in labs/${r.lab.id}.js to match`}`);
-}
-console.log(`bench: ${checked} start${checked === 1 ? '' : 's'} checked against what their lab expects${noted ? `, ${noted} reported only` : ''}`);
+// The bench: each start that has a finish is driven to it, by the stock truck and by every vehicle in vehicles/.
+// A start that says what to expect of a vehicle must still get that from it.
+const bench = async (cfg) => {
+  const rows = await benchAll(ROOT, [], cfg), who = cfg.id === 'stock' ? '' : `${cfg.name}: `;
+  let checked = 0, noted = 0;
+  for (const r of rows) {
+    const want = expected(r.zone, cfg.id);
+    if (want === undefined) { console.log(`note ${who}${line(r)}`); noted++; continue; }
+    checked++;
+    check(r.finite && r.cleared === want, `${who}${line(r)}${r.cleared === want ? '' : `   expected ${want ? 'to clear it' : 'not to clear it'}: if the vehicle or the lab was changed on purpose, set "expect" in labs/${r.lab.id}.js to match${cfg.id === 'stock' ? '' : `, or write all of them afresh with: node tools/bench.mjs --car ${cfg.id} --expect`}`}`);
+  }
+  console.log(`bench: ${who}${checked} start${checked === 1 ? '' : 's'} checked against what their lab expects${noted ? `, ${noted} reported only` : ''}`);
+  return rows;
+};
+const rows = await bench(VEHICLE), now = await measure(rows);
+now.mixed = first; now.cars = {};
+for (const entry of (await rebuildIndex(ROOT, false)).vehicles) { const { cfg } = await loadVehicle(ROOT, entry.id); now.cars[entry.id] = await measure(await bench(cfg), cfg); }
 
-// The baseline: the bench and the mixed drive against the record of how the truck drove.
+// The baseline: the bench and the mixed drive of every vehicle against the record of how it drove.
 {
-  const base = await readBaseline();
+  const base = await readBaseline(), cars = Object.keys(now.cars), who = `${rows.length} lab starts and ${first.length} legs of the mixed drive${cars.length ? `, for the stock truck and for ${cars.join(', ')},` : ''}`;
   if (!base) check(false, 'baseline: test/baseline.json is missing. Record it with: make baseline');
   else {
-    const now = await measure(rows); now.mixed = first;
     const { exact, lines } = compare(now, base);
     for (const l of lines) console.log(`     ${l}`);
-    check(lines.length === 0, lines.length ? `baseline: ${lines.length} difference${lines.length === 1 ? '' : 's'} from test/baseline.json. If the truck or a lab was changed on purpose, record a new baseline with: make baseline`
-      : exact ? `baseline: ${rows.length} lab starts and ${first.length} legs of the mixed drive match it to the last bit` : `baseline: ${rows.length} lab starts and ${first.length} legs of the mixed drive end as recorded (fingerprints not compared: the baseline was recorded on another JavaScript engine)`);
+    check(lines.length === 0, lines.length ? `baseline: ${lines.length} difference${lines.length === 1 ? '' : 's'} from test/baseline.json. If a vehicle or a lab was changed on purpose, record a new baseline with: make baseline`
+      : exact ? `baseline: ${who} match it to the last bit` : `baseline: ${who} end as recorded (fingerprints not compared: the baseline was recorded on another JavaScript engine)`);
   }
 }

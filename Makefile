@@ -42,8 +42,8 @@ vehicles: node ## Rebuild the list of vehicles after adding or removing a file i
 starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all afresh)
 	@node tools/make-labs.mjs $(if $(FORCE),--force,)
 
-bench: node ## Drive every lab start to its finish, without graphics, and print what happened
-	@node tools/bench.mjs
+bench: node ## Drive every lab start to its finish, without graphics, and print what happened (another vehicle: make bench CAR=swb)
+	@node tools/bench.mjs $(if $(CAR),--car $(CAR),)
 
 baseline: node ## Record how the truck drives now as the new baseline (after a change meant to alter the driving)
 	@node tools/baseline.mjs --write
