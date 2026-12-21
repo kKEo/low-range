@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs vehicles bench baseline node
+.PHONY: help dev test labs starter-labs vehicles models bench baseline node
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -24,9 +24,10 @@ dev: node ## Start the dev server, which also saves lab tracks (another port: ma
 	fi
 	@node tools/serve.mjs --port $(PORT) --host $(HOST)
 
-test: node ## Run the physics, vehicle, world, terrain editor, lab, command and baseline tests
+test: node ## Run the physics, vehicle, model, world, terrain editor, lab, command and baseline tests
 	node test/physics.test.mjs
 	node test/vehicles.test.mjs
+	node test/models.test.mjs
 	node test/world.test.mjs
 	node test/editor.test.mjs
 	node test/labs.test.mjs
@@ -38,6 +39,9 @@ labs: node ## Rebuild the list of lab tracks after adding or removing a file in 
 
 vehicles: node ## Rebuild the list of vehicles after adding or removing a file in vehicles/
 	@node tools/vehicles.mjs index
+
+models: node ## List the models in models/ and check each against the size budget
+	@node tools/models.mjs
 
 starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all afresh)
 	@node tools/make-labs.mjs $(if $(FORCE),--force,)
