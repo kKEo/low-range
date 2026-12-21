@@ -42,9 +42,18 @@ function checkStart(raw, i, half) {
     for (const k of ['locks', 'aired']) if (typeof r[k] === 'boolean') s.run[k] = r[k];
     for (const [k, lo, hi] of [['throttle', 0.05, 1], ['cap', 1, 300], ['seconds', 2, 120]]) if (Number.isFinite(r[k])) s.run[k] = clamp(r[k], lo, hi);
   }
+  // What the bench should find: true or false for the stock truck, or one answer per vehicle, { stock: true, swb: false }.
   if (typeof raw.expect === 'boolean') s.expect = raw.expect;
+  else if (raw.expect && typeof raw.expect === 'object' && !Array.isArray(raw.expect)) {
+    const e = {};
+    for (const [car, v] of Object.entries(raw.expect).slice(0, 32)) if (ID.test(car) && typeof v === 'boolean') e[car] = v;
+    if (Object.keys(e).length) s.expect = e;
+  }
   return s;
 }
+
+/** What a lab start expects of a vehicle: true (it gets to the finish), false, or undefined when the lab does not say. */
+export const expected = (zone, car = 'stock') => (typeof zone.expect === 'boolean' ? (car === 'stock' ? zone.expect : undefined) : zone.expect ? zone.expect[car] : undefined);
 
 /** Check a lab as read from a file or sent to the server. Returns a clean copy; throws an Error that says what to do. */
 export function checkLab(raw) {
