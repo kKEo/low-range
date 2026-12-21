@@ -20,6 +20,8 @@ import { loadEdits } from './editor/store.js';
 import { Editor } from './editor/editor.js';
 import { buildLab, labDef, newLab, slug, SIZES, CELLS, NEW_LAB } from './lab.js';
 import { listLabs, loadLab, keepLab, openLab, freeId } from './editor/labs.js';
+import { listVehicles, loadVehicle } from './garage.js';
+import { stockVehicle } from './vehicles.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -46,7 +48,8 @@ async function boot() {
   const resize = () => { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
   window.addEventListener('resize', resize); resize();
 
-  // The address says what to load: #lab=<id> a lab track, nothing the open world; "edit" opens the editor.
+  // The address says what to load: #lab=<id> a lab track, nothing the open world; car=<id> a vehicle from vehicles/,
+  // nothing the stock truck; "edit" opens the editor.
   const route = new URLSearchParams(location.hash.slice(1));
   let terrain = null, base = null, terrainNote = '', labSaved = null, labDraft = false, labError = '';
   if (route.get('lab')) {
@@ -85,12 +88,17 @@ async function boot() {
     }
   }
 
+  let car = stockVehicle(), carError = '';
+  if (route.get('car')) {
+    try { car = await loadVehicle(route.get('car')); } catch (e) { console.warn('Vehicle not loaded:', e); carError = `${e instanceof Error ? e.message : 'The vehicle could not be loaded.'} The stock truck is loaded instead.`; }
+  }
+
   let saved = window.claude?.hot?.data;
-  if (saved && (saved.lab || null) !== (lab ? lab.id : null)) saved = null;   // a position kept from another track means nothing here
+  if (saved && ((saved.lab || null) !== (lab ? lab.id : null) || (saved.car || 'stock') !== car.cfg.id)) saved = null;   // a position kept from another track, or another truck, means nothing here
   // The world holds the ground, the vehicles and the rules. This page drives one truck in it: the camera, the
   // dash and the sound follow that one, and every key becomes a command to it.
   const world = new World(terrain), start = terrain.zones[0];
-  const vehicle = world.add(), me = vehicle.id;
+  const vehicle = world.add(car.cfg), me = vehicle.id;
   const send = (cmd) => world.send({ car: me, ...cmd });
   if (saved) {
     const there = { type: 'place', x: saved.x ?? start.x, z: saved.z ?? start.z, heading: saved.heading ?? start.heading };
@@ -109,7 +117,7 @@ async function boot() {
       send({ type: 'transfer', value: TRANSFER[saved.transfer ?? 1] }); send({ type: 'lock', axle: 'front', value: !!saved.lockF }); send({ type: 'lock', axle: 'rear', value: !!saved.lockR }); send({ type: 'air', value: !!saved.aired });
     }
   }
-  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null, state: Array.from(vehicle.getState()) }));
+  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null, car: car.cfg.id, state: Array.from(vehicle.getState()) }));
 
   status.textContent = 'Building the scene';
   const atmosphere = buildAtmosphere(scene, renderer);
@@ -123,7 +131,7 @@ async function boot() {
     if (ground.update(focus, 40) === 0) break;
     bar.style.width = `${85 + i}%`; await pause();
   }
-  bar.style.width = '100%'; status.textContent = lab ? `Ready: ${lab.name}` : terrainNote ? 'Ready, edited terrain' : 'Ready'; go.disabled = false; edit.disabled = false; go.focus();
+  bar.style.width = '100%'; status.textContent = `${lab ? `Ready: ${lab.name}` : terrainNote ? 'Ready, edited terrain' : 'Ready'}${car.def ? ` · ${car.cfg.name}` : ''}`; go.disabled = false; edit.disabled = false; go.focus();
   if (lab) {
     const n = terrain.zones.length;
     $('lede').textContent = `Lab track: ${lab.name}. ${lab.tip}`.trim();
@@ -188,13 +196,21 @@ async function boot() {
       if (!labError && !note.textContent) say(labs.length ? (writable ? '' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.') : 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.');
     } catch (e) { console.warn('Lab list not loaded:', e); }
   }
-  if (labError) say(labError, true);
+  if (labError || carError) say([labError, carError].filter(Boolean).join(' '), true);
+  // The vehicles: the stock truck and the files in vehicles/. Load brings up the picked track with the picked vehicle.
+  const carPick = $('car-pick');
+  listVehicles().then((list) => {
+    const opt = (v) => Object.assign(document.createElement('option'), { value: v.id, textContent: v.name, title: v.tip || '' });
+    carPick.replaceChildren(...list.map(opt));
+    carPick.value = car.cfg.id;
+    carPick.addEventListener('change', () => { const v = list.find((x) => x.id === carPick.value); say(v && v.id !== car.cfg.id ? `${v.name}. ${v.tip || ''} Press Load to drive it.`.replace(/\s+/g, ' ') : ''); });
+  }).catch((e) => console.warn('Vehicle list not loaded:', e));
   for (const m of SIZES) $('lab-size').append(Object.assign(document.createElement('option'), { value: m, textContent: `${m} m`, selected: m === NEW_LAB.size }));
   for (const c of CELLS) $('lab-cell').append(Object.assign(document.createElement('option'), { value: c, textContent: `${c} m`, selected: c === NEW_LAB.cell }));
   SURFACES.forEach((sf, i) => $('lab-surface').append(Object.assign(document.createElement('option'), { value: i, textContent: sf.name, selected: i === NEW_LAB.surface })));
   $('lab-copy-row').hidden = !lab;
   $('lab-copy').addEventListener('change', (e) => { for (const id of ['lab-size', 'lab-cell', 'lab-surface']) $(id).disabled = e.target.checked; });
-  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value); });
+  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value, false, carPick.value || 'stock'); });
   $('lab-new').addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) $('lab-name').focus(); });
   $('lab-cancel').addEventListener('click', () => { form.hidden = true; say(''); });
   form.addEventListener('submit', async (e) => {
