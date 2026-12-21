@@ -4,6 +4,7 @@
 import * as THREE from '../../vendor/three.module.js';
 import { simplex } from '../terrain.js';
 import { SURFACES, RUTS, FLUIDS } from '../surfaces.js';
+import { PROPS, MIXED } from '../props.js';
 import * as E from '../terrainEdit.js';
 import { History } from './history.js';
 import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft } from './store.js';
@@ -31,7 +32,7 @@ const TOOLS = [
   { id: 'ruts', name: 'Ruts', uses: 's', hint: 'Drag along the road: two wheel ruts follow, as deep as each surface wears. Start on a road to carry it on. Shift fills ruts in.' },
 ];
 const KEYS = '1234567890-';   // the key of each tool, in order
-const KINDS = ['Conifer', 'Broadleaf', 'Mixed'];
+const KINDS = [...PROPS.map((p) => p.name), 'Mixed'];   // what the Trees tool plants: each kind in props.js, and a mix of the trees
 const MAP = 256;
 // Laying a road, metres: how close to a road a stroke must start or stop to join it, how far the road trails
 // the pointer, and the spacing of its points. LEAD and BACK are counts of points: how much of a road comes
@@ -55,7 +56,7 @@ export class Editor {
     this.sizes = this.lab ? { lo: 0.4, hi: Math.min(80, this.terrain.half * 0.6) } : { lo: 1, hi: 80 };
     this.metaDirty = false; this.atSaved = false; this.saveJob = null;
     this.tool = 0; this.size = this.lab ? 2 : 8; this.strength = 0.5; this.hard = 0.4;
-    this.surface = 3; this.feature = 2; this.kind = 2; this.level = 0; this.lock = false;
+    this.surface = 3; this.feature = 2; this.kind = PROPS.length; this.level = 0; this.lock = false;
     this.cam = { x: 0, z: 0, y: 10, yaw: 0, pitch: 0.75, dist: 70 };
     this.target = new THREE.Vector3(); this.hit = null; this.over = false; this.px = 0; this.py = 0;
     this.drag = null; this.stroke = null; this.rampFrom = null; this.road = null; this.snap = null; this.shift = false; this.keys = new Set();
@@ -218,7 +219,7 @@ export class Editor {
     if (tool === 'trees') {
       s.acc += dt * Math.min(220, Math.PI * r * r * (0.004 + 0.07 * p * p));
       const n = Math.floor(s.acc); s.acc -= n;
-      if (this.shift) { if (E.removeTrees(t, x, z, r)) s.trees = true; } else if (n && E.plantTrees(t, x, z, r, n, this.kind)) s.trees = true;
+      if (this.shift) { if (E.removeTrees(t, x, z, r)) s.trees = true; } else if (n && E.plantTrees(t, x, z, r, n, this.kind === PROPS.length ? MIXED : this.kind)) s.trees = true;
       return null;
     }
     const rc = E.brushRect(t, x, z, r);

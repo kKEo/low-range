@@ -433,7 +433,7 @@ export class Vehicle {
       const list = T.treesNear(_A[0], _A[2]);
       for (let k = 0; k < list.length; k++) {
         const t = list[k], dx = _A[0] - t.x, dz = _A[2] - t.z, d2 = dx * dx + dz * dz;
-        if (d2 >= t.r * t.r || d2 < 1e-6 || _A[1] > t.y + t.h * 0.5) continue;
+        if (d2 >= t.r * t.r || d2 < 1e-6 || _A[1] > t.y + t.h * t.solid) continue;   // above the trunk: only branches there
         const d = Math.sqrt(d2), nx = dx / d, nz = dz / d;
         c.velAt(_A[0], _A[1], _A[2], _VA);
         const vn = _VA[0] * nx + _VA[2] * nz;

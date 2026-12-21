@@ -139,6 +139,52 @@ longer does what its labs expect.
 Limits for now: two solid axles and four wheels, a wheelbase of 2.0 to 3.4 m, tyres of 36 to 46 cm radius.
 The body shape itself is the stock one; other bodies wait for model loading.
 
+## Models
+
+A vehicle can be drawn from a glTF model instead of from the shapes built into the simulator. Put a
+`.glb` file in `models/` and name it in the vehicle file:
+
+```js
+  base: 'stock',
+  model: 'truck',        // models/truck.glb
+```
+
+The model is laid out with the truck at rest, in the simulator's own axes (+X left, +Y up, +Z forward,
+metres, the sprung centre of gravity at the origin), which are glTF's axes too. The rig finds its parts by
+name and pins each to its physics body every frame:
+
+- `body`: everything that moves with the chassis
+- `axle_front`, `axle_rear`: each axle housing, with its origin at the axle's centre
+- `wheel_0` to `wheel_3`: front left, front right, rear left, rear right, each about its own centre
+
+Links, dampers, springs and prop shafts are still drawn from the physics points, so the mechanism on screen
+stays the simulated one. A material named `paint` or `roof` takes the vehicle's colours, and one named
+`tail` glows under braking.
+
+The physics can take the body's contact points from the model too: empties named `hull_*` (where the shell
+can touch the ground), `perimeter_*` (bumper-height points against tree trunks) and `float_*` (the columns
+that carry the body when wading), in the order of their names. The bench reads the same file, so the page
+and the tests drive the same points. A model whose axles or wheels do not sit where the vehicle has them is
+refused with a message that says which part is where.
+
+```sh
+make models             # list the models, with size and triangles, against the budget (3 MB, 60,000 triangles)
+make built-in-models    # write models/truck.glb and models/post.glb afresh from the shapes the simulator draws
+```
+
+`models/truck.glb` is the stock truck written out as a model, and the vehicle "Low Range, from a model"
+uses it: it looks like the built-in truck and its config is the same to the last digit. Start from that file
+to see what a model must hold. If a model fails to load in the page, the truck is drawn from the built-in
+shapes and the start card says why.
+
+What is planted on the ground is a list as well, `src/props.js`: conifers and broadleaves drawn from built-in
+shapes, and a post drawn from `models/post.glb`. Each kind says how large planting makes it and how much of
+its height stops the truck. The Trees tool of the editor offers every kind in the list, and saved terrains
+name the kinds by id.
+
+The model loader is three.js's own (`vendor/addons/`). It asks for `three` by name, so `index.html` carries
+an import map that points that name at `vendor/three.module.js`.
+
 ## Terrain editor
 
 Press `L` while driving, or **Edit terrain** on the start card, or open <http://127.0.0.1:8377/#edit>. The
@@ -275,6 +321,9 @@ and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` che
 Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
 the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.
+`test/models.test.mjs` checks reading and writing `.glb` files, what a model must hold to fit a vehicle, and the
+stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
+`test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
 replay, and the world's rules.
 `test/baseline.test.mjs` is the safety net for changes that are meant to leave the driving alone: it drives
@@ -300,15 +349,18 @@ src/input.js            keyboard and gamepad
 src/surfaces.js         the ground surfaces and fluids, and their ids in files
 src/vehicles.js         vehicle files: the format, its checker, building a vehicle from its base and changes
 src/garage.js           the vehicle list and loading a vehicle in the page
+src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
+src/props.js            what is planted on the ground: trees and posts, and their ids in files
 src/terrain.js          world generation and ground queries
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list
 vehicles/               the vehicles besides the stock truck, one module each, and their list
-tools/                  dev server, labs and vehicles folder upkeep, the starter labs, the bench, the baseline
+models/                 glTF models (.glb): the stock truck and the post
+tools/                  dev server, labs and vehicles folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle, drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             terrain mesh, truck model, camera rig, wheel effects, sky, trees, particles
+src/render/             terrain mesh, the drawn truck, the model view and loader, camera rig, wheel effects, sky, trees, particles
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
-vendor/                 three.js r187 (MIT)
+vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/
 ```

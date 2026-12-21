@@ -4,6 +4,7 @@ import { Terrain, simplex } from '../src/terrain.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import { RUT, ENV } from '../src/physics/config.js';
 import { SURF, RUTS } from '../src/surfaces.js';
+import { MIXED } from '../src/props.js';
 import * as E from '../src/terrainEdit.js';
 import { History } from '../src/editor/history.js';
 
@@ -106,7 +107,7 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   const x = -300, z = 230, n0 = T.trees.length;
   hist.begin('clear'); E.removeTrees(T, x, z, 20); hist.commit();
   const cleared = n0 - T.trees.length;
-  hist.begin('plant'); const planted = E.plantTrees(T, x, z, 15, 60, 2, rand); hist.commit();
+  hist.begin('plant'); const planted = E.plantTrees(T, x, z, 15, 60, MIXED, rand); hist.commit();
   const mine = T.trees.slice(-planted);
   let closest = 1e9; for (const a of mine) for (const b of mine) if (a !== b) closest = Math.min(closest, Math.hypot(a.x - b.x, a.z - b.z));
   const indexed = mine.every((o) => T.treesNear(o.x, o.z).includes(o)), seated = mine.every((o) => Math.abs(o.y - (T.heightAt(o.x, o.z) - 0.3)) < 1e-6);
