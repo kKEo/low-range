@@ -5,7 +5,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { SURF, VEHICLE } from '../src/physics/config.js';
+import { VEHICLE } from '../src/physics/config.js';
+import { SURF, surfaceTable } from '../src/surfaces.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import * as E from '../src/terrainEdit.js';
 import { EDGE, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
@@ -55,6 +56,34 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   check(ground && JSON.stringify(back) === JSON.stringify(def) && t2.zones.length === 1 && z.goal[1] === 12 && z.run.cap === 5 && z.expect === true && t2.fluid(15, 15) === 2,
     `lab file: ${(text.length / 1024).toFixed(1)} KB of text; read back, the ground, mud, trees, start and finish are the same`);
   check((await import(`data:text/javascript,${encodeURIComponent(text)}`)).default.id === 'block', 'lab file: it loads as a module, which is how the page fetches a lab on demand');
+}
+
+// Surfaces in files go by id. A file that counts them in another order reads as the same ground, a file from
+// before the lists is read in the first order, and a surface this version does not have is refused in words.
+{
+  const other = surfaceTable().reverse(), fresh = newLab('order', 'Order');
+  const rock = checkLab({ ...fresh, surface: other.indexOf('rock'), surfaces: other });
+  const { surfaces: _list, ...old } = { ...fresh, surface: 3 };
+  check(rock.surface === SURF.ROCK && checkLab(old).surface === SURF.ROCK && fresh.surfaces.join() === surfaceTable().join() && checkLab(rock).surface === SURF.ROCK,
+    'surface ids: a lab that lists its surfaces in another order, and one from before the lists, both come out as rock');
+  const strange = said(() => checkLab({ ...fresh, surfaces: ['grass', 'lava'] })), outside = said(() => checkLab({ ...fresh, surface: 7 }));
+  check(/cannot be opened.*"lava".*Update the simulator/.test(strange) && /from 0 to 6: grass, dirt/.test(outside), `surface ids: "${strange.slice(0, 70)}…"`);
+
+  // The packed record of the ground carries the list too. Swap two ids in it and the ground swaps with them.
+  const { terrain: t, base } = await buildLab(newLab('swap', 'Swap', { size: 64, cell: 0.25 }));
+  E.paint(t, 5, 5, 3, SURF.SAND); E.ruts(t, [[-8, -20], [-8, 20]], 0.5); E.settle(t);
+  const rename = (buf, a, b) => {   // a and b are as long as each other, so the header keeps its length
+    const out = buf.slice(0), len = new DataView(out).getUint32(4, true), head = new Uint8Array(out, 8, len);
+    head.set(new TextEncoder().encode(new TextDecoder().decode(head).replace(`"${a}"`, '"#"').replace(`"${b}"`, `"${a}"`).replace('"#"', `"${b}"`)));
+    return out;
+  };
+  const buf = E.encode(E.collectEdits(t, base)), t2 = (await buildLab(newLab('swap', 'Swap', { size: 64, cell: 0.25 }))).terrain;
+  E.applyEdits(t2, E.decode(rename(buf, 'dirt', 'sand')));
+  const inRut = t2.surface(-7.2, 0), worn = t2.rut;
+  check(t2.surface(5, 5) === SURF.DIRT && t2.surface(12, 12) === SURF.SAND && inRut === SURF.SAND && worn > 0.3 && E.decode(buf).tiles.length > 0,
+    'surface ids: with dirt and sand swapped in a record\'s list, the painted patch reads as dirt and the ground round it as sand, ruts and all');
+  const lost = said(() => E.decode(rename(buf, 'sand', 'snow')));
+  check(/"snow".*does not have.*Update the simulator/.test(lost), `surface ids: an unknown surface in a record: "${lost.slice(0, 60)}…"`);
 }
 
 // Ruts on a lab pad steer the truck, and they and their road are kept with the lab.

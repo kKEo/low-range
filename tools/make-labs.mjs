@@ -5,9 +5,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Terrain } from '../src/terrain.js';
-import { SURF } from '../src/physics/config.js';
+import { SURF, SURFACES, RUTS } from '../src/surfaces.js';
 import { snapshotBase, settle, ruts, addRoad } from '../src/terrainEdit.js';
-import { RUTS } from '../src/physics/config.js';
 import { NEW_LAB, labDef } from '../src/lab.js';
 import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 
@@ -150,7 +149,7 @@ const LABS = [
     build(t, _L, add) {
       const tracks = [[SURF.GRASS, 0.6], [SURF.DIRT, 0.5], [SURF.DIRT, 1], [SURF.SAND, 1], [SURF.MUD, 0.5], [SURF.MUD, 1]];
       const named = tracks.map(([s, wear], i) => {
-        const x = -40 + i * 16, kind = ['Grass', 'Dirt', 'Gravel', 'Rock', 'Mud', 'Sand'][s], deep = cm(RUTS[s].depth * wear);
+        const x = -40 + i * 16, kind = SURFACES[s].name, deep = cm(RUTS[s].depth * wear);
         lane(t, x, 6, -36, 36, (_u, _z, k) => { t.surf[k] = s; });
         const line = []; for (let z = -32; z <= 32; z++) line.push([x, z]);
         ruts(t, line, wear); addRoad(t, line);

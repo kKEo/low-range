@@ -1,44 +1,17 @@
 // All physical parameters of the simulator live here, in SI units.
 // Frame: +X left, +Y up, +Z forward. Chassis coordinates are relative to the sprung-mass centre of gravity.
 
-export const SURF = { GRASS: 0, DIRT: 1, GRAVEL: 2, ROCK: 3, MUD: 4, SAND: 5, ASPHALT: 6 };
+// The ground itself (surfaces, ruts, water and mud) is described in ../surfaces.js.
 
-// muS  friction while the tread grips (low sliding speed)
-// muK  friction once the tread slides fast; vSt is the sliding speed over which it fades from muS to muK
-// ck   longitudinal slip stiffness per newton of load (per unit slip)
-// ca   cornering stiffness per newton of load (per radian)
-// crr  rolling resistance coefficient
-// air  grip gained by airing the tyres down; soft: how much the ground gives way (0 hard .. 1 soft)
-export const SURFACES = [
-  { name: 'Grass',   muS: 0.62, muK: 0.50, vSt: 4, ck: 12, ca: 8.0,  crr: 0.050, air: 0.05,  soft: 0.3, dust: 0.1 },
-  { name: 'Dirt',    muS: 0.82, muK: 0.68, vSt: 5, ck: 15, ca: 9.5,  crr: 0.030, air: 0.05,  soft: 0.2, dust: 1.0 },
-  { name: 'Gravel',  muS: 0.66, muK: 0.60, vSt: 5, ck: 10, ca: 7.5,  crr: 0.040, air: 0.08,  soft: 0.4, dust: 0.7 },
-  { name: 'Rock',    muS: 0.98, muK: 0.80, vSt: 5, ck: 18, ca: 11.0, crr: 0.020, air: 0.12,  soft: 0.0, dust: 0.15 },
-  { name: 'Mud',     muS: 0.40, muK: 0.36, vSt: 3, ck: 6,  ca: 5.0,  crr: 0.120, air: 0.12,  soft: 1.0, dust: 0 },
-  { name: 'Sand',    muS: 0.52, muK: 0.54, vSt: 4, ck: 6,  ca: 5.0,  crr: 0.160, air: 0.22,  soft: 1.0, dust: 1.2 },
-  { name: 'Asphalt', muS: 1.00, muK: 0.82, vSt: 6, ck: 22, ca: 12.5, crr: 0.013, air: -0.03, soft: 0.0, dust: 0 },
-];
-
-// Ruts: the pair of wheel tracks that traffic wears into a road. They belong to the surface, so each ground
-// point stores its surface type in the low three bits and how worn it is (0 .. RUT.levels) above them, and
-// what that wear looks like depends on the type. One row per surface, in the order of SURF:
-// depth  how deep a fully worn rut is, metres (rock does not rut)
-// half   half the width of one rut, metres; a coarse grid widens it to what it can show
-// mu     grip in a fully worn rut against the ground beside it; crr the same for rolling resistance
-export const RUTS = [
-  { depth: 0.12, half: 0.34, mu: 1.25, crr: 0.70 },   // grass: worn through to bare soil
-  { depth: 0.16, half: 0.34, mu: 1.00, crr: 0.85 },   // dirt: packed hard
-  { depth: 0.08, half: 0.40, mu: 1.12, crr: 0.75 },   // gravel: the loose stones are swept aside
-  { depth: 0.00, half: 0.34, mu: 1.00, crr: 1.00 },   // rock
-  { depth: 0.30, half: 0.45, mu: 0.85, crr: 1.35 },   // mud: churned to slop, deep enough to ground the axles
-  { depth: 0.18, half: 0.48, mu: 1.05, crr: 0.70 },   // sand: packed by the wheels before, so it rolls easier
-  { depth: 0.04, half: 0.45, mu: 0.95, crr: 1.00 },   // asphalt: shallow, polished troughs
-];
+// The world the truck drives in.
+export const ENV = {
+  gravity: 9.81,
+  airDensity: 1.2,   // kg/m³
+};
 
 const FRONT_Z = 1.32, REAR_Z = -1.43, AXLE_Y = -0.49;
 
 export const VEHICLE = {
-  gravity: 9.81,
   substep: 1 / 1000,
 
   // Sprung mass (body, frame, engine, gearbox, people, fuel and kit). With the axles the truck weighs 2260 kg.
@@ -144,6 +117,7 @@ export const VEHICLE = {
   low: 2.72,
 
   body: { k: 2.0e5, c: 9000, kt: 1.5e5, ct: 2000, mu: 0.5 },   // shell-to-ground contact
+  trees: { k: 6.0e5, c: 1.5e4, mu: 0.4 },                      // bumper against a tree trunk: stiffness, damping, friction
 };
 
 // levels: steps of wear a ground point can hold. gauge: the ruts are one wheel track apart.

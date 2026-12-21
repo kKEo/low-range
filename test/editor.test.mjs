@@ -2,7 +2,8 @@
 // Run: node test/editor.test.mjs
 import { Terrain, simplex } from '../src/terrain.js';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE, SURF, RUTS, RUT } from '../src/physics/config.js';
+import { VEHICLE, RUT } from '../src/physics/config.js';
+import { SURF, RUTS } from '../src/surfaces.js';
 import * as E from '../src/terrainEdit.js';
 import { History } from '../src/editor/history.js';
 

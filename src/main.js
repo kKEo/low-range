@@ -3,7 +3,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { Terrain, pause } from './terrain.js';
 import { Vehicle } from './physics/vehicle.js';
-import { SURFACES } from './physics/config.js';
+import { SURFACES, FLUIDS } from './surfaces.js';
 import { TRANSFER } from './physics/drivetrain.js';
 import { TerrainView } from './render/terrainMesh.js';
 import { buildAtmosphere, buildTrees, buildMarkers, Particles } from './render/world.js';
@@ -27,7 +27,6 @@ function fail(what, err) {
   card.classList.remove('hidden'); card.classList.add('error');
 }
 
-const DUST = [[0.42, 0.40, 0.28], [0.55, 0.43, 0.31], [0.60, 0.58, 0.54], [0.60, 0.58, 0.55], [0.2, 0.14, 0.09], [0.80, 0.70, 0.50], [0.5, 0.5, 0.5]];
 const CAMERAS = ['Chase', 'Bonnet', 'Front axle', 'Rear axle', 'Overhead'];
 
 async function boot() {
@@ -262,17 +261,18 @@ async function boot() {
     vehicle.wheels.forEach((w, i) => {
       const spin = Math.abs(w.omega) * R, v = Math.abs(w.vLong);
       slide += w.slide; if (w.contact) rough += SURFACES[w.surf].dust * 0.25;
-      let rate = 0, kind = 0;
-      if (w.fluid === 1 && w.sub > 0.04) { rate = (v + spin * 0.4) * 9 * Math.min(1, w.sub * 3); kind = 1; }
-      else if (w.fluid === 2 && w.sub > 0.04) { rate = spin * 7; kind = 2; }
+      let rate = 0, kind = 0;   // kind: 1 a splash, 2 clods of what the wheel is sunk in, 3 clods of soft ground
+      const F = w.sub > 0.04 ? FLUIDS[w.fluid] : null;
+      if (F && F.spray === 'splash') { rate = (v + spin * 0.4) * 9 * Math.min(1, w.sub * 3); kind = 1; }
+      else if (F) { rate = spin * 7; kind = 2; }
       else if (w.contact) { const S = SURFACES[w.surf]; rate = S.dust * (w.slide * 9 + v * 0.9); if (S.soft > 0.5 && w.slide > 1.2) { rate += w.slide * 5; kind = 3; } }
       acc[i] = Math.min(acc[i] + rate * dt, 6);
       while (acc[i] >= 1) {
         acc[i] -= 1;
         const back = -Math.sign(w.omega || 1) * Math.min(spin, 9);
-        if (kind === 1) fx.emit(w.cx + rnd(0.4), terrain.waterY + 0.05, w.cz + rnd(0.4), rnd(2.5) + fxz[0] * back * 0.3, 1.8 + Math.random() * 2.6 + v * 0.25, rnd(2.5) + fxz[1] * back * 0.3, 0.86, 0.92, 0.95, 0.5, 0.22, 0.8, 0.9, 9.8);
-        else if (kind === 2 || (kind === 3 && Math.random() < 0.5)) { const d = DUST[kind === 2 ? 4 : w.surf]; fx.emit(w.cx + rnd(0.3), w.cy - R * 0.6, w.cz + rnd(0.3), fxz[0] * back * 0.5 + rnd(1.5), 1.5 + Math.random() * 0.45 * spin, fxz[1] * back * 0.5 + rnd(1.5), d[0] * 0.8, d[1] * 0.8, d[2] * 0.8, 0.95, 0.10 + Math.random() * 0.1, 1.1, 0, 9.8); }
-        else { const d = DUST[w.surf]; fx.emit(w.px + rnd(0.3), w.py + 0.1, w.pz + rnd(0.3), fxz[0] * back * 0.12 + rnd(0.8), 0.4 + Math.random() * 0.7, fxz[1] * back * 0.12 + rnd(0.8), d[0], d[1], d[2], 0.2, 0.5, 1.5 + Math.random(), 1.5, -0.25); }
+        if (kind === 1) fx.emit(w.cx + rnd(0.4), terrain.waterY + 0.05, w.cz + rnd(0.4), rnd(2.5) + fxz[0] * back * 0.3, 1.8 + Math.random() * 2.6 + v * 0.25, rnd(2.5) + fxz[1] * back * 0.3, F.tone[0], F.tone[1], F.tone[2], 0.5, 0.22, 0.8, 0.9, 9.8);
+        else if (kind === 2 || (kind === 3 && Math.random() < 0.5)) { const d = kind === 2 ? F.tone : SURFACES[w.surf].dustTone; fx.emit(w.cx + rnd(0.3), w.cy - R * 0.6, w.cz + rnd(0.3), fxz[0] * back * 0.5 + rnd(1.5), 1.5 + Math.random() * 0.45 * spin, fxz[1] * back * 0.5 + rnd(1.5), d[0] * 0.8, d[1] * 0.8, d[2] * 0.8, 0.95, 0.10 + Math.random() * 0.1, 1.1, 0, 9.8); }
+        else { const d = SURFACES[w.surf].dustTone; fx.emit(w.px + rnd(0.3), w.py + 0.1, w.pz + rnd(0.3), fxz[0] * back * 0.12 + rnd(0.8), 0.4 + Math.random() * 0.7, fxz[1] * back * 0.12 + rnd(0.8), d[0], d[1], d[2], 0.2, 0.5, 1.5 + Math.random(), 1.5, -0.25); }
       }
     });
     sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, slide, clamp(rough, 0, 1), vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);

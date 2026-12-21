@@ -12,7 +12,8 @@
 
 import { Body } from './body.js';
 import { Drivetrain } from './drivetrain.js';
-import { VEHICLE, SURFACES, RUTS } from './config.js';
+import { VEHICLE, ENV } from './config.js';
+import { SURFACES, FLUIDS } from '../surfaces.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -24,8 +25,9 @@ const ROW_OFF = [-0.085, 0, 0.085], ROW_DR = [0.010, 0, 0.010];   // three probe
 const _A = new Float64Array(3), _B = new Float64Array(3), _VA = new Float64Array(3), _VB = new Float64Array(3);
 
 export class Vehicle {
-  constructor(terrain, cfg = VEHICLE) {
-    this.terrain = terrain; this.cfg = cfg;
+  /** env: the world's gravity and air (ENV in config.js). */
+  constructor(terrain, cfg = VEHICLE, env = ENV) {
+    this.terrain = terrain; this.cfg = cfg; this.env = env;
     const ch = cfg.chassis;
     this.chassis = new Body(ch.mass, ch.ix, ch.iy, ch.iz);
     this.hullB = new Float64Array(ch.hull.length * 3);
@@ -122,7 +124,7 @@ export class Vehicle {
   }
 
   step(dt) {
-    const c = this.chassis, cfg = this.cfg, g = cfg.gravity, W = this.wheels;
+    const c = this.chassis, cfg = this.cfg, g = this.env.gravity, W = this.wheels;
     this.speed = c.vx * c.r02 + c.vy * c.r12 + c.vz * c.r22;
 
     // Steering: lock is limited at speed to what the tyres could use, with Ackermann geometry.
@@ -277,12 +279,15 @@ export class Vehicle {
     if (ft !== 0) {
       const sub = clamp((T.fluidY - (cy - R0)) / (2 * R0), 0, 1);
       if (sub > 0) {
+        const F = FLUIDS[ft];
         w.fluid = ft; w.sub = sub;
         b.velAt(cx, cy, cz, _VA);
         const vx = _VA[0], vy = _VA[1], vz = _VA[2], sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
-        const k = ft === 1 ? 115 * sub * sp : (2600 + 420 * sp) * sub;
-        b.addForceAt(-k * vx, -k * vy + (ft === 1 ? 1450 * sub : 0), -k * vz, cx, cy, cz);
-        w.tq -= (ft === 1 ? 6 : 45) * sub * w.omega;
+        // (drag + dragV * speed) * sub either way. A fluid without the constant part is multiplied in the order the
+        // first water model used, so that its runs still match the recorded baseline to the last bit.
+        const k = F.drag === 0 ? F.dragV * sub * sp : (F.drag + F.dragV * sp) * sub;
+        b.addForceAt(-k * vx, -k * vy + F.tyreLift * sub, -k * vz, cx, cy, cz);
+        w.tq -= F.churn * sub * w.omega;
         if (sub > this.wading) this.wading = sub;
       }
     }
@@ -350,11 +355,11 @@ export class Vehicle {
     const vs = Math.sqrt(vsx * vsx + vsy * vsy);
 
     // The shape of a rut is in the ground the probes found. What the wheels before did to the surface is here.
-    const si = T.surface(px, pz), S = SURFACES[si], rut = T.rut || 0, RS = RUTS[si];
+    const si = T.surface(px, pz), S = SURFACES[si], rut = T.rut || 0, RS = S.rut;
     let grip = clamp(1 - 0.14 * (N / tc.N0 - 1), 0.66, 1.12);          // load sensitivity
     if (aired) grip *= 1 + S.air;
     if (rut > 0) grip *= 1 + (RS.mu - 1) * rut;
-    if (w.fluid === 1 && si !== 4) grip *= 0.8;                         // wet
+    if (w.fluid !== 0 && S.wets) grip *= FLUIDS[w.fluid].grip;          // wet
     const mu = (S.muK + (S.muS - S.muK) * Math.exp(-vs * w.psi * w.psi / S.vSt)) * grip;
     const Ck = S.ck * N, Ca = S.ca * N * (aired ? tc.airedCa : 1);
 
@@ -419,7 +424,7 @@ export class Vehicle {
   }
 
   _trees() {
-    const T = this.terrain, c = this.chassis, pts = this.cfg.chassis.perimeter;
+    const T = this.terrain, c = this.chassis, pts = this.cfg.chassis.perimeter, tr = this.cfg.trees;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       c.toWorld(p[0], p[1], p[2], _A);
@@ -430,8 +435,8 @@ export class Vehicle {
         const d = Math.sqrt(d2), nx = dx / d, nz = dz / d;
         c.velAt(_A[0], _A[1], _A[2], _VA);
         const vn = _VA[0] * nx + _VA[2] * nz;
-        const N = Math.max(0, 6e5 * (t.r - d) - 1.5e4 * vn);
-        const tx = _VA[0] - vn * nx, tz = _VA[2] - vn * nz, tl = Math.sqrt(tx * tx + tz * tz) + 0.05, f = 0.4 * N / tl;
+        const N = Math.max(0, tr.k * (t.r - d) - tr.c * vn);
+        const tx = _VA[0] - vn * nx, tz = _VA[2] - vn * nz, tl = Math.sqrt(tx * tx + tz * tz) + 0.05, f = tr.mu * N / tl;
         c.addForceAt(N * nx - f * tx, 0, N * nz - f * tz, _A[0], _A[1], _A[2]);
         this.scrape += Math.abs(vn) * N * 2e-4;
       }
@@ -439,8 +444,8 @@ export class Vehicle {
   }
 
   _aeroAndWading() {
-    const c = this.chassis, ch = this.cfg.chassis, T = this.terrain;
-    const sp = Math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz), k = 0.5 * 1.2 * ch.cdA * sp;
+    const c = this.chassis, ch = this.cfg.chassis, T = this.terrain, env = this.env;
+    const sp = Math.sqrt(c.vx * c.vx + c.vy * c.vy + c.vz * c.vz), k = 0.5 * env.airDensity * ch.cdA * sp;
     c.fx -= k * c.vx; c.fy -= k * c.vy; c.fz -= k * c.vz;
     for (let i = 0; i < ch.floats.length; i++) {
       const p = ch.floats[i];
@@ -451,8 +456,9 @@ export class Vehicle {
       if (hs <= 0) continue;
       c.velAt(_A[0], _A[1], _A[2], _VA);
       const v = Math.sqrt(_VA[0] * _VA[0] + _VA[1] * _VA[1] + _VA[2] * _VA[2]);
-      const lift = ft === 1 ? 1000 * 9.81 * ch.floatArea * hs * ch.floatLeak : 0;
-      const kd = (ft === 1 ? 350 + 420 * v : 3200 + 500 * v) * hs;
+      const F = FLUIDS[ft];
+      const lift = F.hullLift * env.gravity * ch.floatArea * hs * ch.floatLeak;
+      const kd = (F.hullDrag + F.hullDragV * v) * hs;
       c.addForceAt(-kd * _VA[0], lift - kd * _VA[1], -kd * _VA[2], _A[0], _A[1], _A[2]);
       this.wading = 1;
     }
