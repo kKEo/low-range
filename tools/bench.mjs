@@ -2,30 +2,32 @@
 // happened. The tests use the same driver to check each start against the outcome its lab expects.
 // Run: node tools/bench.mjs [lab id ...]
 import { pathToFileURL } from 'node:url';
-import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE } from '../src/physics/config.js';
-import { buildLab, Run } from '../src/lab.js';
+import { World } from '../src/world.js';
+import { VEHICLE, ENV } from '../src/physics/config.js';
+import { buildLab } from '../src/lab.js';
 import { ROOT, readLab, rebuildIndex } from './labs.mjs';
 import { digest } from './digest.mjs';
 
-const DT = VEHICLE.substep, DEG = 180 / Math.PI;
+const DT = ENV.substep, DEG = 180 / Math.PI;
 export const RUN_DEFAULTS = { mode: '4L', locks: true, aired: false, throttle: 0.5, cap: 8, seconds: 30 };
 
-/** Drive from `zone` to its goal: hold the throttle up to a speed cap and steer at the finish. */
+/** Drive from `zone` to its goal: hold the throttle up to a speed cap and steer at the finish. The driver only sends commands. */
 export function driveStart(terrain, zone) {
-  const r = { ...RUN_DEFAULTS, ...zone.run }, v = new Vehicle(terrain), run = new Run(zone), g = zone.goal, t0 = performance.now();
-  v.reset(zone.x, zone.z, zone.heading);
-  v.drive.transfer = ['2H', '4H', '4L'].indexOf(r.mode); v.drive.lockF = v.drive.lockR = r.locks; v.aired = r.aired;
+  const r = { ...RUN_DEFAULTS, ...zone.run }, world = new World(terrain), v = world.add(VEHICLE, zone), run = world.runs[0], g = zone.goal, t0 = performance.now();
+  world.send({ type: 'transfer', value: r.mode });
+  world.send({ type: 'lock', axle: 'front', value: r.locks }); world.send({ type: 'lock', axle: 'rear', value: r.locks });
+  world.send({ type: 'air', value: r.aired });
   let outcome = null, steer = 0;
   const n = Math.round(r.seconds / DT);
   for (let i = 0; i < n && !outcome; i++) {
     if (i % 16 === 0) {
       const c = v.chassis, err = Math.atan2(g[0] - c.px, g[1] - c.pz) - v.heading;
       steer = Math.max(-1, Math.min(1, 2.5 * Math.atan2(Math.sin(err), Math.cos(err))));
-      v.applyDriver(i * DT < 1 || v.kmh > r.cap ? 0 : r.throttle, 0, steer, 0, 0.016);
+      world.send({ type: 'drive', fwd: i * DT < 1 || v.kmh > r.cap ? 0 : r.throttle, back: 0, steer, hand: 0, dt: 0.016 });
     }
-    v.step(DT);
-    outcome = run.update(v, DT);
+    world.tick();
+    for (const e of world.events) if (e.type === 'run') outcome = e.outcome; else if (e.type === 'edge') outcome = 'left the pad';
+    world.events.length = 0;
   }
   const c = v.chassis, finite = [c.px, c.py, c.pz, c.qw].every(Number.isFinite);
   return { cleared: outcome === 'cleared', finite, time: run.time, roll: run.roll * DEG, pitch: run.pitch * DEG, left: Math.hypot(g[0] - c.px, g[1] - c.pz), over: v.upsideDown, hash: digest(v), ms: performance.now() - t0, setup: `${r.mode}${r.locks ? ' locked' : ''}${r.aired ? ' aired down' : ''}` };

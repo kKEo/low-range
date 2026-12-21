@@ -104,7 +104,7 @@ export class Vehicle {
     this.throttle = 0; this.brake = 0; this.steer = 0; this.steerIn = 0; this.handbrake = 0; this.acc = 0;
   }
 
-  /** Driver inputs, once per frame. fwd / back are the two pedals of a keyboard or pad (0..1). */
+  /** Driver inputs, once per frame (the 'drive' command). fwd / back are the two pedals of a keyboard or pad (0..1). */
   applyDriver(fwd, back, steer, handbrake, dt) {
     const d = this.drive, v = this.speed;
     let thr = fwd, brk = back;
@@ -123,7 +123,7 @@ export class Vehicle {
 
   /** Advance by a frame of dt seconds using fixed 1 ms sub-steps. */
   update(dt) {
-    const h = this.cfg.substep;
+    const h = this.env.substep;
     this.acc += Math.min(dt, 0.05);
     let n = 0;
     while (this.acc >= h && n < 60) { this.step(h); this.acc -= h; n++; }

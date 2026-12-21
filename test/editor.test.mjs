@@ -2,7 +2,7 @@
 // Run: node test/editor.test.mjs
 import { Terrain, simplex } from '../src/terrain.js';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE, RUT } from '../src/physics/config.js';
+import { RUT, ENV } from '../src/physics/config.js';
 import { SURF, RUTS } from '../src/surfaces.js';
 import * as E from '../src/terrainEdit.js';
 import { History } from '../src/editor/history.js';
@@ -72,7 +72,7 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   for (let z = 2; z <= 12; z += 0.5) { T.sample(70, z); worst = Math.max(worst, Math.abs(T.gz - want)); }
   check(worst < 0.01, `ramp: ${(Math.atan(want) * 57.3).toFixed(1)} deg gradient, off by at most ${(worst * 100).toFixed(2)} % along the centre line`);
   const v = new Vehicle(T); v.reset(70, -9, 0); v.drive.transfer = 2; v.drive.lockR = true;
-  for (let i = 0; i < 14 / VEHICLE.substep; i++) { if (i % 16 === 0) v.applyDriver(i < 1000 ? 0 : v.kmh > 10 ? 0 : 0.5, 0, 0, 0, 0.016); v.step(VEHICLE.substep); }
+  for (let i = 0; i < 14 / ENV.substep; i++) { if (i % 16 === 0) v.applyDriver(i < 1000 ? 0 : v.kmh > 10 ? 0 : 0.5, 0, 0, 0, 0.016); v.step(ENV.substep); }
   check(v.chassis.pz > 17 && v.chassis.py > hb && !v.upsideDown, `ramp: the truck climbed it in 4L, now at z ${v.chassis.pz.toFixed(1)} m and ${(v.chassis.py - ha).toFixed(1)} m above the start`);
 }
 

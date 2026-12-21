@@ -2,11 +2,11 @@
 // Run: node test/world.test.mjs
 import { Terrain, WORLD, riverX } from '../src/terrain.js';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE } from '../src/physics/config.js';
+import { ENV } from '../src/physics/config.js';
 import { SURFACES, SURF, RUTS } from '../src/surfaces.js';
 import { fillRuts } from '../src/terrainEdit.js';
 
-const DT = VEHICLE.substep;
+const DT = ENV.substep;
 let t0 = performance.now();
 const T = await new Terrain().generate();
 console.log(`generated ${T.nv}x${T.nv} heights in ${(performance.now() - t0).toFixed(0)} ms, ${T.trees.length} trees`);

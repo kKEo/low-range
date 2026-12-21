@@ -7,13 +7,12 @@
 export const ENV = {
   gravity: 9.81,
   airDensity: 1.2,   // kg/m³
+  substep: 1 / 1000, // the fixed step of the simulation, seconds
 };
 
 const FRONT_Z = 1.32, REAR_Z = -1.43, AXLE_Y = -0.49;
 
 export const VEHICLE = {
-  substep: 1 / 1000,
-
   // Sprung mass (body, frame, engine, gearbox, people, fuel and kit). With the axles the truck weighs 2260 kg.
   chassis: {
     mass: 1900, ix: 2870, iy: 3070, iz: 765,   // inertia about X (pitch), Y (yaw), Z (roll)

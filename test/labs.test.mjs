@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { VEHICLE } from '../src/physics/config.js';
+import { ENV } from '../src/physics/config.js';
 import { SURF, surfaceTable } from '../src/surfaces.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import * as E from '../src/terrainEdit.js';
@@ -93,7 +93,7 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   /** Set off 3 degrees askew, hands off the wheel: how far from the line the truck is after 10 s. */
   const drift = () => {
     const v = new Vehicle(t); v.reset(0, -44, 3 * Math.PI / 180);
-    for (let i = 0; i < 10 / VEHICLE.substep; i++) { if (i % 16 === 0) v.applyDriver(i < 1000 || v.kmh > 25 ? 0 : 0.5, 0, 0, 0, 0.016); v.step(VEHICLE.substep); }
+    for (let i = 0; i < 10 / ENV.substep; i++) { if (i % 16 === 0) v.applyDriver(i < 1000 || v.kmh > 25 ? 0 : 0.5, 0, 0, 0, 0.016); v.step(ENV.substep); }
     return [Math.abs(v.chassis.px), v.wheels.every((w) => w.rut > 0.3)];
   };
   const [free] = drift();

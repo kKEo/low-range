@@ -5,14 +5,14 @@
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE } from '../src/physics/config.js';
+import { ENV } from '../src/physics/config.js';
 import { ROOT } from '../tools/labs.mjs';
 import { digest } from '../tools/digest.mjs';
 import { benchAll, line } from '../tools/bench.mjs';
 import { mixedGround, mixedDrive, measure, compare, readBaseline } from '../tools/baseline.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
-const DT = VEHICLE.substep;
+const DT = ENV.substep;
 
 // The same inputs, run twice on ground built twice, give the same vehicle state to the last bit.
 const ground = await mixedGround(), first = mixedDrive(ground), again = mixedDrive(await mixedGround());

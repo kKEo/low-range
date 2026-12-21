@@ -13,7 +13,7 @@ class Ground {
   treesNear() { return NONE; }
 }
 
-const DT = VEHICLE.substep;
+const DT = ENV.substep;
 const run = (v, seconds, each) => { const n = Math.round(seconds / DT); for (let i = 0; i < n; i++) { if (i % 16 === 0) v.applyDriver(0, 0, 0, 0, 0.016); if (each) each(i * DT); v.step(DT); } };
 const drive = (v, seconds, fwd, back, steer = 0, each) => {
   const n = Math.round(seconds / DT);

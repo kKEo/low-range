@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { VEHICLE } from '../src/physics/config.js';
+import { ENV } from '../src/physics/config.js';
 import { SURF } from '../src/surfaces.js';
 import { buildLab, newLab } from '../src/lab.js';
 import * as E from '../src/terrainEdit.js';
@@ -18,7 +18,7 @@ import { benchAll } from './bench.mjs';
 import { digest } from './digest.mjs';
 
 export const FILE = path.join(ROOT, 'test', 'baseline.json');
-const DT = VEHICLE.substep;
+const DT = ENV.substep;
 const round = (x, p = 1000) => Math.round(x * p) / p;
 
 /** The ground of the mixed drive: a dirt pad with an asphalt strip, a sand patch, a mud pit and a few trees. */
