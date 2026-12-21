@@ -72,7 +72,7 @@ export class Vehicle {
     this.brakeTq = new Float64Array(4);
     this.throttle = 0; this.brake = 0; this.handbrake = 0; this.steerIn = 0; this.steer = 0;
     this.abs = true; this.autoHold = true; this.hold = false; this.aired = false;
-    this.speed = 0; this.time = 0; this.acc = 0; this.scrape = 0; this.hullHits = 0; this.wading = 0;
+    this.speed = 0; this.time = 0; this.scrape = 0; this.hullHits = 0; this.wading = 0;
     this._dirT = 0; this.reseats = 0;
     this.reset(0, 0, 0);
   }
@@ -101,7 +101,7 @@ export class Vehicle {
     for (const w of this.wheels) { w.omega = 0; w.dx = 0; w.dy = 0; w.psi = 0; w.absK = 1; w.tq = 0; }
     this.hullB.fill(0);
     this.drive.reset();
-    this.throttle = 0; this.brake = 0; this.steer = 0; this.steerIn = 0; this.handbrake = 0; this.acc = 0;
+    this.throttle = 0; this.brake = 0; this.steer = 0; this.steerIn = 0; this.handbrake = 0;
   }
 
   /** Driver inputs, once per frame (the 'drive' command). fwd / back are the two pedals of a keyboard or pad (0..1). */
@@ -121,15 +121,7 @@ export class Vehicle {
     this.hold = this.autoHold && thr < 0.02 && Math.abs(v) < 0.35;
   }
 
-  /** Advance by a frame of dt seconds using fixed 1 ms sub-steps. */
-  update(dt) {
-    const h = this.env.substep;
-    this.acc += Math.min(dt, 0.05);
-    let n = 0;
-    while (this.acc >= h && n < 60) { this.step(h); this.acc -= h; n++; }
-    return n;
-  }
-
+  /** One fixed step of dt seconds (ENV.substep). The world calls this; see World.update for the frame clock. */
   step(dt) {
     const c = this.chassis, cfg = this.cfg, g = this.env.gravity, W = this.wheels;
     this.speed = c.vx * c.r02 + c.vy * c.r12 + c.vz * c.r22;
