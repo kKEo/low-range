@@ -139,6 +139,34 @@ longer does what its labs expect.
 Limits for now: two solid axles and four wheels, a wheelbase of 2.0 to 3.4 m, tyres of 36 to 46 cm radius.
 The body shape itself is the stock one; other bodies wait for model loading.
 
+## Driving together
+
+Everyone who opens the same track from the same dev server sees the others' trucks, with their names over
+them. Each page drives its own truck with its own physics and tells the server where it is twenty times a
+second; the others draw it from those poses, about a tenth of a second behind. Trucks do not push each
+other yet: for that one computer must simulate them all, which is the next step.
+
+To try it alone, start the server and a robot driver for company, then open the track:
+
+```sh
+make dev
+make robot LAB=steps CAR=swb        # in a second terminal: a robot drives slow circles on the steps lab
+```
+
+To drive with someone on your network, start the server at your computer's network address and give them
+that address. Anyone who can open the page can also save labs into the project, so do this on a network you trust.
+
+```sh
+make dev HOST=192.168.1.20          # your address; then both open http://192.168.1.20:8377/#lab=steps
+```
+
+The start card has a field for your name and says who is on the track with you. Drivers are put together by
+track: every lab is one, the open world another. They must also be on the same ground: each page sends a
+fingerprint of its ground, and a page whose ground differs (a lab with changes kept in one browser only) is
+told so and drives alone until the lab is saved into the project. The messages are described in
+`src/together.js`; the server's part is `tools/drive.mjs`, on a small WebSocket implementation of its own
+(`tools/ws.mjs`), so the project still has no dependencies.
+
 ## Models
 
 A vehicle can be drawn from a glTF model instead of from the shapes built into the simulator. Put a
@@ -352,6 +380,8 @@ the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits leve
 `test/models.test.mjs` checks reading and writing `.glb` files, what a model must hold to fit a vehicle, and the
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
+`test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
+poses, the ground's fingerprint, and two pages' worth of it through a real server.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
 replay, and the world's rules.
 `test/baseline.test.mjs` is the safety net for changes that are meant to leave the driving alone: it drives
@@ -377,6 +407,8 @@ src/input.js            keyboard and gamepad
 src/surfaces.js         the ground surfaces and fluids, and their ids in files
 src/vehicles.js         vehicle files: the format, its checker, building a vehicle from its base and changes
 src/garage.js           the vehicle list and loading a vehicle in the page
+src/together.js         driving together: the messages, poses, the ground's fingerprint (runs under Node)
+src/net.js              the page's line to the dev server
 src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
 src/props.js            what is planted on the ground: trees and posts, and their ids in files
 src/terrain.js          world generation and ground queries
@@ -386,10 +418,12 @@ src/editor/             the terrain editor: camera, tools and panel; undo histor
 labs/                   the lab tracks, one module each, and their list
 vehicles/               the vehicles besides the stock truck, one module each, and their list
 models/                 glTF models (.glb): the stock truck and the post
-tools/                  dev server, labs and vehicles folder upkeep, the starter labs, the models, the bench, the baseline
+tools/                  dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
+                        folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             terrain mesh, the drawn truck, the model view and loader, camera rig, wheel effects, sky, trees, particles
+src/render/             terrain mesh, the drawn truck, the model view and loader, other drivers' trucks, camera rig, wheel effects,
+                        sky, trees, particles
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/
 ```
