@@ -278,6 +278,8 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
   <div id="ed-status" class="panel" role="status"></div>
 </section>
 
+<!-- three.js add-ons (the glTF loader in vendor/addons) ask for "three" by name; this says where it is. -->
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
