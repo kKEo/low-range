@@ -65,6 +65,7 @@ export class Terrain {
     this.surf = new Uint8Array(this.nv * this.nv);
     this.waterY = WORLD.waterY;
     this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0; this.rut = 0;
+    this._out = new Float64Array(3);
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
@@ -97,8 +98,10 @@ export class Terrain {
     return t;
   }
 
-  /** Height and gradient at (x, z), written to this.h, this.gx, this.gz. */
-  sample(x, z) {
+  // --- what the physics asks (the contract in physics/ground.js): every answer goes to the caller's array ---
+
+  /** The ground at (x, z): out[0] its height, out[1] and out[2] its slope along x and z. */
+  probe(x, z, out) {
     const n = this.n, nv = this.nv, inv = this.inv, H = this.heights;
     let fx = (x + this.half) * inv, fz = (z + this.half) * inv;
     if (!(fx > 0)) fx = 0; else if (fx > n - 0.001) fx = n - 0.001;
@@ -107,36 +110,52 @@ export class Terrain {
     const h10 = H[i + 1], h01 = H[i + nv];
     if (tx + tz <= 1) {
       const h00 = H[i];
-      this.gx = (h10 - h00) * inv; this.gz = (h01 - h00) * inv;
-      this.h = h00 + (h10 - h00) * tx + (h01 - h00) * tz;
+      out[1] = (h10 - h00) * inv; out[2] = (h01 - h00) * inv;
+      out[0] = h00 + (h10 - h00) * tx + (h01 - h00) * tz;
     } else {
       const h11 = H[i + nv + 1];
-      this.gx = (h11 - h01) * inv; this.gz = (h11 - h10) * inv;
-      this.h = h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
+      out[1] = (h11 - h01) * inv; out[2] = (h11 - h10) * inv;
+      out[0] = h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
     }
   }
+
+  /** The surface at (x, z), as a place in SURFACES. How worn into ruts it is there, 0 .. 1, goes to out[0]. */
+  surfaceAt(x, z, out) {
+    const n = this.n;
+    const ix = clamp(Math.round((x + this.half) * this.inv), 0, n), iz = clamp(Math.round((z + this.half) * this.inv), 0, n);
+    const s = this.surf[iz * this.nv + ix];
+    out[0] = (s >> 3) / RUT.levels;
+    return s & 7;
+  }
+
+  /** What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to out[0]. */
+  fluidAt(x, z, out) {
+    const m = this.fmask[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)];
+    if (!m) return FLUID.NONE;
+    if (m & 2) {
+      for (const p of this.mudPits) { const a = (x - p.x) / p.rx, b = (z - p.z) / p.rz; if (a * a + b * b < 1) { out[0] = p.y; return FLUID.MUD; } }
+    }
+    if (m & 1) { out[0] = this.waterY; return FLUID.WATER; }
+    return FLUID.NONE;
+  }
+
+  /** The trees and posts near (x, z). */
+  propsNear(x, z) {
+    return this.treeCells[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)] || NONE;
+  }
+
+  // --- the same for the editor, the tools and the tests, which find it handier to read the answer off the terrain ---
+
+  /** Height and gradient at (x, z), written to this.h, this.gx, this.gz. */
+  sample(x, z) { const o = this._out; this.probe(x, z, o); this.h = o[0]; this.gx = o[1]; this.gz = o[2]; }
 
   heightAt(x, z) { this.sample(x, z); return this.h; }
 
   /** Surface type at (x, z). How worn into ruts it is there, 0 .. 1, goes to this.rut. */
-  surface(x, z) {
-    const n = this.n;
-    const ix = clamp(Math.round((x + this.half) * this.inv), 0, n), iz = clamp(Math.round((z + this.half) * this.inv), 0, n);
-    const s = this.surf[iz * this.nv + ix];
-    this.rut = (s >> 3) / RUT.levels;
-    return s & 7;
-  }
+  surface(x, z) { const s = this.surfaceAt(x, z, this._out); this.rut = this._out[0]; return s; }
 
-  /** What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to this.fluidY. */
-  fluid(x, z) {
-    const m = this.fmask[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)];
-    if (!m) return 0;
-    if (m & 2) {
-      for (const p of this.mudPits) { const a = (x - p.x) / p.rx, b = (z - p.z) / p.rz; if (a * a + b * b < 1) { this.fluidY = p.y; return FLUID.MUD; } }
-    }
-    if (m & 1) { this.fluidY = this.waterY; return FLUID.WATER; }
-    return FLUID.NONE;
-  }
+  /** What stands on the ground at (x, z), as fluidAt gives it. The level it stands at goes to this.fluidY. */
+  fluid(x, z) { const f = this.fluidAt(x, z, this._out); if (f) this.fluidY = this._out[0]; return f; }
 
   /** Name of the place the truck is in. */
   placeName(x, z) {
@@ -150,9 +169,7 @@ export class Terrain {
     return 'Open country';
   }
 
-  treesNear(x, z) {
-    return this.treeCells[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)] || NONE;
-  }
+  treesNear(x, z) { return this.propsNear(x, z); }
 
   _stamp(x0, x1, z0, z1, fn) {
     const nv = this.nv, inv = this.inv, half = this.half, c = this.cell;
