@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { Vehicle } from '../src/physics/vehicle.js';
 import { VEHICLE } from '../src/physics/config.js';
 import { ROOT } from '../tools/labs.mjs';
+import { digest } from '../tools/digest.mjs';
 import { benchAll, line } from '../tools/bench.mjs';
 import { mixedGround, mixedDrive, measure, compare, readBaseline } from '../tools/baseline.mjs';
 
@@ -39,6 +40,25 @@ const ground = await mixedGround(), first = mixedDrive(ground), again = mixedDri
   const gc = vm.runInNewContext('gc'), used = () => { gc(); gc(); return process.memoryUsage().heapUsed; };
   const before = used(); go(10000); const grown = used() - before;
   check(grown < 65536 && Number.isFinite(v.chassis.px), `heap: 10,000 steps leave ${Math.max(0, grown)} bytes behind${grown < 65536 ? '' : '. Something keeps a record that grows with every step: give it a fixed size, or record outside the step.'}`);
+}
+
+// The whole state of a vehicle can be saved and given back, or given to another vehicle, and the driving
+// carries on from it to the last bit.
+{
+  const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
+  const drive = (v, seconds, fwd, back, steer, hand) => { for (let i = 0, n = Math.round(seconds / DT); i < n; i++) { if (i % 16 === 0) v.applyDriver(fwd, back, steer, hand, 0.016); v.step(DT); } };
+  const onwards = (v) => { drive(v, 1, 1, 0, 0.5, 0); v.drive.lockR = false; drive(v, 0.6, 0, 1, -0.4, 0); drive(v, 0.8, 0.3, 0, 1, 1); return digest(v); };
+  const v = new Vehicle(ground);
+  v.reset(0, 8, 0); v.drive.transfer = 2; v.drive.lockF = v.drive.lockR = true; v.aired = true;
+  drive(v, 6, 0.7, 0, 0.1, 0);   // into the mud pit: wheels sunk, bristles loaded, a gear change behind it
+  const saved = v.getState(), at = digest(v), first = onwards(v), after = v.getState();
+  v.setState(saved);
+  const back = digest(v) === at, again = onwards(v) === first;
+  const other = new Vehicle(ground); other.setState(saved);
+  const taken = onwards(other) === first && other.getState().every((x, i) => Object.is(x, after[i]));
+  const wrong = said(() => v.setState(saved.slice(1)));
+  check(back && again && taken && saved.length === v.stateSize && /takes \d+.*reset\(x, z, heading\)/.test(wrong),
+    `state: ${saved.length} numbers hold the whole truck. Given back, or given to a new truck, it drives the next 2.4 s exactly as the first time${back && again ? taken ? '' : ', but a new truck given the state does not: getState in src/physics/vehicle.js misses something the step reads' : ', but the same truck does not: getState in src/physics/vehicle.js misses something the step reads'}`);
 }
 
 // The bench: each start that has a finish is driven to it. A start that says what to expect must still do that.

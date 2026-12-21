@@ -86,8 +86,22 @@ async function boot() {
   const vehicle = new Vehicle(terrain);
   const start = terrain.zones[0];
   vehicle.reset(saved?.x ?? start.x, saved?.z ?? start.z, saved?.heading ?? start.heading);
-  if (saved) { vehicle.drive.transfer = saved.transfer ?? 1; vehicle.drive.lockF = !!saved.lockF; vehicle.drive.lockR = !!saved.lockR; vehicle.aired = !!saved.aired; }
-  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null }));
+  if (saved) {
+    // Carry on exactly where the truck was: its whole state. When that no longer fits (the truck was rebuilt, or
+    // the ground under it moved), it stays where reset put it, with its switches as they were.
+    let whole = false;
+    try {
+      if (Array.isArray(saved.state) && saved.state.length === vehicle.stateSize && saved.state.every(Number.isFinite)) {
+        vehicle.setState(saved.state);
+        whole = vehicle.chassis.py > terrain.heightAt(vehicle.chassis.px, vehicle.chassis.pz);
+      }
+    } catch (e) { console.warn('The saved truck was not restored:', e); }
+    if (!whole) {
+      vehicle.reset(saved.x ?? start.x, saved.z ?? start.z, saved.heading ?? start.heading);
+      vehicle.drive.transfer = saved.transfer ?? 1; vehicle.drive.lockF = !!saved.lockF; vehicle.drive.lockR = !!saved.lockR; vehicle.aired = !!saved.aired;
+    }
+  }
+  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null, state: Array.from(vehicle.getState()) }));
 
   status.textContent = 'Building the scene';
   const atmosphere = buildAtmosphere(scene, renderer);

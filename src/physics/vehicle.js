@@ -24,6 +24,13 @@ const ROW_OFF = [-0.085, 0, 0.085], ROW_DR = [0.010, 0, 0.010];   // three probe
 
 const _A = new Float64Array(3), _B = new Float64Array(3), _VA = new Float64Array(3), _VB = new Float64Array(3);
 
+// What getState and setState carry, by name. Everything else on a vehicle is worked out again by the next step.
+const BODY_STATE = ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'vx', 'vy', 'vz', 'wx', 'wy', 'wz'];
+const WHEEL_STATE = ['omega', 'angle', 'dx', 'dy', 'psi', 'absK', 'absTarget'];
+const OWN_STATE = ['throttle', 'brake', 'handbrake', 'steerIn', 'steer', 'speed', 'time', '_dirT', 'reseats'], OWN_FLAGS = ['hold', 'abs', 'autoHold', 'aired'];
+const DRIVE_STATE = ['transfer', 'gear', 'shiftT', 'cooldown', 'lockup', 'idleI'], DRIVE_FLAGS = ['lockF', 'lockR', 'manual', 'lockWanted', 'revCut', 'release'];
+const NO_SHIFT = -99;   // stands for "no gear change under way" (drive.pending is null)
+
 export class Vehicle {
   /** env: the world's gravity and air (ENV in config.js). */
   constructor(terrain, cfg = VEHICLE, env = ENV) {
@@ -462,6 +469,49 @@ export class Vehicle {
       c.addForceAt(-kd * _VA[0], lift - kd * _VA[1], -kd * _VA[2], _A[0], _A[1], _A[2]);
       this.wading = 1;
     }
+  }
+
+  // --- state ---------------------------------------------------------------------------------
+  // The whole vehicle as a flat list of numbers: the three bodies, the wheels, the tyre tread, the contact
+  // bristles, the pedals and switches, and the driveline. A vehicle given the state of another, on the same
+  // ground and with the same inputs, drives on exactly as that one does. This is what a replay, a network
+  // correction or a hot reload needs. Not for the step itself: these two make closures, so call them per
+  // frame at most.
+
+  /** How many numbers the state of this vehicle takes. It depends on its body and axles, not on where it is. */
+  get stateSize() {
+    return BODY_STATE.length * (1 + this.axles.length) + this.axles.reduce((n, a) => n + a.bristle.length, 0) + this.hullB.length + WHEEL_STATE.length * this.wheels.length
+      + OWN_STATE.length + OWN_FLAGS.length + this.drive.w.length + this.drive.lam.length + DRIVE_STATE.length + DRIVE_FLAGS.length + 1;
+  }
+
+  /** The state, written into `out` (a Float64Array of stateSize numbers) or into a new one. */
+  getState(out = new Float64Array(this.stateSize)) {
+    this._state(out, false);
+    return out;
+  }
+
+  /** Take over a state made by getState on a vehicle of the same build. Throws an Error that says what to do when it does not fit. */
+  setState(s) {
+    const n = s ? s.length : 0;
+    if (n !== this.stateSize) throw new Error(`This vehicle state holds ${n} numbers, but this vehicle takes ${this.stateSize}: it was saved from a vehicle with another body or driveline. Put the truck down with reset(x, z, heading) instead.`);
+    this._state(s, true);
+    this.chassis.updateR();
+    for (const ax of this.axles) ax.body.updateR();
+  }
+
+  _state(s, put) {
+    let n = 0;
+    const num = (o, keys) => { for (const k of keys) { if (put) o[k] = s[n]; else s[n] = o[k]; n++; } };
+    const flag = (o, keys) => { for (const k of keys) { if (put) o[k] = s[n] !== 0; else s[n] = o[k] ? 1 : 0; n++; } };
+    const list = (a) => { for (let i = 0; i < a.length; i++, n++) { if (put) a[i] = s[n]; else s[n] = a[i]; } };
+    const d = this.drive;
+    num(this.chassis, BODY_STATE);
+    for (const ax of this.axles) { num(ax.body, BODY_STATE); list(ax.bristle); }
+    list(this.hullB);
+    for (const w of this.wheels) num(w, WHEEL_STATE);
+    num(this, OWN_STATE); flag(this, OWN_FLAGS);
+    list(d.w); list(d.lam); num(d, DRIVE_STATE); flag(d, DRIVE_FLAGS);
+    if (put) d.pending = s[n] === NO_SHIFT ? null : s[n]; else s[n] = d.pending === null ? NO_SHIFT : d.pending;
   }
 
   // --- readouts ------------------------------------------------------------------------------
