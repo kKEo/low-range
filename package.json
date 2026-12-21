@@ -6,7 +6,7 @@
   "description": "A 3D 4x4 simulator for the browser with a custom rigid-body, tyre and driveline model.",
   "scripts": {
     "start": "node tools/serve.mjs",
-    "test": "node test/physics.test.mjs && node test/vehicles.test.mjs && node test/world.test.mjs && node test/editor.test.mjs && node test/labs.test.mjs && node test/commands.test.mjs && node test/baseline.test.mjs",
+    "test": "node test/physics.test.mjs && node test/vehicles.test.mjs && node test/models.test.mjs && node test/world.test.mjs && node test/editor.test.mjs && node test/labs.test.mjs && node test/commands.test.mjs && node test/baseline.test.mjs",
     "baseline": "node tools/baseline.mjs",
     "labs": "node tools/labs.mjs index",
     "vehicles": "node tools/vehicles.mjs index",
