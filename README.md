@@ -284,7 +284,34 @@ The terrain (`src/terrain.js`) is a seeded 2049 × 2049 heightfield on a 0.5 m g
 exact triangles the renderer draws at the closest level of detail.
 
 All tuning values of the stock truck are in its spec in `src/physics/config.js`, in SI units; other vehicles
-change some of them (see Vehicles above). The ground has its own list,
+change some of them (see Vehicles above).
+
+**The step is a list of parts** (`src/physics/components.js`). Each part adds its forces to the bodies, then
+the vehicle moves the bodies on: steering, each axle with its links and springs, the tyres, the body's
+contacts, tree trunks, air, wading, the brakes, the driveline. Which wheels steer, which carry the handbrake
+and how the brake force is split come from the vehicle's config. A winch, a trailer hitch or another kind of
+suspension is a new part, not an edit to the step:
+
+```js
+class Drag {                                    // a dead weight on a rope
+  constructor(v) { this.v = v; }
+  apply(dt) { const c = this.v.chassis; c.addForceAt(-800 * c.r02, 0, -800 * c.r22, c.px, c.py, c.pz); }
+}
+vehicle.addPart(new Drag(vehicle));
+```
+
+A part may have `after(dt)`, run once the bodies have moved, and a `state` array that travels with
+`vehicle.getState()`. Parts run a thousand times a second, so they must not make objects or arrays.
+
+**The tyre model is a part of its own** (`src/physics/tyres.js`), named by `tire.model` in the spec. The step
+finds the contact and the model turns slip into grip, so two models can be driven over the same bench.
+`brush` is the transient model the truck was tuned on; `slip` is a steady-state one for comparison, which
+drives the same at speed but cannot hold a parked truck on a slope. Try it with a vehicle file that sets
+`overrides: { tire: { model: 'slip' } }` and `make bench CAR=<its id>`.
+
+**The ground is a contract** (`src/physics/ground.js`): anything that answers `probe`, `surfaceAt`, `fluidAt`
+and `propsNear` can be driven on. Every answer goes into the caller's own array and the ground keeps nothing
+between calls, so one ground can serve many vehicles. The ground has its own list,
 `src/surfaces.js`: one entry per surface (grip, rolling resistance, ruts, colours, dust) and per fluid (water,
 mud). To add a surface, add an entry at the end of that list; the physics, the editor, the dash and the drawing
 all read it. Saved labs and terrains name their surfaces by id, so the list can change without breaking them.
@@ -315,7 +342,8 @@ make test            # or: npm test
 ```
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
-cornering, differential locks, landings). `test/world.test.mjs` generates the real world and drives every obstacle.
+cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
+to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world and drives every obstacle.
 `test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
 Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.
@@ -359,7 +387,8 @@ labs/                   the lab tracks, one module each, and their list
 vehicles/               the vehicles besides the stock truck, one module each, and their list
 models/                 glTF models (.glb): the stock truck and the post
 tools/                  dev server, labs and vehicles folder upkeep, the starter labs, the models, the bench, the baseline
-src/physics/            body, vehicle, drivetrain, config (the stock truck's spec), build (spec to config)
+src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
+                        ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             terrain mesh, the drawn truck, the model view and loader, camera rig, wheel effects, sky, trees, particles
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/
