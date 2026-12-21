@@ -7,6 +7,7 @@
 
 import { RUT } from './physics/config.js';
 import { SURF, SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
+import { PROPS, PROP, MIXED, propTable, propMap, oldKind } from './props.js';
 
 export const TILE = 64;
 export const LIMITS = { lo: -30, hi: 260 };   // metres: how deep and how high the ground may be pushed
@@ -294,16 +295,17 @@ export function pruneRoads(t, rc) {
   return changed;
 }
 
-/** Try to plant `count` trees inside the brush. kind: 0 conifer, 1 broadleaf, 2 mixed. Returns how many took. */
+/** Try to plant `count` trees, or posts, inside the brush. kind: a place in PROPS (props.js), or MIXED for conifers and broadleaves. Returns how many took. */
 export function plantTrees(t, x, z, r, count, kind, rand = Math.random) {
   const near = t.trees.filter((o) => Math.abs(o.x - x) < r + 3 && Math.abs(o.z - z) < r + 3), added = [];
+  const size = PROPS[kind === MIXED ? PROP.CONIFER : kind], apart = size.apart * size.apart;
   for (let i = 0; i < count; i++) {
     const a = rand() * Math.PI * 2, d = r * Math.sqrt(rand()), tx = x + Math.cos(a) * d, tz = z + Math.sin(a) * d;
     if (Math.abs(tx) > t.half - 4 || Math.abs(tz) > t.half - 4) continue;
     t.sample(tx, tz);
     if (t.h < t.waterY + 0.4 || t.gx * t.gx + t.gz * t.gz > 0.36) continue;   // not in water, not on a cliff
-    if (near.some((o) => (o.x - tx) * (o.x - tx) + (o.z - tz) * (o.z - tz) < 9)) continue;
-    const tree = { x: tx, z: tz, y: t.h - 0.3, r: 0.17 + rand() * 0.14, h: 7 + rand() * 8, kind: kind === 2 ? (rand() < 0.7 ? 0 : 1) : kind, rot: rand() * 40 };
+    if (near.some((o) => (o.x - tx) * (o.x - tx) + (o.z - tz) * (o.z - tz) < apart)) continue;
+    const tree = { x: tx, z: tz, y: t.h - 0.3, r: size.r[0] + rand() * size.r[1], h: size.h[0] + rand() * size.h[1], kind: kind === MIXED ? (rand() < 0.7 ? PROP.CONIFER : PROP.BROADLEAF) : kind, rot: rand() * 40 };
     near.push(tree); added.push(tree);
   }
   if (!added.length) return 0;
@@ -405,7 +407,7 @@ export function applyEdits(t, edits) {
   }
   if (edits.trees) {
     const a = edits.trees; t.trees = [];
-    for (let i = 0; i + 5 < a.length; i += 6) t.trees.push({ x: a[i], z: a[i + 1], y: 0, r: a[i + 2], h: a[i + 3], kind: a[i + 4] ? 1 : 0, rot: a[i + 5] });
+    for (let i = 0; i + 5 < a.length; i += 6) { const k = Math.round(a[i + 4]); t.trees.push({ x: a[i], z: a[i + 1], y: 0, r: a[i + 2], h: a[i + 3], kind: k > 0 && k < PROPS.length ? k : 0, rot: a[i + 5] }); }
     t.treesEdited = true;
   }
   if (edits.mudPits) t.mudPits = edits.mudPits.map(copyPit);
@@ -417,13 +419,16 @@ export function applyEdits(t, edits) {
 // Roads go into the header, each as a flat list x, z, x, z, ... in centimetre steps. A file without them is an older one.
 // "surfaces" in the header lists the ids of the ground surfaces in the order the file's surface numbers count
 // them, so the list in surfaces.js may change without changing what the file means. A file without it is an
-// older one, written in the first order (see surfaceMap).
+// older one, written in the first order (see surfaceMap). "props" does the same for the kinds of trees and posts.
+// A file that holds a kind an older simulator would take for another says version 2, so that one asks to be updated.
 
 const MAGIC = 0x3154524c;   // 'LRT1', little-endian
 
 export function encode(edits) {
+  let version = FILE_VERSION;
+  if (edits.trees) for (let i = 4; i < edits.trees.length; i += 6) if (!oldKind(Math.round(edits.trees[i]))) version = 2;
   const header = new TextEncoder().encode(JSON.stringify({
-    format: 'low-range-terrain', version: FILE_VERSION, surfaces: surfaceTable(), seed: edits.seed, probe: edits.probe, tile: TILE,
+    format: 'low-range-terrain', version, surfaces: surfaceTable(), props: propTable(), seed: edits.seed, probe: edits.probe, tile: TILE,
     tiles: edits.tiles.map((x) => x.id), trees: edits.trees ? edits.trees.length / 6 : -1, mudPits: edits.mudPits,
     roads: edits.roads ? edits.roads.map((P) => P.flatMap((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100])) : null,
   }));
@@ -448,13 +453,14 @@ export function decode(buf) {
   try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))); } catch { throw new Error(damaged); }
   if (h.format !== 'low-range-terrain' || !Array.isArray(h.tiles)) throw new Error(damaged);
   if ((h.version !== 1 && h.version !== 2) || h.tile !== TILE) throw new Error('This terrain file was saved by a newer version of the editor. Update the simulator to open it.');
-  const map = surfaceMap(h.surfaces);   // throws when the file names a surface this version does not have
+  const map = surfaceMap(h.surfaces), kinds = propMap(h.props);   // each throws when the file names something this version does not have
   const n = h.tiles.length, nTrees = h.trees > 0 ? h.trees * 6 : 0;
   let o = 8 + len + ((4 - (len & 3)) & 3);
   if (o + n * T2 * 4 + nTrees * 4 + n * T2 > buf.byteLength) throw new Error(damaged);
   const tiles = h.tiles.map((id) => ({ id, dh: null, s: null }));
   for (const x of tiles) { x.dh = new Float32Array(buf.slice(o, o + T2 * 4)); o += T2 * 4; }
   const trees = h.trees >= 0 ? new Float32Array(buf.slice(o, o + nTrees * 4)) : null; o += nTrees * 4;
+  if (trees) for (let i = 4; i < trees.length; i += 6) { const k = Math.round(trees[i]); trees[i] = k >= 0 && k < kinds.length ? kinds[k] : 0; }   // the file's kind numbers into today's
   for (const x of tiles) { x.s = new Uint8Array(buf.slice(o, o + T2)); o += T2; }
   for (const x of tiles) for (let i = 0; i < T2; i++) if (!Number.isFinite(x.dh[i])) throw new Error(damaged);
   if (map.some((place, i) => place !== i)) {   // the file counts its surfaces in another order: turn its numbers into today's

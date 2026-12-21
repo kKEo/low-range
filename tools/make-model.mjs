@@ -1,12 +1,16 @@
-// Writes the stock truck out as a model, models/truck.glb: the shapes the simulator draws it from, as the
-// named parts a rig needs, with the body's contact points as empties. It shows what a vehicle model must
-// hold, and it is the check that a model loaded through the rig looks and drives like the built-in truck.
-// Run: node tools/make-model.mjs     (or: make truck-model)
+// Writes the models the simulator can make by itself into models/.
+//   truck.glb  the stock truck: the shapes the simulator draws it from, as the named parts a rig needs, with
+//              the body's contact points as empties. It shows what a vehicle model must hold, and it is the
+//              check that a model loaded through the rig looks and drives like the built-in truck.
+//   post.glb   a wooden post, the one thing planted on the ground that is drawn from a model (see props.js).
+// Run: node tools/make-model.mjs     (or: make built-in-models)
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as THREE from '../vendor/three.module.js';
 import { truckPieces } from '../src/render/truck.js';
+import { merged } from '../src/render/world.js';
+import { PROPS, PROP } from '../src/props.js';
 import { STOCK, VEHICLE } from '../src/physics/config.js';
 import { writeGlb, RIG } from '../src/model.js';
 import { ROOT } from './labs.mjs';
@@ -90,10 +94,22 @@ export function truckModel() {
   return new Uint8Array(g.glb());
 }
 
+/** A wooden post with a painted top, standing on the origin, as thick and as tall as props.js says it is made. */
+export function postModel() {
+  const post = PROPS[PROP.POST], [r, h] = post.drawn, g = new Gltf();
+  const wood = merged([[new THREE.CylinderGeometry(r * 0.85, r, h, 10).translate(0, h / 2, 0), 0x6b5236], [new THREE.CylinderGeometry(r * 0.88, r * 0.88, 0.16, 10).translate(0, h - 0.14, 0), 0xe9e2cd]]);
+  g.node({ name: 'post', mesh: g.mesh('post_mesh', [{ name: 'wood', geo: wood, look: { vertexColors: true, roughness: 0.9, metalness: 0 } }]) });
+  return new Uint8Array(g.glb());
+}
+
+/** Every model this tool writes: [file name, bytes]. */
+export const builtIn = () => [['truck.glb', truckModel()], ['post.glb', postModel()]];
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const bytes = truckModel(), file = path.join(ROOT, 'models', 'truck.glb');
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const old = await fs.readFile(file).catch(() => null);
-  if (old && Buffer.compare(old, bytes) === 0) console.log(`kept   models/truck.glb (already as the simulator draws the truck, ${(bytes.length / 1024).toFixed(0)} KB)`);
-  else { await fs.writeFile(file, bytes); console.log(`wrote  models/truck.glb  ${(bytes.length / 1024).toFixed(0)} KB`); }
+  await fs.mkdir(path.join(ROOT, 'models'), { recursive: true });
+  for (const [name, bytes] of builtIn()) {
+    const file = path.join(ROOT, 'models', name), old = await fs.readFile(file).catch(() => null), kb = `${(bytes.length / 1024).toFixed(0)} KB`;
+    if (old && Buffer.compare(old, bytes) === 0) console.log(`kept   models/${name} (already as the simulator makes it, ${kb})`);
+    else { await fs.writeFile(file, bytes); console.log(`wrote  models/${name}  ${kb}`); }
+  }
 }

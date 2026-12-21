@@ -97,7 +97,7 @@ export async function unpack(text, name = 'lab') {
     if (typeof DecompressionStream !== 'function') fail('This browser cannot unpack lab files. Open the simulator in a current Chrome, Edge, Firefox or Safari.');
     try { buf = await gz(buf, DecompressionStream); } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
   }
-  try { return decode(buf); } catch (e) { fail(e && e.surface ? `The lab "${name}" cannot be opened. ${e.message}` : `The lab file "${name}" ${DAMAGED}`); }
+  try { return decode(buf); } catch (e) { fail(e && e.named ? `The lab "${name}" cannot be opened. ${e.message}` : `The lab file "${name}" ${DAMAGED}`); }
 }
 
 // --- building and saving --------------------------------------------------------------------------

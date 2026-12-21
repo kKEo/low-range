@@ -73,7 +73,7 @@ const PLACE = new Map(SURFACES.map((s, i) => [s.id, i]));
  * Throws an Error that says what to do; its `surface` is true, so a caller can tell it from a damaged file.
  */
 export function surfaceMap(table) {
-  const stop = (text) => { throw Object.assign(new Error(text), { surface: true }); };
+  const stop = (text) => { throw Object.assign(new Error(text), { surface: true, named: true }); };
   if (table == null) table = LEGACY_SURFACES;
   if (!Array.isArray(table) || !table.length || table.length > 8 || table.some((id) => typeof id !== 'string')) stop('The list of ground surfaces in this file is damaged. Save or export it again from the editor.');
   return table.map((id) => PLACE.get(id) ?? stop(`This file uses a ground surface, "${id.replace(/[^a-z0-9-]/gi, '').slice(0, 20)}", that this version of the simulator does not have. Update the simulator to open it.`));

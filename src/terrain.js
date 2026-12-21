@@ -5,6 +5,7 @@
 
 import { RUT } from './physics/config.js';
 import { SURF, FLUID } from './surfaces.js';
+import { PROPS } from './props.js';
 import { ruts } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
@@ -255,6 +256,7 @@ export class Terrain {
     const half = this.half, gn = this.gridN;
     this.treeCells = new Array(gn * gn);
     for (const t of this.trees) {
+      t.solid = (PROPS[t.kind] || PROPS[0]).solid;   // how much of its height stops the truck
       const rr = t.r + 0.1;
       for (const [ox, oz] of [[-rr, -rr], [rr, -rr], [-rr, rr], [rr, rr]]) {
         const gx = (t.x + ox + half) >> 3, gz = (t.z + oz + half) >> 3;
