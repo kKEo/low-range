@@ -20,6 +20,8 @@ import { loadEdits } from './editor/store.js';
 import { Editor } from './editor/editor.js';
 import { buildLab, labDef, newLab, slug, SIZES, CELLS, NEW_LAB } from './lab.js';
 import { listLabs, loadLab, keepLab, openLab, freeId } from './editor/labs.js';
+import { listVehicles, loadVehicle } from './garage.js';
+import { stockVehicle } from './vehicles.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -46,7 +48,8 @@ async function boot() {
   const resize = () => { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
   window.addEventListener('resize', resize); resize();
 
-  // The address says what to load: #lab=<id> a lab track, nothing the open world; "edit" opens the editor.
+  // The address says what to load: #lab=<id> a lab track, nothing the open world; car=<id> a vehicle from vehicles/,
+  // nothing the stock truck; "edit" opens the editor.
   const route = new URLSearchParams(location.hash.slice(1));
   let terrain = null, base = null, terrainNote = '', labSaved = null, labDraft = false, labError = '';
   if (route.get('lab')) {
@@ -85,12 +88,17 @@ async function boot() {
     }
   }
 
+  let car = stockVehicle(), carError = '';
+  if (route.get('car')) {
+    try { car = await loadVehicle(route.get('car')); } catch (e) { console.warn('Vehicle not loaded:', e); carError = `${e instanceof Error ? e.message : 'The vehicle could not be loaded.'} The stock truck is loaded instead.`; }
+  }
+
   let saved = window.claude?.hot?.data;
-  if (saved && (saved.lab || null) !== (lab ? lab.id : null)) saved = null;   // a position kept from another track means nothing here
+  if (saved && ((saved.lab || null) !== (lab ? lab.id : null) || (saved.car || 'stock') !== car.cfg.id)) saved = null;   // a position kept from another track, or another truck, means nothing here
   // The world holds the ground, the vehicles and the rules. This page drives one truck in it: the camera, the
   // dash and the sound follow that one, and every key becomes a command to it.
   const world = new World(terrain), start = terrain.zones[0];
-  const vehicle = world.add(), me = vehicle.id;
+  const vehicle = world.add(car.cfg), me = vehicle.id;
   const send = (cmd) => world.send({ car: me, ...cmd });
   if (saved) {
     const there = { type: 'place', x: saved.x ?? start.x, z: saved.z ?? start.z, heading: saved.heading ?? start.heading };
@@ -109,7 +117,7 @@ async function boot() {
       send({ type: 'transfer', value: TRANSFER[saved.transfer ?? 1] }); send({ type: 'lock', axle: 'front', value: !!saved.lockF }); send({ type: 'lock', axle: 'rear', value: !!saved.lockR }); send({ type: 'air', value: !!saved.aired });
     }
   }
-  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null, state: Array.from(vehicle.getState()) }));
+  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null, car: car.cfg.id, state: Array.from(vehicle.getState()) }));
 
   status.textContent = 'Building the scene';
   const atmosphere = buildAtmosphere(scene, renderer);
@@ -123,7 +131,7 @@ async function boot() {
     if (ground.update(focus, 40) === 0) break;
     bar.style.width = `${85 + i}%`; await pause();
   }
-  bar.style.width = '100%'; status.textContent = lab ? `Ready: ${lab.name}` : terrainNote ? 'Ready, edited terrain' : 'Ready'; go.disabled = false; edit.disabled = false; go.focus();
+  bar.style.width = '100%'; status.textContent = `${lab ? `Ready: ${lab.name}` : terrainNote ? 'Ready, edited terrain' : 'Ready'}${car.def ? ` · ${car.cfg.name}` : ''}`; go.disabled = false; edit.disabled = false; go.focus();
   if (lab) {
     const n = terrain.zones.length;
     $('lede').textContent = `Lab track: ${lab.name}. ${lab.tip}`.trim();
@@ -188,13 +196,21 @@ async function boot() {
       if (!labError && !note.textContent) say(labs.length ? (writable ? '' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.') : 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.');
     } catch (e) { console.warn('Lab list not loaded:', e); }
   }
-  if (labError) say(labError, true);
+  if (labError || carError) say([labError, carError].filter(Boolean).join(' '), true);
+  // The vehicles: the stock truck and the files in vehicles/. Load brings up the picked track with the picked vehicle.
+  const carPick = $('car-pick');
+  listVehicles().then((list) => {
+    const opt = (v) => Object.assign(document.createElement('option'), { value: v.id, textContent: v.name, title: v.tip || '' });
+    carPick.replaceChildren(...list.map(opt));
+    carPick.value = car.cfg.id;
+    carPick.addEventListener('change', () => { const v = list.find((x) => x.id === carPick.value); say(v && v.id !== car.cfg.id ? `${v.name}. ${v.tip || ''} Press Load to drive it.`.replace(/\s+/g, ' ') : ''); });
+  }).catch((e) => console.warn('Vehicle list not loaded:', e));
   for (const m of SIZES) $('lab-size').append(Object.assign(document.createElement('option'), { value: m, textContent: `${m} m`, selected: m === NEW_LAB.size }));
   for (const c of CELLS) $('lab-cell').append(Object.assign(document.createElement('option'), { value: c, textContent: `${c} m`, selected: c === NEW_LAB.cell }));
   SURFACES.forEach((sf, i) => $('lab-surface').append(Object.assign(document.createElement('option'), { value: i, textContent: sf.name, selected: i === NEW_LAB.surface })));
   $('lab-copy-row').hidden = !lab;
   $('lab-copy').addEventListener('change', (e) => { for (const id of ['lab-size', 'lab-cell', 'lab-surface']) $(id).disabled = e.target.checked; });
-  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value); });
+  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value, false, carPick.value || 'stock'); });
   $('lab-new').addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) $('lab-name').focus(); });
   $('lab-cancel').addEventListener('click', () => { form.hidden = true; say(''); });
   form.addEventListener('submit', async (e) => {
@@ -215,19 +231,21 @@ async function boot() {
   fillLabs();
 
   // --- the keys: each one becomes a command to the world, and its answer a line on the dash ---
+  const fit = vehicle.cfg.features;   // what this truck is fitted with: the messages follow it
   const actions = {
     KeyT() {
-      const next = (vehicle.drive.transfer + 1) % TRANSFER.length;
-      if (send({ type: 'transfer', value: TRANSFER[next] }) === REFUSED.TOO_FAST) { hud.toast('Slow below 8 km/h to shift the transfer case into or out of low range.'); return; }
-      hud.toast(['2H: rear-wheel drive, for tarmac.', '4H: four-wheel drive, front and rear shafts locked together.', `4L: low range, ${vehicle.cfg.low} times the torque at a crawl.`][next]);
+      const now = TRANSFER[vehicle.drive.transfer], next = fit.transfer[(fit.transfer.indexOf(now) + 1) % fit.transfer.length];
+      if (fit.transfer.length < 2) { hud.toast(`${vehicle.cfg.name} has no transfer case to shift: it always drives in ${now}.`); return; }
+      if (send({ type: 'transfer', value: next }) === REFUSED.TOO_FAST) { hud.toast('Slow below 8 km/h to shift the transfer case into or out of low range.'); return; }
+      hud.toast({ '2H': '2H: rear-wheel drive, for tarmac.', '4H': '4H: four-wheel drive, front and rear shafts locked together.', '4L': `4L: low range, ${vehicle.cfg.low} times the torque at a crawl.` }[next]);
     },
-    KeyF() { const d = vehicle.drive; send({ type: 'lock', axle: 'front', value: !d.lockF }); hud.toast(d.lockF ? (d.transfer === 0 ? 'Front differential locked. It only drives in 4H or 4L.' : 'Front differential locked: both front wheels turn together.') : 'Front differential open.'); },
-    KeyG() { const d = vehicle.drive; send({ type: 'lock', axle: 'rear', value: !d.lockR }); hud.toast(d.lockR ? 'Rear differential locked: both rear wheels turn together.' : 'Rear differential open.'); },
+    KeyF() { const d = vehicle.drive; if (send({ type: 'lock', axle: 'front', value: !d.lockF }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} has no front differential lock.`); return; } hud.toast(d.lockF ? (d.transfer === 0 ? 'Front differential locked. It only drives in 4H or 4L.' : 'Front differential locked: both front wheels turn together.') : 'Front differential open.'); },
+    KeyG() { const d = vehicle.drive; if (send({ type: 'lock', axle: 'rear', value: !d.lockR }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} has no rear differential lock.`); return; } hud.toast(d.lockR ? 'Rear differential locked: both rear wheels turn together.' : 'Rear differential open.'); },
     KeyM() { const d = vehicle.drive; send({ type: 'gearbox', value: d.manual ? 'auto' : 'manual' }); hud.toast(d.manual ? 'Manual gearbox: E shifts up, Q shifts down, through R, N, 1 to 5.' : 'Automatic gearbox.'); },
     KeyE() { if (send({ type: 'shift', value: 1 }) === REFUSED.ROLLING_BACK) hud.toast('Stop before leaving reverse.'); },
     KeyQ() { if (send({ type: 'shift', value: -1 }) === REFUSED.ROLLING) hud.toast('Stop before selecting reverse.'); },
-    KeyB() { send({ type: 'air', value: !vehicle.aired }); hud.toast(vehicle.aired ? 'Tyres aired down to 1.2 bar: longer footprint, more grip on sand, mud and rock.' : 'Tyres back at 2.4 bar road pressure.'); },
-    KeyK() { send({ type: 'abs', value: !vehicle.abs }); hud.toast(vehicle.abs ? 'ABS on (it switches itself off in low range).' : 'ABS off: the wheels can lock.'); },
+    KeyB() { if (send({ type: 'air', value: !vehicle.aired }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} cannot air its tyres down on the move.`); return; } hud.toast(vehicle.aired ? `Tyres aired down to ${fit.airDown.low} bar: longer footprint, more grip on sand, mud and rock.` : `Tyres back at ${fit.airDown.road} bar road pressure.`); },
+    KeyK() { if (send({ type: 'abs', value: !vehicle.abs }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} has no ABS: its wheels can lock.`); return; } hud.toast(vehicle.abs ? 'ABS on (it switches itself off in low range).' : 'ABS off: the wheels can lock.'); },
     KeyC() { hud.toast(`Camera: ${rig.next()}`, 1.5); },
     KeyR() { send({ type: 'recover' }); hud.toast('Recovered: back on your wheels.', 2); },
     KeyN() { hud.toast(sound.toggle() ? 'Sound off.' : 'Sound on.', 1.5); },

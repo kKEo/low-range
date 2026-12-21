@@ -131,6 +131,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 .labs label { font: 700 12px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--khaki); }
 .labs select, .labs input[type="text"] { min-width: 0; padding: 7px 8px 5px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; color: var(--bone); background: var(--soot); }
 .labs-row select { flex: 1; }
+.labs-row > label { min-width: 68px; }
 #lab-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 #lab-form label { display: flex; flex-direction: column; gap: 4px; }
 #lab-form .wide { grid-column: 1 / -1; }
@@ -192,6 +193,10 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
   </div>
   <div id="detail"></div>
   <div class="labs" id="labs" hidden>
+    <div class="labs-row">
+      <label for="car-pick">Vehicle</label>
+      <select id="car-pick"></select>
+    </div>
     <div class="labs-row">
       <label for="lab-pick">Track</label>
       <select id="lab-pick"></select>

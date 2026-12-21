@@ -1,19 +1,23 @@
 // Drives the truck from every start of every lab track to its finish, with no graphics, and prints what
 // happened. The tests use the same driver to check each start against the outcome its lab expects.
-// Run: node tools/bench.mjs [lab id ...]
+// Run: node tools/bench.mjs [lab id ...] [--car <vehicle id>] [--expect]
+//      --car      drive that vehicle from vehicles/ instead of the stock truck
+//      --expect   write what it did into the labs, as what the tests expect of that vehicle from now on
 import { pathToFileURL } from 'node:url';
 import { World } from '../src/world.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
+import { TRANSFER } from '../src/physics/drivetrain.js';
 import { buildLab } from '../src/lab.js';
-import { ROOT, readLab, rebuildIndex } from './labs.mjs';
+import { ROOT, readLab, writeLab, rebuildIndex } from './labs.mjs';
+import { loadVehicle } from './vehicles.mjs';
 import { digest } from './digest.mjs';
 
 const DT = ENV.substep, DEG = 180 / Math.PI;
 export const RUN_DEFAULTS = { mode: '4L', locks: true, aired: false, throttle: 0.5, cap: 8, seconds: 30 };
 
 /** Drive from `zone` to its goal: hold the throttle up to a speed cap and steer at the finish. The driver only sends commands. */
-export function driveStart(terrain, zone) {
-  const r = { ...RUN_DEFAULTS, ...zone.run }, world = new World(terrain), v = world.add(VEHICLE, zone), run = world.runs[0], g = zone.goal, t0 = performance.now();
+export function driveStart(terrain, zone, cfg = VEHICLE) {
+  const r = { ...RUN_DEFAULTS, ...zone.run }, world = new World(terrain), v = world.add(cfg, zone), run = world.runs[0], g = zone.goal, t0 = performance.now();
   world.send({ type: 'transfer', value: r.mode });
   world.send({ type: 'lock', axle: 'front', value: r.locks }); world.send({ type: 'lock', axle: 'rear', value: r.locks });
   world.send({ type: 'air', value: r.aired });
@@ -30,16 +34,16 @@ export function driveStart(terrain, zone) {
     world.events.length = 0;
   }
   const c = v.chassis, finite = [c.px, c.py, c.pz, c.qw].every(Number.isFinite);
-  return { cleared: outcome === 'cleared', finite, time: run.time, roll: run.roll * DEG, pitch: run.pitch * DEG, left: Math.hypot(g[0] - c.px, g[1] - c.pz), over: v.upsideDown, hash: digest(v), ms: performance.now() - t0, setup: `${r.mode}${r.locks ? ' locked' : ''}${r.aired ? ' aired down' : ''}` };
+  return { cleared: outcome === 'cleared', finite, time: run.time, roll: run.roll * DEG, pitch: run.pitch * DEG, left: Math.hypot(g[0] - c.px, g[1] - c.pz), over: v.upsideDown, hash: digest(v), ms: performance.now() - t0, setup: `${TRANSFER[v.drive.transfer]}${v.drive.lockF && v.drive.lockR ? ' locked' : v.drive.lockR ? ' rear locked' : v.drive.lockF ? ' front locked' : ''}${v.aired ? ' aired down' : ''}` };
 }
 
-/** Every start with a finish, in every lab asked for (all of them when `ids` is empty). */
-export async function benchAll(root = ROOT, ids = []) {
+/** Every start with a finish, in every lab asked for (all of them when `ids` is empty), driven by the vehicle `cfg`. */
+export async function benchAll(root = ROOT, ids = [], cfg = VEHICLE) {
   const { labs } = await rebuildIndex(root), rows = [];
   for (const entry of labs) {
     if (ids.length && !ids.includes(entry.id)) continue;
     const def = await readLab(root, entry.id), { terrain } = await buildLab(def);
-    for (const zone of terrain.zones) if (zone.goal) rows.push({ lab: def, zone, ...driveStart(terrain, zone) });
+    for (const zone of terrain.zones) if (zone.goal) rows.push({ lab: def, zone, car: cfg.id, ...driveStart(terrain, zone, cfg) });
   }
   return rows;
 }
@@ -47,7 +51,25 @@ export async function benchAll(root = ROOT, ids = []) {
 export const line = (r) => `${r.lab.name.padEnd(18)} ${r.zone.name.padEnd(22)} ${r.setup.padEnd(22)} ${r.cleared ? `cleared in ${r.time.toFixed(1).padStart(5)} s` : r.over ? 'went over           ' : `stopped ${r.left.toFixed(1).padStart(5)} m short`}  roll ${r.roll.toFixed(0).padStart(2)}°  pitch ${r.pitch.toFixed(0).padStart(2)}°`;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const rows = await benchAll(ROOT, process.argv.slice(2));
+  const args = process.argv.slice(2), at = args.indexOf('--car'), car = at >= 0 ? args[at + 1] : 'stock', record = args.includes('--expect');
+  const ids = args.filter((a, i) => !a.startsWith('--') && !(at >= 0 && i === at + 1));
+  let cfg;
+  try { if (!car) throw new Error('Name the vehicle after --car, for example: --car swb'); cfg = (await loadVehicle(ROOT, car)).cfg; } catch (e) { console.log(e.message); process.exit(1); }
+  const rows = await benchAll(ROOT, ids, cfg);
   if (!rows.length) console.log('No lab has a start with a finish yet. In the lab editor, add a start and set its finish, then save the lab.');
+  if (car !== 'stock') console.log(`${cfg.name} (vehicles/${car}.js)`);
   for (const r of rows) console.log(line(r));
+  // --expect: write what this vehicle did just now into the labs, as what the tests expect of it from now on.
+  if (record) {
+    let files = 0;
+    for (const id of new Set(rows.map((r) => r.lab.id))) {
+      const def = await readLab(ROOT, id);
+      for (const s of def.starts) {
+        const row = rows.find((r) => r.lab.id === id && r.zone.name === s.name);
+        if (row) s.expect = { ...(typeof s.expect === 'boolean' ? { stock: s.expect } : s.expect), [car]: row.cleared };
+      }
+      await writeLab(ROOT, def); files++;
+    }
+    console.log(`Wrote what ${cfg.name} did into ${files} lab file${files === 1 ? '' : 's'}, as what is expected of it.`);
+  }
 }

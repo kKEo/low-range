@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs bench baseline node
+.PHONY: help dev test labs starter-labs vehicles bench baseline node
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -24,8 +24,9 @@ dev: node ## Start the dev server, which also saves lab tracks (another port: ma
 	fi
 	@node tools/serve.mjs --port $(PORT) --host $(HOST)
 
-test: node ## Run the physics, world, terrain editor, lab, command and baseline tests
+test: node ## Run the physics, vehicle, world, terrain editor, lab, command and baseline tests
 	node test/physics.test.mjs
+	node test/vehicles.test.mjs
 	node test/world.test.mjs
 	node test/editor.test.mjs
 	node test/labs.test.mjs
@@ -35,11 +36,14 @@ test: node ## Run the physics, world, terrain editor, lab, command and baseline 
 labs: node ## Rebuild the list of lab tracks after adding or removing a file in labs/ by hand
 	@node tools/labs.mjs index
 
+vehicles: node ## Rebuild the list of vehicles after adding or removing a file in vehicles/
+	@node tools/vehicles.mjs index
+
 starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all afresh)
 	@node tools/make-labs.mjs $(if $(FORCE),--force,)
 
-bench: node ## Drive every lab start to its finish, without graphics, and print what happened
-	@node tools/bench.mjs
+bench: node ## Drive every lab start to its finish, without graphics, and print what happened (another vehicle: make bench CAR=swb)
+	@node tools/bench.mjs $(if $(CAR),--car $(CAR),)
 
 baseline: node ## Record how the truck drives now as the new baseline (after a change meant to alter the driving)
 	@node tools/baseline.mjs --write

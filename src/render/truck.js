@@ -1,10 +1,17 @@
 // The truck, drawn from primitives. Axles, links, coil springs, dampers and prop shafts are placed
 // from the physics bodies every frame, so what moves on screen is the simulated mechanism.
+//
+// The body is drawn for the stock truck and then fitted to the vehicle: its middle is stretched or shortened
+// to the wheelbase (the same rule that moves the body's contact points, see stretch in physics/build.js), the
+// wheels and axles are scaled to the tyres and the track, and the paint comes from the vehicle.
 
 import * as THREE from '../../vendor/three.module.js';
 import { merged } from './world.js';
+import { stretch } from '../physics/build.js';
 
-const PAINT = 0xd4571b, CREAM = 0xe8e0c8, BLACK = 0x191918, IRON = 0x2b2b2d, STEEL = 0x8d8d8a;
+const BLACK = 0x191918, IRON = 0x2b2b2d, STEEL = 0x8d8d8a;
+// What the shapes below were drawn for: axles at these z, this track, tyres of this radius and width.
+const DRAWN = { front: 1.32, rear: -1.43, track: 1.60, radius: 0.41, width: 0.28 };
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const _a = new Float64Array(3), _b = new Float64Array(3);
 const _va = new THREE.Vector3(), _vb = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -13,7 +20,7 @@ const box = (w, h, d, x, y, z, rx = 0) => { const g = new THREE.BoxGeometry(w, h
 const cylX = (r, len, x, y, z, seg = 14) => new THREE.CylinderGeometry(r, r, len, seg).rotateZ(Math.PI / 2).translate(x, y, z);
 const cylZ = (r1, r2, len, x, y, z, seg = 14) => new THREE.CylinderGeometry(r1, r2, len, seg).rotateX(Math.PI / 2).translate(x, y, z);
 
-function wheelGeometry() {
+function wheelGeometry(CREAM) {
   const prof = [[0.235, -0.125], [0.30, -0.14], [0.385, -0.135], [0.403, -0.10], [0.408, -0.05], [0.408, 0.05], [0.403, 0.10], [0.385, 0.135], [0.30, 0.14], [0.235, 0.125]];
   const parts = [[new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 30).rotateZ(-Math.PI / 2), 0x161616]];
   for (let i = 0; i < 26; i++) {   // tread lugs, staggered left and right
@@ -26,8 +33,8 @@ function wheelGeometry() {
   return merged(parts);
 }
 
-function bodyParts(cfg) {
-  const fz = cfg.axles[0].z, rz = cfg.axles[1].z, ay = cfg.axles[0].y;
+function bodyParts(cfg, zOf) {
+  const fz = DRAWN.front, rz = DRAWN.rear, ay = cfg.axles[0].y, PAINT = cfg.paint, CREAM = cfg.roof;
   const A = 0.3222, AR = 0.60, half = AR * Math.cos(A);
   const tub = new THREE.Shape();
   tub.moveTo(-2.10, -0.30);
@@ -62,7 +69,8 @@ function bodyParts(cfg) {
   }
   glass.push(new THREE.PlaneGeometry(1.38, 0.56).rotateX(-0.4697).translate(0, 0.682, 0.630));
   glass.push(new THREE.PlaneGeometry(1.20, 0.42).rotateX(0.0893).translate(0, 0.70, -2.036));
-  return { paint: merged(paint), trim: merged(trim), glass: merged(glass.map((g) => [g, 0x0c1418])) };
+  const fit = (geo) => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, zOf(p.getZ(i))); geo.computeBoundingBox(); geo.computeBoundingSphere(); return geo; };
+  return { paint: fit(merged(paint)), trim: fit(merged(trim)), glass: fit(merged(glass.map((g) => [g, 0x0c1418]))) };
 }
 
 function axleGeometry(a, front) {
@@ -85,7 +93,8 @@ class Helix extends THREE.Curve {
 export class TruckView {
   constructor(scene, vehicle) {
     this.v = vehicle;
-    const cfg = vehicle.cfg, g = bodyParts(cfg);
+    const cfg = vehicle.cfg, zOf = stretch(DRAWN.front, DRAWN.rear, cfg.axles[0].z, cfg.axles[1].z), g = bodyParts(cfg, zOf);
+    const wide = cfg.track / DRAWN.track, tall = cfg.tire.radius / DRAWN.radius, fat = cfg.tire.width / DRAWN.width;
     const std = (o) => new THREE.MeshStandardMaterial(o);
     const shade = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
 
@@ -95,18 +104,18 @@ export class TruckView {
     this.body.add(new THREE.Mesh(g.glass, std({ vertexColors: true, roughness: 0.06, metalness: 0.75, side: THREE.DoubleSide })));
     this.headMat = std({ color: 0xb9b4a2, emissive: 0xffd98a, emissiveIntensity: 0.12, roughness: 0.2, metalness: 0.5 });
     this.tailMat = std({ color: 0x7a0c08, emissive: 0xff1a0a, emissiveIntensity: 0.25, roughness: 0.4 });
-    for (const sx of [0.63, -0.63]) this.body.add(new THREE.Mesh(cylZ(0.095, 0.095, 0.05, sx, 0.08, 2.135, 18), this.headMat));
-    for (const sx of [0.74, -0.74]) this.body.add(new THREE.Mesh(box(0.13, 0.22, 0.03, sx, 0.10, -2.16), this.tailMat));
+    for (const sx of [0.63, -0.63]) this.body.add(new THREE.Mesh(cylZ(0.095, 0.095, 0.05, sx, 0.08, zOf(2.135), 18), this.headMat));
+    for (const sx of [0.74, -0.74]) this.body.add(new THREE.Mesh(box(0.13, 0.22, 0.03, sx, 0.10, zOf(-2.16)), this.tailMat));
 
-    const wheelGeo = wheelGeometry();
+    const wheelGeo = wheelGeometry(cfg.roof);
     const rubber = std({ vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
     const spare = shade(new THREE.Mesh(wheelGeo, rubber));
-    spare.rotation.y = Math.PI / 2; spare.position.set(0, 0.26, -2.30); this.body.add(spare);
+    spare.rotation.y = Math.PI / 2; spare.position.set(0, 0.26, zOf(-2.30)); spare.scale.set(fat, tall, tall); this.body.add(spare);
     scene.add(this.body);
 
     const iron = std({ vertexColors: true, roughness: 0.7, metalness: 0.3 });
-    this.axles = vehicle.axles.map((ax, i) => { const m = shade(new THREE.Mesh(axleGeometry(ax.cfg, i === 0), iron)); scene.add(m); return m; });
-    this.wheels = vehicle.wheels.map(() => { const m = shade(new THREE.Mesh(wheelGeo, rubber)); scene.add(m); return m; });
+    this.axles = vehicle.axles.map((ax, i) => { const m = shade(new THREE.Mesh(axleGeometry(ax.cfg, i === 0), iron)); m.scale.x = wide; scene.add(m); return m; });
+    this.wheels = vehicle.wheels.map(() => { const m = shade(new THREE.Mesh(wheelGeo, rubber)); m.scale.set(fat, tall, tall); scene.add(m); return m; });
     this.flip = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
 
     // Members stretched between two moving points.
@@ -123,7 +132,7 @@ export class TruckView {
         add(coil, coilMat, 1, ax.body, [s.cx, s.cy, s.cz], [s.bx, s.by, s.bz], true);
       }
       const front = i === 0;
-      add(rod, shaftMat, 0.036, ax.body, [0.03, -0.36, front ? 0.30 : -0.55], [ax.cfg.ground[0][0], 0, front ? -0.36 : 0.36]);
+      add(rod, shaftMat, 0.036, ax.body, [0.03, -0.36, zOf(front ? 0.30 : -0.55)], [ax.cfg.ground[0][0], 0, front ? -0.36 : 0.36]);
     });
   }
 
