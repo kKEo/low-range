@@ -1,4 +1,5 @@
-// The dev server: serves the project folder and lets the lab editor save lab tracks into labs/.
+// The dev server: serves the project folder, lets the lab editor save lab tracks into labs/, and passes the
+// poses of everyone driving on the same track between their pages (WebSocket at /api/drive, see drive.mjs).
 // Run: node tools/serve.mjs [--port 8377] [--host 127.0.0.1] [--root <folder>]
 // It answers only requests addressed to this machine, and takes writes only from its own pages.
 import http from 'node:http';
@@ -7,6 +8,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 import { rebuildIndex as rebuildVehicles } from './vehicles.mjs';
+import { upgrade, refuse } from './ws.mjs';
+import { Drive } from './drive.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
 const MAX_BODY = 32e6;
@@ -50,7 +53,7 @@ export function createServer({ root = ROOT, host = '127.0.0.1' } = {}) {
     }
   }
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       if (!allowed.has(hostOf(req.headers.host))) return send(res, 403, 'This dev server answers only at localhost or 127.0.0.1. Open it at that address.');
       let pathname;
@@ -72,6 +75,24 @@ export function createServer({ root = ROOT, host = '127.0.0.1' } = {}) {
       if (!res.headersSent) send(res, 500, 'The dev server hit an error while answering. See its terminal for the details, then reload the page.'); else res.destroy();
     }
   });
+
+  // Driving together. Only this server's own pages may connect, as with saving labs.
+  const drive = new Drive();
+  server.drive = drive;
+  server.on('upgrade', (req, socket) => {
+    socket.on('error', () => socket.destroy());
+    const origin = req.headers.origin;
+    if (!allowed.has(hostOf(req.headers.host)) || (origin && hostOf(origin.replace(/^https?:\/\//, '')) !== hostOf(req.headers.host))) return refuse(socket, 403, 'Only the simulator page this server serves may connect here.');
+    if (new URL(req.url, 'http://x').pathname !== '/api/drive') return refuse(socket, 404, 'The dev server has nothing at this address. Pages driving together connect at /api/drive.');
+    const conn = upgrade(req, socket);
+    if (conn) drive.attach(conn);
+  });
+  const sweep = setInterval(() => drive.sweep(), 20000);
+  sweep.unref();
+  // Closing the server hangs up on everyone driving together first: an open connection would keep it from closing.
+  const close = server.close.bind(server);
+  server.close = (done) => { clearInterval(sweep); for (const p of [...drive.all]) p.conn.close(1001, 'server closing'); return close(done); };
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

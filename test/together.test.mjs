@@ -1,0 +1,136 @@
+// Checks driving together: the WebSocket the dev server speaks, who is told what, poses and the truck drawn
+// from them, the ground's fingerprint, and two pages' worth of it end to end through a real server.
+// Run: node test/together.test.mjs
+import crypto from 'node:crypto';
+import { acceptKey, encodeFrame, FrameReader } from '../tools/ws.mjs';
+import { createServer } from '../tools/serve.mjs';
+import { ROOT, readLab } from '../tools/labs.mjs';
+import { mixedGround } from '../tools/baseline.mjs';
+import { World } from '../src/world.js';
+import { Vehicle } from '../src/physics/vehicle.js';
+import { ENV } from '../src/physics/config.js';
+import { buildLab } from '../src/lab.js';
+import * as E from '../src/terrainEdit.js';
+import { SURF } from '../src/surfaces.js';
+import { groundHash, roomOf, checkJoin, packPose, checkPose, poseSize, Ghost, DELAY, STALE, POSES_PER_SECOND } from '../src/together.js';
+
+const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
+const said = (fn) => { try { fn(); return ''; } catch (e) { return `${e.code}: ${e.message}`; } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The WebSocket: the handshake answer, and frames of every size, whole, in pieces and broken.
+{
+  /** A frame as a browser sends it: masked. */
+  const fromClient = (opcode, payload, fin = true) => {
+    const n = payload.length, mask = crypto.randomBytes(4), head = n < 126 ? Buffer.from([(fin ? 0x80 : 0) | opcode, 0x80 | n]) : n < 65536 ? Buffer.from([(fin ? 0x80 : 0) | opcode, 0x80 | 126, n >> 8, n & 255]) : (() => { const b = Buffer.alloc(10); b[0] = (fin ? 0x80 : 0) | opcode; b[1] = 0x80 | 127; b.writeBigUInt64BE(BigInt(n), 2); return b; })();
+    const body = Buffer.from(payload); for (let i = 0; i < n; i++) body[i] ^= mask[i & 3];
+    return Buffer.concat([head, mask, body]);
+  };
+  const text = (n) => Buffer.from('x'.repeat(n));
+  const r = new FrameReader(100000), all = Buffer.concat([fromClient(1, text(5)), fromClient(1, text(300)), fromClient(1, text(70000)), fromClient(1, text(3), false), fromClient(9, text(2)), fromClient(0, text(4))]);
+  const got = []; for (let i = 0; i < all.length; i += 977) got.push(...r.push(all.subarray(i, i + 977)));   // arriving in odd pieces
+  const sizes = got.map((f) => `${f.opcode}:${f.payload.length}`).join(' ');
+  const unmasked = said(() => new FrameReader().push(encodeFrame(1, text(5)))), big = said(() => new FrameReader(1000).push(fromClient(1, text(2000)))), stray = said(() => new FrameReader().push(fromClient(0, text(3))));
+  check(acceptKey('dGhlIHNhbXBsZSBub25jZQ==') === 's3pPLMBiTxaQ9kYGzzhZRbK+xOo=' && sizes === '1:5 1:300 1:70000 9:2 1:7' && got[4].payload.toString() === 'xxxxxxx' && /^1002/.test(unmasked) && /^1009/.test(big) && /^1002/.test(stray) && encodeFrame(1, text(300)).length === 304,
+    `websocket: the handshake answer is right; messages of 5, 300 and 70,000 bytes, one sent in two pieces round a ping, come out whole; an unmasked, an oversized and a stray frame are refused (${unmasked})`);
+}
+
+// The ground's fingerprint: the same ground gives the same one, any change another, and differences below a tenth of a millimetre none.
+const lab = await readLab(ROOT, 'steps');
+{
+  const a = (await buildLab(lab)).terrain, b = (await buildLab(lab)).terrain, h = groundHash(a);
+  const same = groundHash(b) === h;
+  for (let i = 0; i < b.heights.length; i += 7) b.heights[i] += 2e-5; const jitter = groundHash(b) === h;
+  E.paint(b, 0, 0, 1, SURF.SAND); const painted = groundHash(b) !== h;
+  const c = (await buildLab(lab)).terrain; E.block(c, 5, 5, 6, 5, 1, c.heightAt(5, 5) + 0.01); const raised = groundHash(c) !== h;
+  const d = (await buildLab(lab)).terrain; E.plantTrees(d, 10, 10, 3, 1, 0, () => 0.5); const planted = groundHash(d) !== h;
+  check(same && jitter && painted && raised && planted && /^[0-9a-f]{16}$/.test(h) && roomOf(a.lab) === 'lab-steps' && roomOf(null) === 'world', `ground: the steps lab has the fingerprint ${h} every time it is built; a painted patch, a 1 cm block or one tree changes it, and noise of 0.02 mm does not`);
+  check(checkJoin({ room: 'lab-steps', ground: h, name: '  Ann\x07a  ', car: 'swb' }).name === 'Ann a' && checkJoin({ room: 'world', ground: h }).car === 'stock' && checkJoin({ room: 'lab-steps', ground: 'zz' }) === null && checkJoin({ room: '../x', ground: h }) === null && checkJoin({ room: 'world', ground: h, car: 'No Such' }).car === 'stock',
+    'join: a name is tidied, an odd vehicle becomes the stock truck, and a room or a fingerprint that is not one is refused');
+}
+
+// Poses: a truck drawn from another's poses follows it, a moment behind, between the poses it was sent.
+const ground = await mixedGround();
+{
+  const src = new Vehicle(ground), dst = new Vehicle(ground), ghost = new Ghost(dst), DT = ENV.substep, LAG = 0.03, every = Math.round(1 / POSES_PER_SECOND / DT), track = [];
+  src.reset(-40, -100, 0); src.drive.transfer = 1;
+  let worst = 0, turn = 0, drawn = 0;
+  for (let i = 0; i < 9000; i++) {
+    if (i % 16 === 0) src.applyDriver(1, 0, i > 4000 ? 0.4 : 0, 0, 0.016);
+    src.step(DT);
+    track.push(src.chassis.px, src.chassis.pz, src.heading);
+    const now = i * DT + LAG;   // the receiver's clock: every pose takes 30 ms to arrive
+    if (i % every === 0) ghost.push(JSON.parse(JSON.stringify(packPose(src, i * DT))), now);
+    if (i > 1000 && i % 37 === 0 && ghost.apply(now)) {   // drawn at frames that fall between the poses
+      const k = (i - Math.round(DELAY / DT)) * 3;   // where the truck itself was DELAY ago
+      worst = Math.max(worst, Math.hypot(dst.chassis.px - track[k], dst.chassis.pz - track[k + 1])); turn = Math.max(turn, Math.abs(Math.atan2(Math.sin(dst.heading - track[k + 2]), Math.cos(dst.heading - track[k + 2])))); drawn++;
+    }
+  }
+  const p = packPose(src, 1.5), wheels = dst.wheels.every((w, i) => Math.abs(w.angle - src.wheels[i].angle) < 60) && Math.abs(dst.wheels[0].steer) > 0.005 && dst.drive.rpm > 1000;
+  const late = !ghost.apply(9 + STALE + 0.5), other = !new Ghost(dst).push(p.slice(2), 1), bad = checkPose([1, 2, 'x']) === null && checkPose(p.map((x, i) => (i === 5 ? NaN : x))) === null && checkPose(new Array(500).fill(0)) === null;
+  check(p.length === poseSize() && p.length === 32 && drawn > 200 && worst < 0.03 && turn < 0.01 && wheels && late && other && bad && src.kmh > 40,
+    `poses: ${p.length} numbers, ${JSON.stringify(p).length} bytes as text, ${POSES_PER_SECOND} times a second. A truck at ${src.kmh.toFixed(0)} km/h, drawn from them at ${drawn} moments between poses, is never more than ${(worst * 100).toFixed(1)} cm and ${(turn * 57.3).toFixed(2)}° from where it was ${DELAY * 1000} ms before; after ${STALE} s without poses it is no longer drawn`);
+}
+
+// The server: who is told what.
+const server = createServer({ root: ROOT });
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const port = server.address().port, at = `ws://127.0.0.1:${port}/api/drive`;
+server.drive.limit.posesPerSecond = 30;
+/** A page's connection: what came in is in `inbox`; got(type) waits for the next message of that type. */
+const page = (url = at, headers = {}) => new Promise((resolve, reject) => {
+  const ws = new WebSocket(url, { headers }), inbox = [];
+  ws.addEventListener('message', (e) => inbox.push(JSON.parse(e.data)));
+  ws.addEventListener('error', () => reject(new Error('refused')));
+  ws.addEventListener('open', () => resolve({ ws, inbox, say: (m) => ws.send(JSON.stringify(m)),
+    async got(t, ms = 2000) { for (let w = 0; w < ms; w += 5) { const i = inbox.findIndex((m) => m.t === t); if (i >= 0) return inbox.splice(i, 1)[0]; await sleep(5); } return null; } }));
+});
+try {
+  const H = 'a'.repeat(16), a = await page(), b = await page(), c = await page(), d = await page();
+  a.say({ t: 'join', room: 'lab-steps', ground: H, name: 'Anna', car: 'swb' });
+  const wa = await a.got('welcome');
+  b.say({ t: 'join', room: 'lab-steps', ground: H, name: 'Ben' });
+  const wb = await b.got('welcome'), seen = await a.got('peer');
+  check(wa.peers.length === 0 && wb.peers.length === 1 && wb.peers[0].name === 'Anna' && wb.peers[0].car === 'swb' && seen.name === 'Ben' && seen.id === wb.id && wa.id !== wb.id, 'server: the second driver on a track is told who is there, and the first that someone came');
+  c.say({ t: 'join', room: 'lab-steps', ground: 'b'.repeat(16), name: 'Cy' }); d.say({ t: 'join', room: 'lab-mud', ground: H, name: 'Di' });
+  const refused = await c.got('refused'), wd = await d.got('welcome');
+  const pose = new Array(32).fill(0).map((_, i) => i / 8);
+  a.say({ t: 'pose', p: pose }); const pb = await b.got('pose');
+  c.say({ t: 'pose', p: pose }); a.say({ t: 'pose', p: [1, 2] }); a.say({ t: 'pose', p: 'no' }); a.ws.send('not json'); a.say({ t: 'join', room: 'x' });
+  await sleep(120);
+  check(refused.why === 'ground' && refused.drivers === 2 && wd.peers.length === 0 && pb.id === wa.id && pb.p.length === 32 && pb.p[8] === 1 && !a.inbox.some((m) => m.t === 'pose') && !b.inbox.some((m) => m.t === 'pose') && !d.inbox.some((m) => m.t === 'pose' || m.t === 'peer') && (await a.got('refused')).why === 'malformed',
+    'server: a pose goes to the others on the same track and to nobody else; a driver on other ground is refused ("ground") and passes nothing on; nonsense is dropped');
+  for (let i = 0; i < 100; i++) a.say({ t: 'pose', p: pose });
+  await sleep(250);
+  const flood = b.inbox.filter((m) => m.t === 'pose').length; b.inbox.length = 0;
+  b.ws.close(); const left = await a.got('left');
+  check(flood > 0 && flood <= 30 && left && left.id === wb.id && server.drive.rooms.get('lab-steps').members.size === 1, `server: of 100 poses sent in one burst ${flood} are passed on (the limit here is 30 a second); when a driver goes, the others are told`);
+  const foreign = await page(at, { Origin: 'http://evil.example' }).then(() => 'let in', () => 'refused'), elsewhere = await page(`ws://127.0.0.1:${port}/api/other`).then(() => 'let in', () => 'refused');
+  const plain = await fetch(`http://127.0.0.1:${port}/api/drive`).then((r) => r.status);
+  check(foreign === 'refused' && elsewhere === 'refused' && plain === 404, 'server: a page of another site, and another address, cannot connect');
+
+  // End to end: two pages on the steps lab. One drives; on the other, its truck is where the first one put it.
+  for (const p of [a, c, d]) p.ws.close();
+  for (let w = 0; w < 1000 && server.drive.rooms.size; w += 10) await sleep(10);   // the track is empty again
+  server.drive.limit.posesPerSecond = 1e6;
+  const one = await buildLab(lab), two = await buildLab(lab), hash = groundHash(one.terrain);
+  const world = new World(one.terrain), truck = world.add(), far = new Vehicle(two.terrain), ghost = new Ghost(far);
+  const here = await page(), there = await page();
+  here.say({ t: 'join', room: roomOf(one.terrain.lab), ground: hash, name: 'Driver', car: 'stock' }); await here.got('welcome');
+  there.say({ t: 'join', room: roomOf(two.terrain.lab), ground: groundHash(two.terrain), name: 'Watcher', car: 'stock' });
+  const hello = await there.got('welcome');
+  world.send({ type: 'transfer', value: '4L' });
+  let shown = 0, apart = Infinity;
+  for (let i = 0; i < 6000; i++) {
+    if (i % 16 === 0) world.send({ type: 'drive', fwd: 0.6, back: 0, steer: 0.1, hand: 0, dt: 0.016 });
+    world.tick();
+    if (i % 50 === 0) { here.say({ t: 'pose', p: packPose(truck, world.time) }); await sleep(2); }
+    for (const m of there.inbox.splice(0)) if (m.t === 'pose') ghost.push(m.p, world.time);
+    if (i > 500 && i % 50 === 25 && ghost.apply(world.time)) { shown++; apart = Math.hypot(far.chassis.px - truck.chassis.px, far.chassis.pz - truck.chassis.pz, far.chassis.py - truck.chassis.py); }
+  }
+  const moved = Math.hypot(truck.chassis.px - one.terrain.zones[0].x, truck.chassis.pz - one.terrain.zones[0].z);
+  const behind = apart / Math.abs(truck.speed);   // how long ago the truck was where the other page draws it
+  check(hello.peers.length === 1 && hello.peers[0].name === 'Driver' && shown > 80 && moved > 4 && behind > 0.08 && behind < 0.25 && Math.abs(far.pitch - truck.pitch) < 0.05,
+    `end to end: through the server, a truck driven ${moved.toFixed(0)} m over the steps lab on one page is drawn on the other where it was ${(behind * 1000).toFixed(0)} ms before (${(apart * 100).toFixed(0)} cm back at ${truck.kmh.toFixed(0)} km/h), at the same tilt`);
+  for (const p of [here, there]) p.ws.close();
+} catch (e) { check(false, `the server checks stopped: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); } finally { await new Promise((r) => server.close(r)); }

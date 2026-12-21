@@ -10,9 +10,10 @@ import { SURFACES } from './surfaces.js';
 import { TRANSFER } from './physics/drivetrain.js';
 import { TerrainView } from './render/terrainMesh.js';
 import { buildAtmosphere, buildTrees, buildMarkers } from './render/world.js';
-import { TruckView } from './render/truck.js';
-import { ModelView } from './render/modelView.js';
-import { loadModel } from './render/models.js';
+import { vehicleView } from './render/views.js';
+import { Others } from './render/others.js';
+import { Together } from './net.js';
+import { groundHash, roomOf } from './together.js';
 import { CameraRig } from './render/cameraRig.js';
 import { Effects } from './render/effects.js';
 import { Hud } from './hud.js';
@@ -21,7 +22,7 @@ import { snapshotBase, applyEdits, isEmpty, isStale } from './terrainEdit.js';
 import { loadEdits } from './editor/store.js';
 import { Editor } from './editor/editor.js';
 import { buildLab, labDef, newLab, slug, SIZES, CELLS, NEW_LAB } from './lab.js';
-import { listLabs, loadLab, keepLab, openLab, freeId } from './editor/labs.js';
+import { listLabs, loadLab, keepLab, openLab, freeId, hosted } from './editor/labs.js';
 import { listVehicles, loadVehicle } from './garage.js';
 import { stockVehicle } from './vehicles.js';
 
@@ -126,11 +127,7 @@ async function boot() {
   const ground = new TerrainView(terrain, scene, renderer);
   const trees = buildTrees(scene, terrain), markers = buildMarkers(scene, terrain);
   // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
-  let truck = null, modelError = '';
-  if (car.cfg.model) {
-    try { truck = new ModelView(scene, vehicle, await loadModel(car.cfg.model)); } catch (e) { console.warn('Model not used:', e); modelError = `${e instanceof Error ? e.message : 'The model could not be loaded.'} The truck is drawn from the built-in shapes instead.`; }
-  }
-  if (!truck) truck = new TruckView(scene, vehicle);
+  const { view: truck, error: modelError } = await vehicleView(scene, vehicle);
   const effects = new Effects(scene, terrain);
   const hud = new Hud(), sound = new Sound();
   const focus = new THREE.Vector3(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz);
@@ -177,6 +174,7 @@ async function boot() {
       send(x === null ? { type: 'place' } : { type: 'place', x: clamp(x, -lim, lim), z: clamp(z, -lim, lim), heading });   // this also ends a timed run
       rig.behind(vehicle.heading); started = true;
       sound.quiet(false); begin();
+      rejoin();   // the ground may have changed under the editor's hands
       hud.zone(terrain.placeName(c.px, c.pz));
       hud.toast(x === null ? 'Back in the truck.' : 'Dropped in. Press L to go back to the editor.', 2.5);
     },
@@ -236,6 +234,41 @@ async function boot() {
     } catch (err) { console.warn(err); say(err instanceof Error ? err.message : 'The lab could not be created. Reload the page and try again.', true); $('lab-create').disabled = false; }
   });
   fillLabs();
+
+  // --- driving together -----------------------------------------------------------------------
+  // Served by the dev server, the page tells it where this truck is, and draws the trucks of everyone else who
+  // is on the same track with the same ground (see together.js). Hosted elsewhere there is nobody to tell.
+  const others = new Others(scene, terrain, (id) => loadVehicle(id).then((v) => v.cfg, () => stockVehicle().cfg));
+  const nameBox = $('driver-name'), company = $('together');
+  let driver = 'Driver';
+  try { driver = localStorage.getItem('low-range-driver') || `Driver ${100 + Math.floor(Math.random() * 900)}`; } catch { /* no storage: the name lasts for this visit */ }
+  nameBox.value = driver;
+  const tellCompany = (text) => { company.textContent = text; };
+  const whoIsHere = () => tellCompany(others.size ? `On this track with you: ${others.names().join(', ')}.` : 'Nobody else is on this track yet. Open this address in another window, or on another computer, to drive together.');
+  const meet = (p) => others.add(p).catch((e) => { console.warn('Another driver\'s truck could not be drawn:', e); others.remove(p.id); });
+  let net = null, rejoin = () => {};
+  if (!hosted && /^https?:$/.test(location.protocol)) {
+    net = new Together(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/drive`, {
+      welcome(id, peers) { others.clear(); for (const p of peers) meet(p); $('driver-row').hidden = false; whoIsHere(); },
+      peer(p) { meet(p); whoIsHere(); hud.toast(`${p.name} is on this track too.`, 4); },
+      left(id) { const o = others.remove(id); whoIsHere(); if (o) hud.toast(`${o.name} has left.`, 3); },
+      pose(id, p) { others.pose(id, p, performance.now() / 1000); },
+      refused(why, drivers) {
+        others.clear(); $('driver-row').hidden = false;
+        tellCompany(why === 'ground' ? `${drivers === 1 ? 'Someone is' : `${drivers} drivers are`} on this track, but on other ground than yours: one of you has changes kept in one browser only. Save the lab into the project (L, then Save lab) and reload, to drive together.`
+          : why === 'full' ? `This track is full (${drivers} drivers). You are driving on your own.` : 'The server is not taking more drivers just now. You are driving on your own.');
+      },
+      down() { others.clear(); tellCompany('The line to the server dropped. Trying again every few seconds; start it with "make dev" if it was stopped.'); },
+    });
+    let joinedAs = '';
+    rejoin = () => { const as = `${groundHash(terrain)} ${driver}`; if (as !== joinedAs) { joinedAs = as; net.join(roomOf(lab), as.slice(0, 16), driver, car.cfg.id); } };
+    rejoin();
+    nameBox.addEventListener('change', () => {
+      driver = nameBox.value.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; nameBox.value = driver;
+      try { localStorage.setItem('low-range-driver', driver); } catch { /* no storage */ }
+      rejoin();
+    });
+  }
 
   // --- the keys: each one becomes a command to the world, and its answer a line on the dash ---
   const fit = vehicle.cfg.features;   // what this truck is fitted with: the messages follow it
@@ -302,6 +335,7 @@ async function boot() {
       sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, effects.slide, effects.rough, vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);
     }
     truck.update(vehicle.brake > 0.05 || vehicle.hold);
+    if (net) { if (!editor.active) net.send(vehicle, now); others.update(now); }
     if (editor.active) focus.copy(editor.target);
     else { rig.update(vehicle, paused ? 0 : dt, now, driving); focus.set(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz); }
     ground.update(camera.position, 4, editor.active ? editor.focus : null);
@@ -310,7 +344,7 @@ async function boot() {
     renderer.render(scene, camera);
   }
   // For the console and for tests. world.send({ type: 'transfer', value: '4L' }) is how to change the truck from there.
-  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, get run() { return world.runs[me]; } };
+  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, get run() { return world.runs[me]; } };
   requestAnimationFrame(frame);
   if (route.has('edit')) openEditor();
 }
