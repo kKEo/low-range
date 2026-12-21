@@ -1,17 +1,17 @@
 // Checks the lab tracks: the file format, the block tool, ruts on a pad, the tools that keep labs/ in order, the dev
-// server that saves labs, and every lab in labs/ driven from each start to its finish.
+// server that saves labs, and that every lab in labs/ loads. Driving them is in baseline.test.mjs.
 // Run: node test/labs.test.mjs
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { SURF, VEHICLE } from '../src/physics/config.js';
+import { ENV } from '../src/physics/config.js';
+import { SURF, surfaceTable } from '../src/surfaces.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import * as E from '../src/terrainEdit.js';
-import { FORMAT, EDGE, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
+import { EDGE, checkLab, buildLab, labDef, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 import { createServer } from '../tools/serve.mjs';
-import { benchAll, line } from '../tools/bench.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
@@ -58,6 +58,34 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   check((await import(`data:text/javascript,${encodeURIComponent(text)}`)).default.id === 'block', 'lab file: it loads as a module, which is how the page fetches a lab on demand');
 }
 
+// Surfaces in files go by id. A file that counts them in another order reads as the same ground, a file from
+// before the lists is read in the first order, and a surface this version does not have is refused in words.
+{
+  const other = surfaceTable().reverse(), fresh = newLab('order', 'Order');
+  const rock = checkLab({ ...fresh, surface: other.indexOf('rock'), surfaces: other });
+  const { surfaces: _list, ...old } = { ...fresh, surface: 3 };
+  check(rock.surface === SURF.ROCK && checkLab(old).surface === SURF.ROCK && fresh.surfaces.join() === surfaceTable().join() && checkLab(rock).surface === SURF.ROCK,
+    'surface ids: a lab that lists its surfaces in another order, and one from before the lists, both come out as rock');
+  const strange = said(() => checkLab({ ...fresh, surfaces: ['grass', 'lava'] })), outside = said(() => checkLab({ ...fresh, surface: 7 }));
+  check(/cannot be opened.*"lava".*Update the simulator/.test(strange) && /from 0 to 6: grass, dirt/.test(outside), `surface ids: "${strange.slice(0, 70)}…"`);
+
+  // The packed record of the ground carries the list too. Swap two ids in it and the ground swaps with them.
+  const { terrain: t, base } = await buildLab(newLab('swap', 'Swap', { size: 64, cell: 0.25 }));
+  E.paint(t, 5, 5, 3, SURF.SAND); E.ruts(t, [[-8, -20], [-8, 20]], 0.5); E.settle(t);
+  const rename = (buf, a, b) => {   // a and b are as long as each other, so the header keeps its length
+    const out = buf.slice(0), len = new DataView(out).getUint32(4, true), head = new Uint8Array(out, 8, len);
+    head.set(new TextEncoder().encode(new TextDecoder().decode(head).replace(`"${a}"`, '"#"').replace(`"${b}"`, `"${a}"`).replace('"#"', `"${b}"`)));
+    return out;
+  };
+  const buf = E.encode(E.collectEdits(t, base)), t2 = (await buildLab(newLab('swap', 'Swap', { size: 64, cell: 0.25 }))).terrain;
+  E.applyEdits(t2, E.decode(rename(buf, 'dirt', 'sand')));
+  const inRut = t2.surface(-7.2, 0), worn = t2.rut;
+  check(t2.surface(5, 5) === SURF.DIRT && t2.surface(12, 12) === SURF.SAND && inRut === SURF.SAND && worn > 0.3 && E.decode(buf).tiles.length > 0,
+    'surface ids: with dirt and sand swapped in a record\'s list, the painted patch reads as dirt and the ground round it as sand, ruts and all');
+  const lost = said(() => E.decode(rename(buf, 'sand', 'snow')));
+  check(/"snow".*does not have.*Update the simulator/.test(lost), `surface ids: an unknown surface in a record: "${lost.slice(0, 60)}…"`);
+}
+
 // Ruts on a lab pad steer the truck, and they and their road are kept with the lab.
 {
   const { terrain: t, base } = await buildLab(newLab('track', 'Track')), road = [];
@@ -65,7 +93,7 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   /** Set off 3 degrees askew, hands off the wheel: how far from the line the truck is after 10 s. */
   const drift = () => {
     const v = new Vehicle(t); v.reset(0, -44, 3 * Math.PI / 180);
-    for (let i = 0; i < 10 / VEHICLE.substep; i++) { if (i % 16 === 0) v.applyDriver(i < 1000 || v.kmh > 25 ? 0 : 0.5, 0, 0, 0, 0.016); v.step(VEHICLE.substep); }
+    for (let i = 0; i < 10 / ENV.substep; i++) { if (i % 16 === 0) v.applyDriver(i < 1000 || v.kmh > 25 ? 0 : 0.5, 0, 0, 0, 0.016); v.step(ENV.substep); }
     return [Math.abs(v.chassis.px), v.wheels.every((w) => w.rut > 0.3)];
   };
   const [free] = drift();
@@ -138,13 +166,3 @@ for (const entry of labs) {
   const level = t.zones.every((z) => { t.sample(z.x, z.z); return Math.hypot(t.gx, t.gz) < 0.2 && t.h > t.waterY + 0.3; });
   check(onPad && level, `${def.name}: ${def.size} m pad, ${t.zones.length} start${t.zones.length === 1 ? '' : 's'} on level dry ground inside it`);
 }
-
-// The bench: each start that has a finish is driven to it. A start that says what to expect must still do that.
-let checked = 0, noted = 0;
-for (const r of await benchAll(ROOT)) {
-  const want = r.zone.expect;
-  if (typeof want !== 'boolean') { console.log(`note ${line(r)}`); noted++; continue; }
-  checked++;
-  check(r.finite && r.cleared === want, `${line(r)}${r.cleared === want ? '' : `   expected ${want ? 'to clear it' : 'not to clear it'}: if the truck or the lab was changed on purpose, set "expect" in labs/${r.lab.id}.js to match`}`);
-}
-console.log(`bench: ${checked} start${checked === 1 ? '' : 's'} checked against what their lab expects${noted ? `, ${noted} reported only` : ''}`);

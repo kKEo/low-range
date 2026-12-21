@@ -3,7 +3,8 @@
 // Besides natural hills, a river valley and boundary mountains, a flat proving ground at the
 // origin carries purpose-built obstacles (see `zones`).
 
-import { SURF, RUT } from './physics/config.js';
+import { RUT } from './physics/config.js';
+import { SURF, FLUID } from './surfaces.js';
 import { ruts } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
@@ -125,15 +126,15 @@ export class Terrain {
     return s & 7;
   }
 
-  /** 0 none, 1 water, 2 mud. The surface level goes to this.fluidY. */
+  /** What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to this.fluidY. */
   fluid(x, z) {
     const m = this.fmask[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)];
     if (!m) return 0;
     if (m & 2) {
-      for (const p of this.mudPits) { const a = (x - p.x) / p.rx, b = (z - p.z) / p.rz; if (a * a + b * b < 1) { this.fluidY = p.y; return 2; } }
+      for (const p of this.mudPits) { const a = (x - p.x) / p.rx, b = (z - p.z) / p.rz; if (a * a + b * b < 1) { this.fluidY = p.y; return FLUID.MUD; } }
     }
-    if (m & 1) { this.fluidY = this.waterY; return 1; }
-    return 0;
+    if (m & 1) { this.fluidY = this.waterY; return FLUID.WATER; }
+    return FLUID.NONE;
   }
 
   /** Name of the place the truck is in. */

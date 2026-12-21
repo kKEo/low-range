@@ -134,7 +134,7 @@ ruts, so a road keeps its ruts when the ground under it is reshaped; only `Shift
 mud pit dug through the road, removes them. A rut means something only as a line, so ruts are always laid
 along a path, and the centre lines of the roads are kept (they show on the map): that is what lets a road be
 carried on from where it stops without a seam. The two trails of the generated world carry ruts too. The
-numbers are in `RUTS` in `src/physics/config.js`.
+numbers are the `rut` row of each surface in `src/surfaces.js`.
 
 | Mouse and keys | Action |
 | --- | --- |
@@ -193,7 +193,29 @@ Everything in `src/physics/` is plain JavaScript with no dependency on the rende
 The terrain (`src/terrain.js`) is a seeded 2049 × 2049 heightfield on a 0.5 m grid. The physics samples the
 exact triangles the renderer draws at the closest level of detail.
 
-All tuning values are in `src/physics/config.js`, in SI units.
+All tuning values of the truck are in `src/physics/config.js`, in SI units. The ground has its own list,
+`src/surfaces.js`: one entry per surface (grip, rolling resistance, ruts, colours, dust) and per fluid (water,
+mud). To add a surface, add an entry at the end of that list; the physics, the editor, the dash and the drawing
+all read it. Saved labs and terrains name their surfaces by id, so the list can change without breaking them.
+
+## World, commands and state
+
+The page does not drive the truck directly. `src/world.js` holds the ground, the list of vehicles, the rules
+(timed runs, recoveries, the edge of the map) and the fixed-step clock, and it runs under Node as well as in
+the browser. Everything a driver does reaches it as a command, plain data such as
+`{ type: 'transfer', value: '4L' }` (the full list is in `src/commands.js`), and takes effect at a step
+boundary. The keyboard, the gamepad and the bench driver all send commands, so a run is described by its
+ground, its vehicles and its list of commands: set `world.log = []` to record one, and send the list to a new
+world to play it back.
+
+`vehicle.getState()` gives the whole truck as a flat list of numbers and `vehicle.setState(s)` takes one back,
+exactly. In the browser console, `window.lowRange` holds the world, the truck and the terrain:
+
+```js
+lowRange.world.send({ type: 'lock', axle: 'rear', value: true })
+const s = lowRange.vehicle.getState()      // ... drive on, then:
+lowRange.vehicle.setState(s)               // back to that moment
+```
 
 ## Tests
 
@@ -205,22 +227,37 @@ make test            # or: npm test
 cornering, differential locks, landings). `test/world.test.mjs` generates the real world and drives every obstacle.
 `test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
-Block tool, how ruts steer the truck, the labs folder tools and the dev server, and drives every lab start to
-its finish.
+Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.
+`test/commands.test.mjs` checks the commands, record and replay, and the world's rules.
+`test/baseline.test.mjs` is the safety net for changes that are meant to leave the driving alone: it drives
+every lab start to its finish, checks that the same inputs give the same truck twice, that the step leaves no
+memory behind, that a saved state restores exactly, and that all of it still matches `test/baseline.json` to
+the last bit. After a change that is meant to alter the driving, record the new baseline:
+
+```sh
+make baseline        # then look at what changed: git diff test/baseline.json
+```
+
+The exact comparison holds on the JavaScript engine the baseline was recorded with; on another one the test
+compares outcomes and times instead. `.github/workflows/test.yml` runs `make test` on every pull request.
 
 ## Layout
 
 ```
 index.html              page, dashboard markup and styles
-src/main.js             boot, input, cameras, effects, frame loop
+src/main.js             the page: loads the ground, wires keys, camera, dash, sound and editor to one truck
+src/world.js            the world: ground, vehicles, rules, fixed-step clock (no drawing, runs under Node)
+src/commands.js         driver commands as data, and what a truck does with each
+src/input.js            keyboard and gamepad
+src/surfaces.js         the ground surfaces and fluids, and their ids in files
 src/terrain.js          world generation and ground queries
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list
-tools/                  dev server, labs folder upkeep, the starter labs, the bench
+tools/                  dev server, labs folder upkeep, the starter labs, the bench, the baseline
 src/physics/            body, vehicle, drivetrain, config
-src/render/             terrain mesh, truck model, sky, trees, particles
+src/render/             terrain mesh, truck model, camera rig, wheel effects, sky, trees, particles
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT)
 ```

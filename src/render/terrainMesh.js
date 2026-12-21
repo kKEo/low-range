@@ -4,22 +4,15 @@
 import * as THREE from '../../vendor/three.module.js';
 import { simplex } from '../terrain.js';
 import { RUT } from '../physics/config.js';
+import { SURFACES } from '../surfaces.js';
 
 const CH = 64;
 const STRIDE = [1, 2, 4, 8], DIST = [70, 180, 400];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-// Two tones per surface: grass, dirt, gravel, rock, mud, sand, asphalt.
-export const TONES = [
-  [0x4d6a25, 0x76873a], [0x7a573a, 0x9a7650], [0x8f877a, 0xaaa294], [0x77706a, 0x9d958b],
-  [0x3d2a1b, 0x533a25], [0xcbb07a, 0xe0c998], [0x2b2b2e, 0x38383b],
-].map((p) => p.map((h) => new THREE.Color(h)));
-// What the wheels leave in a rut, per surface: bare soil in grass, damp packed dirt, gravel with the fines showing,
-// polished rock, wet slop in mud, firm damp sand, darkened asphalt.
-export const RUT_TONES = [
-  [0x644830, 0x826443], [0x573c27, 0x705238], [0x736b5f, 0x8b8477], [0x827b74, 0xa39b91],
-  [0x24170e, 0x332216], [0xa9905f, 0xc0a878], [0x1d1d20, 0x29292c],
-].map((p) => p.map((h) => new THREE.Color(h)));
+// The two tones of each surface, and of what the wheels leave in its ruts, as colours. The numbers are in surfaces.js.
+export const TONES = SURFACES.map((s) => s.tones.map((h) => new THREE.Color(h)));
+export const RUT_TONES = SURFACES.map((s) => s.rutTones.map((h) => new THREE.Color(h)));
 /** How strongly a rut `wear` levels worn (of RUT.levels) shows: lightly worn tracks already read as a road. */
 export const rutShow = (wear) => Math.min(1, 1.8 * wear / RUT.levels);
 const PAINT = new THREE.Color(0xd8d2bd), SNOW = new THREE.Color(0xeef1f2);
