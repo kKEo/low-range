@@ -24,8 +24,9 @@ dev: node ## Start the dev server, which also saves lab tracks (another port: ma
 	fi
 	@node tools/serve.mjs --port $(PORT) --host $(HOST)
 
-test: node ## Run the physics, world, terrain editor, lab, command and baseline tests
+test: node ## Run the physics, vehicle, world, terrain editor, lab, command and baseline tests
 	node test/physics.test.mjs
+	node test/vehicles.test.mjs
 	node test/world.test.mjs
 	node test/editor.test.mjs
 	node test/labs.test.mjs

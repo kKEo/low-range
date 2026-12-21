@@ -1,5 +1,9 @@
-// All physical parameters of the simulator live here, in SI units.
+// The world's constants and the stock truck, in SI units. The truck is given as a spec (what it is), and
+// buildVehicle in build.js works out the config the physics runs on. Other vehicles are files in vehicles/
+// that start from this spec and change some of it (see ../vehicles.js).
 // Frame: +X left, +Y up, +Z forward. Chassis coordinates are relative to the sprung-mass centre of gravity.
+
+import { buildVehicle } from './build.js';
 
 // The ground itself (surfaces, ruts, water and mud) is described in ../surfaces.js.
 
@@ -10,9 +14,18 @@ export const ENV = {
   substep: 1 / 1000, // the fixed step of the simulation, seconds
 };
 
-const FRONT_Z = 1.32, REAR_Z = -1.43, AXLE_Y = -0.49;
+export const STOCK = {
+  id: 'stock', name: 'Low Range', tip: 'The long-wheelbase truck everything here was tuned on: 4.0 litre V8, two lockers, low range.',
+  paint: 0xd4571b, roof: 0xe8e0c8,
 
-export const VEHICLE = {
+  // What it is fitted with. The keys, the dash and the commands follow this list.
+  features: {
+    transfer: ['2H', '4H', '4L'],        // the positions of its transfer case; one entry means there is nothing to shift
+    lockers: ['front', 'rear'],          // the axles with a differential lock
+    abs: true,
+    airDown: { road: 2.4, low: 1.2 },    // tyre pressures, bar; null when the tyres stay at road pressure
+  },
+
   // Sprung mass (body, frame, engine, gearbox, people, fuel and kit). With the axles the truck weighs 2260 kg.
   chassis: {
     mass: 1900, ix: 2870, iy: 3070, iz: 765,   // inertia about X (pitch), Y (yaw), Z (roll)
@@ -39,40 +52,39 @@ export const VEHICLE = {
   },
 
   track: 1.60,
-  wheelbase: FRONT_Z - REAR_Z,
-  rideHeight: 0.389 - AXLE_Y,   // height of the sprung centre of gravity above flat ground at rest
 
   // Solid axles. Each is its own rigid body, held by a three-link and a Panhard rod (stiff rubber bushings),
-  // and carried by two coil-over struts. Link rows: chassis point (x, y, z), then axle-local point (x, y, z).
+  // and carried by two coil-over struts. z and y: where the axle sits under the centre of gravity.
+  // Link rows: chassis point (x, y, and z measured from the axle), then axle-local point (x, y, z).
   // The lower links slope just enough to cancel the roll steer that prop-shaft torque would otherwise cause.
   axles: [
     {
-      name: 'front', z: FRONT_Z, y: AXLE_Y, steer: true,
+      name: 'front', z: 1.32, y: -0.49, steer: true,
       mass: 185, ix: 4.0, iy: 62, iz: 62,
       springX: 0.50, springBy: 0.08, springLen: 0.36,
-      k: 34800, load: 4846, cBump: 2100, cReb: 5600,
+      k: 34800, cBump: 2100, cReb: 5600,
       bumpTravel: 0.105, droopTravel: 0.135,
       kArb: 16000, cArb: 350,
       links: [
-        [0.38, -0.532, FRONT_Z - 0.95, 0.42, -0.06, 0],
-        [-0.38, -0.532, FRONT_Z - 0.95, -0.42, -0.06, 0],
-        [0, -0.25, FRONT_Z - 0.80, 0, 0.22, 0],
-        [0.45, -0.40, FRONT_Z + 0.12, -0.45, 0.05, 0.12],
+        [0.38, -0.532, -0.95, 0.42, -0.06, 0],
+        [-0.38, -0.532, -0.95, -0.42, -0.06, 0],
+        [0, -0.25, -0.80, 0, 0.22, 0],
+        [0.45, -0.40, 0.12, -0.45, 0.05, 0.12],
       ],
       ground: [[0.22, -0.20, 0], [0.55, -0.10, 0], [-0.55, -0.10, 0]],   // diff housing, axle tubes
     },
     {
-      name: 'rear', z: REAR_Z, y: AXLE_Y, steer: false,
+      name: 'rear', z: -1.43, y: -0.49, steer: false,
       mass: 175, ix: 4.0, iy: 60, iz: 60,
       springX: 0.50, springBy: 0.08, springLen: 0.36,
-      k: 39400, load: 4474, cBump: 2200, cReb: 5800,
+      k: 39400, cBump: 2200, cReb: 5800,
       bumpTravel: 0.105, droopTravel: 0.135,
       kArb: 4600, cArb: 230,
       links: [
-        [0.40, -0.53, REAR_Z + 0.95, 0.45, -0.06, 0],
-        [-0.40, -0.53, REAR_Z + 0.95, -0.45, -0.06, 0],
-        [0, -0.24, REAR_Z + 0.80, 0, 0.22, 0],
-        [-0.45, -0.40, REAR_Z - 0.12, 0.45, 0.05, -0.12],
+        [0.40, -0.53, 0.95, 0.45, -0.06, 0],
+        [-0.40, -0.53, 0.95, -0.45, -0.06, 0],
+        [0, -0.24, 0.80, 0, 0.22, 0],
+        [-0.45, -0.40, -0.12, 0.45, 0.05, -0.12],
       ],
       ground: [[0, -0.21, 0], [0.55, -0.10, 0], [-0.55, -0.10, 0]],
     },
@@ -119,13 +131,15 @@ export const VEHICLE = {
   trees: { k: 6.0e5, c: 1.5e4, mu: 0.4 },                      // bumper against a tree trunk: stiffness, damping, friction
 };
 
-// levels: steps of wear a ground point can hold. gauge: the ruts are one wheel track apart.
-// fade: the ruts of a road that ends in the open run out over this many metres.
-export const RUT = { levels: 31, gauge: VEHICLE.track, fade: 2.5 };
+// Three values of the stock truck were set by hand when it was tuned, and differ from what buildVehicle would
+// derive in the third digit: the height of the axles at rest, the load on each spring, and where the points
+// on the tyre sidewalls sit. They are kept so that the truck drives exactly as recorded in test/baseline.json.
+// Drop them the next time the baseline is recorded afresh; vehicles built from files never get them.
+export const STOCK_TYPED = { axleHeight: 0.389, loads: [4846, 4474], sidewall: [0.13, 0.21] };
 
-// Sidewall points: four on the outer face of each wheel, so a truck on its side rests on its tyres and body.
-for (const a of VEHICLE.axles) {
-  for (const s of [1, -1]) {
-    for (const [y, z] of [[0.21, 0.21], [0.21, -0.21], [-0.21, 0.21], [-0.21, -0.21]]) a.ground.push([s * (VEHICLE.track / 2 + 0.13), y, z]);
-  }
-}
+/** The stock truck, ready for the physics. */
+export const VEHICLE = buildVehicle(STOCK, ENV, STOCK_TYPED);
+
+// levels: steps of wear a ground point can hold. gauge: the ruts are one wheel track of the stock truck apart.
+// fade: the ruts of a road that ends in the open run out over this many metres.
+export const RUT = { levels: 31, gauge: 1.60, fade: 2.5 };
