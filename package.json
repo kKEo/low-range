@@ -9,6 +9,7 @@
     "test": "node test/physics.test.mjs && node test/vehicles.test.mjs && node test/world.test.mjs && node test/editor.test.mjs && node test/labs.test.mjs && node test/commands.test.mjs && node test/baseline.test.mjs",
     "baseline": "node tools/baseline.mjs",
     "labs": "node tools/labs.mjs index",
+    "vehicles": "node tools/vehicles.mjs index",
     "bench": "node tools/bench.mjs"
   }
 }
