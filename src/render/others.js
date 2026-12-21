@@ -1,0 +1,71 @@
+// The other drivers' trucks on this page. Each is a vehicle that is never stepped here: its poses come from
+// that driver's page (together.js), and it is drawn like this page's own truck, with a name over it.
+
+import * as THREE from '../../vendor/three.module.js';
+import { Vehicle } from '../physics/vehicle.js';
+import { Ghost } from '../together.js';
+import { vehicleView } from './views.js';
+
+function nameTag(text) {
+  const c = document.createElement('canvas'); c.width = 384; c.height = 80;
+  const g = c.getContext('2d');
+  g.font = '600 38px "Saira Condensed", "Arial Narrow", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = Math.min(372, g.measureText(text).width + 36);
+  g.fillStyle = 'rgba(22, 21, 18, 0.62)'; g.fillRect((384 - w) / 2, 10, w, 60);
+  g.fillStyle = '#ece5d0'; g.fillText(text, 192, 42, 348);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+  tag.scale.set(3.6, 0.75, 1);
+  return tag;
+}
+
+export class Others {
+  /** loadCfg(carId): resolves the config of a vehicle by its id (the stock truck for one this page does not have). */
+  constructor(scene, terrain, loadCfg) { this.scene = scene; this.terrain = terrain; this.loadCfg = loadCfg; this.list = new Map(); }
+
+  get size() { return this.list.size; }
+  names() { return [...this.list.values()].map((o) => o.name); }
+
+  /** Someone is on this track: { id, name, car }. Their truck appears once its first poses have come. */
+  async add(peer) {
+    const o = { name: peer.name, car: peer.car, ghost: null, view: null, holder: new THREE.Group(), early: [] };
+    this.list.set(peer.id, o);
+    const cfg = await this.loadCfg(peer.car), vehicle = new Vehicle(this.terrain, cfg);
+    if (this.list.get(peer.id) !== o) return;   // gone again meanwhile
+    o.view = (await vehicleView(o.holder, vehicle)).view;
+    o.tag = nameTag(peer.name); o.holder.add(o.tag);
+    o.ghost = new Ghost(vehicle);
+    for (const [p, at] of o.early) o.ghost.push(p, at);
+    o.early = null; o.holder.visible = false;
+    if (this.list.get(peer.id) === o) this.scene.add(o.holder);
+  }
+
+  remove(id) {
+    const o = this.list.get(id);
+    if (!o) return null;
+    this.list.delete(id); this.scene.remove(o.holder);
+    return o;
+  }
+
+  clear() { for (const id of [...this.list.keys()]) this.remove(id); }
+
+  /** A pose came for driver `id`. now: seconds on this page's clock. */
+  pose(id, p, now) {
+    const o = this.list.get(id);
+    if (!o) return;
+    if (o.ghost) o.ghost.push(p, now); else if (o.early.length < 40) o.early.push([p, now]);
+  }
+
+  /** Place every truck for this frame. */
+  update(now) {
+    for (const o of this.list.values()) {
+      if (!o.ghost) continue;
+      const on = o.ghost.apply(now);
+      o.holder.visible = on;
+      if (!on) continue;
+      o.view.update(o.ghost.braking);
+      const c = o.ghost.v.chassis;
+      o.tag.position.set(c.px, c.py + 2.1, c.pz);
+    }
+  }
+}

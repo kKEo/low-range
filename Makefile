@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs vehicles models built-in-models bench baseline node
+.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline node
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -24,7 +24,7 @@ dev: node ## Start the dev server, which also saves lab tracks (another port: ma
 	fi
 	@node tools/serve.mjs --port $(PORT) --host $(HOST)
 
-test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop, command and baseline tests
+test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop, command, driving-together and baseline tests
 	node test/physics.test.mjs
 	node test/vehicles.test.mjs
 	node test/models.test.mjs
@@ -33,6 +33,7 @@ test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop,
 	node test/labs.test.mjs
 	node test/props.test.mjs
 	node test/commands.test.mjs
+	node test/together.test.mjs
 	node test/baseline.test.mjs
 
 labs: node ## Rebuild the list of lab tracks after adding or removing a file in labs/ by hand
@@ -49,6 +50,9 @@ built-in-models: node ## Write the models the simulator makes itself: the stock 
 
 starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all afresh)
 	@node tools/make-labs.mjs $(if $(FORCE),--force,)
+
+robot: node ## A robot driver for company on a track, to try driving together alone (make robot LAB=steps CAR=swb)
+	@node tools/robot.mjs $(if $(LAB),--lab $(LAB),) $(if $(CAR),--car $(CAR),) --port $(PORT) --host $(HOST)
 
 bench: node ## Drive every lab start to its finish, without graphics, and print what happened (another vehicle: make bench CAR=swb)
 	@node tools/bench.mjs $(if $(CAR),--car $(CAR),)
