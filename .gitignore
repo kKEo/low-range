@@ -2,6 +2,9 @@
 node_modules/
 npm-debug.log*
 
+# The built site (make site)
+_site/
+
 # macOS and editors
 .DS_Store
 .idea/
