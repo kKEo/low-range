@@ -89,5 +89,13 @@ export default [
     "cell": 0.25,
     "starts": 8,
     "order": 10
+  },
+  {
+    "id": "dirt-n-mud",
+    "name": "Dirt n Mud",
+    "tip": "",
+    "size": 128,
+    "cell": 0.25,
+    "starts": 0
   }
 ];
