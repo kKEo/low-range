@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Low Range: a 4x4 simulator in your browser</title>
+<meta name="claude:search" content="Landing page for Low Range, a 3D 4x4 off-road driving simulator that runs in the browser. Large pictures of an orange truck on mounds, sand, mud and a river ford, a see-through view of its suspension, ramps you can send it up, ten lab tracks, a before and after view of the terrain editor, two trucks and the controls. Also called a product page or project home page.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Drive a live-axle truck over rock, mud, sand and water in your browser. Low range, locking differentials, ten test tracks and a terrain editor.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;600&amp;family=Saira+Stencil+One&amp;display=swap" rel="stylesheet">
+<style>
+/* Colours come from the simulator: its sky, its rock, its dirt and the truck's paint. */
+:root {
+  --sky: #cfdbe3; --rock: #2f363c; --dirt: #4b2f1e; --paint: #d2481b; --soot: #181813; --bone: #f1ebdd; --amber: #ffb320;
+  --display: 'Saira Stencil One', Impact, 'Arial Narrow', sans-serif;
+  --text: 'Saira', 'Helvetica Neue', Arial, sans-serif;
+  --edge: clamp(20px, 5vw, 88px); --gap: clamp(72px, 9vw, 150px);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--sky); color: var(--soot); font: 18px/1.55 var(--text); overflow-x: hidden; }
+img { display: block; width: 100%; height: auto; }
+h1, h2, h3, p, figure, dl, dd, ul { margin: 0; }
+h1, h2 { font-family: var(--display); font-weight: 400; text-wrap: balance; }
+h2 { font-size: clamp(36px, 5.4vw, 84px); line-height: 0.98; }
+h3 { font-size: 21px; line-height: 1.3; font-weight: 600; }
+p { max-width: 58ch; text-wrap: pretty; }
+a { color: inherit; text-underline-offset: 4px; }
+button, input { font: inherit; }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+.wrap { padding-inline: var(--edge); }
+.head { display: grid; grid-template-columns: 1.5fr 1fr; gap: 20px clamp(28px, 5vw, 80px); align-items: end; }
+.dark { background: var(--rock); color: var(--bone); }
+.button { display: inline-block; padding: 16px 32px 14px; background: var(--amber); color: var(--soot); font: 26px/1 var(--display); text-decoration: none; }
+.button:hover { background: #fff; }
+
+/* Hero: the photo, the name standing in the landscape, and the truck again in front of the name. */
+.hero { position: relative; height: min(100svh, 56.25vw); overflow: hidden; color: #fff; background: var(--dirt); }
+.scene { position: absolute; inset: auto 0 0; aspect-ratio: 16 / 9; }
+.scene > picture img { position: absolute; }
+.scene .back img { inset: 0; height: 100%; }
+.scene .front img { left: 21.094%; top: 47.014%; width: 42.852%; height: 37.917%; }
+.hero h1 { position: absolute; left: 0; right: 0; top: 26.5%; text-align: center; font-size: 18.7vw; line-height: 0.8; white-space: nowrap; animation: rise 1.1s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+@keyframes rise { from { transform: translateY(26%); opacity: 0; } }
+.pitch { position: absolute; right: var(--edge); bottom: clamp(20px, 3.4vw, 60px); width: min(30vw, 480px); display: grid; gap: 22px; justify-items: start; }
+.pitch p { font-size: clamp(17px, 1.55vw, 26px); line-height: 1.4; }
+
+.ford { position: relative; color: #fff; }
+.ford > img { aspect-ratio: 2.13; object-fit: cover; }
+.ford div { position: absolute; right: var(--edge); bottom: clamp(24px, 4vw, 72px); width: 34%; display: grid; gap: 14px; }
+.ford h2 { font-size: clamp(34px, 4.3vw, 70px); }
+.trio { display: grid; grid-template-columns: 1.6fr 1fr 1fr; }
+.trio img { height: clamp(260px, 31vw, 620px); object-fit: cover; }
+.trio figcaption { padding: 16px var(--edge) 0 20px; }
+.trio figure:first-child figcaption { padding-left: var(--edge); }
+
+.works { padding-top: var(--gap); }
+.xray { position: relative; width: min(100%, 1240px); margin: clamp(20px, 3vw, 48px) auto 0; }
+.xray svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.xray line { stroke: var(--soot); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.xray circle { fill: var(--amber); stroke: var(--soot); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.parts { width: min(100%, 1240px); margin: clamp(36px, 5vw, 70px) auto 0; display: grid; grid-template-columns: repeat(4, 1fr); }
+.parts div { border-left: 1.5px solid var(--soot); padding: 0 24px 4px 16px; }
+.parts p { font-size: 17px; line-height: 1.5; }
+.dash { margin-top: var(--gap); padding-block: clamp(36px, 4vw, 64px); }
+.dash .wrap { display: grid; grid-template-columns: 1fr auto auto; gap: 28px clamp(36px, 6vw, 110px); align-items: center; }
+.dash h3 { font: 400 clamp(26px, 2.6vw, 40px)/1.1 var(--display); margin-bottom: 12px; }
+.dash img { width: 230px; }
+
+/* Ramp: the ground of the drawing runs on into the dark part of the page below it. */
+.ramp { padding-top: var(--gap); background: linear-gradient(#cfdbe3, #9fb5c6); }
+.ramp svg { display: block; width: 100%; height: auto; margin: clamp(8px, 1vw, 20px) 0 -2px; }
+.ramp .ground { fill: var(--rock); }
+.ramp .angle { font: 3.4px var(--display); fill: var(--bone); }
+.controls { padding-block: 26px 0; display: grid; grid-template-columns: 1fr auto; gap: 22px 48px; align-items: center; }
+.controls output { grid-column: 1 / -1; font: clamp(26px, 3vw, 46px)/1.1 var(--display); min-height: 1.1em; }
+.set { display: flex; flex-wrap: wrap; gap: 6px; }
+.set button { border: 0; padding: 12px 20px 11px; background: rgba(241, 235, 221, 0.13); color: var(--bone); font-weight: 600; cursor: pointer; }
+.set button:hover { background: rgba(241, 235, 221, 0.26); }
+.set button[aria-pressed="true"] { background: var(--amber); color: var(--soot); }
+.note { font-size: 16px; opacity: 0.85; grid-column: 1 / -1; max-width: 70ch; }
+
+.labs { padding-top: var(--gap); }
+.wall { list-style: none; padding: 0; margin-top: clamp(28px, 3.6vw, 60px); display: grid; grid-template-columns: repeat(5, 1fr); }
+.wall a { position: relative; display: block; text-decoration: none; overflow: hidden; }
+.wall img { aspect-ratio: 4 / 3.4; object-fit: cover; }
+.wall span { position: absolute; inset: auto 0 0; padding: 44px 16px 12px; background: linear-gradient(transparent, rgba(16, 14, 10, 0.82)); font-size: 16px; line-height: 1.35; }
+.wall b { display: block; font: 400 clamp(20px, 1.8vw, 29px)/1.15 var(--display); }
+.wall a:hover b { color: var(--amber); }
+.wall a:focus-visible { outline-offset: -4px; z-index: 1; }
+
+.edit { padding-top: var(--gap); }
+.compare { --at: 36%; position: relative; margin-top: clamp(28px, 3.6vw, 60px); overflow: hidden; touch-action: pan-y; }
+.compare .new { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--at)); }
+.compare::after { content: ''; position: absolute; top: 0; bottom: 0; left: var(--at); width: 4px; margin-left: -2px; background: var(--amber); pointer-events: none; }
+.compare i { position: absolute; top: 50%; left: var(--at); width: 58px; height: 58px; margin: -29px; border-radius: 50%; background: var(--amber); pointer-events: none; z-index: 1; }
+.compare i::before, .compare i::after { content: ''; position: absolute; top: 20px; border: 9px solid transparent; }
+.compare i::before { left: 7px; border-right-color: var(--soot); border-left: 0; } .compare i::after { right: 7px; border-left-color: var(--soot); border-right: 0; }
+.compare input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.compare:focus-within i { outline: 3px solid var(--soot); outline-offset: 2px; }
+.after { margin-top: 18px; }
+
+.trucks { padding-top: var(--gap); }
+.pair { display: flex; justify-content: center; align-items: end; gap: clamp(24px, 5vw, 90px); margin-top: clamp(32px, 4vw, 64px); }
+.pair figure:first-child { width: 52.20%; } .pair figure:last-child { width: 47.80%; }
+.base { position: relative; height: 46px; margin-top: 8px; }
+.base span { position: absolute; top: 14px; left: var(--l); right: var(--r); border-top: 1.5px solid var(--soot); text-align: center; font-weight: 600; padding-top: 6px; line-height: 1.2; }
+.base span::before, .base span::after { content: ''; position: absolute; top: -9px; height: 16px; border-left: 1.5px solid var(--soot); } .base span::before { left: 0; } .base span::after { right: 0; }
+.pair figcaption { margin-top: 18px; }
+.pair figcaption p { font-size: 17px; line-height: 1.5; max-width: 44ch; }
+
+.together { position: relative; margin-top: var(--gap); color: #fff; }
+.together > img { aspect-ratio: 16 / 8; object-fit: cover; object-position: 50% 62%; }
+.together div { position: absolute; left: var(--edge); right: var(--edge); bottom: clamp(22px, 3vw, 52px); }
+.run { background: var(--dirt); color: var(--bone); padding-block: var(--gap); }
+.run .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(40px, 6vw, 110px); }
+.copy { display: grid; gap: 22px; align-content: start; justify-items: start; }
+pre { margin: 0; max-width: 100%; overflow-x: auto; padding: 18px 24px; background: rgba(0, 0, 0, 0.34); font: 17px/1.6 ui-monospace, Menlo, Consolas, monospace; }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 11px 28px; align-content: start; }
+.keys dt { font-weight: 600; color: var(--amber); white-space: nowrap; }
+
+@media (max-width: 860px) {
+  .head, .run .wrap, .controls { grid-template-columns: minmax(0, 1fr); }
+  .ford > img { aspect-ratio: 1.25; object-position: 32% 50%; }
+  .ford div, .together div { position: static; width: auto; padding: 26px var(--edge) 30px; }
+  .ford, .together { background: var(--rock); }
+  .trio { grid-template-columns: 1fr 1fr; } .trio figure:first-child { grid-column: 1 / -1; margin-bottom: 26px; } .trio img { height: 62vw; }
+  .trio figcaption { padding: 12px 14px 0 20px; font-size: 16px; line-height: 1.45; } .trio figure:first-child figcaption { padding-left: 20px; }
+  .xray svg { display: none; } .parts { grid-template-columns: 1fr 1fr; gap: 28px 0; } .parts div { padding-right: 14px; }
+  .dash .wrap { grid-template-columns: auto auto; justify-content: start; gap: 28px; } .dash .wrap > div { grid-column: 1 / -1; } .dash img { width: 100%; max-width: 200px; }
+  .set button { padding-inline: 14px; }
+  .wall { grid-template-columns: 1fr 1fr; }
+  .compare img { aspect-ratio: 1.25; object-fit: cover; object-position: 42% 50%; }
+  .pair { flex-direction: column; align-items: start; gap: 48px; } .pair figure:first-child { width: 100%; } .pair figure:last-child { width: 91.6%; }
+  .together > img { aspect-ratio: 1.3; }
+}
+@media (max-width: 860px) and (orientation: portrait) {
+  .hero { height: min(100svh, 175.9vw); }
+  .scene { aspect-ratio: 1080 / 1900; }
+  .scene .front img { left: 11.852%; top: 45.842%; width: 73.148%; height: 21.105%; }
+  .hero h1 { top: 17%; font-size: 32vw; line-height: 0.86; white-space: normal; }
+  .pitch { left: var(--edge); right: var(--edge); width: auto; gap: 16px; bottom: 22px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .hero h1 { animation: none; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="scene">
+    <picture class="back"><source media="(max-width: 860px) and (orientation: portrait)" srcset="shots/hero-m.jpg"><img src="shots/hero.jpg" alt="An orange truck climbing over dirt mounds, its axles twisted, in front of grey mountains" width="2400" height="1350"></picture>
+    <h1>Low Range</h1>
+    <picture class="front"><source media="(max-width: 860px) and (orientation: portrait)" srcset="shots/hero-m-truck.png"><img src="shots/hero-truck.png" alt="" width="1097" height="546"></picture>
+  </div>
+  <div class="pitch">
+    <p>A 4x4 simulator that runs in your browser. Drop into low range, lock the differentials and pick your line.</p>
+    <a class="button" href="../" data-sim>Drive the truck</a>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="ford">
+    <img src="shots/ford.jpg" alt="The truck wading a river, spray behind it, a muddy trail climbing the far bank" width="2200" height="1031" loading="lazy">
+    <div><h2>A square kilometre of trouble</h2><p>A proving ground, trails, hills and a river, ringed by mountains. The ford is 40 cm deep. Miss it and the truck floats.</p></div>
+  </div>
+  <div class="trio">
+    <figure><img src="shots/sand.jpg" alt="The truck cresting a sand dune with a front wheel in the air" width="1400" height="875" loading="lazy"><figcaption>Sand saps your power. Let some air out of the tyres and keep moving.</figcaption></figure>
+    <figure><img src="shots/side-slope.jpg" alt="The truck tilted at 33 degrees on a dirt bank" width="1000" height="1000" loading="lazy"><figcaption>33° of roll. Steer downhill if it starts to go.</figcaption></figure>
+    <figure><img src="shots/mud.jpg" alt="The truck sunk to its hubs in dark mud" width="1000" height="1000" loading="lazy"><figcaption>Mud takes momentum and wheel speed.</figcaption></figure>
+  </div>
+</section>
+
+<section class="works">
+  <div class="wrap">
+    <div class="head"><h2>Every moving part is simulated</h2><p>What you see under the body is the physics itself, worked out a thousand times a second. Nothing here is an animation.</p></div>
+    <div class="xray">
+      <img src="shots/xray.png" alt="See-through view of the truck: tyres, axles, drive shafts, springs and links under a transparent body" width="1538" height="728" loading="lazy">
+      <svg viewBox="0 0 1000 473" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="207" y1="440" x2="1" y2="540"/><line x1="305" y1="348" x2="251" y2="540"/><line x1="662" y1="355" x2="501" y2="540"/><line x1="825" y1="326" x2="751" y2="540"/>
+        <circle cx="207" cy="440" r="6"/><circle cx="305" cy="348" r="6"/><circle cx="662" cy="355" r="6"/><circle cx="825" cy="326" r="6"/>
+      </svg>
+    </div>
+    <div class="parts">
+      <div><h3>Tyres</h3><p>87 probes each feel out ledges and rocks. Grip builds, slides and fades.</p></div>
+      <div><h3>Live axles</h3><p>Two solid axles, each a body of its own. Lift one wheel and the other side answers.</p></div>
+      <div><h3>Driveline</h3><p>V8, torque converter, five gears, 2H, 4H and 4L, and a lock for each differential.</p></div>
+      <div><h3>Springs and links</h3><p>Coils, dampers and rods hold each axle, so the truck leans and squats under power.</p></div>
+    </div>
+  </div>
+  <div class="dash dark"><div class="wrap">
+    <div><h3>The dash tells you why you’re stuck</h3><p>Roll, pitch, and the load and grip at every wheel. Here the rear right is in the air, both differentials are locked, and the other three carry the weight.</p></div>
+    <img src="shots/attitude.png" alt="Gauges: 21 degrees of roll, 10 degrees of pitch" width="460" height="252" loading="lazy">
+    <img src="shots/driveline.png" alt="Driveline diagram: three wheels on dirt, one in the air, both differentials locked, low range engaged" width="460" height="348" loading="lazy">
+  </div></div>
+</section>
+
+<section class="ramp" id="ramp">
+  <div class="wrap head"><h2>How steep can you go?</h2><p>Five gravel ramps, all 5 m high. Pick one and send a truck up it. This replays what our robot driver managed.</p></div>
+  <svg id="stage" viewBox="-31 -8.6 33 11" role="img" aria-label="A truck driving up a gravel ramp, drawn to scale">
+    <path class="ground" id="hill"/>
+    <text class="angle" id="deg" y="0.2" text-anchor="middle"></text>
+    <g id="flag"><path d="M0 0V-2.6" stroke="#fff" stroke-width=".07"/><path d="M0 -2.6h1.05v.62H0z" fill="#0c8a4d"/></g>
+    <g id="truck"><image id="truckimg"/></g>
+  </svg>
+</section>
+<section class="dark">
+  <div class="wrap controls">
+    <output id="result" aria-live="polite"></output>
+    <div class="set" id="angles" role="group" aria-label="Ramp"><button type="button" data-a="20" aria-pressed="false">20°</button><button type="button" data-a="25" aria-pressed="false">25°</button><button type="button" data-a="30" aria-pressed="true">30°</button><button type="button" data-a="35" aria-pressed="false">35°</button><button type="button" data-a="40" aria-pressed="false">40°</button></div>
+    <div class="set" id="cars" role="group" aria-label="Truck"><button type="button" data-c="stock" aria-pressed="true">Low Range</button><button type="button" data-c="swb" aria-pressed="false">Short wheelbase</button></div>
+    <p class="note">Low range, 60% throttle, held to 10 km/h. The replay is sped up; the times are real.</p>
+  </div>
+  <div class="labs">
+    <div class="wrap head"><h2>Ten labs, one obstacle each</h2><p>The ramps are one of them. Runs are timed from the orange flag to the green ones. You can build your own labs and share them as files.</p></div>
+    <ul class="wall">
+      <li><a href="../#lab=steps" data-sim><img src="shots/lab-steps.jpg" alt="The truck climbing onto a rock step" width="720" height="540" loading="lazy"><span><b>Steps</b>20 to 50 cm, square</span></a></li>
+      <li><a href="../#lab=climbs" data-sim><img src="shots/lab-climbs.jpg" alt="The truck partway up a gravel ramp" width="720" height="540" loading="lazy"><span><b>Climbs</b>20° to 40° of gravel</span></a></li>
+      <li><a href="../#lab=twist" data-sim><img src="shots/lab-twist.jpg" alt="The truck leaning on offset bumps" width="720" height="540" loading="lazy"><span><b>Twist</b>Bumps 25 to 55 cm</span></a></li>
+      <li><a href="../#lab=side-slopes" data-sim><img src="shots/lab-side-slopes.jpg" alt="The truck tilted on a steep bank" width="720" height="540" loading="lazy"><span><b>Side slopes</b>Banks at 20° to 40°</span></a></li>
+      <li><a href="../#lab=breakover" data-sim><img src="shots/lab-breakover.jpg" alt="The truck resting its belly on a ridge" width="720" height="540" loading="lazy"><span><b>Ridges and ditches</b>1 m high or deep</span></a></li>
+      <li><a href="../#lab=mud" data-sim><img src="shots/lab-mud.jpg" alt="The truck deep in mud" width="720" height="540" loading="lazy"><span><b>Mud</b>30 to 80 cm deep</span></a></li>
+      <li><a href="../#lab=wading" data-sim><img src="shots/lab-wading.jpg" alt="The truck floating low in a ford" width="720" height="540" loading="lazy"><span><b>Wading</b>40 cm to 1 m deep</span></a></li>
+      <li><a href="../#lab=surfaces" data-sim><img src="shots/lab-surfaces.jpg" alt="Strips of dirt, grass, sand and asphalt" width="720" height="540" loading="lazy"><span><b>Surfaces</b>100 m on five grounds</span></a></li>
+      <li><a href="../#lab=rocks" data-sim><img src="shots/lab-rocks.jpg" alt="The truck among boulders" width="720" height="540" loading="lazy"><span><b>Rocks</b>Up to 60 cm</span></a></li>
+      <li><a href="../#lab=ruts" data-sim><img src="shots/lab-ruts.jpg" alt="The truck on a rutted mud track" width="720" height="540" loading="lazy"><span><b>Ruts</b>7 to 30 cm deep</span></a></li>
+    </ul>
+  </div>
+</section>
+
+<section class="edit">
+  <div class="wrap head"><h2>Don’t like the view? Move the hills.</h2><p>Press L and reshape the land with a brush: raise, dig, grade a ramp, lay ruts, plant trees. Then press “Drive here”.</p></div>
+  <div class="compare" id="compare">
+    <img src="shots/before.jpg" alt="A flat meadow with a few trees" width="1800" height="900" loading="lazy">
+    <img class="new" src="shots/after.jpg" alt="The same meadow with a rocky hill, a gravel ramp up it, a rutted track, a mud pit and new trees" width="1800" height="900" loading="lazy">
+    <i></i><input type="range" min="0" max="100" value="36" aria-label="Compare the meadow before and after editing">
+  </div>
+  <p class="wrap after">The same spot before and after, made with the editor’s own brushes. Drag to compare.</p>
+</section>
+
+<section class="trucks wrap">
+  <div class="head"><h2>Long or short?</h2><p>Same V8, same axles, different manners. Adding a truck of your own takes one small file.</p></div>
+  <div class="pair">
+    <figure><img src="shots/side-stock.png" alt="The orange long-wheelbase truck from the side" width="1000" height="438" loading="lazy"><div class="base" style="--l:21.5%;--r:20.6%"><span>2.75 m</span></div><figcaption><h3>Low Range</h3><p>2,260 kg, and both differentials lock. Clears the 30° ramp a second sooner.</p></figcaption></figure>
+    <figure><img src="shots/side-swb.png" alt="The green short-wheelbase truck from the side" width="1000" height="479" loading="lazy"><div class="base" style="--l:23.5%;--r:22.45%"><span>2.35 m</span></div><figcaption><h3>Short wheelbase</h3><p>250 kg lighter. Turns tighter and clears crests the long one grounds on, but only the rear locks.</p></figcaption></figure>
+  </div>
+</section>
+
+<section class="together">
+  <img src="shots/together.jpg" alt="Three trucks on the proving ground, two with name tags above them" width="1800" height="1013" loading="lazy">
+  <div class="head"><h2>Bring company</h2><p>Run the simulator on your own computer, open the same track on another one on your network and drive it together. Nobody around? Start a robot driver. For now, trucks pass through each other.</p></div>
+</section>
+</main>
+
+<section class="run" id="run">
+  <div class="wrap">
+    <div class="copy">
+      <h2>Start the engine</h2>
+      <a class="button" href="../" data-sim>Drive the truck</a>
+      <p>To save labs into the project or drive with others, run it on your own computer. You need Git, Make and Node.js 20 or newer; there is nothing else to install.</p>
+      <pre><code>git clone https://github.com/kKEo/low-range.git
+cd low-range
+make dev</code></pre>
+      <p>Then open <a href="http://127.0.0.1:8377/">127.0.0.1:8377</a>. The code and the full guide are <a href="https://github.com/kKEo/low-range">on GitHub</a>.</p>
+    </div>
+    <dl class="keys">
+      <dt>W A S D</dt><dd>Drive and steer. The arrow keys work too.</dd>
+      <dt>Shift</dt><dd>Gentle pedal, for crawling</dd>
+      <dt>T</dt><dd>Transfer case: 2H, 4H, 4L</dd>
+      <dt>F and G</dt><dd>Lock the front or rear differential</dd>
+      <dt>B</dt><dd>Air the tyres down, or back up</dd>
+      <dt>1 to 0</dt><dd>Jump to an obstacle</dd>
+      <dt>C</dt><dd>Change camera</dd>
+      <dt>R</dt><dd>Recover: back on your wheels</dd>
+      <dt>L</dt><dd>Terrain editor</dd>
+      <dt>Gamepad</dt><dd>Left stick steers, triggers are the pedals</dd>
+    </dl>
+  </div>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+// --- the ramp, in metres, from the climbs lab ---------------------------------------------------------------
+// RUNS is copied from the bench ("make bench", and "make bench CAR=swb"): t, seconds to the finish, or short,
+// metres left to it; best and end, how far along the lab the truck's middle got and where it came to rest.
+const RUNS = {"stock":{"20":{"t":"12.1","best":-4.3,"end":-4.3},"25":{"t":"11.4","best":-7.3,"end":-7.3},"30":{"t":"11.0","best":-9.3,"end":-9.3},"35":{"short":"13.1","best":-19,"end":-21},"40":{"short":"12.3","best":-20.1,"end":-21.4}},"swb":{"20":{"t":"11.9","best":-4.3,"end":-4.3},"25":{"t":"11.3","best":-7.3,"end":-7.3},"30":{"t":"12.0","best":-9.3,"end":-9.3},"35":{"short":"13.6","best":-19.3,"end":-21.4},"40":{"short":"12.5","best":-19.7,"end":-21.6}}};
+const GOAL = { 20: -1.26, 25: -4.28, 30: -6.34, 35: -7.86, 40: -9.04 };
+// Where the axles sit under each truck's middle, and its picture: left, top, width, height round that point.
+const CARS = {
+  stock: { rear: -1.43, front: 1.32, src: 'shots/side-stock.png', box: [-2.453, -2.07, 4.75, 2.08] },
+  swb: { rear: -1.21, front: 1.14, src: 'shots/side-swb.png', box: [-2.233, -2.07, 4.35, 2.083] },
+};
+const FOOT = -22, still = matchMedia('(prefers-reduced-motion: reduce)');
+let angle = 30, car = 'stock', job = 0, crest = 0;
+const height = (z) => Math.max(0, Math.min(5, (z - FOOT) * Math.tan(angle * Math.PI / 180)));
+/** Where the truck stands with its rear tyre at z: its slope, and where its middle is. */
+function stand(z) {
+  const c = CARS[car], base = c.front - c.rear;
+  let f = z + base;
+  for (let i = 0; i < 12; i++) f = z + Math.sqrt(Math.max(0.1, base * base - (height(f) - height(z)) ** 2));
+  const a = Math.atan2(height(f) - height(z), f - z);
+  return { z, y: height(z), a, mid: z - c.rear * Math.cos(a) - 0.87 * Math.sin(a) };
+}
+/** The rear tyre's place that brings the truck's middle to z. */
+const rearFor = (mid) => { let lo = -40, hi = 6; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (stand(m).mid < mid) lo = m; else hi = m; } return lo; };
+function put(z) {
+  const p = stand(z), wide = innerWidth > 860 ? 33 : 15;
+  $('truck').setAttribute('transform', `translate(${p.z} ${-p.y}) rotate(${-p.a * 180 / Math.PI})`);
+  const left = wide === 33 ? -31 : Math.max(-31, Math.min(2 - wide, p.mid - wide / 2));
+  $('stage').setAttribute('viewBox', `${left} -8.6 ${wide} ${wide === 33 ? 9.4 : 9.6}`);
+}
+function set() {
+  crest = FOOT + 5 / Math.tan(angle * Math.PI / 180);
+  $('hill').setAttribute('d', `M-60 0H${FOOT}L${crest} -5H40V20H-60z`);
+  $('deg').textContent = `${angle}°`; $('deg').setAttribute('x', crest + 1.5); $('deg').setAttribute('y', -0.7);
+  $('flag').setAttribute('transform', `translate(${GOAL[angle]} -5)`);
+  const c = CARS[car], m = $('truckimg');
+  m.setAttribute('href', c.src);
+  ['x', 'y', 'width', 'height'].forEach((k, i) => m.setAttribute(k, c.box[i]));
+  for (const b of $('angles').children) b.setAttribute('aria-pressed', String(Number(b.dataset.a) === angle));
+  for (const b of $('cars').children) b.setAttribute('aria-pressed', String(b.dataset.c === car));
+}
+function drive() {
+  set();
+  const run = RUNS[car][angle], from = rearFor(-27), best = rearFor(run.best), end = rearFor(run.end), mine = ++job;
+  const say = () => { $('result').textContent = run.t ? `Cleared in ${run.t} s` : `Stopped ${run.short} m short`; };
+  if (still.matches) { put(end); say(); return; }
+  $('result').textContent = 'Climbing';
+  const up = run.t ? 3200 : 2100, hang = run.t ? 0 : 500, back = run.t ? 0 : 1100, t0 = performance.now();
+  const ease = (x) => x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
+  (function frame(now) {
+    if (mine !== job) return;
+    const t = Math.max(0, now - t0);
+    if (t < up) put(from + (best - from) * (run.t ? ease(t / up) : 1 - (1 - t / up) ** 2));
+    else if (t < up + hang) put(best + Math.sin(t / 28) * 0.02);
+    else if (t < up + hang + back) put(best + (end - best) * ease((t - up - hang) / back));
+    else { put(end); say(); return; }
+    requestAnimationFrame(frame);
+  })(t0);
+}
+$('angles').addEventListener('click', (e) => { if (e.target.dataset.a) { angle = Number(e.target.dataset.a); drive(); } });
+$('cars').addEventListener('click', (e) => { if (e.target.dataset.c) { car = e.target.dataset.c; drive(); } });
+set(); put(rearFor(-27));
+// The first climb starts when the ramp comes into view.
+new IntersectionObserver((seen, watch) => { if (seen.some((s) => s.isIntersecting)) { watch.disconnect(); drive(); } }, { threshold: 0.6 }).observe($('stage'));
+addEventListener('resize', () => { const m = $('truck').getAttribute('transform').match(/translate\(([-\d.]+)/); if (m) put(Number(m[1])); });
+
+$('compare').querySelector('input').addEventListener('input', (e) => $('compare').style.setProperty('--at', `${e.target.value}%`));
+
+// The links lead to the simulator one folder up. Where it is not served (this page opened from disk, or hosted
+// on its own), they lead to the instructions for starting it instead.
+fetch('../src/main.js', { method: 'HEAD' }).then((r) => { if (!r.ok) throw 0; }).catch(() => {
+  for (const a of document.querySelectorAll('[data-sim]')) {
+    if (a.closest('.run')) a.remove();
+    else { a.href = '#run'; if (a.classList.contains('button')) a.textContent = 'How to start it'; }
+  }
+});
+</script>
+</body>
+</html>

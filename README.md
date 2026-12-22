@@ -418,6 +418,7 @@ src/editor/             the terrain editor: camera, tools and panel; undo histor
 labs/                   the lab tracks, one module each, and their list
 vehicles/               the vehicles besides the stock truck, one module each, and their list
 models/                 glTF models (.glb): the stock truck and the post
+landing/                a page that presents the project, with screenshots (http://127.0.0.1:8377/landing/ while the server runs)
 tools/                  dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
