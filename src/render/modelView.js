@@ -1,11 +1,12 @@
 // A truck drawn from a model. The rig pins the model's named parts to the physics bodies every frame: the
-// body to the chassis, each axle housing to its axle, each wheel to its hub. What stretches between chassis
-// and axle (links, dampers, springs, prop shafts) is still drawn from the physics points, as on the built-in
-// truck, so what moves on screen is the simulated mechanism. See src/model.js for the names a model uses.
+// body to the chassis, each axle housing to its axle, each wheel to its hub. The brackets and what
+// stretches between chassis and axle (see suspension.js) are still drawn from the physics points, as on the
+// built-in truck, so what moves on screen is the simulated mechanism. See src/model.js for the names a model uses.
 
 import * as THREE from '../../vendor/three.module.js';
 import { RIG } from '../model.js';
-import { Linkage, LOOK, BRAKING } from './truck.js';
+import { LOOK, BRAKING } from './truck.js';
+import { Suspension, fitOf } from './suspension.js';
 
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const _a = new Float64Array(3), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -28,6 +29,13 @@ export class ModelView {
     [this.body, ...this.rest] = parts;
     this.axles = this.rest.slice(0, RIG.axles.length); this.wheels = this.rest.slice(RIG.axles.length);
 
+    // Bigger tyres than the model was made with: its wheels are drawn larger to match.
+    if (fitOf(cfg).tyres !== '32') for (const p of this.wheels) {
+      const turned = p.node.quaternion.clone(); p.node.quaternion.identity(); p.node.position.set(0, 0, 0); p.node.updateMatrixWorld(true);
+      const size = new THREE.Box3().setFromObject(p.node).getSize(new THREE.Vector3()), up = 2 * cfg.tire.radius / Math.max(size.y, size.z);
+      p.node.scale.set(p.scale.x * cfg.tire.width / size.x, p.scale.y * up, p.scale.z * up); p.node.quaternion.copy(turned);
+    }
+
     // The vehicle's colours go onto the materials named "paint" and "roof"; "tail" glows under braking.
     const own = new Map(), mine = (m) => { if (!own.has(m)) own.set(m, m.clone()); return own.get(m); };
     this.tail = [];
@@ -43,7 +51,7 @@ export class ModelView {
       o.castShadow = !glass; o.receiveShadow = !glass;
     });
     this.glow = this.tail.map((m) => m.emissiveIntensity);
-    this.linkage = new Linkage(scene, vehicle);
+    this.suspension = new Suspension(scene, vehicle);
   }
 
   update(braking) {
@@ -55,7 +63,7 @@ export class ModelView {
       b.toWorld(w.lx, 0, 0, _a); p.node.position.set(_a[0], _a[1], _a[2]);
       set(p, b).multiply(_q.setFromAxisAngle(Y, w.steer)).multiply(_q.setFromAxisAngle(X, w.angle)).multiply(p.rest);
     });
-    this.linkage.update();
+    this.suspension.update();
     const k = braking ? BRAKING / LOOK.tail.emissiveIntensity : 1;
     this.tail.forEach((m, i) => { m.emissiveIntensity = this.glow[i] * k; });
   }

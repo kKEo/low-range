@@ -98,9 +98,9 @@ try {
 // The drawn truck is fitted to the vehicle: the body to its wheelbase, the wheels to its tyres, the axles to its track.
 {
   const draw = (cfg) => { const meshes = [], view = new TruckView({ add: (m) => meshes.push(m) }, new Vehicle(flat(), cfg)); view.update(false); const b = view.body.children[0].geometry.boundingBox; return { view, meshes, length: b.max.z - b.min.z, nose: b.max.z }; };
-  const stock = draw(VEHICLE), short = draw(buildVehicle(mergeSpec(STOCK, { ...SHORT, track: 1.70, tire: { radius: 0.44, width: 0.30 } }), ENV)), s = short.view.wheels[0].scale;
-  check(Math.abs(stock.length - 4.26) < 0.01 && Math.abs(stock.length - short.length - 0.40) < 0.01 && Math.abs(stock.nose - short.nose - 0.18) < 0.01 && stock.view.wheels[0].scale.x === 1 && Math.abs(s.y - 0.44 / 0.41) < 1e-9 && Math.abs(s.x - 0.30 / 0.28) < 1e-9 && Math.abs(short.view.axles[0].scale.x - 1.70 / 1.60) < 1e-9 && short.meshes.length === stock.meshes.length,
-    `drawing: the stock body is ${stock.length.toFixed(2)} m long; on a 2.35 m wheelbase it is drawn ${short.length.toFixed(2)} m long, with wheels ${(s.y * 100 - 100).toFixed(0)} % larger for 44 cm tyres`);
+  const stock = draw(VEHICLE), short = draw(buildVehicle(mergeSpec(STOCK, { ...SHORT, track: 1.70, tire: { radius: 0.44, width: 0.30 } }), ENV)), size = (m, k) => { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox; return b.max[k] - b.min[k]; }, s = size(short.view.wheels[0], 'y') / size(stock.view.wheels[0], 'y');
+  check(Math.abs(stock.length - 4.26) < 0.01 && Math.abs(stock.length - short.length - 0.40) < 0.01 && Math.abs(stock.nose - short.nose - 0.18) < 0.01 && Math.abs(size(stock.view.wheels[0], 'y') / 2 - 0.41) < 0.02 && Math.abs(size(short.view.wheels[0], 'y') / 2 - 0.44) < 0.02 && Math.abs(size(short.view.axles[0], 'x') - size(stock.view.axles[0], 'x') - 0.10) < 1e-6 && short.meshes.length === stock.meshes.length,
+    `drawing: the stock body is ${stock.length.toFixed(2)} m long; on a 2.35 m wheelbase it is drawn ${short.length.toFixed(2)} m long, with wheels ${(s * 100 - 100).toFixed(0)} % larger for 44 cm tyres`);
 }
 
 // Every vehicle in vehicles/: the list is in step with the folder, and each one sits level and drives.
