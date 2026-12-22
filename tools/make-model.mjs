@@ -41,9 +41,10 @@ class Gltf {
     if (this.byName.has(name)) return this.byName.get(name);
     const lin = (hex, k = 1) => { const c = new THREE.Color(hex); return [c.r * k, c.g * k, c.b * k]; };
     const base = colour !== undefined ? colour : look.color;
-    const m = { name, pbrMetallicRoughness: { baseColorFactor: base !== undefined ? [...lin(base), 1] : [1, 1, 1, 1], metallicFactor: look.metalness ?? 0, roughnessFactor: look.roughness ?? 1 } };
+    const m = { name, pbrMetallicRoughness: { baseColorFactor: base !== undefined ? [...lin(base), look.opacity ?? 1] : [1, 1, 1, 1], metallicFactor: look.metalness ?? 0, roughnessFactor: look.roughness ?? 1 } };
     if (look.emissive !== undefined) m.emissiveFactor = lin(look.emissive, look.emissiveIntensity ?? 1);
     if (look.doubleSided) m.doubleSided = true;
+    if (look.opacity) m.alphaMode = 'BLEND';
     this.json.materials.push(m); this.byName.set(name, this.json.materials.length - 1);
     return this.json.materials.length - 1;
   }
@@ -80,6 +81,7 @@ class Gltf {
 export function truckModel() {
   const cfg = VEHICLE, pieces = truckPieces(cfg), g = new Gltf(), two = (n) => String(n).padStart(2, '0');
   const body = g.node({ name: RIG.body, mesh: g.mesh('body_mesh', pieces.body) });
+  for (const n of pieces.nodes) g.node({ name: n.name, translation: n.at, rotation: n.turn.toArray(), ...(n.piece && { mesh: g.mesh(`${n.name}_mesh`, [n.piece]) }) }, body);
   // The contact points of the body, exactly as the spec has them.
   STOCK.chassis.hull.forEach((p, i) => g.node({ name: `hull_${two(i)}`, translation: p }, body));
   STOCK.chassis.perimeter.forEach((p, i) => g.node({ name: `perimeter_${two(i)}`, translation: p }, body));
