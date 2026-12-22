@@ -27,6 +27,8 @@ dev: node ## Start the dev server, which also saves lab tracks (another port: ma
 test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop, command, driving-together and baseline tests
 	node test/physics.test.mjs
 	node test/vehicles.test.mjs
+	node test/upgrades.test.mjs
+	node test/suspension.test.mjs
 	node test/models.test.mjs
 	node test/world.test.mjs
 	node test/editor.test.mjs
@@ -52,10 +54,10 @@ starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all 
 	@node tools/make-labs.mjs $(if $(FORCE),--force,)
 
 robot: node ## A robot driver for company on a track, to try driving together alone (make robot LAB=steps CAR=swb)
-	@node tools/robot.mjs $(if $(LAB),--lab $(LAB),) $(if $(CAR),--car $(CAR),) --port $(PORT) --host $(HOST)
+	@node tools/robot.mjs $(if $(LAB),--lab $(LAB),) $(if $(CAR),--car $(CAR),) $(if $(KIT),--kit $(KIT),) --port $(PORT) --host $(HOST)
 
-bench: node ## Drive every lab start to its finish, without graphics, and print what happened (another vehicle: make bench CAR=swb)
-	@node tools/bench.mjs $(if $(CAR),--car $(CAR),)
+bench: node ## Drive every lab start to its finish, without graphics, and print what happened (another vehicle: make bench CAR=swb; with upgrades: KIT=trail)
+	@node tools/bench.mjs $(if $(CAR),--car $(CAR),) $(if $(KIT),--kit $(KIT),)
 
 baseline: node ## Record how the truck drives now as the new baseline (after a change meant to alter the driving)
 	@node tools/baseline.mjs --write

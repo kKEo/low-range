@@ -109,9 +109,9 @@ export function configFaults(cfg) {
   walk(cfg, '');
   if (faults.length) return faults.slice(0, 6);
   within('The wheelbase', Math.round(cfg.wheelbase * 1000) / 1000, 2.0, 3.4, ' m');
-  within('The track', cfg.track, 1.45, 1.75, ' m');
+  within('The track', cfg.fit ? cfg.track - 2 * cfg.fit.spacers : cfg.track, 1.45, 1.75, ' m');   // of the axles themselves, without wheel spacers
   if (!Object.hasOwn(TYRE_MODELS, cfg.tire.model)) faults.push(`"tire.model" is "${cfg.tire.model}"; the tyre models are: ${Object.keys(TYRE_MODELS).join(', ')}`);
-  within('The tyre radius', cfg.tire.radius, 0.36, 0.46, ' m');
+  within('The tyre radius', cfg.tire.radius, 0.36, 0.48, ' m');
   within('The tyre width', cfg.tire.width, 0.20, 0.36, ' m');
   within('The sprung mass (chassis.mass)', cfg.chassis.mass, 900, 4000, ' kg');
   for (const k of ['ix', 'iy', 'iz']) within(`chassis.${k}`, cfg.chassis[k], 100, 20000);

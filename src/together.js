@@ -7,15 +7,18 @@
 // Nothing here draws or opens a connection, so the dev server and the tests use it under Node.
 //
 // Messages, as JSON text:
-//   page to server   { t: 'join', room, ground, name, car }     room: which track; ground: its fingerprint (groundHash)
+//   page to server   { t: 'join', room, ground, name, car, kit }   room: which track; ground: its fingerprint (groundHash);
+//                                                               kit: the upgrades on the car (kitText in upgrades.js), may be left out
 //                    { t: 'pose', p: [...] }                    see packPose
 //                    { t: 'leave' }
-//   server to page   { t: 'welcome', id, peers: [{ id, name, car }] }
-//                    { t: 'peer', id, name, car }               someone came
+//   server to page   { t: 'welcome', id, peers: [{ id, name, car, kit }] }
+//                    { t: 'peer', id, name, car, kit }          someone came
 //                    { t: 'left', id }                          someone went
 //                    { t: 'pose', id, p }                       someone's pose
 //                    { t: 'refused', why }                      'ground': the others there drive on other ground;
 //                                                               'full', 'busy', 'malformed'
+
+import { parseKit, kitText } from './upgrades.js';
 
 export const POSES_PER_SECOND = 20;
 /** How far behind the newest pose a truck is drawn, seconds: long enough to have a later pose to steer towards. */
@@ -29,11 +32,11 @@ const clean = (s, max) => (typeof s === 'string' ? s.replace(/[\u{0}-\u{1f}\u{7f
 /** The room for a ground: every lab is one, the open world another. */
 export const roomOf = (lab) => (lab ? `lab-${lab.id}` : 'world');
 
-/** A join message, checked. Returns { room, ground, name, car } or null. */
+/** A join message, checked. Returns { room, ground, name, car, kit } or null. */
 export function checkJoin(m) {
   if (!m || typeof m.room !== 'string' || !/^(world|lab-[a-z0-9][a-z0-9-]{0,39})$/.test(m.room)) return null;
   if (typeof m.ground !== 'string' || !/^[0-9a-f]{16}$/.test(m.ground)) return null;
-  return { room: m.room, ground: m.ground, name: clean(m.name, 24) || 'Driver', car: typeof m.car === 'string' && ID.test(m.car) ? m.car : 'stock' };
+  return { room: m.room, ground: m.ground, name: clean(m.name, 24) || 'Driver', car: typeof m.car === 'string' && ID.test(m.car) ? m.car : 'stock', kit: kitText(parseKit(m.kit)) };
 }
 
 // --- the ground's fingerprint ---------------------------------------------------------------------------

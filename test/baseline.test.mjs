@@ -11,7 +11,7 @@ import { loadVehicle, rebuildIndex } from '../tools/vehicles.mjs';
 import { ROOT } from '../tools/labs.mjs';
 import { digest } from '../tools/digest.mjs';
 import { benchAll, line } from '../tools/bench.mjs';
-import { mixedGround, mixedDrive, measure, compare, readBaseline } from '../tools/baseline.mjs';
+import { mixedGround, mixedDrive, measure, measureKits, compare, readBaseline } from '../tools/baseline.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const DT = ENV.substep;
@@ -80,10 +80,15 @@ const bench = async (cfg) => {
 const rows = await bench(VEHICLE), now = await measure(rows);
 now.mixed = first; now.cars = {};
 for (const entry of (await rebuildIndex(ROOT, false)).vehicles) { const { cfg } = await loadVehicle(ROOT, entry.id); now.cars[entry.id] = await measure(await bench(cfg), cfg); }
+now.kits = await measureKits();   // what a kit does is no lab's business: it is only held against the record
+{
+  const kits = Object.entries(now.kits), broken = kits.filter(([, k]) => !k.mixed.every((l) => l.finite));
+  check(kits.length >= 2 && !broken.length, `kits: ${kits.map(([id, k]) => `${id} clears ${Object.values(k.bench).filter((r) => r.cleared).length}`).join(', ')} of ${rows.length} lab starts`);
+}
 
 // The baseline: the bench and the mixed drive of every vehicle against the record of how it drove.
 {
-  const base = await readBaseline(), cars = Object.keys(now.cars), who = `${rows.length} lab starts and ${first.length} legs of the mixed drive${cars.length ? `, for the stock truck and for ${cars.join(', ')},` : ''}`;
+  const base = await readBaseline(), cars = Object.keys(now.cars), who = `${rows.length} lab starts and ${first.length} legs of the mixed drive${cars.length ? `, for the stock truck and for ${cars.join(', ')}, and for ${Object.keys(now.kits).length} upgrade kits,` : ''}`;
   if (!base) check(false, 'baseline: test/baseline.json is missing. Record it with: make baseline');
   else {
     const { exact, lines } = compare(now, base);

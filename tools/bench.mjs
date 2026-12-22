@@ -1,7 +1,8 @@
 // Drives the truck from every start of every lab track to its finish, with no graphics, and prints what
 // happened. The tests use the same driver to check each start against the outcome its lab expects.
-// Run: node tools/bench.mjs [lab id ...] [--car <vehicle id>] [--expect]
+// Run: node tools/bench.mjs [lab id ...] [--car <vehicle id>] [--kit <upgrades>] [--expect]
 //      --car      drive that vehicle from vehicles/ instead of the stock truck
+//      --kit      fit upgrades first: a ready-made kit (trail, rock) or parts (lift-5.tyres-35), see src/upgrades.js
 //      --expect   write what it did into the labs, as what the tests expect of that vehicle from now on
 import { pathToFileURL } from 'node:url';
 import { World } from '../src/world.js';
@@ -10,6 +11,7 @@ import { TRANSFER } from '../src/physics/drivetrain.js';
 import { buildLab } from '../src/lab.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from './labs.mjs';
 import { loadVehicle } from './vehicles.mjs';
+import { kitNamed, kitText } from '../src/upgrades.js';
 import { digest } from './digest.mjs';
 
 const DT = ENV.substep, DEG = 180 / Math.PI;
@@ -51,13 +53,14 @@ export async function benchAll(root = ROOT, ids = [], cfg = VEHICLE) {
 export const line = (r) => `${r.lab.name.padEnd(18)} ${r.zone.name.padEnd(22)} ${r.setup.padEnd(22)} ${r.cleared ? `cleared in ${r.time.toFixed(1).padStart(5)} s` : r.over ? 'went over           ' : `stopped ${r.left.toFixed(1).padStart(5)} m short`}  roll ${r.roll.toFixed(0).padStart(2)}°  pitch ${r.pitch.toFixed(0).padStart(2)}°`;
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2), at = args.indexOf('--car'), car = at >= 0 ? args[at + 1] : 'stock', record = args.includes('--expect');
-  const ids = args.filter((a, i) => !a.startsWith('--') && !(at >= 0 && i === at + 1));
-  let cfg;
-  try { if (!car) throw new Error('Name the vehicle after --car, for example: --car swb'); cfg = (await loadVehicle(ROOT, car)).cfg; } catch (e) { console.log(e.message); process.exit(1); }
+  const args = process.argv.slice(2), value = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1] || ''; }, car = value('--car') ?? 'stock', kit = value('--kit') ?? '', record = args.includes('--expect');
+  const ids = args.filter((a) => !a.startsWith('--'));
+  let cfg, parts;
+  try { if (!car) throw new Error('Name the vehicle after --car, for example: --car swb'); if (kit && record) throw new Error('What the labs expect is kept for vehicles as they come. Leave out --kit, or leave out --expect.'); const v = await loadVehicle(ROOT, car, kitNamed(kit)); cfg = v.cfg; parts = [kitText(v.pick), ...v.fitted]; } catch (e) { console.log(e.message); process.exit(1); }
   const rows = await benchAll(ROOT, ids, cfg);
   if (!rows.length) console.log('No lab has a start with a finish yet. In the lab editor, add a start and set its finish, then save the lab.');
   if (car !== 'stock') console.log(`${cfg.name} (vehicles/${car}.js)`);
+  if (parts[0]) console.log(`Upgrades: ${parts.join('; ')}`);
   for (const r of rows) console.log(line(r));
   // --expect: write what this vehicle did just now into the labs, as what the tests expect of it from now on.
   if (record) {
