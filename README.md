@@ -18,6 +18,21 @@ The fonts come from Google Fonts; offline, the page falls back to system fonts.
 
 Any static file server shows the simulator too, but only `make dev` can save lab tracks into the project.
 
+## The public site
+
+`make site` builds what GitHub Pages serves into `_site/`: the landing page at the front and the simulator in
+`drive/`. It stops with a list when a link in the site leads nowhere. To look at the result:
+
+```sh
+make site
+python3 -m http.server 8401 --bind 127.0.0.1 --directory _site    # then open http://127.0.0.1:8401/
+```
+
+`.github/workflows/pages.yml` tests, builds and publishes it on every push to `master`, at
+<https://kkeo.github.io/low-range/>. It needs one setting, once: on GitHub, **Settings → Pages → Build and
+deployment → Source: GitHub Actions**. On the public site, terrain and labs are kept in the visitor's browser,
+and there is no driving together: both need `make dev`.
+
 ## Controls
 
 | Key | Action |
@@ -419,7 +434,7 @@ labs/                   the lab tracks, one module each, and their list
 vehicles/               the vehicles besides the stock truck, one module each, and their list
 models/                 glTF models (.glb): the stock truck and the post
 landing/                a page that presents the project, with screenshots (http://127.0.0.1:8377/landing/ while the server runs)
-tools/                  dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
+tools/                  the build of the public site, dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)

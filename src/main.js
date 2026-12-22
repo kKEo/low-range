@@ -22,7 +22,7 @@ import { snapshotBase, applyEdits, isEmpty, isStale } from './terrainEdit.js';
 import { loadEdits } from './editor/store.js';
 import { Editor } from './editor/editor.js';
 import { buildLab, labDef, newLab, slug, SIZES, CELLS, NEW_LAB } from './lab.js';
-import { listLabs, loadLab, keepLab, openLab, freeId, hosted } from './editor/labs.js';
+import { listLabs, loadLab, keepLab, openLab, freeId, hosted, askServer } from './editor/labs.js';
 import { listVehicles, loadVehicle } from './garage.js';
 import { stockVehicle } from './vehicles.js';
 
@@ -247,7 +247,7 @@ async function boot() {
   const whoIsHere = () => tellCompany(others.size ? `On this track with you: ${others.names().join(', ')}.` : 'Nobody else is on this track yet. Open this address in another window, or on another computer, to drive together.');
   const meet = (p) => others.add(p).catch((e) => { console.warn('Another driver\'s truck could not be drawn:', e); others.remove(p.id); });
   let net = null, rejoin = () => {};
-  if (!hosted && /^https?:$/.test(location.protocol)) {
+  if (!hosted && await askServer()) {
     net = new Together(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/drive`, {
       welcome(id, peers) { others.clear(); for (const p of peers) meet(p); $('driver-row').hidden = false; whoIsHere(); },
       peer(p) { meet(p); whoIsHere(); hud.toast(`${p.name} is on this track too.`, 4); },

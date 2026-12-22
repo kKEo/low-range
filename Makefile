@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline node
+.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline site node
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -59,3 +59,6 @@ bench: node ## Drive every lab start to its finish, without graphics, and print 
 
 baseline: node ## Record how the truck drives now as the new baseline (after a change meant to alter the driving)
 	@node tools/baseline.mjs --write
+
+site: node ## Build the public site into _site/: the landing page, with the simulator in drive/ (GitHub Pages runs this)
+	@node tools/site.mjs $(if $(SITE_URL),--url $(SITE_URL),)
