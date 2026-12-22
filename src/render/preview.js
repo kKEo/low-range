@@ -14,6 +14,8 @@ export const VIEWS = {
   front: { name: 'Front axle', yaw: 0.35, pitch: -0.30, dist: 3.0, y: 0.45, z: 1.2 },
   rear: { name: 'Rear axle', yaw: 2.65, pitch: -0.28, dist: 3.0, y: 0.45, z: -1.3 },
   under: { name: 'Underneath', yaw: 0.9, pitch: -1.15, dist: 5.6, y: 0.45 },
+  engine: { name: 'Engine bay', yaw: 0.55, pitch: 0.80, dist: 3.1, y: 1.0, z: 1.35, bonnet: true },
+  cab: { name: 'Cab', yaw: Math.PI - 0.12, pitch: 0.30, dist: 0.80, y: 1.22, z: 0.50, x: 0.26, fov: 68, least: 0.35 },
 };
 
 export class Preview {
@@ -37,11 +39,11 @@ export class Preview {
     canvas.addEventListener('pointerdown', (e) => { drag = true; this.touched = true; canvas.setPointerCapture(e.pointerId); });
     for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => { drag = false; });
     canvas.addEventListener('pointermove', (e) => { if (drag) { this.yaw -= e.movementX * 0.008; this.pitch = clamp(this.pitch + e.movementY * 0.006, -1.5, 1.4); } });
-    canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.dist = clamp(this.dist * Math.exp(e.deltaY * 0.001), 1.6, 12); }, { passive: false });
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.dist = clamp(this.dist * Math.exp(e.deltaY * 0.001), this.least, 12); }, { passive: false });
   }
 
   /** Look from one of VIEWS. It keeps turning only while the whole truck is in view. */
-  go(id) { const v = VIEWS[id]; this.yaw = v.yaw; this.pitch = v.pitch; this.dist = v.dist; this.look.set(0, v.y, v.z || 0); this.touched = id !== 'whole'; }
+  go(id) { const v = VIEWS[id]; this.yaw = v.yaw; this.pitch = v.pitch; this.dist = v.dist; this.look.set(v.x || 0, v.y, v.z || 0); this.touched = id !== 'whole'; this.least = v.least || 1.6; this.bonnet = !!v.bonnet; if (this.view) this.view.movers.bonnet(this.bonnet ? 1 : 0); if (this.camera.fov !== (v.fov || 32)) { this.camera.fov = v.fov || 32; this.camera.updateProjectionMatrix(); } }
 
   /** Show a vehicle, built. The old one stays until the new one is ready. */
   async show(cfg) {
@@ -49,13 +51,13 @@ export class Preview {
     v.chassis.py -= 0.03;   // reset puts it down from a little above
     for (const ax of v.axles) ax.body.py -= 0.03;
     const { view } = await vehicleView(holder, v);
-    view.update(false);
+    view.dials(); view.movers.bonnet(this.bonnet ? 1 : 0); view.update(false);
     if (ask !== this.asked) { this._drop(holder); return; }
     if (this.holder) this._drop(this.holder);
-    this.holder = holder; this.scene.add(holder);
+    this.holder = holder; this.view = view; this.scene.add(holder);
   }
 
-  _drop(holder) { this.scene.remove(holder); holder.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) m.dispose(); }); }
+  _drop(holder) { this.scene.remove(holder); holder.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) { if (m.map) m.map.dispose(); m.dispose(); } }); }
 
   start() {
     if (this.running) return;
