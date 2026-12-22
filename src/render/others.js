@@ -56,8 +56,8 @@ export class Others {
     if (o.ghost) o.ghost.push(p, now); else if (o.early.length < 40) o.early.push([p, now]);
   }
 
-  /** Place every truck for this frame. */
-  update(now) {
+  /** Place every truck for this frame. eye: where the camera is, to leave out what cannot be made out from there. */
+  update(now, eye) {
     for (const o of this.list.values()) {
       if (!o.ghost) continue;
       const on = o.ghost.apply(now);
@@ -65,6 +65,7 @@ export class Others {
       if (!on) continue;
       o.view.update(o.ghost.braking);
       const c = o.ghost.v.chassis;
+      o.view.near(!eye || Math.hypot(eye.x - c.px, eye.y - c.py, eye.z - c.pz) < 30);
       o.tag.position.set(c.px, c.py + 2.1, c.pz);
     }
   }

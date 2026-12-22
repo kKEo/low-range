@@ -356,7 +356,7 @@ async function boot() {
       sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, effects.slide, effects.rough, vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);
     }
     truck.update(vehicle.brake > 0.05 || vehicle.hold);
-    if (net) { if (!editor.active) net.send(vehicle, now); others.update(now); }
+    if (net) { if (!editor.active) net.send(vehicle, now); others.update(now, camera.position); }
     if (editor.active) focus.copy(editor.target);
     else { rig.update(vehicle, paused ? 0 : dt, now, driving); focus.set(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz); }
     ground.update(camera.position, 4, editor.active ? editor.focus : null);

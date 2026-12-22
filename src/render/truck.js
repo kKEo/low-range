@@ -1,44 +1,36 @@
-// The truck, drawn from primitives: body, wheels and axle housings. The running gear between them (frame,
-// brackets, links, coil-overs, shafts, steering) is in suspension.js.
-//
-// The body is drawn for the stock truck and then fitted to the vehicle: its middle is stretched or shortened
-// to the wheelbase (the same rule that moves the body's contact points, see stretch in physics/build.js), the
-// wheels and axles are made to the tyres and the track, and the paint comes from the vehicle.
+// The truck, drawn from primitives: wheels, axle housings, and on the chassis the body (body.js), the engine, gearbox and
+// exhaust (powertrain.js) and the cab (cab.js). The running gear between chassis and axles is in suspension.js.
+// The wheels and axles are made to the vehicle's tyres and track, and the paint comes from the vehicle.
 
 import * as THREE from '../../vendor/three.module.js';
 import { merged } from './world.js';
-import { stretch } from '../physics/build.js';
-import { Suspension, frameParts, housingGeometry, fitOf, box, cylX, cylZ } from './suspension.js';
+import { IRON, box, cylX, cylZ, dusty, joined, alongAxis } from './shapes.js';
+import { Suspension, housingGeometry } from './suspension.js';
+import { powertrainGroups, powertrainMovers, bodyStretch } from './powertrain.js';
+import { bodyParts, GLASS, HINGE } from './body.js';
+import { cabParts, cabMovers, dialSpots, driverEye } from './cab.js';
+import { Movers } from './movers.js';
+import { Instruments } from './instruments.js';
 
-const BLACK = 0x191918, IRON = 0x2b2b2d;
 // How each kind of surface on the truck looks. The drawn truck and the model written from it (tools/make-model.mjs) share this.
 export const LOOK = {
   paint: { vertexColors: true, roughness: 0.42, metalness: 0.15 },
   trim: { vertexColors: true, roughness: 0.85, metalness: 0.1 },
-  glass: { vertexColors: true, roughness: 0.06, metalness: 0.75, doubleSided: true },
+  glass: { vertexColors: true, roughness: 0.08, metalness: 0.1, doubleSided: true, opacity: 0.34 },
+  works: { vertexColors: true, roughness: 0.58, metalness: 0.38 },   // engine, gearbox, exhaust
+  cab: { vertexColors: true, roughness: 0.82, metalness: 0.04 },
   head: { color: 0xb9b4a2, emissive: 0xffd98a, emissiveIntensity: 0.12, roughness: 0.2, metalness: 0.5 },
   tail: { color: 0x7a0c08, emissive: 0xff1a0a, emissiveIntensity: 0.25, roughness: 0.4 },
   rubber: { vertexColors: true, roughness: 0.9, metalness: 0, doubleSided: true },
   iron: { vertexColors: true, roughness: 0.7, metalness: 0.3 },
 };
 export const BRAKING = 2.4;   // how bright the tail lamps glow under braking (emissive intensity)
-const material = ({ doubleSided, ...look }) => new THREE.MeshStandardMaterial(doubleSided ? { ...look, side: THREE.DoubleSide } : look);
-// What the shapes below were drawn for: axles at these z, this track, tyres of this radius and width.
-const DRAWN = { front: 1.32, rear: -1.43 };
-const GLASS = 0x0c1418;
+const material = ({ doubleSided, opacity, ...look }) => new THREE.MeshStandardMaterial({ ...look, ...(doubleSided && { side: THREE.DoubleSide }), ...(opacity && { opacity, transparent: true, depthWrite: false }) });
 const LAMPS = { head: [0.63, -0.63], tail: [0.74, -0.74] };
 const headLamp = (sx, zOf) => cylZ(0.095, 0.095, 0.05, sx, 0.08, zOf(2.135), 18), tailLamp = (sx, zOf) => box(0.13, 0.22, 0.03, sx, 0.10, zOf(-2.16));
 const SPARE = [0, 0.26, -2.30];   // the spare wheel on the back door
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const _a = new Float64Array(3), _q = new THREE.Quaternion();
-
-/** The same shape seen from inside: a lining. */
-function inward(g) {
-  const o = g.index ? g.toNonIndexed() : g, p = o.attributes.position.array, n = o.attributes.normal.array;
-  for (let i = 0; i < p.length; i += 9) for (let k = 0; k < 3; k++) { let t = p[i + k]; p[i + k] = p[i + 3 + k]; p[i + 3 + k] = t; t = n[i + k]; n[i + k] = n[i + 3 + k]; n[i + 3 + k] = t; }
-  for (let i = 0; i < n.length; i++) n[i] = -n[i];
-  return o;
-}
 
 /** A wheel about its centre, its face to +X: an open steel rim with vent holes, and a tyre of the vehicle's size on it. */
 function wheelGeometry(cfg) {
@@ -63,46 +55,22 @@ function wheelGeometry(cfg) {
   return merged(parts);
 }
 
-function bodyParts(cfg, zOf) {
-  const fz = DRAWN.front, rz = DRAWN.rear, ay = cfg.axles[0].y + fitOf(cfg).lift, PAINT = cfg.paint, CREAM = cfg.roof;
-  const A = 0.3063, AR = 0.63, half = AR * Math.cos(A);
-  const tub = new THREE.Shape();
-  tub.moveTo(-2.10, -0.30);
-  for (const az of [rz, fz]) { tub.lineTo(az - half, -0.30); tub.absarc(az, ay, AR, Math.PI - A, A, true); }
-  tub.lineTo(2.02, -0.30); tub.lineTo(2.08, -0.12); tub.lineTo(2.08, 0.20); tub.lineTo(1.98, 0.30); tub.lineTo(0.80, 0.34); tub.lineTo(-2.10, 0.34); tub.lineTo(-2.12, -0.10);
-  const tubGeo = new THREE.ExtrudeGeometry(tub, { depth: 1.72, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, curveSegments: 14 }).rotateY(-Math.PI / 2).translate(0.86, 0, 0);
-  const cab = new THREE.Shape();
-  cab.moveTo(-2.06, 0.33); cab.lineTo(0.80, 0.33); cab.lineTo(0.46, 1.0); cab.lineTo(-2.0, 1.0);
-  const cabGeo = new THREE.ExtrudeGeometry(cab, { depth: 1.56, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(0.78, 0, 0);
-
-  const paint = [[tubGeo, PAINT], [cabGeo, PAINT], [box(1.0, 0.035, 1.0, 0, 0.335, 1.36), PAINT], [box(1.52, 0.05, 2.42, 0, 1.02, -0.77), CREAM]];
-  const trim = [
-    [box(1.82, 0.17, 0.16, 0, -0.215, 2.20), BLACK], [box(0.5, 0.13, 0.15, 0, -0.07, 2.21), IRON], [box(1.82, 0.17, 0.14, 0, -0.20, -2.20), BLACK],
-    [box(1.10, 0.30, 0.04, 0, 0.05, 2.12), BLACK], [cylZ(0.125, 0.125, 0.05, 0.63, 0.08, 2.12, 18), BLACK], [cylZ(0.125, 0.125, 0.05, -0.63, 0.08, 2.12, 18), BLACK], [box(0.10, 0.06, 1.55, 0.92, -0.30, -0.05), BLACK], [box(0.10, 0.06, 1.55, -0.92, -0.30, -0.05), BLACK],
-    [box(0.06, 0.16, 0.10, 0.93, 0.50, 0.62), BLACK], [box(0.06, 0.16, 0.10, -0.93, 0.50, 0.62), BLACK],
-    [box(0.09, 0.80, 0.09, -0.845, 0.70, 0.64, -0.4697), BLACK], [box(0.12, 0.14, 0.17, -0.845, 1.10, 0.50), BLACK],
-    [box(0.04, 0.04, 2.2, 0.66, 1.11, -0.82), BLACK], [box(0.04, 0.04, 2.2, -0.66, 1.11, -0.82), BLACK],
-    ...frameParts(fz, rz),
-    [box(0.06, 0.04, 0.05, 0.45, -0.31, 2.27), 0xff7a1a], [box(0.06, 0.04, 0.05, -0.45, -0.31, 2.27), 0xff7a1a],
-  ];
-  for (let i = 0; i < 5; i++) trim.push([box(1.36, 0.03, 0.05, 0, 1.11, -1.85 + i * 0.52), BLACK]);
-  for (const sx of [0.66, -0.66]) for (const z of [-1.8, -0.82, 0.16]) trim.push([box(0.04, 0.08, 0.04, sx, 1.07, z), BLACK]);
-  // Black linings in the wheel arches, just inside the painted cut-out.
-  for (const az of [rz, fz]) trim.push([inward(new THREE.CylinderGeometry(0.596, 0.596, 1.74, 28, 1, true, A, Math.PI - 2 * A).rotateZ(Math.PI / 2)).translate(0, ay, az), BLACK]);
-  for (const az of [rz, fz]) for (const sx of [1, -1]) {   // wheel-arch flares
-    trim.push([new THREE.TorusGeometry(0.62, 0.05, 6, 18, Math.PI - 2 * A).rotateZ(A).rotateY(-Math.PI / 2).translate(sx * 0.885, ay, az), BLACK]);
-  }
-
-  const side = (pts) => new THREE.ShapeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y)))).rotateY(-Math.PI / 2);
-  const glass = [];
-  for (const pts of [[[-0.42, 0.42], [0.68, 0.42], [0.47, 0.92], [-0.42, 0.92]], [[-1.22, 0.42], [-0.50, 0.42], [-0.50, 0.92], [-1.22, 0.92]], [[-1.94, 0.44], [-1.30, 0.44], [-1.30, 0.90], [-1.92, 0.90]]]) {
-    glass.push(side(pts).translate(0.786, 0, 0), side(pts).translate(-0.786, 0, 0));
-  }
-  glass.push(new THREE.PlaneGeometry(1.38, 0.56).rotateX(-0.4697).translate(0, 0.682, 0.630));
-  glass.push(new THREE.PlaneGeometry(1.20, 0.42).rotateX(0.0893).translate(0, 0.70, -2.036));
-  const fit = (geo) => { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, zOf(p.getZ(i))); geo.computeBoundingBox(); geo.computeBoundingSphere(); return geo; };
-  // body and roof: the painted parts again, apart, for a model whose paint and roof are materials of their own.
-  return { paint: fit(merged(paint)), trim: fit(merged(trim)), glass: fit(merged(glass.map((g) => [g, GLASS]))), body: fit(merged(paint.slice(0, 3))), roof: fit(merged(paint.slice(3))) };
+/**
+ * What stands on the chassis besides the shell. still: { works, cab }, one shape each. moving: { name, geo, look, at, turn },
+ * each about `at` with its axis along +Y before `turn` (see movers.js). dials: the empty nodes the dials go on.
+ */
+function fittings(cfg, bonnet, zOf) {
+  const groups = powertrainGroups(cfg), hinge = [HINGE[0], HINGE[1], zOf(HINGE[2])], open = alongAxis([-1, 0, 0]);
+  const works = joined([dusty([...groups.engine, ...groups.bay], 0.14), dusty([...groups.gearbox, ...groups.transfer, ...groups.exhaust], 0.34)]);   // the underside is the dusty side
+  return {
+    still: { works, cab: merged(cabParts(cfg)) },
+    moving: [
+      { name: 'bonnet', geo: bonnet.clone().translate(-hinge[0], -hinge[1], -hinge[2]).applyQuaternion(open.clone().invert()), look: LOOK.paint, at: hinge, turn: open },
+      ...powertrainMovers(cfg).map((m) => ({ name: m.name, geo: merged(m.parts), look: LOOK.works, at: m.at, turn: alongAxis(m.axis) })),
+      ...cabMovers(cfg).map((m) => ({ name: m.name, geo: merged(m.parts), look: m.name.startsWith('steering_s') ? LOOK.works : LOOK.cab, at: m.at, turn: alongAxis(m.axis) })),
+    ],
+    dials: dialSpots(cfg).map((d) => ({ name: d.name, at: d.at, turn: new THREE.Quaternion().setFromAxisAngle(X, d.lean).multiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.PI)) })),
+  };
 }
 
 const shade = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
@@ -110,11 +78,19 @@ const shade = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
 export class TruckView {
   constructor(scene, vehicle) {
     this.v = vehicle;
-    const cfg = vehicle.cfg, zOf = stretch(DRAWN.front, DRAWN.rear, cfg.axles[0].z, cfg.axles[1].z), g = bodyParts(cfg, zOf);
+    const cfg = vehicle.cfg, zOf = bodyStretch(cfg), g = bodyParts(cfg, zOf), own = fittings(cfg, g.bonnet, zOf);
     this.body = new THREE.Group();
     this.body.add(shade(new THREE.Mesh(g.paint, material(LOOK.paint))));
     this.body.add(shade(new THREE.Mesh(g.trim, material(LOOK.trim))));
-    this.body.add(new THREE.Mesh(g.glass, material(LOOK.glass)));
+    const works = material(LOOK.works), cab = material(LOOK.cab), looks = new Map([[LOOK.works, works], [LOOK.cab, cab], [LOOK.paint, this.body.children[0].material]]);
+    // What is inside throws no shadow of its own: the body round it does that.
+    const inside = (m) => { m.receiveShadow = true; return m; };
+    this.body.add(this.works = inside(new THREE.Mesh(own.still.works, works)), this.cab = inside(new THREE.Mesh(own.still.cab, cab)));
+    this.nodes = new Map();
+    for (const m of own.moving) { const o = (m.name === 'bonnet' ? shade : inside)(new THREE.Mesh(m.geo, looks.get(m.look))); o.name = m.name; o.position.set(...m.at); o.quaternion.copy(m.turn); this.nodes.set(m.name, o); this.body.add(o); }
+    for (const d of own.dials) { const o = new THREE.Object3D(); o.name = d.name; o.position.set(...d.at); o.quaternion.copy(d.turn); this.nodes.set(d.name, o); this.body.add(o); }
+    this.movers = new Movers(vehicle, (name) => this.nodes.get(name));
+    const glass = new THREE.Mesh(g.glass, material(LOOK.glass)); glass.renderOrder = 2; this.glass = glass.material; this.body.add(glass);
     this.headMat = material(LOOK.head);
     this.tailMat = material(LOOK.tail);
     for (const sx of LAMPS.head) this.body.add(new THREE.Mesh(headLamp(sx, zOf), this.headMat));
@@ -134,6 +110,15 @@ export class TruckView {
     this.suspension = new Suspension(scene, vehicle);
   }
 
+  /** Light up the dashboard: for the truck you sit in. Returns whether it has one. */
+  dials() { this.instruments ||= new Instruments(this.v, (name) => this.nodes.get(name)); return this.instruments.fitted; }
+  /** Where the driver's eyes are, in chassis coordinates. */
+  get eye() { return driverEye(this.v.cfg); }
+  /** From the driver's seat the glass is clear; from outside it is tinted. */
+  seated(on) { this.glass.opacity = on ? 0.10 : LOOK.glass.opacity; }
+  /** Seen from afar, what is inside the truck is not drawn. */
+  near(on) { this.works.visible = this.cab.visible = on; for (const [name, o] of this.nodes) if (name !== 'bonnet') o.visible = on; }
+
   update(braking) {
     const v = this.v, c = v.chassis;
     this.body.position.set(c.px, c.py, c.pz); this.body.quaternion.set(c.qx, c.qy, c.qz, c.qw);
@@ -145,7 +130,8 @@ export class TruckView {
       m.quaternion.multiply(_q.setFromAxisAngle(Y, w.steer)).multiply(_q.setFromAxisAngle(X, w.angle));
       if (w.side < 0) m.quaternion.multiply(this.flip);
     });
-    this.suspension.update();
+    this.suspension.update(); this.movers.update();
+    if (this.instruments) this.instruments.update();
     this.tailMat.emissiveIntensity = braking ? BRAKING : LOOK.tail.emissiveIntensity;
   }
 }
@@ -157,16 +143,18 @@ export class TruckView {
  * wheel: one wheel about its centre, as it sits on the left; the right ones are turned half round.
  */
 export function truckPieces(cfg) {
-  const zOf = stretch(DRAWN.front, DRAWN.rear, cfg.axles[0].z, cfg.axles[1].z), g = bodyParts(cfg, zOf);
+  const zOf = bodyStretch(cfg), g = bodyParts(cfg, zOf), own = fittings(cfg, g.bonnet, zOf);
   const plain = (geos) => merged(geos.map((x) => [x, 0xffffff]));
   const wheel = wheelGeometry(cfg);
   return {
     body: [
       { name: 'paint', geo: g.body, look: LOOK.paint, colour: cfg.paint }, { name: 'roof', geo: g.roof, look: LOOK.paint, colour: cfg.roof },
-      { name: 'trim', geo: g.trim, look: LOOK.trim }, { name: 'glass', geo: g.glass, look: LOOK.glass, colour: GLASS },
+      { name: 'trim', geo: g.trim, look: LOOK.trim }, { name: 'works', geo: own.still.works, look: LOOK.works }, { name: 'cab', geo: own.still.cab, look: LOOK.cab }, { name: 'glass', geo: g.glass, look: LOOK.glass, colour: GLASS },
       { name: 'head', geo: plain(LAMPS.head.map((sx) => headLamp(sx, zOf))), look: LOOK.head }, { name: 'tail', geo: plain(LAMPS.tail.map((sx) => tailLamp(sx, zOf))), look: LOOK.tail },
       { name: 'rubber', geo: wheel.clone().rotateY(Math.PI / 2).translate(SPARE[0], SPARE[1], zOf(SPARE[2])), look: LOOK.rubber },
     ],
+    // What moves on the chassis, and the empty nodes the dials go on: { name, at, turn } and, if there is something to draw, piece.
+    nodes: [...own.moving.map((m) => ({ name: m.name, at: m.at, turn: m.turn, piece: { name: m.look === LOOK.paint ? 'paint' : m.look === LOOK.cab ? 'cab' : 'works', geo: m.geo, look: m.look, ...(m.look === LOOK.paint && { colour: cfg.paint }) } })), ...own.dials],
     axles: cfg.axles.map((a, i) => ({ name: 'iron', geo: housingGeometry(a, i === 0 ? -1 : 1, cfg.track / 2), look: LOOK.iron })),
     wheel: { name: 'rubber', geo: wheel, look: LOOK.rubber },
   };

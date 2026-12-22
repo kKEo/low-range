@@ -3,7 +3,7 @@
 // anti-roll bars, prop shafts and steering rods. What moves is placed from the physics points every frame, so the
 // mechanism on screen is the simulated one; nothing here feeds back into the driving.
 //
-// Who draws what: the frame (frameParts) belongs to the body and the housing (housingParts) to the axle, so a
+// Who draws what: the engine, gearbox and exhaust are in powertrain.js. The frame (frameParts) belongs to the body and the housing (housingParts) to the axle, so a
 // model may bring its own. The brackets are worked out from the vehicle's mounting points and drawn here for the
 // built-in truck and for models alike, so they fit any wheelbase, lift or track.
 // The vehicle's upgrades are read from cfg.fit (see upgrades.js); a vehicle without it is as it left the factory.
@@ -13,8 +13,9 @@
 
 import * as THREE from '../../vendor/three.module.js';
 import { merged } from './world.js';
+import { FRAME, IRON, STEEL, CHROME, SWIVEL, RUBBER, ALLOY, UP, box, cylX, cylZ, cylY, plateYZ, plateXY, bar, bent, dusty } from './shapes.js';
+import { OUTPUT, outputs } from './powertrain.js';
 
-export const FRAME = 0x2d2e31, IRON = 0x36352f, STEEL = 0x8d8d8a, CHROME = 0xd9dbdc, SWIVEL = 0xa3a4a2, UNDERSEAL = 0x3b372f, RUBBER = 0x121212, ALLOY = 0xb4b7b9, DUST = 0x7c6a4e;
 const STOCK_FIT = { lift: 0, springs: 'stock', dampers: 'stock', bars: 'on', tyres: '32', spacers: 0, gears: '410', brackets: false, stops: 0 };
 export const fitOf = (cfg) => ({ ...STOCK_FIT, ...cfg.fit });
 // Paint of the coils by rate, thickness of their wire, and how many turns they have.
@@ -26,40 +27,11 @@ const HUB = 0.10;            // the housing ends this far inside the middle of t
 const ARM = 0.19;            // the steering arms end this far inside the middle of the wheel, clear of the tyre
 const TIE_IN = 0.07;         // the tie rod ends inside the rim: the closer to the pivot, the less its length has to give
 const BAR = { y: -0.15, z: 0.38, x: 0.41, arm: 0.26, drop: 0.28, atY: 0.03, atZ: 0.13 };   // anti-roll bar: through the rails, arms outside them
-const BOX = { x: 0.44, y: -0.30, z: 0.42, arm: 0.16 };   // steering box: the pitman shaft, z from the front axle
-
-// --- shapes ----------------------------------------------------------------------------------------------------
-
-export const box = (w, h, d, x, y, z, rx = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); return g.translate(x, y, z); };
-export const cylX = (r, len, x, y, z, seg = 14) => new THREE.CylinderGeometry(r, r, len, seg).rotateZ(Math.PI / 2).translate(x, y, z);
-export const cylZ = (r1, r2, len, x, y, z, seg = 14) => new THREE.CylinderGeometry(r1, r2, len, seg).rotateX(Math.PI / 2).translate(x, y, z);
-const cylY = (r1, r2, len, x, y, z, seg = 14) => new THREE.CylinderGeometry(r1, r2, len, seg).translate(x, y, z);
-/** A plate standing along the truck: its outline in (z, y), t thick, its middle at x. */
-const plateYZ = (pts, t, x) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(z, y))), { depth: t, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(x + t / 2, 0, 0);
-/** A plate standing across the truck: its outline in (x, y), t thick, its middle at z. */
-const plateXY = (pts, t, z) => new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))), { depth: t, bevelEnabled: false }).translate(0, 0, z - t / 2);
-const UP = new THREE.Vector3(0, 1, 0);
-/** A round bar from p to q. */
-const bar = (p, q, r, seg = 10, r2 = r) => {
-  const a = new THREE.Vector3(...p), b = new THREE.Vector3(...q), dir = b.clone().sub(a), len = dir.length();
-  return new THREE.CylinderGeometry(r2, r, len, seg).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.divideScalar(len))).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
-};
-/** A bar bent through several points, smooth between them. */
-const bent = (pts, r, n = 24, seg = 8) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)), false, 'centripetal'), n, r, seg, false);
-
-/** Merge parts and lay dust on what faces up, unevenly, the same at corners that share a place. */
-function dusty(parts, amount = 0.45) {
-  const g = merged(parts), p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color, dust = new THREE.Color(DUST);
-  for (let i = 0; i < p.count; i++) {
-    const h = Math.sin(Math.round(p.getX(i) * 500) * 12.99 + Math.round(p.getY(i) * 500) * 78.23 + Math.round(p.getZ(i) * 500) * 37.72) * 43758.5453, k = amount * (0.35 + 0.65 * (h - Math.floor(h))) * (0.3 + 0.7 * Math.max(0, n.getY(i)));
-    c.setXYZ(i, c.getX(i) + (dust.r - c.getX(i)) * k, c.getY(i) + (dust.g - c.getY(i)) * k, c.getZ(i) + (dust.b - c.getZ(i)) * k);
-  }
-  return g;
-}
+export const BOX = { x: 0.44, y: -0.30, z: 0.42, arm: 0.16 };   // steering box: the pitman shaft, z from the front axle
 
 // --- the frame, part of the body ---------------------------------------------------------------------------------
 
-/** The ladder frame, gearbox, transfer case and tank, for axles at fz and rz (the body stretches it to the wheelbase). */
+/** The ladder frame and tank, for axles at fz and rz (the body stretches it to the wheelbase). */
 export function frameParts(fz, rz) {
   const line = [[2.08, -0.215], [fz + 0.55, -0.215], [fz + 0.38, -0.17], [fz - 0.40, -0.17], [fz - 0.62, -0.36], [rz + 0.62, -0.36], [rz + 0.40, -0.17], [rz - 0.38, -0.17], [rz - 0.55, -0.24], [-2.14, -0.24]];
   const outline = [...line.map(([z, y]) => [z, y + RAIL.tall]), ...line.slice().reverse().map(([z, y]) => [z, y - RAIL.tall])];
@@ -70,16 +42,8 @@ export function frameParts(fz, rz) {
   }
   const across = (z, y, r = 0.024) => parts.push([cylX(r, 2 * RAIL.x, 0, y, z, 12), FRAME]);
   across(1.94, -0.215); across(-2.04, -0.24);
-  // Gearbox and transfer case, on a crossmember of their own; the prop shafts leave from the two flanges.
-  parts.push(
-    [box(2 * RAIL.x, 0.035, 0.11, 0, -0.405, -0.27), FRAME],
-    [cylZ(0.17, 0.12, 0.16, 0, -0.27, 0.40, 18), IRON], [cylZ(0.115, 0.095, 0.34, -0.02, -0.29, 0.15, 14), IRON],
-    [box(0.34, 0.15, 0.26, 0.02, -0.32, -0.14), IRON], [cylX(0.095, 0.30, 0.03, -0.32, -0.10, 16), IRON], [cylX(0.08, 0.32, 0.03, -0.32, -0.22, 16), IRON],
-    [cylZ(0.045, 0.058, 0.24, 0.03, -0.36, 0.13, 12), IRON], [cylZ(0.058, 0.045, 0.24, 0.03, -0.36, -0.38, 12), IRON],
-    [cylZ(0.052, 0.052, 0.022, 0.03, -0.36, 0.255, 16), STEEL], [cylZ(0.052, 0.052, 0.022, 0.03, -0.36, -0.505, 16), STEEL],
-    [box(0.60, 0.17, 0.32, 0, -0.325, -1.95), FRAME], [box(0.03, 0.175, 0.33, 0.18, -0.325, -1.95), STEEL], [box(0.03, 0.175, 0.33, -0.18, -0.325, -1.95), STEEL],
-    [box(1.60, 0.006, fz - rz - 1.24, 0, -0.337, (fz + rz) / 2), UNDERSEAL],   // the floor, sealed underneath
-  );
+  // The tank, to the left of the tailpipe, in two straps.
+  parts.push([box(0.42, 0.17, 0.32, 0.09, -0.325, -1.95), FRAME], [box(0.03, 0.175, 0.33, 0.21, -0.325, -1.95), STEEL], [box(0.03, 0.175, 0.33, -0.03, -0.325, -1.95), STEEL]);
   return parts;
 }
 
@@ -180,10 +144,11 @@ export function chassisMounts(cfg, i) {
     for (const k of [1, -1]) tower.push([plateXY(at([[inner, under + 0.01], [inner, sy + 0.05], [xo, sy + 0.05], [xo, sy - 0.03], [inner + 0.045, under + 0.01]]), 0.007, z + k * 0.0745), FRAME]);
     for (const y of [under + 0.03, under + 0.08]) for (const k of [0.05, -0.05]) tower.push([cylX(0.008, 0.03, s * (inner + 0.012), y, z + k, 6), STEEL]);
     if (fit.dampers === 'long') {   // a gas reservoir strapped to the inside of the tower, its hose to the top of the damper
-      const rx = inner - 0.045, ry = sy + 0.02, rz = z - d * 0.135;
+      // In front it hangs lower and further in, clear of the steering shaft.
+      const front = i === 0, rx = inner - (front ? 0.105 : 0.045), ry = sy + (front ? -0.055 : 0.02), rz = z - d * 0.135, up = front ? 0.04 : 0.15;
       tower.push([cylY(0.031, 0.031, 0.21, s * rx, ry, rz, 16), ALLOY], [cylY(0.033, 0.033, 0.018, s * rx, ry + 0.10, rz, 16), 0x1c4f86], [cylY(0.033, 0.033, 0.018, s * rx, ry - 0.10, rz, 16), 0x1c4f86],
-        [box(0.075, 0.016, 0.075, s * rx, ry + 0.05, rz), FRAME], [box(0.075, 0.016, 0.075, s * rx, ry - 0.05, rz), FRAME], [box(0.02, 0.12, 0.09, s * (inner - 0.002), ry, z - d * 0.10), FRAME],
-        [bent([[s * rx, ry + 0.105, rz], [s * (rx + 0.03), ry + 0.15, rz + d * 0.02], [s * (inner + 0.05), sy + 0.085, z - d * 0.05], [s * a.springX, sy + 0.045, z]], 0.007, 16, 6), RUBBER]);
+        [box(0.075, 0.016, 0.075, s * rx, ry + 0.05, rz), FRAME], [box(0.075, 0.016, 0.075, s * rx, ry - 0.05, rz), FRAME], [box(front ? 0.08 : 0.02, 0.12, 0.09, s * (inner - (front ? 0.035 : 0.002)), ry, z - d * 0.10), FRAME],
+        [bent([[s * rx, ry + 0.105, rz], [s * (rx + 0.03), ry + 0.105 + (up - 0.105 > 0 ? up - 0.105 : 0.02), rz + d * 0.02], [s * (inner + (front ? 0.0 : 0.05)), sy + (front ? 0.075 : 0.085), z - d * 0.05], [s * a.springX, sy + 0.045, z]], 0.007, 16, 6), RUBBER]);
     }
     out.push(tower);
     // Bump stop: a rubber under the rail, as far above the axle as the spring may travel.
@@ -193,7 +158,7 @@ export function chassisMounts(cfg, i) {
     out.push([[cylX(0.026, 0.10, s * RAIL.x, BAR.y, z + d * BAR.z, 14), RUBBER], [box(0.012, 0.075, 0.075, s * (inner + 0.004), BAR.y - 0.01, z + d * BAR.z), FRAME]]);
   }
   out.push([[cylX(0.013, 2 * BAR.x, 0, BAR.y, z + d * BAR.z, 10), STEEL]]);
-  out.push([[cylX(0.019, 2 * inner, 0, sy + 0.030, z, 12), FRAME]]);   // a hoop from tower to tower, above the axle
+  if (i > 0) out.push([[cylX(0.019, 2 * inner, 0, sy + 0.030, z, 12), FRAME]]);   // a hoop from tower to tower, above the axle; in front the engine is in the way
   for (const l of [lo1, lo2]) {
     const s = Math.sign(l[0]), b = [...clevis(l, mid + 0.02, 0.085), [box(0.115, 0.014, 0.17, l[0], mid - 0.002, l[2]), FRAME], [box(0.074, 0.05, 0.010, l[0], (mid + l[1]) / 2 + 0.012, l[2] + d * 0.052), FRAME]];
     if (fit.brackets) b.push([bar([l[0], l[1] + 0.03, l[2] + d * 0.035], [s * RAIL.x, mid + 0.01, l[2] + d * 0.24], 0.012, 8), FRAME], [box(0.09, 0.035, 0.006, l[0], (mid + l[1]) / 2, l[2] - d * 0.056), 0xb8451c]);
@@ -204,7 +169,7 @@ export function chassisMounts(cfg, i) {
     ...[1, -1].map((s) => [plateYZ([[top[2] - d * 0.034, top[1] + 0.032], [top[2] + d * 0.05, top[1] + 0.032], [cz + d * 0.02, -0.325], [cz - d * 0.03, -0.325], [top[2] - d * 0.034, top[1] - 0.032]], 0.009, top[0] + s * 0.037), FRAME])]);
   const ps = Math.sign(pan[0]);
   out.push([...clevisAcross(pan, under + 0.03, ps > 0 ? [RAIL.x - 0.03, inner + 0.045] : [-inner - 0.045, -RAIL.x + 0.03]), [plateYZ([[pan[2] - 0.034, pan[1] + 0.045], [pan[2] + 0.034, pan[1] + 0.045], [pan[2] + 0.034, under + 0.03], [pan[2] - 0.034, under + 0.03]], 0.008, ps * (inner + 0.002)), FRAME]]);
-  if (a.steer) out.push([[box(0.085, 0.13, 0.13, BOX.x, -0.195, z + BOX.z), IRON], [cylY(0.045, 0.045, 0.02, BOX.x, -0.125, z + BOX.z, 14), STEEL], [cylY(0.022, 0.022, 0.06, BOX.x, -0.275, z + BOX.z, 12), STEEL], [bar([BOX.x, -0.17, z + BOX.z - 0.05], [BOX.x - 0.02, 0.10, z + BOX.z - 0.10], 0.012, 8), STEEL]]);
+  if (a.steer) out.push([[box(0.085, 0.13, 0.13, BOX.x, -0.195, z + BOX.z), IRON], [cylY(0.045, 0.045, 0.02, BOX.x, -0.125, z + BOX.z, 14), STEEL], [cylY(0.022, 0.022, 0.06, BOX.x, -0.275, z + BOX.z, 12), STEEL], [bar([BOX.x, -0.17, z + BOX.z - 0.02], [BOX.x, -0.115, z + BOX.z - 0.058], 0.024, 12), IRON]]);
   return out;
 }
 
@@ -302,7 +267,7 @@ export class Suspension {
         this.bars.push({ ax, a, d, s, drop, strap, arm: add(armGeo), link: member(`${a.name} drop link`, [add(linkGeo)], null, null, { loose: fit.bars === 'off' }) });
       }
       // Prop shaft, from the transfer case to the pinion.
-      const zOut = this._stretched(cfg, i === 0 ? 0.30 : -0.55), from = [0.03, -0.36, zOut], to = [a.ground[0][0], 0, d * 0.375], len = Math.hypot(from[0] - to[0], from[1] - a.y - to[1], from[2] - a.z - to[2]);
+      const from = [OUTPUT.x, OUTPUT.y, outputs(cfg)[i]], to = [a.ground[0][0], 0, d * 0.375], len = Math.hypot(from[0] - to[0], from[1] - a.y - to[1], from[2] - a.z - to[2]);
       this.shafts.push(member(`${a.name} prop shaft`, [add(shaftGeometry(len * 0.60, false)), add(shaftGeometry(len * 0.62, true))], ['chassis', from], [ax, to], { ax }));
     });
 
@@ -318,12 +283,6 @@ export class Suspension {
         pitman: add(dusty([[bar([0, 0.008, 0], [0, 0.008 - fit.lift, -BOX.arm], 0.019, 8, 0.013), IRON], [cylY(0.028, 0.028, 0.036, 0, 0.012, 0, 12), IRON], [cylY(0.015, 0.015, 0.045, 0, -fit.lift, -BOX.arm, 10), STEEL]], 0.2)),
       };
     }
-  }
-
-  /** Where the body draws a point made for the stock wheelbase: the transfer case sits in the stretching middle. */
-  _stretched(cfg, z) {
-    const a = -1.43 + 0.65, b = 1.32 - 0.65, df = cfg.axles[0].z - 1.32, dr = cfg.axles[1].z + 1.43;
-    return z + dr + (df - dr) * (z - a) / (b - a);
   }
 
   /** A point of a body, in the world. */

@@ -65,7 +65,7 @@ for (const [base, spec] of [['stock', STOCK], ['short wheelbase', mergeSpec(STOC
       const tn = Math.tan(steer); for (const w of v.wheels) if (w.steers) w.steer = Math.atan(cfg.wheelbase * tn / (cfg.wheelbase - w.side * cfg.track / 2 * tn));
       view.update(false);
       view.body.updateMatrixWorld(true);
-      const solid = [S.onChassis, ...S.onAxle, ...S.knuckles.filter(Boolean), ...view.axles, ...S.bars.map((b) => b.arm), S.steer.pitman, bodyTrim];
+      const solid = [S.onChassis, ...S.onAxle, ...S.knuckles.filter(Boolean), ...view.axles, ...S.bars.map((b) => b.arm), S.steer.pitman, bodyTrim, view.works];
       for (const m of S.members) {
         for (const o of m.meshes) if (![...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray()].every(Number.isFinite)) nan.push(name + ' ' + m.name);
         for (const p of m.loose ? [m.from] : [m.from, m.to]) { ends++; let g = Infinity; for (const o of solid) { g = Math.min(g, gap(p, o)); if (g <= 0.012) break; } if (m.name.endsWith('prop shaft')) g -= 0.036;   // a joint stands this far off its flange, on the yoke

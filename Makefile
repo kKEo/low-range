@@ -29,6 +29,7 @@ test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop,
 	node test/vehicles.test.mjs
 	node test/upgrades.test.mjs
 	node test/suspension.test.mjs
+	node test/powertrain.test.mjs
 	node test/models.test.mjs
 	node test/world.test.mjs
 	node test/editor.test.mjs
