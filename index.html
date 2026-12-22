@@ -115,6 +115,8 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 /* Terrain editor: tools down the left, undo and files along the top right, map bottom right, readout bottom centre. */
 [hidden] { display: none !important; }
 body.editing .dash, body.editing .keys { display: none; }
+/* In the driver's seat the truck's own dashboard has these. */
+body.in-cab .dash { display: none; }
 body.editing #view, body.editing #view:active { cursor: crosshair; }
 #editor { position: fixed; inset: 0; pointer-events: none; }
 #editor > * { position: absolute; pointer-events: auto; }
@@ -270,7 +272,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
     <dt>B</dt><dd>Air the tyres down, or back up</dd>
     <dt>M, then E Q</dt><dd>Manual gearbox, shift up and down</dd>
     <dt>1 … 9, 0</dt><dd id="help-jump">Jump to an obstacle</dd>
-    <dt>C</dt><dd>Camera. Drag to look round, scroll to zoom.</dd>
+    <dt>C</dt><dd>Camera: from behind, the driver's seat, the bonnet, the axles, above. Drag to look round, scroll to zoom.</dd>
     <dt>R</dt><dd>Recover: back on your wheels</dd>
     <dt>L</dt><dd>Terrain editor: reshape the land, then drive it</dd>
     <dt>K · N · P</dt><dd>ABS, sound, pause. A gamepad works too.</dd>

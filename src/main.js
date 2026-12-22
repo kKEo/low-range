@@ -153,6 +153,8 @@ async function boot() {
   const input = new Input();
   let driving = false, paused = false, started = false;
   const rig = new CameraRig(camera, canvas, terrain, vehicle.heading, () => editor.active);
+  rig.eye = truck.eye;
+  const hasDials = truck.dials();
   /** Put the truck at start i of the ground. On a lab the world times the run from there. */
   const jump = (i) => { const z = terrain.zones[i]; if (!z || send({ type: 'start', value: i }) !== null) return; rig.behind(z.heading); hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
   const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.classList.add('hidden'); driving = true; paused = false; canvas.focus(); if (!started) { started = true; rig.yaw = 0; hud.toast(terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5); } };
@@ -361,6 +363,9 @@ async function boot() {
     else { rig.update(vehicle, paused ? 0 : dt, now, driving); focus.set(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz); }
     ground.update(camera.position, 4, editor.active ? editor.focus : null);
     atmosphere.update(camera, focus, now);
+    // From the driver's seat the truck's own dials stand in for those on the page.
+    const seated = driving && !editor.active && rig.inCab;
+    document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);
     hud.update(vehicle, dt);
     if (!workshop.open) renderer.render(scene, camera);
   }
