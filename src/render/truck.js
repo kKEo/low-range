@@ -1,15 +1,16 @@
-// The truck, drawn from primitives. Axles, links, coil springs, dampers and prop shafts are placed
-// from the physics bodies every frame, so what moves on screen is the simulated mechanism.
+// The truck, drawn from primitives: body, wheels and axle housings. The running gear between them (frame,
+// brackets, links, coil-overs, shafts, steering) is in suspension.js.
 //
 // The body is drawn for the stock truck and then fitted to the vehicle: its middle is stretched or shortened
 // to the wheelbase (the same rule that moves the body's contact points, see stretch in physics/build.js), the
-// wheels and axles are scaled to the tyres and the track, and the paint comes from the vehicle.
+// wheels and axles are made to the tyres and the track, and the paint comes from the vehicle.
 
 import * as THREE from '../../vendor/three.module.js';
 import { merged } from './world.js';
 import { stretch } from '../physics/build.js';
+import { Suspension, frameParts, housingGeometry, fitOf, box, cylX, cylZ } from './suspension.js';
 
-const BLACK = 0x191918, IRON = 0x2b2b2d, STEEL = 0x8d8d8a;
+const BLACK = 0x191918, IRON = 0x2b2b2d;
 // How each kind of surface on the truck looks. The drawn truck and the model written from it (tools/make-model.mjs) share this.
 export const LOOK = {
   paint: { vertexColors: true, roughness: 0.42, metalness: 0.15 },
@@ -23,35 +24,48 @@ export const LOOK = {
 export const BRAKING = 2.4;   // how bright the tail lamps glow under braking (emissive intensity)
 const material = ({ doubleSided, ...look }) => new THREE.MeshStandardMaterial(doubleSided ? { ...look, side: THREE.DoubleSide } : look);
 // What the shapes below were drawn for: axles at these z, this track, tyres of this radius and width.
-const DRAWN = { front: 1.32, rear: -1.43, track: 1.60, radius: 0.41, width: 0.28 };
+const DRAWN = { front: 1.32, rear: -1.43 };
 const GLASS = 0x0c1418;
 const LAMPS = { head: [0.63, -0.63], tail: [0.74, -0.74] };
 const headLamp = (sx, zOf) => cylZ(0.095, 0.095, 0.05, sx, 0.08, zOf(2.135), 18), tailLamp = (sx, zOf) => box(0.13, 0.22, 0.03, sx, 0.10, zOf(-2.16));
 const SPARE = [0, 0.26, -2.30];   // the spare wheel on the back door
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
-const _a = new Float64Array(3), _b = new Float64Array(3);
-const _va = new THREE.Vector3(), _vb = new THREE.Vector3(), _q = new THREE.Quaternion();
+const _a = new Float64Array(3), _q = new THREE.Quaternion();
 
-const box = (w, h, d, x, y, z, rx = 0) => { const g = new THREE.BoxGeometry(w, h, d); if (rx) g.rotateX(rx); return g.translate(x, y, z); };
-const cylX = (r, len, x, y, z, seg = 14) => new THREE.CylinderGeometry(r, r, len, seg).rotateZ(Math.PI / 2).translate(x, y, z);
-const cylZ = (r1, r2, len, x, y, z, seg = 14) => new THREE.CylinderGeometry(r1, r2, len, seg).rotateX(Math.PI / 2).translate(x, y, z);
+/** The same shape seen from inside: a lining. */
+function inward(g) {
+  const o = g.index ? g.toNonIndexed() : g, p = o.attributes.position.array, n = o.attributes.normal.array;
+  for (let i = 0; i < p.length; i += 9) for (let k = 0; k < 3; k++) { let t = p[i + k]; p[i + k] = p[i + 3 + k]; p[i + 3 + k] = t; t = n[i + k]; n[i + k] = n[i + 3 + k]; n[i + 3 + k] = t; }
+  for (let i = 0; i < n.length; i++) n[i] = -n[i];
+  return o;
+}
 
-function wheelGeometry(CREAM) {
-  const prof = [[0.235, -0.125], [0.30, -0.14], [0.385, -0.135], [0.403, -0.10], [0.408, -0.05], [0.408, 0.05], [0.403, 0.10], [0.385, 0.135], [0.30, 0.14], [0.235, 0.125]];
-  const parts = [[new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 30).rotateZ(-Math.PI / 2), 0x161616]];
-  for (let i = 0; i < 26; i++) {   // tread lugs, staggered left and right
-    const a = i / 26 * Math.PI * 2;
-    parts.push([new THREE.BoxGeometry(0.105, 0.034, 0.062).rotateX(a).translate(i % 2 ? 0.06 : -0.06, 0.402 * Math.cos(a), 0.402 * Math.sin(a)), 0x101010]);
+/** A wheel about its centre, its face to +X: an open steel rim with vent holes, and a tyre of the vehicle's size on it. */
+function wheelGeometry(cfg) {
+  const CREAM = cfg.roof, R = cfg.tire.radius, W = cfg.tire.width / 0.28, chunky = R > 0.435, SEAT = 0.235, tall = (R - SEAT) / (0.41 - SEAT);
+  const lathe = (prof, seg) => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), seg).rotateZ(-Math.PI / 2);
+  const prof = [[0.228, -0.118], [0.30, -0.14], [0.36, -0.139], [0.385, -0.132], [0.401, -0.10], [0.406, -0.05], [0.406, 0.05], [0.401, 0.10], [0.385, 0.132], [0.36, 0.139], [0.30, 0.14], [0.228, 0.118]].map(([r, y]) => [SEAT + (r - SEAT) * tall, y * W]);
+  const parts = [[lathe(prof, 36), 0x161616]];
+  // Tread: two staggered rows of blocks and a row on each shoulder. Big tyres have fewer, taller and wider-spaced ones.
+  const n = chunky ? 20 : 26, h = chunky ? 0.044 : 0.030, long = (chunky ? 0.074 : 0.060) * R / 0.41, at = R + 0.009 - h / 2;
+  for (let i = 0; i < n; i++) for (const s of [1, -1]) {
+    const a = (i + (s > 0 ? 0 : 0.5)) / n * Math.PI * 2, put = (g, x, r) => parts.push([g.rotateX(a).translate(x, r * Math.cos(a), r * Math.sin(a)), 0x101010]);
+    put(new THREE.BoxGeometry(0.066 * W, h, long).rotateY(s * 0.30), s * 0.040 * W, at);
+    put(new THREE.BoxGeometry(0.052 * W, h, long * 0.86).rotateZ(-s * 0.22), s * 0.110 * W, at - 0.006);
+    if (chunky || i % 2) put(new THREE.BoxGeometry(0.012, 0.05, long * 0.6), s * 0.141 * W, R - 0.052);
   }
-  parts.push([cylX(0.237, 0.215, 0, 0, 0, 22), CREAM]);
-  parts.push([cylX(0.075, 0.05, 0.125, 0, 0, 12), IRON]);
-  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; parts.push([cylX(0.034, 0.012, 0.106, 0.15 * Math.cos(a), 0.15 * Math.sin(a), 10), 0x0c0c0c]); }
+  parts.push([lathe([[0.244, -0.122], [0.236, -0.128], [0.226, -0.112], [0.208, -0.09], [0.208, 0.06], [0.226, 0.112], [0.236, 0.128], [0.244, 0.122]], 32), CREAM]);
+  const face = new THREE.Shape().absarc(0, 0, 0.209, 0, Math.PI * 2, false);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; face.holes.push(new THREE.Path().absarc(0.155 * Math.cos(a), 0.155 * Math.sin(a), 0.027, 0, Math.PI * 2, true)); }
+  parts.push([new THREE.ExtrudeGeometry(face, { depth: 0.012, bevelEnabled: false, curveSegments: 14 }).rotateY(Math.PI / 2).translate(0.070, 0, 0), CREAM]);
+  parts.push([lathe([[0.112, 0.081], [0.100, 0.096], [0.060, 0.098]], 24), CREAM], [cylX(0.10, 0.010, 0.090, 0, 0, 24), CREAM], [cylX(0.044, 0.07, 0.115, 0, 0, 14), IRON], [cylX(0.036, 0.012, 0.154, 0, 0, 12), 0x55554f]);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; parts.push([cylX(0.011, 0.022, 0.104, 0.074 * Math.cos(a), 0.074 * Math.sin(a), 6), 0xa9a9a4]); }
   return merged(parts);
 }
 
 function bodyParts(cfg, zOf) {
-  const fz = DRAWN.front, rz = DRAWN.rear, ay = cfg.axles[0].y, PAINT = cfg.paint, CREAM = cfg.roof;
-  const A = 0.3222, AR = 0.60, half = AR * Math.cos(A);
+  const fz = DRAWN.front, rz = DRAWN.rear, ay = cfg.axles[0].y + fitOf(cfg).lift, PAINT = cfg.paint, CREAM = cfg.roof;
+  const A = 0.3063, AR = 0.63, half = AR * Math.cos(A);
   const tub = new THREE.Shape();
   tub.moveTo(-2.10, -0.30);
   for (const az of [rz, fz]) { tub.lineTo(az - half, -0.30); tub.absarc(az, ay, AR, Math.PI - A, A, true); }
@@ -68,12 +82,13 @@ function bodyParts(cfg, zOf) {
     [box(0.06, 0.16, 0.10, 0.93, 0.50, 0.62), BLACK], [box(0.06, 0.16, 0.10, -0.93, 0.50, 0.62), BLACK],
     [box(0.09, 0.80, 0.09, -0.845, 0.70, 0.64, -0.4697), BLACK], [box(0.12, 0.14, 0.17, -0.845, 1.10, 0.50), BLACK],
     [box(0.04, 0.04, 2.2, 0.66, 1.11, -0.82), BLACK], [box(0.04, 0.04, 2.2, -0.66, 1.11, -0.82), BLACK],
-    [box(0.09, 0.12, 4.0, 0.40, -0.36, -0.05), IRON], [box(0.09, 0.12, 4.0, -0.40, -0.36, -0.05), IRON],
-    [box(0.50, 0.17, 0.95, 0, -0.30, -0.10), IRON], [box(0.75, 0.20, 0.55, 0, -0.32, -1.78), IRON],
+    ...frameParts(fz, rz),
     [box(0.06, 0.04, 0.05, 0.45, -0.31, 2.27), 0xff7a1a], [box(0.06, 0.04, 0.05, -0.45, -0.31, 2.27), 0xff7a1a],
   ];
   for (let i = 0; i < 5; i++) trim.push([box(1.36, 0.03, 0.05, 0, 1.11, -1.85 + i * 0.52), BLACK]);
   for (const sx of [0.66, -0.66]) for (const z of [-1.8, -0.82, 0.16]) trim.push([box(0.04, 0.08, 0.04, sx, 1.07, z), BLACK]);
+  // Black linings in the wheel arches, just inside the painted cut-out.
+  for (const az of [rz, fz]) trim.push([inward(new THREE.CylinderGeometry(0.596, 0.596, 1.74, 28, 1, true, A, Math.PI - 2 * A).rotateZ(Math.PI / 2)).translate(0, ay, az), BLACK]);
   for (const az of [rz, fz]) for (const sx of [1, -1]) {   // wheel-arch flares
     trim.push([new THREE.TorusGeometry(0.62, 0.05, 6, 18, Math.PI - 2 * A).rotateZ(A).rotateY(-Math.PI / 2).translate(sx * 0.885, ay, az), BLACK]);
   }
@@ -90,66 +105,12 @@ function bodyParts(cfg, zOf) {
   return { paint: fit(merged(paint)), trim: fit(merged(trim)), glass: fit(merged(glass.map((g) => [g, GLASS]))), body: fit(merged(paint.slice(0, 3))), roof: fit(merged(paint.slice(3))) };
 }
 
-function axleGeometry(a, front) {
-  const dx = a.ground[0][0], nose = front ? -1 : 1;
-  const parts = [
-    [cylX(0.047, 1.46, 0, 0, 0, 12), IRON],
-    [new THREE.SphereGeometry(0.19, 14, 10).scale(1, 0.95, 1.05).translate(dx, 0, 0), IRON],
-    [cylZ(0.07, 0.09, 0.24, dx, 0, nose * 0.24), IRON],
-    [cylX(0.165, 0.03, 0.66, 0, 0, 20), STEEL], [cylX(0.165, 0.03, -0.66, 0, 0, 20), STEEL],
-    [box(0.14, 0.05, 0.14, a.springX, a.springBy - 0.02, 0), IRON], [box(0.14, 0.05, 0.14, -a.springX, a.springBy - 0.02, 0), IRON],
-  ];
-  if (front) parts.push([cylX(0.016, 1.38, 0, -0.03, 0.17, 8), STEEL]);
-  return merged(parts);
-}
-
-class Helix extends THREE.Curve {
-  getPoint(t, target = new THREE.Vector3()) { const a = t * Math.PI * 2 * 7.5; return target.set(0.068 * Math.cos(a), t, 0.068 * Math.sin(a)); }
-}
-
 const shade = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
-
-/** The parts that stretch between the chassis and an axle: links, dampers, coil springs and prop shafts, placed from the physics points every frame. */
-export class Linkage {
-  constructor(scene, vehicle) {
-    this.v = vehicle;
-    const cfg = vehicle.cfg, zOf = stretch(DRAWN.front, DRAWN.rear, cfg.axles[0].z, cfg.axles[1].z), std = (o) => new THREE.MeshStandardMaterial(o);
-    const rod = new THREE.CylinderGeometry(1, 1, 1, 8);
-    const coil = new THREE.TubeGeometry(new Helix(), 150, 0.011, 5, false);
-    const rodMat = std({ color: 0x3b3b3f, roughness: 0.6, metalness: 0.4 }), shaftMat = std({ color: 0x77777a, roughness: 0.45, metalness: 0.6 });
-    const coilMat = std({ color: 0xc9281c, roughness: 0.5, metalness: 0.2 }), shockMat = std({ color: 0xe5b21c, roughness: 0.5, metalness: 0.2 });
-    this.members = [];
-    const add = (geo, mat, r, body, a, b, spring = false) => { const m = shade(new THREE.Mesh(geo, mat)); scene.add(m); this.members.push({ m, r, body, a, b, spring }); };
-    vehicle.axles.forEach((ax, i) => {
-      for (const l of ax.links) add(rod, rodMat, 0.022, ax.body, [l.cx, l.cy, l.cz], [l.bx, l.by, l.bz]);
-      for (const s of ax.struts) {
-        add(rod, shockMat, 0.03, ax.body, [s.cx, s.cy, s.cz], [s.bx, s.by, s.bz]);
-        add(coil, coilMat, 1, ax.body, [s.cx, s.cy, s.cz], [s.bx, s.by, s.bz], true);
-      }
-      const front = i === 0;
-      add(rod, shaftMat, 0.036, ax.body, [0.03, -0.36, zOf(front ? 0.30 : -0.55)], [ax.cfg.ground[0][0], 0, front ? -0.36 : 0.36]);
-    });
-  }
-
-  update() {
-    const c = this.v.chassis;
-    for (const s of this.members) {
-      c.toWorld(s.a[0], s.a[1], s.a[2], _a); s.body.toWorld(s.b[0], s.b[1], s.b[2], _b);
-      _va.set(_a[0], _a[1], _a[2]); _vb.set(_b[0], _b[1], _b[2]);
-      const len = _va.distanceTo(_vb);
-      _vb.sub(_va).divideScalar(len);
-      s.m.quaternion.setFromUnitVectors(Y, _vb);
-      if (s.spring) { s.m.position.copy(_va); s.m.scale.set(1, len, 1); }
-      else { s.m.position.copy(_va).addScaledVector(_vb, len / 2); s.m.scale.set(s.r, len, s.r); }
-    }
-  }
-}
 
 export class TruckView {
   constructor(scene, vehicle) {
     this.v = vehicle;
     const cfg = vehicle.cfg, zOf = stretch(DRAWN.front, DRAWN.rear, cfg.axles[0].z, cfg.axles[1].z), g = bodyParts(cfg, zOf);
-    const wide = cfg.track / DRAWN.track, tall = cfg.tire.radius / DRAWN.radius, fat = cfg.tire.width / DRAWN.width;
     this.body = new THREE.Group();
     this.body.add(shade(new THREE.Mesh(g.paint, material(LOOK.paint))));
     this.body.add(shade(new THREE.Mesh(g.trim, material(LOOK.trim))));
@@ -159,19 +120,18 @@ export class TruckView {
     for (const sx of LAMPS.head) this.body.add(new THREE.Mesh(headLamp(sx, zOf), this.headMat));
     for (const sx of LAMPS.tail) this.body.add(new THREE.Mesh(tailLamp(sx, zOf), this.tailMat));
 
-    const wheelGeo = wheelGeometry(cfg.roof);
+    const wheelGeo = wheelGeometry(cfg);
     const rubber = material(LOOK.rubber);
     const spare = shade(new THREE.Mesh(wheelGeo, rubber));
-    spare.rotation.y = Math.PI / 2; spare.position.set(SPARE[0], SPARE[1], zOf(SPARE[2])); spare.scale.set(fat, tall, tall); this.body.add(spare);
+    spare.rotation.y = Math.PI / 2; spare.position.set(SPARE[0], SPARE[1], zOf(SPARE[2])); this.body.add(spare);
     scene.add(this.body);
 
     const iron = material(LOOK.iron);
-    this.axles = vehicle.axles.map((ax, i) => { const m = shade(new THREE.Mesh(axleGeometry(ax.cfg, i === 0), iron)); m.scale.x = wide; scene.add(m); return m; });
-    this.wheels = vehicle.wheels.map(() => { const m = shade(new THREE.Mesh(wheelGeo, rubber)); m.scale.set(fat, tall, tall); scene.add(m); return m; });
+    this.axles = vehicle.axles.map((ax, i) => { const m = shade(new THREE.Mesh(housingGeometry(ax.cfg, i === 0 ? -1 : 1, cfg.track / 2), iron)); scene.add(m); return m; });
+    this.wheels = vehicle.wheels.map(() => { const m = shade(new THREE.Mesh(wheelGeo, rubber)); scene.add(m); return m; });
     this.flip = new THREE.Quaternion().setFromAxisAngle(Y, Math.PI);
 
-    this.linkage = new Linkage(scene, vehicle);
-    this.members = this.linkage.members;
+    this.suspension = new Suspension(scene, vehicle);
   }
 
   update(braking) {
@@ -185,7 +145,7 @@ export class TruckView {
       m.quaternion.multiply(_q.setFromAxisAngle(Y, w.steer)).multiply(_q.setFromAxisAngle(X, w.angle));
       if (w.side < 0) m.quaternion.multiply(this.flip);
     });
-    this.linkage.update();
+    this.suspension.update();
     this.tailMat.emissiveIntensity = braking ? BRAKING : LOOK.tail.emissiveIntensity;
   }
 }
@@ -198,9 +158,8 @@ export class TruckView {
  */
 export function truckPieces(cfg) {
   const zOf = stretch(DRAWN.front, DRAWN.rear, cfg.axles[0].z, cfg.axles[1].z), g = bodyParts(cfg, zOf);
-  const wide = cfg.track / DRAWN.track, tall = cfg.tire.radius / DRAWN.radius, fat = cfg.tire.width / DRAWN.width;
   const plain = (geos) => merged(geos.map((x) => [x, 0xffffff]));
-  const wheel = wheelGeometry(cfg.roof).scale(fat, tall, tall);
+  const wheel = wheelGeometry(cfg);
   return {
     body: [
       { name: 'paint', geo: g.body, look: LOOK.paint, colour: cfg.paint }, { name: 'roof', geo: g.roof, look: LOOK.paint, colour: cfg.roof },
@@ -208,7 +167,7 @@ export function truckPieces(cfg) {
       { name: 'head', geo: plain(LAMPS.head.map((sx) => headLamp(sx, zOf))), look: LOOK.head }, { name: 'tail', geo: plain(LAMPS.tail.map((sx) => tailLamp(sx, zOf))), look: LOOK.tail },
       { name: 'rubber', geo: wheel.clone().rotateY(Math.PI / 2).translate(SPARE[0], SPARE[1], zOf(SPARE[2])), look: LOOK.rubber },
     ],
-    axles: cfg.axles.map((a, i) => ({ name: 'iron', geo: axleGeometry(a, i === 0).scale(wide, 1, 1), look: LOOK.iron })),
+    axles: cfg.axles.map((a, i) => ({ name: 'iron', geo: housingGeometry(a, i === 0 ? -1 : 1, cfg.track / 2), look: LOOK.iron })),
     wheel: { name: 'rubber', geo: wheel, look: LOOK.rubber },
   };
 }
