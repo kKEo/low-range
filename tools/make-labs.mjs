@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Terrain } from '../src/terrain.js';
 import { SURF, SURFACES, RUTS } from '../src/surfaces.js';
-import { snapshotBase, settle, ruts, addRoad } from '../src/terrainEdit.js';
+import { snapshotBase, settle, ruts, addRoad, layMudAlong } from '../src/terrainEdit.js';
 import { NEW_LAB, labDef } from '../src/lab.js';
 import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 
@@ -23,8 +23,9 @@ const LOW = 'Low range, both differentials locked.';
 // shows up. (35° is past what gravel can hold: its grip gives out near 33°.)
 // Mud ruts 30 cm deep are deeper than the axles clear, so the truck grounds on the crown between them; and
 // mud has too little grip to climb the wall of a 15 cm rut, so the truck cannot steer out of those.
-// The short-wheelbase truck (vehicles/swb.js) and the truck drawn from a model (vehicles/truck-model.js) stop at the same six.
-const STOPS = ['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts'];
+// The holes under the mud of the last muddy track ground the axles in the same way.
+// The short-wheelbase truck (vehicles/swb.js) and the truck drawn from a model (vehicles/truck-model.js) stop at the same seven.
+const STOPS = ['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts', 'muddy-ruts/Hidden holes'];
 const NOT_CLEARED = { stock: new Set(STOPS), swb: new Set(STOPS), 'truck-model': new Set(STOPS) };
 
 const LABS = [
@@ -163,6 +164,23 @@ const LABS = [
         const [x, kind, deep, s] = named[i];
         add({ name: `Out of ${kind.toLowerCase()} ruts`, x, z: -26, tip: `Leave the ${deep} ${kind.toLowerCase()} ruts to the left and stop between the poles beside the track. Turn in firmly: a wheel that only brushes the wall slides back.`, goal: [x + 6, 6, 2.5], run: s === SURF.MUD ? { throttle: 0.6, cap: 12 } : { mode: '4H', locks: false, throttle: 0.5, cap: 15 } });
       }
+    },
+  },
+  {
+    id: 'muddy-ruts', name: 'Muddy ruts', surface: SURF.GRASS,
+    tip: 'Five dirt tracks with mud in their 16 cm ruts. Shiny mud is slippery, dull mud is sticky, and neither shows how deep it is: watch the dash.',
+    build(t, _L, add) {
+      const tracks = [['Shallow, slippery', 0.05, 0.9], ['Shallow, sticky', 0.05, 0.1], ['Deep, slippery', 0.12, 0.9], ['Deep, sticky', 0.12, 0.1], ['Hidden holes', 0.17, 0.5]];
+      const tips = ['A film of wet mud on hard ground. Little holds the truck back, and little holds it at all: go easy on the throttle.', 'A film of stiff mud. It grips better than it looks.',
+        'Ruts full of thin mud, with holes under it. Keep the wheels turning and do not stop.', 'Ruts full of stiff mud, with holes under it. It holds the truck back all the way: keep the power on.',
+        'The mud is as level as ever, but the holes under it are deeper than the axles clear. The stock truck grounds here; the Rock crawler kit gets through.'];
+      tracks.forEach(([name, depth, thin], i) => {
+        const x = -40 + i * 16, line = []; for (let z = -32; z <= 32; z++) line.push([x, z]);
+        lane(t, x, 6, -36, 36, (_u, _z, k) => { t.surf[k] = SURF.DIRT; });
+        ruts(t, line, 1); addRoad(t, line); layMudAlong(t, line.filter((p) => p[1] >= -18 && p[1] <= 24), { depth, thin });
+        add({ name, x, z: -26, tip: `${tips[i]} ${LOW}`, goal: [x, 27, 2.5], run: { throttle: 0.6, cap: 12 } });
+      });
+      add({ name: 'Out of muddy ruts', x: -24, z: -26, tip: `Leave the shallow, sticky ruts to the left and stop between the poles beside the track. Turn in firmly, and use the drier spots. ${LOW}`, goal: [-18, 8, 2.5], run: { throttle: 0.6, cap: 12 } });
     },
   },
 ];

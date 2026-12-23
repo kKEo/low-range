@@ -356,6 +356,54 @@
    "pitch": 4.5,
    "left": 3.81,
    "hash": "00842e79de02851b"
+  },
+  "muddy-ruts/Shallow, slippery": {
+   "cleared": true,
+   "time": 15.507,
+   "roll": 1.6,
+   "pitch": 2.4,
+   "left": 2.5,
+   "hash": "ca0b85a3453ef8e3"
+  },
+  "muddy-ruts/Shallow, sticky": {
+   "cleared": true,
+   "time": 16.508,
+   "roll": 2.1,
+   "pitch": 2.4,
+   "left": 2.5,
+   "hash": "40e89dc7dcf6ec0b"
+  },
+  "muddy-ruts/Deep, slippery": {
+   "cleared": true,
+   "time": 16.102,
+   "roll": 1.6,
+   "pitch": 2.5,
+   "left": 2.5,
+   "hash": "113fbfebcf9a50ab"
+  },
+  "muddy-ruts/Deep, sticky": {
+   "cleared": true,
+   "time": 20.539,
+   "roll": 2.9,
+   "pitch": 2.5,
+   "left": 2.5,
+   "hash": "f5ac02d2cb711504"
+  },
+  "muddy-ruts/Hidden holes": {
+   "cleared": false,
+   "time": 28.803,
+   "roll": 2.8,
+   "pitch": 2.4,
+   "left": 39.8,
+   "hash": "277982832451178d"
+  },
+  "muddy-ruts/Out of muddy ruts": {
+   "cleared": true,
+   "time": 9.991,
+   "roll": 4.8,
+   "pitch": 3.5,
+   "left": 2.5,
+   "hash": "9538ea5a77b315de"
   }
  },
  "mixed": [
@@ -778,6 +826,54 @@
      "pitch": 5.7,
      "left": 3.17,
      "hash": "adc6a0f5feafffcd"
+    },
+    "muddy-ruts/Shallow, slippery": {
+     "cleared": true,
+     "time": 15.29,
+     "roll": 1.7,
+     "pitch": 3.5,
+     "left": 2.5,
+     "hash": "415e08c5e0b3675d"
+    },
+    "muddy-ruts/Shallow, sticky": {
+     "cleared": true,
+     "time": 16.68,
+     "roll": 2,
+     "pitch": 3.5,
+     "left": 2.5,
+     "hash": "fcd99757d32de6c7"
+    },
+    "muddy-ruts/Deep, slippery": {
+     "cleared": true,
+     "time": 16.127,
+     "roll": 1.7,
+     "pitch": 3.5,
+     "left": 2.5,
+     "hash": "ff394dc7a954df45"
+    },
+    "muddy-ruts/Deep, sticky": {
+     "cleared": true,
+     "time": 21.415,
+     "roll": 3.2,
+     "pitch": 3.5,
+     "left": 2.5,
+     "hash": "9777fa1b774f34ad"
+    },
+    "muddy-ruts/Hidden holes": {
+     "cleared": false,
+     "time": 28.807,
+     "roll": 2.8,
+     "pitch": 3.5,
+     "left": 40.23,
+     "hash": "7ff1bbb8bf642fd8"
+    },
+    "muddy-ruts/Out of muddy ruts": {
+     "cleared": true,
+     "time": 9.978,
+     "roll": 4.4,
+     "pitch": 4.1,
+     "left": 2.5,
+     "hash": "e6656f2df01277b1"
     }
    },
    "mixed": [
@@ -1200,6 +1296,54 @@
      "pitch": 4.5,
      "left": 3.74,
      "hash": "92991ac76c6fbc6d"
+    },
+    "muddy-ruts/Shallow, slippery": {
+     "cleared": true,
+     "time": 15.507,
+     "roll": 1.6,
+     "pitch": 2.4,
+     "left": 2.5,
+     "hash": "d4c0ed7a1ebb629a"
+    },
+    "muddy-ruts/Shallow, sticky": {
+     "cleared": true,
+     "time": 16.508,
+     "roll": 2.1,
+     "pitch": 2.4,
+     "left": 2.5,
+     "hash": "256111068852c286"
+    },
+    "muddy-ruts/Deep, slippery": {
+     "cleared": true,
+     "time": 16.102,
+     "roll": 1.6,
+     "pitch": 2.5,
+     "left": 2.5,
+     "hash": "9b56679a70c7aab8"
+    },
+    "muddy-ruts/Deep, sticky": {
+     "cleared": true,
+     "time": 20.539,
+     "roll": 2.9,
+     "pitch": 2.5,
+     "left": 2.5,
+     "hash": "13e96e12e02f22dc"
+    },
+    "muddy-ruts/Hidden holes": {
+     "cleared": false,
+     "time": 28.803,
+     "roll": 2.8,
+     "pitch": 2.4,
+     "left": 39.8,
+     "hash": "f25caa50ec8d0774"
+    },
+    "muddy-ruts/Out of muddy ruts": {
+     "cleared": true,
+     "time": 9.99,
+     "roll": 4.8,
+     "pitch": 3.5,
+     "left": 2.5,
+     "hash": "4ddc97ddf7e6fb89"
     }
    },
    "mixed": [
@@ -1624,6 +1768,54 @@
      "pitch": 5.2,
      "left": 5.54,
      "hash": "933f00cb8220c8a5"
+    },
+    "muddy-ruts/Shallow, slippery": {
+     "cleared": true,
+     "time": 15.466,
+     "roll": 1.8,
+     "pitch": 2.9,
+     "left": 2.5,
+     "hash": "805571a23ec94a66"
+    },
+    "muddy-ruts/Shallow, sticky": {
+     "cleared": true,
+     "time": 16.418,
+     "roll": 2,
+     "pitch": 2.9,
+     "left": 2.5,
+     "hash": "24406367966d8bf7"
+    },
+    "muddy-ruts/Deep, slippery": {
+     "cleared": true,
+     "time": 15.971,
+     "roll": 1.8,
+     "pitch": 2.9,
+     "left": 2.5,
+     "hash": "c9c0528eec7eba3e"
+    },
+    "muddy-ruts/Deep, sticky": {
+     "cleared": true,
+     "time": 19.718,
+     "roll": 3.1,
+     "pitch": 3.1,
+     "left": 2.5,
+     "hash": "887767aa99d15ac8"
+    },
+    "muddy-ruts/Hidden holes": {
+     "cleared": false,
+     "time": 28.798,
+     "roll": 2.9,
+     "pitch": 2.9,
+     "left": 32.31,
+     "hash": "4da23f768576464c"
+    },
+    "muddy-ruts/Out of muddy ruts": {
+     "cleared": true,
+     "time": 10.012,
+     "roll": 4.1,
+     "pitch": 3.8,
+     "left": 2.5,
+     "hash": "285ea4aafbbeeafa"
     }
    },
    "mixed": [
@@ -2046,6 +2238,54 @@
      "pitch": 5.4,
      "left": 2.5,
      "hash": "b15e697e85398c7e"
+    },
+    "muddy-ruts/Shallow, slippery": {
+     "cleared": true,
+     "time": 15.527,
+     "roll": 3.3,
+     "pitch": 4.4,
+     "left": 2.5,
+     "hash": "33c9b866f4ab4e4e"
+    },
+    "muddy-ruts/Shallow, sticky": {
+     "cleared": true,
+     "time": 16.118,
+     "roll": 3.6,
+     "pitch": 4.4,
+     "left": 2.5,
+     "hash": "acaed94aacc0d44a"
+    },
+    "muddy-ruts/Deep, slippery": {
+     "cleared": true,
+     "time": 15.85,
+     "roll": 3.3,
+     "pitch": 4.4,
+     "left": 2.5,
+     "hash": "cee778caa23717b2"
+    },
+    "muddy-ruts/Deep, sticky": {
+     "cleared": true,
+     "time": 18.258,
+     "roll": 5.6,
+     "pitch": 4.6,
+     "left": 2.5,
+     "hash": "64004bf0fc2553da"
+    },
+    "muddy-ruts/Hidden holes": {
+     "cleared": true,
+     "time": 16.868,
+     "roll": 5,
+     "pitch": 4.4,
+     "left": 2.5,
+     "hash": "ffb44b75de3011cb"
+    },
+    "muddy-ruts/Out of muddy ruts": {
+     "cleared": true,
+     "time": 10.024,
+     "roll": 4.6,
+     "pitch": 4.5,
+     "left": 2.5,
+     "hash": "f66a9240b8107c52"
     }
    },
    "mixed": [
@@ -2468,6 +2708,54 @@
      "pitch": 6.3,
      "left": 2.5,
      "hash": "6d0967d6948b53b8"
+    },
+    "muddy-ruts/Shallow, slippery": {
+     "cleared": true,
+     "time": 15.359,
+     "roll": 1.8,
+     "pitch": 4.2,
+     "left": 2.5,
+     "hash": "4cd575572f983297"
+    },
+    "muddy-ruts/Shallow, sticky": {
+     "cleared": true,
+     "time": 16.594,
+     "roll": 2.2,
+     "pitch": 4.2,
+     "left": 2.5,
+     "hash": "b0279b98a27420fc"
+    },
+    "muddy-ruts/Deep, slippery": {
+     "cleared": true,
+     "time": 15.975,
+     "roll": 1.8,
+     "pitch": 4.2,
+     "left": 2.5,
+     "hash": "8482e01143b07277"
+    },
+    "muddy-ruts/Deep, sticky": {
+     "cleared": true,
+     "time": 20.666,
+     "roll": 3.1,
+     "pitch": 4.2,
+     "left": 2.5,
+     "hash": "c2a59253bbba5df7"
+    },
+    "muddy-ruts/Hidden holes": {
+     "cleared": false,
+     "time": 28.799,
+     "roll": 2.9,
+     "pitch": 4.2,
+     "left": 32.47,
+     "hash": "2760d869f64390f3"
+    },
+    "muddy-ruts/Out of muddy ruts": {
+     "cleared": true,
+     "time": 9.976,
+     "roll": 4.1,
+     "pitch": 4.8,
+     "left": 2.5,
+     "hash": "0c743e3114ddde01"
     }
    },
    "mixed": [
@@ -2890,6 +3178,54 @@
      "pitch": 6,
      "left": 3.49,
      "hash": "4c5378866670f724"
+    },
+    "muddy-ruts/Shallow, slippery": {
+     "cleared": true,
+     "time": 15.07,
+     "roll": 2.7,
+     "pitch": 6,
+     "left": 2.5,
+     "hash": "f137dce931e95b2f"
+    },
+    "muddy-ruts/Shallow, sticky": {
+     "cleared": true,
+     "time": 16.299,
+     "roll": 3.6,
+     "pitch": 6,
+     "left": 2.5,
+     "hash": "54ac4f2ba8b23b05"
+    },
+    "muddy-ruts/Deep, slippery": {
+     "cleared": true,
+     "time": 15.8,
+     "roll": 3.1,
+     "pitch": 6,
+     "left": 2.5,
+     "hash": "0e722b3e57ad655c"
+    },
+    "muddy-ruts/Deep, sticky": {
+     "cleared": true,
+     "time": 18.605,
+     "roll": 6.2,
+     "pitch": 6,
+     "left": 2.5,
+     "hash": "8d334fe32d42b5dd"
+    },
+    "muddy-ruts/Hidden holes": {
+     "cleared": true,
+     "time": 17.343,
+     "roll": 5.7,
+     "pitch": 6,
+     "left": 2.5,
+     "hash": "1ebf87fc3999ddbe"
+    },
+    "muddy-ruts/Out of muddy ruts": {
+     "cleared": true,
+     "time": 9.87,
+     "roll": 4.8,
+     "pitch": 6.1,
+     "left": 2.5,
+     "hash": "f4dd51fa8b140d94"
     }
    },
    "mixed": [

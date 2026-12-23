@@ -91,6 +91,15 @@ export default [
     "order": 10
   },
   {
+    "id": "muddy-ruts",
+    "name": "Muddy ruts",
+    "tip": "Five dirt tracks with mud in their 16 cm ruts. Shiny mud is slippery, dull mud is sticky, and neither shows how deep it is: watch the dash.",
+    "size": 128,
+    "cell": 0.25,
+    "starts": 6,
+    "order": 11
+  },
+  {
     "id": "dirt-n-mud",
     "name": "Dirt n Mud",
     "tip": "",
