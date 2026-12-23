@@ -3,7 +3,7 @@
 
 import { TILE, tileSpan, tilesAcross } from '../terrainEdit.js';
 
-const T2 = TILE * TILE, TILE_BYTES = T2 * 10;   // two copies of the heights and of the surfaces
+const T2 = TILE * TILE, TILE_BYTES = T2 * 14;   // two copies of the heights, of the surfaces and of the mud in the ruts
 
 export class History {
   constructor(terrain, limit = 200e6) {
@@ -77,19 +77,19 @@ export class History {
   }
 
   _copy(id) {
-    const t = this.t, [x0, z0, x1, z1] = tileSpan(t, id), w = x1 - x0 + 1, h = new Float32Array(T2), s = new Uint8Array(T2);
+    const t = this.t, [x0, z0, x1, z1] = tileSpan(t, id), w = x1 - x0 + 1, h = new Float32Array(T2), s = new Uint8Array(T2), m = new Uint16Array(T2);
     for (let iz = z0; iz <= z1; iz++) {
       const k = iz * t.nv + x0, j = (iz - z0) * TILE;
-      h.set(t.heights.subarray(k, k + w), j); s.set(t.surf.subarray(k, k + w), j);
+      h.set(t.heights.subarray(k, k + w), j); s.set(t.surf.subarray(k, k + w), j); m.set(t.mud.subarray(k, k + w), j);
     }
-    return { h, s };
+    return { h, s, m };
   }
 
   _write(id, c) {
     const t = this.t, [x0, z0, x1, z1] = tileSpan(t, id), w = x1 - x0 + 1;
     for (let iz = z0; iz <= z1; iz++) {
       const k = iz * t.nv + x0, j = (iz - z0) * TILE;
-      t.heights.set(c.h.subarray(j, j + w), k); t.surf.set(c.s.subarray(j, j + w), k);
+      t.heights.set(c.h.subarray(j, j + w), k); t.surf.set(c.s.subarray(j, j + w), k); t.mud.set(c.m.subarray(j, j + w), k);
     }
   }
 }

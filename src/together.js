@@ -49,10 +49,11 @@ export function checkJoin(m) {
 export function groundHash(t) {
   let a = 0x811c9dc5, b = 0x01000193;
   const add = (n) => { a = Math.imul(a ^ (n & 0xffff), 0x01000193); a = Math.imul(a ^ (n >>> 16), 0x01000193); b = Math.imul(b ^ n, 0x85ebca6b) + 0x9e3779b9 | 0; };
-  const H = t.heights, S = t.surf;
+  const H = t.heights, S = t.surf, M = t.mud;
   add(t.nv); add(Math.round(t.cell * 1000));
   for (let i = 0; i < H.length; i++) add(Math.round(H[i] * 1000) | 0);
   for (let i = 0; i < S.length; i++) add(S[i]);
+  for (let i = 0; i < M.length; i++) if (M[i] !== 0) { add(i); add(M[i]); }   // dry ground keeps the fingerprint it had before there was such mud
   for (const o of t.trees) { add(Math.round(o.x * 100) | 0); add(Math.round(o.z * 100) | 0); add(o.kind); }
   for (const p of t.mudPits) { add(Math.round(p.x * 100) | 0); add(Math.round(p.z * 100) | 0); add(Math.round(p.y * 100) | 0); }
   return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');

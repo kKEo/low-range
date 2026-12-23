@@ -2,11 +2,13 @@
 // format for that record. No drawing and no browser storage here, so the tests can run it under Node.
 //
 // A saved terrain is not a copy of the world. It is the list of 64 x 64 vertex tiles that were changed,
-// each holding the height difference from the generated ground and the surfaces, plus the trees, the mud
+// each holding the height difference from the generated ground, the surfaces and any mud in the ruts, plus the trees, the mud
 // pits and the roads if those were touched. Loading generates the world from its seed and lays the record on top.
 
 import { RUT } from './physics/config.js';
 import { SURF, SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
+import { packMud, mudHole, MUD } from './rutMud.js';
+import { simplex } from './terrain.js';
 import { PROPS, PROP, MIXED, propTable, propMap, oldKind } from './props.js';
 
 export const TILE = 64;
@@ -25,6 +27,8 @@ export const weight = (q, hard) => (q <= hard ? 1 : q >= 1 ? 0 : 1 - smooth(hard
  * ground under them and the ruts ride along.
  */
 export const rutDepth = (s) => (s > 7 ? RUTS[s & 7].depth * (s >> 3) / RUT.levels : 0);
+/** The same for ground point k with everything that was taken out of it: its rut, and the hole under the mud in it. */
+export const dugDepth = (t, k) => rutDepth(t.surf[k]) + (t.mud[k] === 0 ? 0 : mudHole(t.mud[k]));
 
 /** Grid rectangle [ix0, iz0, ix1, iz1] of the vertices within r of (x, z), or null when off the map. */
 export function brushRect(t, x, z, r) {
@@ -62,8 +66,8 @@ export function raise(t, x, z, r, hard, dh) {
 
 /** Pull the ground towards one level. k is the share of the gap closed at the centre, 0..1. */
 export function flatten(t, x, z, r, hard, level, k) {
-  const H = t.heights, S = t.surf;
-  return each(t, x, z, r, (i, q) => { H[i] = bound(H[i] + (level - rutDepth(S[i]) - H[i]) * k * weight(q, hard)); });
+  const H = t.heights;
+  return each(t, x, z, r, (i, q) => { H[i] = bound(H[i] + (level - dugDepth(t, i) - H[i]) * k * weight(q, hard)); });
 }
 
 let scratch = new Float32Array(0);
@@ -71,17 +75,17 @@ let scratch = new Float32Array(0);
 export function smoothen(t, x, z, r, hard, k) {
   const rc = brushRect(t, x, z, r);
   if (!rc) return null;
-  const H = t.heights, S = t.surf, nv = t.nv, n = t.n, m = clamp(Math.round(r * t.inv / 8), 1, 6);
+  const H = t.heights, nv = t.nv, n = t.n, m = clamp(Math.round(r * t.inv / 8), 1, 6);
   const w = rc[2] - rc[0] + 1, rows = rc[3] - rc[1] + 1 + 2 * m, inv = 1 / ((2 * m + 1) * (2 * m + 1));
   if (scratch.length < w * rows) scratch = new Float32Array(w * rows);
   for (let j = 0; j < rows; j++) {   // sums along x, for every row the vertical pass will need
     const row = clamp(rc[1] - m + j, 0, n) * nv;
-    for (let i = 0; i < w; i++) { let s = 0; for (let a = -m; a <= m; a++) { const c = row + clamp(rc[0] + i + a, 0, n); s += H[c] + rutDepth(S[c]); } scratch[j * w + i] = s; }
+    for (let i = 0; i < w; i++) { let s = 0; for (let a = -m; a <= m; a++) { const c = row + clamp(rc[0] + i + a, 0, n); s += H[c] + dugDepth(t, c); } scratch[j * w + i] = s; }
   }
   return each(t, x, z, r, (i, q) => {
     const col = (i % nv) - rc[0], j = ((i / nv) | 0) - rc[1];
     let s = 0; for (let b = 0; b <= 2 * m; b++) s += scratch[(j + b) * w + col];
-    H[i] = bound(H[i] + (s * inv - rutDepth(S[i]) - H[i]) * k * weight(q, hard));
+    H[i] = bound(H[i] + (s * inv - dugDepth(t, i) - H[i]) * k * weight(q, hard));
   });
 }
 
@@ -93,10 +97,11 @@ export function roughen(t, x, z, r, hard, amp, scale, noise) {
   });
 }
 
-/** Set the surface type inside the brush. Ruts stay as worn as they were, and become as deep as the new surface makes them. */
+/** Set the surface type inside the brush. Ruts stay as worn as they were, and become as deep as the new surface makes them. Mud in them stays, except on a surface that does not rut. */
 export function paint(t, x, z, r, surface) {
-  const H = t.heights, S = t.surf;
+  const H = t.heights, S = t.surf, M = t.mud;
   return each(t, x, z, r, (k) => {
+    if (M[k] !== 0 && !(RUTS[surface].depth > 0)) { H[k] = bound(H[k] + mudHole(M[k])); M[k] = 0; }
     const was = S[k], now = (was & ~7) | surface;
     if (was > 7) H[k] = bound(H[k] + rutDepth(was) - rutDepth(now));
     S[k] = now;
@@ -107,13 +112,13 @@ export function paint(t, x, z, r, surface) {
 export function ramp(t, ax, az, ha, bx, bz, hb, width, hard) {
   const r = width / 2, rc = segmentRect(t, ax, az, bx, bz, r);
   if (!rc) return null;
-  const H = t.heights, S = t.surf, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9;
+  const H = t.heights, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9;
   for (let iz = rc[1]; iz <= rc[3]; iz++) for (let ix = rc[0]; ix <= rc[2]; ix++) {
     const x = ix * cell - half, z = iz * cell - half;
     const u = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1), q = Math.hypot(x - ax - u * dx, z - az - u * dz) / r;
     if (q >= 1) continue;
     const k = iz * nv + ix;
-    H[k] = bound(H[k] + (ha + (hb - ha) * u - rutDepth(S[k]) - H[k]) * weight(q, hard));
+    H[k] = bound(H[k] + (ha + (hb - ha) * u - dugDepth(t, k) - H[k]) * weight(q, hard));
   }
   return rc;
 }
@@ -125,12 +130,12 @@ export function ramp(t, ax, az, ha, bx, bz, hb, width, hard) {
 export function block(t, ax, az, bx, bz, width, level) {
   const r = width / 2, rc = segmentRect(t, ax, az, bx, bz, r);
   if (!rc) return null;
-  const H = t.heights, S = t.surf, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9, len = Math.sqrt(l2), e = 1e-6;
+  const H = t.heights, nv = t.nv, cell = t.cell, half = t.half, dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1e-9, len = Math.sqrt(l2), e = 1e-6;
   for (let iz = rc[1]; iz <= rc[3]; iz++) for (let ix = rc[0]; ix <= rc[2]; ix++) {
     const x = ix * cell - half - ax, z = iz * cell - half - az, u = (x * dx + z * dz) / l2;
     if (u < -e || u > 1 + e || Math.abs(x * dz - z * dx) / len > r + e) continue;
     const k = iz * nv + ix;
-    H[k] = bound(level - rutDepth(S[k]));
+    H[k] = bound(level - dugDepth(t, k));
   }
   return rc;
 }
@@ -140,8 +145,8 @@ export function digMudPit(t, x, z, r, depth) {
   const H = t.heights, S = t.surf, y = t.heightAt(x, z);
   const rc = each(t, x, z, r * 1.5, (k, q15) => {
     const q = q15 * 1.5;   // distance in pit radii
-    const rut = rutDepth(S[k]), g = q < 1 ? y - depth * Math.pow(1 - q * q, 0.7) : y + (H[k] + rut - y) * smooth(1, 1.5, q);
-    if (q < 1.18) { H[k] = bound(g); S[k] = SURF.MUD; }   // fresh mud: any ruts are gone
+    const rut = dugDepth(t, k), g = q < 1 ? y - depth * Math.pow(1 - q * q, 0.7) : y + (H[k] + rut - y) * smooth(1, 1.5, q);
+    if (q < 1.18) { H[k] = bound(g); S[k] = SURF.MUD; t.mud[k] = 0; }   // fresh mud: any ruts are gone
     else H[k] = bound(g - rut);
   });
   if (rc) t.mudPits = t.mudPits.concat({ x, z, rx: r, rz: r, y: y - 0.07 });
@@ -235,11 +240,86 @@ export function ruts(t, pts, wear, opts = {}) {
   return worn;
 }
 
-/** Fill in the ruts inside the brush: the ground comes back as it was under them. */
+/** Fill in the ruts inside the brush, and any mud in them: the ground comes back as it was under them. */
 export function fillRuts(t, x, z, r) {
   const H = t.heights, S = t.surf;
-  return each(t, x, z, r, (k) => { const s = S[k]; if (s > 7) { H[k] = bound(H[k] + rutDepth(s)); S[k] = s & 7; } });
+  return each(t, x, z, r, (k) => { const s = S[k]; if (s > 7) { H[k] = bound(H[k] + dugDepth(t, k)); S[k] = s & 7; t.mud[k] = 0; } });
 }
+
+// --- mud in the ruts --------------------------------------------------------------------------------
+//
+// Mud only stands where wheels have worn a rut. How deep and how thin it is changes from patch to patch: the
+// patterns are fixed in the world, a few metres long, and alike but not the same in the left and the right
+// rut. Mud gathers in hollows and runs off slopes. Where it is to be deeper than the rut, the bottom is dug out
+// under it, so the surface does not give away how deep it is. The same settings always give the same mud, so
+// a stretch can be laid again, or carried on, without a seam.
+
+const FREE = 0.03;      // a full rut stands this far below the road beside it, metres
+const patches = {};
+const patchy = (seed, x, z) => 0.5 + 0.5 * clamp(1.5 * (patches[seed] ??= simplex(seed))(x, z), -1, 1);
+
+/** How worn the bottom of the rut that ground point (ix, iz) is part of is, in steps of wear. */
+function rutBottom(t, ix, iz) {
+  const S = t.surf, n = t.n, m = Math.max(1, Math.round(0.5 / t.cell));
+  let top = 0;
+  for (let b = Math.max(0, iz - m); b <= Math.min(n, iz + m); b++) for (let a = Math.max(0, ix - m); a <= Math.min(n, ix + m); a++) top = Math.max(top, S[b * t.nv + a] >> 3);
+  return top;
+}
+
+/** The mud for ground point k, which lies in a rut. o.depth: how deep it is on average, metres; o.thin: 0 sticky .. 1 slippery. */
+function mudFor(t, k, o) {
+  const nv = t.nv, n = t.n, cell = t.cell, ix = k % nv, iz = (k / nv) | 0, x = ix * cell - t.half, z = iz * cell - t.half, s = t.surf[k];
+  const top = rutBottom(t, ix, iz), rut = RUTS[s & 7].depth * top / RUT.levels;
+  const road = (a, b) => { const j = clamp(iz + b, 0, n) * nv + clamp(ix + a, 0, n); return t.heights[j] + dugDepth(t, j); };
+  const m = Math.round(3 / cell), here = road(0, 0), l = road(-m, 0), r = road(m, 0), d = road(0, -m), u = road(0, m);
+  const hollow = clamp(((l + r + d + u) / 4 - here) / 0.15, -1, 1), dry = smooth(0.08, 0.35, Math.hypot(r - l, u - d) / (2 * m * cell));
+  const deep = o.depth * (0.4 + 1.2 * patchy(31, x * 0.11, z * 0.11)) * (1 + 0.4 * hollow) * (1 - 0.6 * dry) * smooth(0, 0.3, top / RUT.levels);
+  if (!(deep >= 0.01)) return 0;
+  const full = Math.max(0, rut - FREE), hole = Math.min(MUD.hole, Math.max(0, deep - full)) * smooth(0.15, 0.95, (s >> 3) / top);
+  const thin = clamp(o.thin + 0.5 * (patchy(57, x * 0.13, z * 0.13) - 0.5) + 0.15 * hollow - 0.15 * dry, 0, 1);
+  return packMud(rut - Math.min(deep, full), hole, thin);
+}
+
+function putMud(t, k, m) {
+  const was = t.mud[k];
+  if (m === was) return 0;
+  t.heights[k] = bound(t.heights[k] + mudHole(was) - mudHole(m)); t.mud[k] = m;
+  return 1;
+}
+
+/** Put mud into the ruts inside the brush, in place of any that is there. o: { depth, thin }, see mudFor. Returns how many ground points changed. */
+export function layMud(t, x, z, r, o) {
+  let n = 0;
+  each(t, x, z, r, (k) => { if (t.surf[k] > 7) n += putMud(t, k, mudFor(t, k, o)); });
+  return n;
+}
+
+/** The same along a road, from its point `from` on: the ruts it has laid, and what crosses them. */
+export function layMudAlong(t, pts, o, from = 0) {
+  const reach = roadReach(t), seen = new Set();
+  let n = 0;
+  for (let i = clamp(from, 0, Math.max(0, pts.length - 2)); i < pts.length - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az, l2 = dx * dx + dz * dz || 1e-9, rc = segmentRect(t, ax, az, ax + dx, az + dz, reach);
+    if (!rc) continue;
+    for (let iz = rc[1]; iz <= rc[3]; iz++) for (let ix = rc[0]; ix <= rc[2]; ix++) {
+      const k = iz * t.nv + ix;
+      if (t.surf[k] <= 7 || seen.has(k)) continue;
+      const x = ix * t.cell - t.half - ax, z = iz * t.cell - t.half - az, u = clamp((x * dx + z * dz) / l2, 0, 1);
+      if (Math.hypot(x - u * dx, z - u * dz) > reach) continue;
+      seen.add(k); n += putMud(t, k, mudFor(t, k, o));
+    }
+  }
+  return n;
+}
+
+/** Take the mud out of the ruts inside the brush. The holes under it are filled; the ruts stay. Returns how many ground points changed. */
+export function drainMud(t, x, z, r) {
+  let n = 0;
+  each(t, x, z, r, (k) => { n += putMud(t, k, 0); });
+  return n;
+}
+
+const anyMud = (M) => { for (let k = 0; k < M.length; k++) if (M[k] !== 0) return true; return false; };
 
 /**
  * The nearest spot on a road within `reach` of (x, z), or null: { road, end, x, z }. `road` is its place in
@@ -355,27 +435,27 @@ const sameRoads = (a, b) => a.length === b.length && a.every((P, i) => P === b[i
 
 /** Remember the generated world, so edits can be measured against it and undone wholesale. */
 export function snapshotBase(t) {
-  return { heights: t.heights.slice(), surf: t.surf.slice(), trees: t.trees.map((o) => ({ ...o })), mudPits: t.mudPits.map(copyPit), roads: t.roads.slice(), probe: probe(t) };
+  return { heights: t.heights.slice(), surf: t.surf.slice(), mud: anyMud(t.mud) ? t.mud.slice() : null, trees: t.trees.map((o) => ({ ...o })), mudPits: t.mudPits.map(copyPit), roads: t.roads.slice(), probe: probe(t) };
 }
 
 /** Put the generated world back. */
 export function restoreBase(t, base) {
-  t.heights.set(base.heights); t.surf.set(base.surf);
+  t.heights.set(base.heights); t.surf.set(base.surf); if (base.mud) t.mud.set(base.mud); else t.mud.fill(0);
   t.trees = base.trees.map((o) => ({ ...o })); t.treesEdited = false; t.mudPits = base.mudPits.map(copyPit); t.roads = base.roads.slice();
   t.indexTrees(); t.rebuildFluid();
 }
 
 /** Everything that differs from the generated world. */
 export function collectEdits(t, base) {
-  const H = t.heights, S = t.surf, BH = base.heights, BS = base.surf, nv = t.nv, nt = tilesAcross(t), tiles = [];
+  const H = t.heights, S = t.surf, M = t.mud, BH = base.heights, BS = base.surf, BM = base.mud, nv = t.nv, nt = tilesAcross(t), tiles = [];
   for (let id = 0; id < nt * nt; id++) {
     const [x0, z0, x1, z1] = tileSpan(t, id);
     let changed = false;
-    scan: for (let iz = z0; iz <= z1; iz++) for (let k = iz * nv + x0, e = iz * nv + x1; k <= e; k++) if (H[k] !== BH[k] || S[k] !== BS[k]) { changed = true; break scan; }
+    scan: for (let iz = z0; iz <= z1; iz++) for (let k = iz * nv + x0, e = iz * nv + x1; k <= e; k++) if (H[k] !== BH[k] || S[k] !== BS[k] || M[k] !== (BM ? BM[k] : 0)) { changed = true; break scan; }
     if (!changed) continue;
-    const dh = new Float32Array(T2), s = new Uint8Array(T2);
-    for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) { const k = iz * nv + ix, j = (iz - z0) * TILE + ix - x0; dh[j] = H[k] - BH[k]; s[j] = S[k]; }
-    tiles.push({ id, dh, s });
+    const dh = new Float32Array(T2), s = new Uint8Array(T2), m = new Uint16Array(T2);
+    for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) { const k = iz * nv + ix, j = (iz - z0) * TILE + ix - x0; dh[j] = H[k] - BH[k]; s[j] = S[k]; m[j] = M[k]; }
+    tiles.push({ id, dh, s, m: anyMud(m) ? m : null });   // m: the mud in the ruts, null when there is none
   }
   let trees = null;
   if (t.treesEdited) {
@@ -403,6 +483,7 @@ export function applyEdits(t, edits) {
       const k = iz * nv + ix, j = (iz - z0) * TILE + ix - x0;
       H[k] = bound(H[k] + tile.dh[j]);
       if ((tile.s[j] & 7) < SURFACES.length) S[k] = tile.s[j];
+      t.mud[k] = tile.m ? tile.m[j] : 0;
     }
   }
   if (edits.trees) {
@@ -415,31 +496,38 @@ export function applyEdits(t, edits) {
   t.indexTrees(); settle(t);
 }
 
-// --- file format: 'LRT1', header length, JSON header, then the tile heights, the trees and the tile surfaces ---
+// --- file format: 'LRT1', header length, JSON header, then the tile heights, the trees, the tile surfaces and the mud ---
 // Roads go into the header, each as a flat list x, z, x, z, ... in centimetre steps. A file without them is an older one.
 // "surfaces" in the header lists the ids of the ground surfaces in the order the file's surface numbers count
 // them, so the list in surfaces.js may change without changing what the file means. A file without it is an
 // older one, written in the first order (see surfaceMap). "props" does the same for the kinds of trees and posts.
 // A file that holds a kind an older simulator would take for another says version 2, so that one asks to be updated.
+// "mud" in the header lists the places in "tiles" that have mud in their ruts; their 16-bit numbers (rutMud.js)
+// come last. A simulator without such mud would leave dry holes in the road, so these files say version 3.
 
 const MAGIC = 0x3154524c;   // 'LRT1', little-endian
+export const MUD_VERSION = 3;
 
 export function encode(edits) {
   let version = FILE_VERSION;
   if (edits.trees) for (let i = 4; i < edits.trees.length; i += 6) if (!oldKind(Math.round(edits.trees[i]))) version = 2;
+  const muddy = edits.tiles.flatMap((x, i) => (x.m ? [i] : []));
+  if (muddy.length) version = MUD_VERSION;
   const header = new TextEncoder().encode(JSON.stringify({
     format: 'low-range-terrain', version, surfaces: surfaceTable(), props: propTable(), seed: edits.seed, probe: edits.probe, tile: TILE,
     tiles: edits.tiles.map((x) => x.id), trees: edits.trees ? edits.trees.length / 6 : -1, mudPits: edits.mudPits,
     roads: edits.roads ? edits.roads.map((P) => P.flatMap((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100])) : null,
+    ...(muddy.length ? { mud: muddy } : {}),
   }));
   const pad = (4 - (header.length & 3)) & 3, n = edits.tiles.length, nTrees = edits.trees ? edits.trees.length : 0;
-  const buf = new ArrayBuffer(8 + header.length + pad + n * T2 * 4 + nTrees * 4 + n * T2);
+  const buf = new ArrayBuffer(8 + header.length + pad + n * T2 * 4 + nTrees * 4 + n * T2 + muddy.length * T2 * 2);
   const view = new DataView(buf), bytes = new Uint8Array(buf);
   view.setUint32(0, MAGIC, true); view.setUint32(4, header.length, true); bytes.set(header, 8);
   let o = 8 + header.length + pad;
   for (const x of edits.tiles) { new Float32Array(buf, o, T2).set(x.dh); o += T2 * 4; }
   if (nTrees) { new Float32Array(buf, o, nTrees).set(edits.trees); o += nTrees * 4; }
   for (const x of edits.tiles) { bytes.set(x.s, o); o += T2; }
+  for (const i of muddy) { new Uint16Array(buf, o, T2).set(edits.tiles[i].m); o += T2 * 2; }
   return buf;
 }
 
@@ -452,16 +540,19 @@ export function decode(buf) {
   let h;
   try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))); } catch { throw new Error(damaged); }
   if (h.format !== 'low-range-terrain' || !Array.isArray(h.tiles)) throw new Error(damaged);
-  if ((h.version !== 1 && h.version !== 2) || h.tile !== TILE) throw new Error('This terrain file was saved by a newer version of the editor. Update the simulator to open it.');
+  if (![1, 2, MUD_VERSION].includes(h.version) || h.tile !== TILE) throw new Error('This terrain file was saved by a newer version of the editor. Update the simulator to open it.');
   const map = surfaceMap(h.surfaces), kinds = propMap(h.props);   // each throws when the file names something this version does not have
   const n = h.tiles.length, nTrees = h.trees > 0 ? h.trees * 6 : 0;
   let o = 8 + len + ((4 - (len & 3)) & 3);
-  if (o + n * T2 * 4 + nTrees * 4 + n * T2 > buf.byteLength) throw new Error(damaged);
-  const tiles = h.tiles.map((id) => ({ id, dh: null, s: null }));
+  const muddy = h.mud === undefined ? [] : h.mud;
+  if (!Array.isArray(muddy) || muddy.some((i) => !(Number.isInteger(i) && i >= 0 && i < n))) throw new Error(damaged);
+  if (o + n * T2 * 4 + nTrees * 4 + n * T2 + muddy.length * T2 * 2 > buf.byteLength) throw new Error(damaged);
+  const tiles = h.tiles.map((id) => ({ id, dh: null, s: null, m: null }));
   for (const x of tiles) { x.dh = new Float32Array(buf.slice(o, o + T2 * 4)); o += T2 * 4; }
   const trees = h.trees >= 0 ? new Float32Array(buf.slice(o, o + nTrees * 4)) : null; o += nTrees * 4;
   if (trees) for (let i = 4; i < trees.length; i += 6) { const k = Math.round(trees[i]); trees[i] = k >= 0 && k < kinds.length ? kinds[k] : 0; }   // the file's kind numbers into today's
   for (const x of tiles) { x.s = new Uint8Array(buf.slice(o, o + T2)); o += T2; }
+  for (const i of muddy) { tiles[i].m = new Uint16Array(buf.slice(o, o + T2 * 2)); o += T2 * 2; }
   for (const x of tiles) for (let i = 0; i < T2; i++) if (!Number.isFinite(x.dh[i])) throw new Error(damaged);
   if (map.some((place, i) => place !== i)) {   // the file counts its surfaces in another order: turn its numbers into today's
     for (const x of tiles) for (let i = 0; i < T2; i++) { const b = x.s[i], n = b & 7; if (n < map.length) x.s[i] = (b & ~7) | map[n]; }

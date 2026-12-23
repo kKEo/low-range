@@ -3,7 +3,8 @@
 //
 //   probe(x, z, out)       the ground at (x, z): out[0] its height, out[1] and out[2] its slope along x and z
 //   surfaceAt(x, z, out)   which surface is there, as a place in SURFACES (surfaces.js); out[0] how worn into ruts, 0 .. 1
-//   fluidAt(x, z, out)     what stands on it, as a place in FLUIDS, 0 for dry; out[0] the level it stands at
+//   fluidAt(x, z, out)     what stands on it, as a place in FLUIDS, 0 for dry; out[0] the level it stands at,
+//                          out[1] for mud in a rut how thin it is, 0 stiff .. 1 slippery, and -1 for any other fluid
 //   propsNear(x, z)        the trees and posts near (x, z): a list of { x, z, y, r, h, solid } (see props.js)
 //
 // Every answer is returned or written into the caller's own array. The ground keeps nothing between calls,
