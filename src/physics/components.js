@@ -20,6 +20,9 @@ const ROW_OFF = [-0.085, 0, 0.085], ROW_DR = [0.010, 0, 0.010];   // three probe
 const _A = new Float64Array(3), _B = new Float64Array(3), _VA = new Float64Array(3), _VB = new Float64Array(3);
 const _G = new Float64Array(3);   // what the ground answers (see ground.js)
 
+/** How strongly a fluid resists being stirred against its row in FLUIDS: 1, but for mud in a rut, which is stiffer or thinner. */
+const stir = (F, thin) => (thin >= 0 && F.rut ? F.rut.stir[0] * Math.pow(F.rut.stir[1] / F.rut.stir[0], thin) : 1);
+
 /** Steering: lock is limited at speed to what the tyres could use, with Ackermann geometry on every axle that steers. */
 export class Steering {
   constructor(v) { this.v = v; this.wheels = v.wheels.filter((w) => w.steers); }
@@ -149,20 +152,22 @@ export class Tyres {
     w.tq = -0.4 * w.omega;   // bearing and seal drag
 
     // Wading: drag on the wheel, buoyancy of the air-filled tyre in water, churning losses.
+    _G[1] = -1;
     const ft = T.fluidAt(cx, cz, _G);
-    w.fluid = 0; w.sub = 0;
+    w.fluid = 0; w.sub = 0; w.mud = 0; w.thin = -1;
     if (ft !== 0) {
       const sub = clamp((_G[0] - (cy - R0)) / (2 * R0), 0, 1);
       if (sub > 0) {
         const F = FLUIDS[ft];
-        w.fluid = ft; w.sub = sub;
+        const st = stir(F, _G[1]);
+        w.fluid = ft; w.sub = sub; w.thin = _G[1];
         b.velAt(cx, cy, cz, _VA);
         const vx = _VA[0], vy = _VA[1], vz = _VA[2], sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
         // (drag + dragV * speed) * sub either way. A fluid without the constant part is multiplied in the order the
         // first water model used, so that its runs still match the recorded baseline to the last bit.
-        const k = F.drag === 0 ? F.dragV * sub * sp : (F.drag + F.dragV * sp) * sub;
+        const k = F.drag === 0 ? F.dragV * sub * sp : (F.drag + F.dragV * sp) * sub * st;
         b.addForceAt(-k * vx, -k * vy + F.tyreLift * sub, -k * vz, cx, cy, cz);
-        w.tq -= F.churn * sub * w.omega;
+        w.tq -= F.churn * sub * st * w.omega;
         if (sub > v.wading) v.wading = sub;
       }
     }
@@ -235,6 +240,18 @@ export class Tyres {
     if (aired) grip *= 1 + S.air;
     if (rut > 0) grip *= 1 + (RS.mu - 1) * rut;
     if (w.fluid !== 0 && S.wets) grip *= FLUIDS[w.fluid].grip;          // wet
+
+    // Mud in the rut keeps the tread off the ground under it, the more the deeper it is.
+    if (ft !== 0 && w.thin >= 0) {
+      T.probe(px, pz, _G);
+      const floor = _G[0];
+      if (T.fluidAt(px, pz, _G) === ft && _G[1] >= 0) {
+        const RM = FLUIDS[ft].rut, mud = _G[0] - floor, q = mud < RM.film ? mud / RM.film : 1;
+        const mu = RM.mu[0] * Math.pow(RM.mu[1] / RM.mu[0], _G[1]), own = S.muS * (1 + (RS.mu - 1) * rut);
+        if (mu < own) grip *= 1 + (mu / own - 1) * q * q * (3 - 2 * q);
+        w.mud = mud; w.thin = _G[1];
+      }
+    }
 
     // What the tread makes of that is the tyre model's part.
     const k = this.k;
@@ -342,15 +359,16 @@ export class Wading {
     for (let i = 0; i < ch.floats.length; i++) {
       const p = ch.floats[i];
       c.toWorld(p[0], p[1], p[2], _A);
+      _G[1] = -1;
       const ft = T.fluidAt(_A[0], _A[2], _G);
       if (ft === 0) continue;
       const hs = clamp(_G[0] - _A[1], 0, ch.floatHeight);
       if (hs <= 0) continue;
       c.velAt(_A[0], _A[1], _A[2], _VA);
       const sp = Math.sqrt(_VA[0] * _VA[0] + _VA[1] * _VA[1] + _VA[2] * _VA[2]);
-      const F = FLUIDS[ft];
+      const F = FLUIDS[ft], st = stir(F, _G[1]);
       const lift = F.hullLift * env.gravity * ch.floatArea * hs * ch.floatLeak;
-      const kd = (F.hullDrag + F.hullDragV * sp) * hs;
+      const kd = (F.hullDrag + F.hullDragV * sp) * hs * st;
       c.addForceAt(-kd * _VA[0], lift - kd * _VA[1], -kd * _VA[2], _A[0], _A[1], _A[2]);
       v.wading = 1;
     }

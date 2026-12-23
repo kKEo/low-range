@@ -90,9 +90,15 @@ export function surfaceMap(table) {
 // grip               what it does to grip on a surface it wets
 // covers             the dash names the fluid, not the ground under it
 // spray, tone        what the wheels throw up, and its colour
+// rut                the same mud when it stands in a rut, from stiff to thin (see rutMud.js). A mud pit is as the row above says.
+//                      stir  its drag and churning against the row above: stiff mud holds a wheel back, thin mud lets it through
+//                      mu    grip on the ground under it. A wet earth road grips at about 0.4 to 0.55 and thin wet clay is
+//                            often likened to ice; no measured table was found for deep mud, so these two are estimates
+//                      film  how deep the mud must be to keep the tread off the ground altogether, metres
 export const FLUID = { NONE: 0, WATER: 1, MUD: 2 };
 export const FLUIDS = [
   null,
   { id: 'water', name: 'Water', drag: 0, dragV: 115, tyreLift: 1450, churn: 6, hullDrag: 350, hullDragV: 420, hullLift: 1000, grip: 0.8, covers: true, spray: 'splash', tone: [0.86, 0.92, 0.95] },
-  { id: 'mud', name: 'Mud', drag: 2600, dragV: 420, tyreLift: 0, churn: 45, hullDrag: 3200, hullDragV: 500, hullLift: 0, grip: 1, covers: false, spray: 'clods', tone: [0.2, 0.14, 0.09] },
+  { id: 'mud', name: 'Mud', drag: 2600, dragV: 420, tyreLift: 0, churn: 45, hullDrag: 3200, hullDragV: 500, hullLift: 0, grip: 1, covers: false, spray: 'clods', tone: [0.2, 0.14, 0.09],
+    rut: { stir: [1.6, 0.26], mu: [0.44, 0.16], film: 0.03 } },
 ];

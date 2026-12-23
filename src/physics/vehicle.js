@@ -68,7 +68,8 @@ export class Vehicle {
           omega: 0, angle: 0, steer: 0, tq: 0,
           dx: 0, dy: 0, psi: 0,                 // tread deflection state and its saturation
           N: 0, Fx: 0, Fy: 0, defl: 0, vLong: 0, slip: 0, slide: 0, surf: 1, rut: 0, contact: false,
-          fluid: 0, sub: 0, absK: 1, absTarget: 1,
+          fluid: 0, sub: 0, mud: 0, thin: -1,   // what it stands in, the share of it under; in a muddy rut how deep that is and how thin
+          absK: 1, absTarget: 1,
           cx: 0, cy: 0, cz: 0, sx: 1, sy: 0, sz: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0,
         };
         this.wheels.push(w); this.axles[ai].wheels.push(w);
