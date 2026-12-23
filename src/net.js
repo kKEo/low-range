@@ -38,9 +38,9 @@ export class Together {
     ws.addEventListener('error', () => { /* 'close' follows, and tries again */ });
   }
 
-  /** Say which track this page is on, with which ground, as whom and in what. Say it again when any of it changes. */
-  join(room, ground, name, car) {
-    this.want = { room, ground, name, car }; this.joined = false;
+  /** Say which track this page is on, with which ground, as whom, in what and with which upgrades. Say it again when any of it changes. */
+  join(room, ground, name, car, kit = '') {
+    this.want = { room, ground, name, car, kit }; this.joined = false;
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'join', ...this.want }));
   }
 

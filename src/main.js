@@ -24,6 +24,8 @@ import { Editor } from './editor/editor.js';
 import { buildLab, labDef, newLab, slug, SIZES, CELLS, NEW_LAB } from './lab.js';
 import { listLabs, loadLab, keepLab, openLab, freeId, hosted, askServer } from './editor/labs.js';
 import { listVehicles, loadVehicle } from './garage.js';
+import { kitText, parseKit, OPTIONS } from './upgrades.js';
+import { Workshop } from './workshop.js';
 import { stockVehicle } from './vehicles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -52,7 +54,7 @@ async function boot() {
   window.addEventListener('resize', resize); resize();
 
   // The address says what to load: #lab=<id> a lab track, nothing the open world; car=<id> a vehicle from vehicles/,
-  // nothing the stock truck; "edit" opens the editor.
+  // nothing the stock truck; kit=<text> the upgrades fitted to it (see upgrades.js); "edit" opens the editor.
   const route = new URLSearchParams(location.hash.slice(1));
   let terrain = null, base = null, terrainNote = '', labSaved = null, labDraft = false, labError = '';
   if (route.get('lab')) {
@@ -95,9 +97,13 @@ async function boot() {
   if (route.get('car')) {
     try { car = await loadVehicle(route.get('car')); } catch (e) { console.warn('Vehicle not loaded:', e); carError = `${e instanceof Error ? e.message : 'The vehicle could not be loaded.'} The stock truck is loaded instead.`; }
   }
+  if (route.get('kit') && !carError) {
+    try { car = await loadVehicle(car.cfg.id, route.get('kit')); } catch (e) { console.warn('Upgrades not fitted:', e); carError = `${e instanceof Error ? e.message : 'The upgrades could not be fitted.'} The vehicle is loaded without upgrades.`; }
+  }
+  const kit = kitText(car.pick);
 
   let saved = window.claude?.hot?.data;
-  if (saved && ((saved.lab || null) !== (lab ? lab.id : null) || (saved.car || 'stock') !== car.cfg.id)) saved = null;   // a position kept from another track, or another truck, means nothing here
+  if (saved && ((saved.lab || null) !== (lab ? lab.id : null) || (saved.car || 'stock') !== car.cfg.id || (saved.kit || '') !== kit)) saved = null;   // a position kept from another track, another truck or other upgrades means nothing here
   // The world holds the ground, the vehicles and the rules. This page drives one truck in it: the camera, the
   // dash and the sound follow that one, and every key becomes a command to it.
   const world = new World(terrain), start = terrain.zones[0];
@@ -120,7 +126,7 @@ async function boot() {
       send({ type: 'transfer', value: TRANSFER[saved.transfer ?? 1] }); send({ type: 'lock', axle: 'front', value: !!saved.lockF }); send({ type: 'lock', axle: 'rear', value: !!saved.lockR }); send({ type: 'air', value: !!saved.aired });
     }
   }
-  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null, car: car.cfg.id, state: Array.from(vehicle.getState()) }));
+  window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null, car: car.cfg.id, kit, state: Array.from(vehicle.getState()) }));
 
   status.textContent = 'Building the scene';
   const atmosphere = buildAtmosphere(scene, renderer);
@@ -147,6 +153,8 @@ async function boot() {
   const input = new Input();
   let driving = false, paused = false, started = false;
   const rig = new CameraRig(camera, canvas, terrain, vehicle.heading, () => editor.active);
+  rig.eye = truck.eye;
+  const hasDials = truck.dials();
   /** Put the truck at start i of the ground. On a lab the world times the run from there. */
   const jump = (i) => { const z = terrain.zones[i]; if (!z || send({ type: 'start', value: i }) !== null) return; rig.behind(z.heading); hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
   const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.classList.add('hidden'); driving = true; paused = false; canvas.focus(); if (!started) { started = true; rig.yaw = 0; hud.toast(terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5); } };
@@ -207,15 +215,30 @@ async function boot() {
   listVehicles().then((list) => {
     const opt = (v) => Object.assign(document.createElement('option'), { value: v.id, textContent: v.name, title: v.tip || '' });
     carPick.replaceChildren(...list.map(opt));
-    carPick.value = car.cfg.id;
-    carPick.addEventListener('change', () => { const v = list.find((x) => x.id === carPick.value); say(v && v.id !== car.cfg.id ? `${v.name}. ${v.tip || ''} Press Load to drive it.`.replace(/\s+/g, ' ') : ''); });
+    carPick.value = car.cfg.id; tellKit();
+    carPick.addEventListener('change', () => { tellKit(); const v = list.find((x) => x.id === carPick.value); say(v && v.id !== car.cfg.id ? `${v.name}. ${v.tip || ''} Press Load to drive it.`.replace(/\s+/g, ' ') : ''); });
   }).catch((e) => console.warn('Vehicle list not loaded:', e));
   for (const m of SIZES) $('lab-size').append(Object.assign(document.createElement('option'), { value: m, textContent: `${m} m`, selected: m === NEW_LAB.size }));
   for (const c of CELLS) $('lab-cell').append(Object.assign(document.createElement('option'), { value: c, textContent: `${c} m`, selected: c === NEW_LAB.cell }));
   SURFACES.forEach((sf, i) => $('lab-surface').append(Object.assign(document.createElement('option'), { value: i, textContent: sf.name, selected: i === NEW_LAB.surface })));
   $('lab-copy-row').hidden = !lab;
   $('lab-copy').addEventListener('change', (e) => { for (const id of ['lab-size', 'lab-cell', 'lab-surface']) $(id).disabled = e.target.checked; });
-  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value, false, carPick.value || 'stock'); });
+  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value, false, carPick.value || 'stock', nextKit); });
+  // The workshop: upgrades for the picked vehicle. What was picked last goes along with Load.
+  let nextKit = kit;
+  const tellKit = () => {
+    const p = parseKit(nextKit), parts = OPTIONS.filter((o) => p[o.id] !== o.choices[0].id).map((o) => `${o.name.toLowerCase()} ${o.choices.find((c) => c.id === p[o.id]).name.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`);
+    $('kit-note').hidden = !parts.length;
+    $('kit-note').textContent = `${nextKit === kit && (carPick.value || car.cfg.id) === car.cfg.id ? 'Fitted' : 'Picked, press Load to fit them'}: ${parts.join(', ')}.`;
+  };
+  const workshop = new Workshop($('workshop'), {
+    carId: () => carPick.value || car.cfg.id, pick: car.pick,
+    onPick: (text) => { nextKit = text; tellKit(); },
+    onTake: async (id, text) => { await editor.flush(); if (id === car.cfg.id && text === kit) { workshop.close(); $('ws-take').disabled = false; return; } openLab(pick.value, false, id, text); },
+  });
+  workshop.onClose = () => { card.inert = false; $('ws-open').focus(); };
+  $('ws-open').addEventListener('click', () => { card.inert = true; workshop.show(); });
+  tellKit();
   $('lab-new').addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) $('lab-name').focus(); });
   $('lab-cancel').addEventListener('click', () => { form.hidden = true; say(''); });
   form.addEventListener('submit', async (e) => {
@@ -238,7 +261,7 @@ async function boot() {
   // --- driving together -----------------------------------------------------------------------
   // Served by the dev server, the page tells it where this truck is, and draws the trucks of everyone else who
   // is on the same track with the same ground (see together.js). Hosted elsewhere there is nobody to tell.
-  const others = new Others(scene, terrain, (id) => loadVehicle(id).then((v) => v.cfg, () => stockVehicle().cfg));
+  const others = new Others(scene, terrain, (id, parts) => loadVehicle(id, parts).catch(() => loadVehicle(id)).then((v) => v.cfg, () => stockVehicle().cfg));
   const nameBox = $('driver-name'), company = $('together');
   let driver = 'Driver';
   try { driver = localStorage.getItem('low-range-driver') || `Driver ${100 + Math.floor(Math.random() * 900)}`; } catch { /* no storage: the name lasts for this visit */ }
@@ -261,7 +284,7 @@ async function boot() {
       down() { others.clear(); tellCompany('The line to the server dropped. Trying again every few seconds; start it with "make dev" if it was stopped.'); },
     });
     let joinedAs = '';
-    rejoin = () => { const as = `${groundHash(terrain)} ${driver}`; if (as !== joinedAs) { joinedAs = as; net.join(roomOf(lab), as.slice(0, 16), driver, car.cfg.id); } };
+    rejoin = () => { const as = `${groundHash(terrain)} ${driver}`; if (as !== joinedAs) { joinedAs = as; net.join(roomOf(lab), as.slice(0, 16), driver, car.cfg.id, kit); } };
     rejoin();
     nameBox.addEventListener('change', () => {
       driver = nameBox.value.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; nameBox.value = driver;
@@ -335,13 +358,16 @@ async function boot() {
       sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, effects.slide, effects.rough, vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);
     }
     truck.update(vehicle.brake > 0.05 || vehicle.hold);
-    if (net) { if (!editor.active) net.send(vehicle, now); others.update(now); }
+    if (net) { if (!editor.active) net.send(vehicle, now); others.update(now, camera.position); }
     if (editor.active) focus.copy(editor.target);
     else { rig.update(vehicle, paused ? 0 : dt, now, driving); focus.set(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz); }
     ground.update(camera.position, 4, editor.active ? editor.focus : null);
     atmosphere.update(camera, focus, now);
+    // From the driver's seat the truck's own dials stand in for those on the page.
+    const seated = driving && !editor.active && rig.inCab;
+    document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);
     hud.update(vehicle, dt);
-    renderer.render(scene, camera);
+    if (!workshop.open) renderer.render(scene, camera);
   }
   // For the console and for tests. world.send({ type: 'transfer', value: '4L' }) is how to change the truck from there.
   window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, get run() { return world.runs[me]; } };

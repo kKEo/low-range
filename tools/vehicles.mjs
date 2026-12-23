@@ -18,14 +18,14 @@ async function raw(root, id) {
   return (await import(`${pathToFileURL(file).href}?t=${Date.now()}-${stamp++}`)).default;
 }
 
-/** One vehicle, built: { def, spec, cfg }. "stock" is the truck built in. Throws an Error that says what to do. */
-export async function loadVehicle(root, id) {
-  if (id === STOCK_ID) return stockVehicle();
+/** One vehicle, built, with the upgrades of `kit` fitted: { def, spec, cfg, pick, fitted }. "stock" is the truck built in. Throws an Error that says what to do. */
+export async function loadVehicle(root, id, kit = '') {
+  if (id === STOCK_ID) return stockVehicle(kit);
   let content;
   try { content = await raw(root, id); } catch (e) { throw new Error(e && e.code === 'ENOENT' ? `There is no vehicle called "${id}". The vehicles are the files in vehicles/, and "${STOCK_ID}".` : `The vehicle file vehicles/${id}.js could not be read as a module: ${e.message}. Check its commas, quotes and braces against vehicles/swb.js.`); }
   const def = checkVehicle(content);
   if (def.id !== id) throw new Error(`Its "id" is "${def.id}", so the file must be called ${def.id}.js.`);
-  return resolveVehicle(def, (base) => raw(root, base), undefined, [], (model) => readModel(root, model));
+  return resolveVehicle(def, (base) => raw(root, base), undefined, [], (model) => readModel(root, model), kit);
 }
 
 async function put(file, text) {   // never leave half a file behind, and leave a file that is already right untouched

@@ -20,17 +20,17 @@ function nameTag(text) {
 }
 
 export class Others {
-  /** loadCfg(carId): resolves the config of a vehicle by its id (the stock truck for one this page does not have). */
+  /** loadCfg(carId, kit): resolves the config of a vehicle by its id, with its upgrades (the stock truck for one this page does not have). */
   constructor(scene, terrain, loadCfg) { this.scene = scene; this.terrain = terrain; this.loadCfg = loadCfg; this.list = new Map(); }
 
   get size() { return this.list.size; }
   names() { return [...this.list.values()].map((o) => o.name); }
 
-  /** Someone is on this track: { id, name, car }. Their truck appears once its first poses have come. */
+  /** Someone is on this track: { id, name, car, kit }. Their truck appears once its first poses have come. */
   async add(peer) {
     const o = { name: peer.name, car: peer.car, ghost: null, view: null, holder: new THREE.Group(), early: [] };
     this.list.set(peer.id, o);
-    const cfg = await this.loadCfg(peer.car), vehicle = new Vehicle(this.terrain, cfg);
+    const cfg = await this.loadCfg(peer.car, peer.kit || ''), vehicle = new Vehicle(this.terrain, cfg);
     if (this.list.get(peer.id) !== o) return;   // gone again meanwhile
     o.view = (await vehicleView(o.holder, vehicle)).view;
     o.tag = nameTag(peer.name); o.holder.add(o.tag);
@@ -56,8 +56,8 @@ export class Others {
     if (o.ghost) o.ghost.push(p, now); else if (o.early.length < 40) o.early.push([p, now]);
   }
 
-  /** Place every truck for this frame. */
-  update(now) {
+  /** Place every truck for this frame. eye: where the camera is, to leave out what cannot be made out from there. */
+  update(now, eye) {
     for (const o of this.list.values()) {
       if (!o.ghost) continue;
       const on = o.ghost.apply(now);
@@ -65,6 +65,7 @@ export class Others {
       if (!on) continue;
       o.view.update(o.ghost.braking);
       const c = o.ghost.v.chassis;
+      o.view.near(!eye || Math.hypot(eye.x - c.px, eye.y - c.py, eye.z - c.pz) < 30);
       o.tag.position.set(c.px, c.py + 2.1, c.pz);
     }
   }

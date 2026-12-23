@@ -1,4 +1,4 @@
-// The baseline: how the stock truck, and every vehicle in vehicles/, drove when test/baseline.json was recorded. It holds the bench (every lab
+// The baseline: how the stock truck, every vehicle in vehicles/, and the ready-made upgrade kits on them drove when test/baseline.json was recorded. It holds the bench (every lab
 // start driven to its finish) and a mixed drive that uses what the bench leaves out: hard braking with ABS,
 // the handbrake, reverse, the manual gearbox, aired-down tyres, deep mud and a tree. Each entry carries a
 // fingerprint of the whole vehicle state, so a change that is meant to leave the driving alone can be shown
@@ -16,6 +16,7 @@ import * as E from '../src/terrainEdit.js';
 import { ROOT } from './labs.mjs';
 import { loadVehicle, rebuildIndex } from './vehicles.mjs';
 import { benchAll } from './bench.mjs';
+import { KITS } from '../src/upgrades.js';
 import { digest } from './digest.mjs';
 
 export const FILE = path.join(ROOT, 'test', 'baseline.json');
@@ -66,11 +67,18 @@ export async function measure(rows = null, cfg = VEHICLE) {
   return { bench, mixed: mixedDrive(await mixedGround(), cfg) };
 }
 
-/** Everything the baseline holds: the stock truck, and under `cars` every vehicle in vehicles/. */
+/** The kits on the stock truck and on every vehicle that is not just another drawing of one (a file that names a model): { 'swb/rock': ... }. */
+export async function measureKits() {
+  const kits = {}, ids = ['stock', ...(await rebuildIndex(ROOT, false)).vehicles.filter((e) => !e.model).map((e) => e.id)];
+  for (const id of ids) for (const k of KITS) if (k.id !== 'stock') kits[`${id}/${k.id}`] = await measure(null, (await loadVehicle(ROOT, id, k.pick)).cfg);
+  return kits;
+}
+
+/** Everything the baseline holds: the stock truck, under `cars` every vehicle in vehicles/, and under `kits` the upgrade kits on them. */
 export async function measureAll() {
   const now = await measure(), cars = {};
   for (const entry of (await rebuildIndex(ROOT, false)).vehicles) cars[entry.id] = await measure(null, (await loadVehicle(ROOT, entry.id)).cfg);
-  return { ...now, cars };
+  return { ...now, cars, kits: await measureKits() };
 }
 
 /** The JavaScript engine decides the last bits of sin, cos and exp, so fingerprints only compare on the engine that made them. */
@@ -89,6 +97,9 @@ export function compare(now, base) {
   const was = base.cars || {}, is = now.cars || {};
   for (const id of Object.keys(was)) lines.push(...(is[id] ? compareOne(is[id], was[id], exact).map((l) => `${id}: ${l}`) : [`${id}: this vehicle is in the baseline but was not driven`]));
   for (const id of Object.keys(is)) if (!was[id]) lines.push(`${id}: a new vehicle, not in the baseline yet`);
+  const had = base.kits || {}, has = now.kits || {};
+  for (const id of Object.keys(had)) lines.push(...(has[id] ? compareOne(has[id], had[id], exact).map((l) => `${id}: ${l}`) : [`${id}: this kit is in the baseline but was not driven`]));
+  for (const id of Object.keys(has)) if (!had[id]) lines.push(`${id}: a new kit, not in the baseline yet`);
   return { exact, lines };
 }
 
@@ -112,9 +123,9 @@ function compareOne(now, base, exact) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const now = await measureAll(), others = Object.keys(now.cars);
+  const now = await measureAll(), others = [...Object.keys(now.cars), ...Object.keys(now.kits)];
   if (process.argv.includes('--write')) {
-    const note = 'How the stock truck, and under "cars" every vehicle in vehicles/, drove when this file was recorded. Written by "make baseline"; do not edit by hand.';
+    const note = 'How the stock truck, and under "cars" every vehicle in vehicles/, and under "kits" the upgrade kits on them, drove when this file was recorded. Written by "make baseline"; do not edit by hand.';
     await fs.writeFile(FILE, JSON.stringify({ note, engine: engine(), ...now }, null, 1) + '\n');
     console.log(`Recorded ${Object.keys(now.bench).length} lab starts and ${now.mixed.length} legs of the mixed drive in test/baseline.json, for the stock truck${others.length ? ` and for ${others.join(', ')}` : ''}.`);
   } else {

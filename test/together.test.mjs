@@ -45,7 +45,8 @@ const lab = await readLab(ROOT, 'steps');
   const c = (await buildLab(lab)).terrain; E.block(c, 5, 5, 6, 5, 1, c.heightAt(5, 5) + 0.01); const raised = groundHash(c) !== h;
   const d = (await buildLab(lab)).terrain; E.plantTrees(d, 10, 10, 3, 1, 0, () => 0.5); const planted = groundHash(d) !== h;
   check(same && jitter && painted && raised && planted && /^[0-9a-f]{16}$/.test(h) && roomOf(a.lab) === 'lab-steps' && roomOf(null) === 'world', `ground: the steps lab has the fingerprint ${h} every time it is built; a painted patch, a 1 cm block or one tree changes it, and noise of 0.02 mm does not`);
-  check(checkJoin({ room: 'lab-steps', ground: h, name: '  Ann\x07a  ', car: 'swb' }).name === 'Ann a' && checkJoin({ room: 'world', ground: h }).car === 'stock' && checkJoin({ room: 'lab-steps', ground: 'zz' }) === null && checkJoin({ room: '../x', ground: h }) === null && checkJoin({ room: 'world', ground: h, car: 'No Such' }).car === 'stock',
+  check(checkJoin({ room: 'lab-steps', ground: h, name: '  Ann\x07a  ', car: 'swb' }).name === 'Ann a' && checkJoin({ room: 'world', ground: h }).car === 'stock' && checkJoin({ room: 'lab-steps', ground: 'zz' }) === null && checkJoin({ room: '../x', ground: h }) === null && checkJoin({ room: 'world', ground: h, car: 'No Such' }).car === 'stock'
+    && checkJoin({ room: 'world', ground: h }).kit === '' && checkJoin({ room: 'world', ground: h, kit: 'tyres-35.lift-5' }).kit === 'lift-5.tyres-35' && checkJoin({ room: 'world', ground: h, kit: '<img src=x>.lift-99' }).kit === '' && checkJoin({ room: 'world', ground: h, kit: { lift: 5 } }).kit === '',
     'join: a name is tidied, an odd vehicle becomes the stock truck, and a room or a fingerprint that is not one is refused');
 }
 
@@ -87,11 +88,11 @@ const page = (url = at, headers = {}) => new Promise((resolve, reject) => {
 });
 try {
   const H = 'a'.repeat(16), a = await page(), b = await page(), c = await page(), d = await page();
-  a.say({ t: 'join', room: 'lab-steps', ground: H, name: 'Anna', car: 'swb' });
+  a.say({ t: 'join', room: 'lab-steps', ground: H, name: 'Anna', car: 'swb', kit: 'lift-5.tyres-35' });
   const wa = await a.got('welcome');
-  b.say({ t: 'join', room: 'lab-steps', ground: H, name: 'Ben' });
+  b.say({ t: 'join', room: 'lab-steps', ground: H, name: 'Ben', kit: 'lift-5000' });
   const wb = await b.got('welcome'), seen = await a.got('peer');
-  check(wa.peers.length === 0 && wb.peers.length === 1 && wb.peers[0].name === 'Anna' && wb.peers[0].car === 'swb' && seen.name === 'Ben' && seen.id === wb.id && wa.id !== wb.id, 'server: the second driver on a track is told who is there, and the first that someone came');
+  check(wa.peers.length === 0 && wb.peers.length === 1 && wb.peers[0].name === 'Anna' && wb.peers[0].car === 'swb' && wb.peers[0].kit === 'lift-5.tyres-35' && seen.kit === '' && seen.name === 'Ben' && seen.id === wb.id && wa.id !== wb.id, 'server: the second driver on a track is told who is there and with which upgrades, and the first that someone came');
   c.say({ t: 'join', room: 'lab-steps', ground: 'b'.repeat(16), name: 'Cy' }); d.say({ t: 'join', room: 'lab-mud', ground: H, name: 'Di' });
   const refused = await c.got('refused'), wd = await d.got('welcome');
   const pose = new Array(32).fill(0).map((_, i) => i / 8);

@@ -1,21 +1,22 @@
 // A robot driver, for company on a track: it joins the dev server like a page does and drives slow circles
 // round the first start, so that driving together can be tried with one browser window.
-// Run: node tools/robot.mjs [--lab <id>] [--car <vehicle id>] [--name <name>] [--port 8377] [--host 127.0.0.1]
-//      (or: make robot LAB=steps CAR=swb). Without --lab it drives in the open world. Ctrl-C sends it home.
+// Run: node tools/robot.mjs [--lab <id>] [--car <vehicle id>] [--kit <upgrades>] [--name <name>] [--port 8377] [--host 127.0.0.1]
+//      (or: make robot LAB=steps CAR=swb KIT=trail). Without --lab it drives in the open world. Ctrl-C sends it home.
 import { World } from '../src/world.js';
 import { Terrain } from '../src/terrain.js';
 import { buildLab } from '../src/lab.js';
 import { groundHash, roomOf, packPose, POSES_PER_SECOND } from '../src/together.js';
+import { kitNamed, kitText } from '../src/upgrades.js';
 import { ROOT, readLab } from './labs.mjs';
 import { loadVehicle } from './vehicles.mjs';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback; };
-const labId = arg('lab', ''), carId = arg('car', 'stock'), name = arg('name', 'Robot'), port = arg('port', process.env.PORT || 8377), host = arg('host', process.env.HOST || '127.0.0.1');
+const labId = arg('lab', ''), carId = arg('car', 'stock'), kitArg = arg('kit', ''), name = arg('name', 'Robot'), port = arg('port', process.env.PORT || 8377), host = arg('host', process.env.HOST || '127.0.0.1');
 
-let terrain, cfg;
+let terrain, cfg, kit;
 try {
   terrain = labId ? (await buildLab(await readLab(ROOT, labId))).terrain : await new Terrain().generate();
-  cfg = (await loadVehicle(ROOT, carId)).cfg;
+  const car = await loadVehicle(ROOT, carId, kitNamed(kitArg)); cfg = car.cfg; kit = kitText(car.pick);
 } catch (e) { console.log(e.code === 'ENOENT' ? `There is no lab track called "${labId}". The labs are the files in labs/.` : e.message); process.exit(1); }
 
 const world = new World(terrain), truck = world.add(cfg), start = terrain.zones[0];
@@ -25,7 +26,7 @@ world.send({ type: 'transfer', value: cfg.features.transfer.includes('4H') ? '4H
 
 const ws = new WebSocket(`ws://${host}:${port}/api/drive`);
 let joined = false;
-ws.addEventListener('open', () => ws.send(JSON.stringify({ t: 'join', room: roomOf(terrain.lab), ground: groundHash(terrain), name, car: cfg.id })));
+ws.addEventListener('open', () => ws.send(JSON.stringify({ t: 'join', room: roomOf(terrain.lab), ground: groundHash(terrain), name, car: cfg.id, kit })));
 ws.addEventListener('message', (e) => {
   const m = JSON.parse(e.data);
   if (m.t === 'welcome') { joined = true; console.log(`${name} is on ${terrain.lab ? `the lab "${terrain.lab.name}"` : 'the open world'} in ${cfg.name}, with ${m.peers.length} other driver${m.peers.length === 1 ? '' : 's'} there. Ctrl-C sends it home.`); }
