@@ -10,6 +10,7 @@ import { Suspension, fitOf } from './suspension.js';
 import { Movers } from './movers.js';
 import { Instruments } from './instruments.js';
 import { driverEye } from './cab.js';
+import { Driver } from './driver.js';
 
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const _a = new Float64Array(3), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -57,15 +58,20 @@ export class ModelView {
     this.glow = this.tail.map((m) => m.emissiveIntensity);
     this.suspension = new Suspension(scene, vehicle);
     this.movers = new Movers(vehicle, (name) => this.body.node.getObjectByName(name));
+    // The driver is not part of the model. One that has no steering wheel to hold has no cab to sit in either.
+    this.driver = this.body.node.getObjectByName('steering_wheel') ? new Driver(vehicle, this.movers) : null;
+    if (this.driver) { this.driver.group.quaternion.copy(this.body.rest).invert(); this.body.node.add(this.driver.group); }
   }
 
   /** Light up the dashboard, if the model has places for the dials. Returns whether it has. */
   dials() { this.instruments ||= new Instruments(this.v, (name) => this.body.node.getObjectByName(name)); return this.instruments.fitted; }
   /** Where the driver's eyes are, in chassis coordinates. */
   get eye() { return driverEye(this.v.cfg); }
-  near() {}
+  near(on) { if (this.driver) this.driver.group.visible = on; }
   /** From the driver's seat the glass is clear; from outside it is as the model has it. */
-  seated(on) { for (const [m, was] of this.glass) m.opacity = on ? Math.min(was, 0.10) : was; }
+  seated(on) { for (const [m, was] of this.glass) m.opacity = on ? Math.min(was, 0.10) : was; if (this.driver) this.driver.seated(on); }
+  /** Leave the seat empty: a truck that stands in the workshop. */
+  parked() { if (this.driver) this.driver.group.removeFromParent(); }
 
   update(braking) {
     const v = this.v, c = v.chassis, set = (part, b) => part.node.quaternion.set(b.qx, b.qy, b.qz, b.qw);
@@ -76,7 +82,7 @@ export class ModelView {
       b.toWorld(w.lx, 0, 0, _a); p.node.position.set(_a[0], _a[1], _a[2]);
       set(p, b).multiply(_q.setFromAxisAngle(Y, w.steer)).multiply(_q.setFromAxisAngle(X, w.angle)).multiply(p.rest);
     });
-    this.suspension.update(); this.movers.update();
+    this.suspension.update(); this.movers.update(); if (this.driver) this.driver.update();
     if (this.instruments) this.instruments.update();
     const k = braking ? BRAKING / LOOK.tail.emissiveIntensity : 1;
     this.tail.forEach((m, i) => { m.emissiveIntensity = this.glow[i] * k; });

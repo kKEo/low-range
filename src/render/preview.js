@@ -51,7 +51,7 @@ export class Preview {
     v.chassis.py -= 0.03;   // reset puts it down from a little above
     for (const ax of v.axles) ax.body.py -= 0.03;
     const { view } = await vehicleView(holder, v);
-    view.dials(); view.movers.bonnet(this.bonnet ? 1 : 0); view.update(false);
+    view.parked(); view.dials(); view.movers.bonnet(this.bonnet ? 1 : 0); view.update(false);
     if (ask !== this.asked) { this._drop(holder); return; }
     if (this.holder) this._drop(this.holder);
     this.holder = holder; this.view = view; this.scene.add(holder);
