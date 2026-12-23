@@ -40,6 +40,26 @@ for (const [name, cfg] of [['stock', VEHICLE], ['short wheelbase', buildVehicle(
   check(pedal < 0.02, `${name}: the right foot is on the pedal that is pressed, ${cm(pedal)} cm off`);
   check(rim > 0.004, `${name}: nothing but the hands comes nearer the steering wheel's rim than ${cm(rim)} cm (${points[0]})`);
   check(side < 0.734 && top < 0.955 && floor > -0.279 && seat > -0.03, `${name}: clear of the door by ${cm(0.734 - side)} cm, of the roof lining by ${cm(0.968 - top)} cm and of the floor by ${cm(floor + 0.278)} cm; the thighs press ${cm(Math.max(0, -seat))} cm into the seat`);
+  // Off the rim: a shift, the transfer case, the handbrake. The hand is on the lever while it moves, and then back on the rim.
+  v.brake = v.throttle = 0; for (const w of v.wheels) w.steer = 0;
+  const run = (s) => { for (let i = 0; i < s * 50; i++) { v.time += 0.02; view.update(false); } }, right = D.arms[1], onRim = () => Math.abs(right.end.position.distanceTo(hub) - c.rim) < 1e-6 && D.away === 0;
+  run(2);
+  const knob = (n) => { view.body.updateMatrixWorld(true); inv.copy(view.body.matrixWorld).invert(); const { at, knob: k } = c.levers[n], o = view.nodes.get(n), box = new THREE.Box3().setFromBufferAttribute(o.geometry.attributes.position); return [box.distanceToPoint(o.worldToLocal(p.copy(right.end.position).applyMatrix4(view.body.matrixWorld))), right.end.position.distanceTo(q.set(at[0], at[1] + k[0] * Math.cos(view.movers.at[n]) - k[1] * Math.sin(view.movers.at[n]), at[2] + k[0] * Math.sin(view.movers.at[n]) + k[1] * Math.cos(view.movers.at[n])))]; };
+  const said = [], before = view.movers.at.gear_lever; let ok = onRim(), far2 = 0;
+  for (const [n, on, off] of [['gear_lever', () => { v.drive.gear = -1; }, () => {}], ['transfer_lever', () => { v.drive.transfer = v.drive.transfer === 2 ? 1 : 2; }, () => {}], ['hand_lever', () => { v.handbrake = 1; }, () => { v.handbrake = 0; }]]) {
+    const was = view.movers.at[n]; on(); run(0.12); const early = n === 'hand_lever' || view.movers.at[n] === was; run(0.2);
+    const [near, mid] = knob(n); far2 = Math.max(far2, right.reach); ok &&= early && near < 0.015 && mid < 0.02 && view.movers.at[n] !== was; said.push(`${n.replace('_', ' ')} ${cm(mid)} cm`); off(); run(1.2); ok &&= onRim();
+  }
+  check(ok && far2 < 0.995 && before !== view.movers.at.gear_lever, `${name}: the right hand goes to a lever before it moves (${said.join(', ')} from its knob, at ${(far2 * 100).toFixed(0)}% of its reach) and back to the rim`);
+  // Leaning and looking: on a side slope, braking, in a bend, backwards; and the body stays in the cab as it does.
+  const c0 = v.chassis, tilt = (a, b2) => { const e = new THREE.Quaternion().setFromEuler(new THREE.Euler(b2, 0, a)); c0.qx = e.x; c0.qy = e.y; c0.qz = e.z; c0.qw = e.w; c0.updateR(); };
+  const bounds = () => { view.body.updateMatrixWorld(true); inv.copy(view.body.matrixWorld).invert(); let s = 0, t2 = 0, w = Infinity; for (const m of [D.trunk, D.head, ...D.arms.flatMap((l) => [l.a, l.b])]) { const a = m.geometry.attributes.position; for (let i = 0; i < a.count; i++) { p.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv); s = Math.max(s, p.x); t2 = Math.max(t2, p.y); q.copy(p).sub(hub); const h = q.dot(axis), r = Math.sqrt(Math.max(0, q.lengthSq() - h * h)); w = Math.min(w, Math.hypot(r - c.rim, h) - 0.0125); } } return [s, t2, w]; };
+  v.drive.gear = 1; run(2); const upright = [...D.lean]; let edge = 0, high = 0, wheel = Infinity, long = 0; const leans = [];
+  for (const [a, b2] of [[-0.6, 0], [0.6, 0], [0, 0.6], [0, -0.6], [-0.6, 0.6], [0.6, 0.6]]) for (const steer of [-0.5, 0, 0.5]) { tilt(a, b2); for (const w of v.wheels) if (w.steers) w.steer = steer; run(2.5); const [s, t2, w] = bounds(); edge = Math.max(edge, s); high = Math.max(high, t2); wheel = Math.min(wheel, w); long = Math.max(long, ...D.arms.map((l) => l.reach)); if (steer === 0) leans.push([...D.lean]); }
+  tilt(0, 0); for (const w of v.wheels) if (w.steers) w.steer = 0.3; run(1.5); const into = D.gaze; for (const w of v.wheels) w.steer = 0; v.drive.gear = -1; run(1.5); const over = D.gaze; v.drive.gear = 1; run(2);
+  for (let i = 0; i < 25; i++) { c0.vz -= 0.14; v.time += 0.02; view.update(false); } const stoop = D.lean[1]; c0.vz = 0; run(3);
+  check(Math.hypot(...upright) < 1e-3 && leans[0][0] > 0.05 && leans[1][0] < -0.05 && leans[2][1] > 0.05 && leans[3][1] < 1e-3 && stoop > 0.05 && into > 0.2 && over < -0.9 && Math.hypot(...D.lean) < 1e-3, `${name}: leans ${(leans[0][0] * 57.3).toFixed(1)}° to the low side of a slope, stoops ${(stoop * 57.3).toFixed(1)}° when braking, looks ${(into * 57.3).toFixed(0)}° into a bend and ${(-over * 57.3).toFixed(0)}° round when backing up, and sits up again`);
+  check(edge < 0.734 && high < 0.955 && wheel > 0 && long < 0.999, `${name}: leaning at any lock stays ${cm(0.734 - edge)} cm from the door, ${cm(0.968 - high)} cm from the roof lining and ${cm(wheel)} cm from the rim, at ${(long * 100).toFixed(0)}% of the arms' reach`);
   const eye = new THREE.Vector3(...view.eye), box = new THREE.Box3().setFromBufferAttribute(D.head.geometry.attributes.position).translate(D.head.position);
   view.seated(true); const hid = !D.head.visible; view.seated(false);
   const n = all.reduce((s, m) => s + m.geometry.attributes.position.count / 3, 0);
