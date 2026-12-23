@@ -19,7 +19,7 @@ export function steerOf(v) {
 export class Movers {
   /** find(name): the node of that name, or nothing. */
   constructor(vehicle, find) {
-    this.v = vehicle; this.nodes = new Map(); this.at = {}; this.open = 0; this.turn = 0; this.time = vehicle.time; this.clock = 0;
+    this.v = vehicle; this.nodes = new Map(); this.at = {}; this.open = 0; this.turn = 0; this.time = vehicle.time; this.clock = 0; this.dt = 0;
     for (const name of MOVING) { const node = find(name); if (node) this.nodes.set(name, { node, rest: node.quaternion.clone() }); }
   }
 
@@ -42,7 +42,8 @@ export class Movers {
     this._set('fan', this.turn); this._set('crank_pulley', this.turn);
     const s = steerOf(v) * STEERING_RATIO;
     this._set('steering_wheel', s); this._set('steering_shaft', s); this._set('steering_stub', s);
-    const ease = (name, to) => { const a = this.at[name] ?? to, k = 1 - Math.exp(-14 * Math.max(dt, real * 0.5)); this._set(name, Math.abs(to - a) < 1e-4 ? to : a + (to - a) * k); };
+    this.dt = Math.max(dt, real * 0.5);
+    const ease = (name, to) => { const a = this.at[name] ?? to, k = 1 - Math.exp(-14 * this.dt); this._set(name, Math.abs(to - a) < 1e-4 ? to : a + (to - a) * k); };
     ease('gear_lever', d.gear < 0 ? 0.16 : d.gear === 0 ? 0 : d.manual ? -0.06 - 0.04 * d.gear : -0.16);
     ease('transfer_lever', [0.24, 0, -0.24][d.transfer]);
     ease('hand_lever', -0.42 * v.handbrake);
