@@ -75,9 +75,48 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 #go:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
 #card.error #go, #card.error .load { display: none; }
 
+/* The workshop: the truck on the left, what can be fitted to it on the right. */
+#workshop { position: fixed; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); background: var(--soot); }
+.ws-show { position: relative; min-height: 0; display: flex; flex-direction: column; }
+.ws-show canvas { background: linear-gradient(#a3a296, #6d6858 70%, #57523f); flex: 1; width: 100%; min-height: 0; display: block; touch-action: none; cursor: grab; }
+.ws-show canvas:active { cursor: grabbing; }
+.ws-views { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 20px; }
+.ws-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 22px; margin: 0; padding: 12px 20px 18px; border-top: 1px solid rgba(236, 229, 208, 0.18); }
+.ws-facts dt { grid-row: span 1; font: 700 12px/1.2 var(--body); letter-spacing: 0.1em; text-transform: uppercase; color: var(--khaki); }
+.ws-facts { grid-auto-flow: column; grid-template-rows: repeat(4, auto); }
+.ws-facts dd { margin: 0 0 4px; font-size: 14px; color: var(--khaki); }
+.ws-facts b { font: 700 18px/1.2 var(--mono); color: var(--bone); }
+.ws-side { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; border-left: 4px solid var(--amber); }
+.ws-side h2 { margin: 0; font: 400 34px/0.95 var(--display); letter-spacing: 0.05em; text-transform: uppercase; }
+.ws-side p { margin: 0; font-size: 15px; line-height: 1.3; }
+.ws-side fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ws-side legend { padding: 0 0 4px; font: 700 12px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--khaki); }
+.ws-side small { display: block; margin-top: 4px; font-size: 13px; line-height: 1.25; color: var(--khaki); }
+.ws-choices, .ws-kits { display: flex; flex-wrap: wrap; gap: 4px; }
+.ws-choices label { position: relative; flex: 1 1 auto; }
+.ws-choices input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ws-choices span, .ws-kits button, .ws-views button { display: block; padding: 7px 9px 6px; border: 0; text-align: center; font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; color: var(--bone); background: rgba(236, 229, 208, 0.1); cursor: pointer; }
+.ws-choices label:hover span, .ws-kits button:hover, .ws-views button:hover { background: rgba(236, 229, 208, 0.22); }
+.ws-choices input:checked + span, .ws-kits button[aria-pressed="true"] { color: var(--soot); background: var(--amber); }
+.ws-choices input:focus-visible + span, #workshop button:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.ws-kits button { flex: 1; padding: 9px; }
+.ws-problem:empty, .ws-fitted:empty { display: none; }
+.ws-problem { padding: 8px 12px; border-left: 3px solid var(--signal); background: rgba(255, 90, 54, 0.12); }
+.ws-fitted { color: var(--khaki); }
+.ws-end { display: flex; gap: 10px; margin-top: auto; padding-top: 6px; position: sticky; bottom: -20px; padding-bottom: 20px; margin-bottom: -20px; background: rgb(20, 20, 15); }
+#ws-take { flex: 1; padding: 11px 18px 7px; border: 0; font: 22px/1 var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--soot); background: var(--amber); cursor: pointer; }
+#ws-take:disabled { background: rgba(236, 229, 208, 0.18); color: var(--khaki); cursor: default; }
+@media (max-width: 860px) {
+  #workshop { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42% minmax(0, 1fr); }
+  .ws-facts { display: none; }
+  .ws-side { border-left: 0; border-top: 4px solid var(--amber); padding: 14px 16px; }
+}
+
 /* Terrain editor: tools down the left, undo and files along the top right, map bottom right, readout bottom centre. */
 [hidden] { display: none !important; }
 body.editing .dash, body.editing .keys { display: none; }
+/* In the driver's seat the truck's own dashboard has these. */
+body.in-cab .dash { display: none; }
 body.editing #view, body.editing #view:active { cursor: crosshair; }
 #editor { position: fixed; inset: 0; pointer-events: none; }
 #editor > * { position: absolute; pointer-events: auto; }
@@ -139,6 +178,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 #lab-form .wide { grid-column: 1 / -1; }
 #lab-form .ed-check { flex-direction: row; font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); }
 #lab-note { margin: 0; min-height: 1.3em; font-size: 14px; line-height: 1.3; color: var(--khaki); }
+#kit-note { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
 #lab-note.warn { color: var(--bone); }
 .ed-lab { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); }
 .ed-lab b { font: 700 13px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
@@ -198,7 +238,9 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
     <div class="labs-row">
       <label for="car-pick">Vehicle</label>
       <select id="car-pick"></select>
+      <button id="ws-open" type="button" class="ghost">Upgrades</button>
     </div>
+    <p id="kit-note" hidden></p>
     <div class="labs-row" id="driver-row" hidden>
       <label for="driver-name">Driver</label>
       <input id="driver-name" type="text" maxlength="24" autocomplete="off" spellcheck="false">
@@ -230,11 +272,28 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
     <dt>B</dt><dd>Air the tyres down, or back up</dd>
     <dt>M, then E Q</dt><dd>Manual gearbox, shift up and down</dd>
     <dt>1 … 9, 0</dt><dd id="help-jump">Jump to an obstacle</dd>
-    <dt>C</dt><dd>Camera. Drag to look round, scroll to zoom.</dd>
+    <dt>C</dt><dd>Camera: from behind, the driver's seat, the bonnet, the axles, above. Drag to look round, scroll to zoom.</dd>
     <dt>R</dt><dd>Recover: back on your wheels</dd>
     <dt>L</dt><dd>Terrain editor: reshape the land, then drive it</dd>
     <dt>K · N · P</dt><dd>ABS, sound, pause. A gamepad works too.</dd>
   </dl>
+</section>
+
+<section id="workshop" hidden role="dialog" aria-modal="true" aria-labelledby="ws-title">
+  <div class="ws-show">
+    <canvas data-ws="canvas" aria-label="The truck with the picked upgrades. Drag to look round it."></canvas>
+    <div class="ws-views" data-ws="views"></div>
+    <dl class="ws-facts" data-ws="facts"></dl>
+  </div>
+  <div class="ws-side">
+    <h2 id="ws-title">Workshop</h2>
+    <p>Fit what you like to the <span data-ws="name">truck</span>: it is all free. Drag the truck to look round it and underneath.</p>
+    <div class="ws-kits" data-ws="kits" role="group" aria-label="Ready-made kits"></div>
+    <div data-ws="options" style="display: contents"></div>
+    <p class="ws-problem" data-ws="problem" role="alert"></p>
+    <p class="ws-fitted" data-ws="fitted" role="status"></p>
+    <div class="ws-end"><button id="ws-take" data-ws="take" type="button">Fit and load</button><button data-ws="close" type="button" class="ghost">Close</button></div>
+  </div>
 </section>
 
 <section id="editor" hidden aria-label="Terrain editor">

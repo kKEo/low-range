@@ -1,18 +1,22 @@
-// The camera that follows a truck: five views, the mouse to look round and the wheel to zoom.
+// The camera that follows a truck: six views, the mouse to look round and the wheel to zoom.
 
 import * as THREE from '../../vendor/three.module.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export const CAMERAS = ['Chase', 'Bonnet', 'Front axle', 'Rear axle', 'Overhead'];
+export const CAMERAS = ['Chase', 'Driver\'s seat', 'Bonnet', 'Front axle', 'Rear axle', 'Overhead'];
 
+const CHASE = 0, SEAT = 1, BONNET = 2, FRONT = 3, ABOVE = 5;
+const GAZE = -0.34;   // from the driver's seat, a little down: the road and the dials
 const tgt = new THREE.Vector3(), want = new THREE.Vector3(), tmp = new Float64Array(3);
+const _q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), ACROSS = new THREE.Vector3(1, 0, 0);
 const qY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 export class CameraRig {
   /** blocked(): true while something else has the mouse (the editor). */
   constructor(camera, canvas, terrain, heading = 0, blocked = () => false) {
     this.camera = camera; this.terrain = terrain;
-    this.mode = 0;
+    this.mode = 0; this.eye = [0.46, 0.755, -0.2];   // the driver's eye, see TruckView.eye
+    this.look = { yaw: 0, pitch: 0 };                // and where the driver's head is turned
     this.yaw = 0.6; this.pitch = 0.24; this.dist = 9; this.heading = heading;
     this.drag = -10;                 // when the mouse last turned the view, seconds
     this.pos = new THREE.Vector3(); this.ready = false;
@@ -20,12 +24,15 @@ export class CameraRig {
     canvas.addEventListener('pointerdown', (e) => { if (blocked()) return; dragging = true; canvas.setPointerCapture(e.pointerId); });
     canvas.addEventListener('pointerup', () => { dragging = false; });
     canvas.addEventListener('pointercancel', () => { dragging = false; });
-    canvas.addEventListener('pointermove', (e) => { if (!dragging || blocked()) return; this.yaw -= e.movementX * 0.006; this.pitch = clamp(this.pitch + e.movementY * 0.004, -0.12, 1.35); this.drag = performance.now() / 1000; });
+    canvas.addEventListener('pointermove', (e) => { if (!dragging || blocked()) return; this.drag = performance.now() / 1000; if (this.mode === SEAT) { this.look.yaw = clamp(this.look.yaw + e.movementX * 0.004, -2.6, 2.6); this.look.pitch = clamp(this.look.pitch + e.movementY * 0.003, -0.75, 0.8); return; } this.yaw -= e.movementX * 0.006; this.pitch = clamp(this.pitch + e.movementY * 0.004, -0.12, 1.35); });
     canvas.addEventListener('wheel', (e) => { if (blocked()) return; e.preventDefault(); this.dist = clamp(this.dist * Math.exp(e.deltaY * 0.001), 4.5, 45); }, { passive: false });
   }
 
   /** Switch to the next view. Returns its name. */
-  next() { this.mode = (this.mode + 1) % CAMERAS.length; this.ready = false; return CAMERAS[this.mode]; }
+  next() { this.mode = (this.mode + 1) % CAMERAS.length; this.ready = false; this.look.yaw = this.look.pitch = 0; return CAMERAS[this.mode]; }
+
+  /** Looking out from the driver's seat? */
+  get inCab() { return this.mode === SEAT; }
 
   /** The truck was put down somewhere else: look from behind it at once, without swinging over. */
   behind(heading) { this.heading = heading; this.yaw = 0; this.ready = false; }
@@ -38,19 +45,23 @@ export class CameraRig {
     else if (now - this.drag > 2.5 && Math.abs(vehicle.speed) > 1.5) this.yaw *= Math.max(0, 1 - dt * 1.5);
     let dh = vehicle.heading - this.heading; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     this.heading += dh * Math.min(1, dt * 3);
-    const mode = driving ? this.mode : 0;
-    camera.fov = mode === 1 ? 72 : 58;
-    if (mode === 0 || mode === 4) {
-      const pitch = mode === 4 ? 1.25 : this.pitch, dist = mode === 4 ? Math.max(this.dist * 2.4, 22) : this.dist, h = this.heading + this.yaw;
+    const mode = driving ? this.mode : CHASE;
+    camera.fov = mode === SEAT ? 76 : mode === BONNET ? 72 : 58;
+    if (mode === CHASE || mode === ABOVE) {
+      const pitch = mode === ABOVE ? 1.25 : this.pitch, dist = mode === ABOVE ? Math.max(this.dist * 2.4, 22) : this.dist, h = this.heading + this.yaw;
       want.set(tgt.x - Math.sin(h) * Math.cos(pitch) * dist, tgt.y + Math.sin(pitch) * dist, tgt.z - Math.cos(h) * Math.cos(pitch) * dist);
       want.y = Math.max(want.y, terrain.heightAt(want.x, want.z) + 0.7);
       if (!this.ready) { this.pos.copy(want); this.ready = true; } else this.pos.lerp(want, 1 - Math.exp(-dt * 9));
       camera.position.copy(this.pos); camera.up.set(0, 1, 0); camera.lookAt(tgt);
-    } else if (mode === 1) {
+    } else if (mode === SEAT) {
+      if (now - this.drag > 2.5 && Math.abs(vehicle.speed) > 1.5) { const k = Math.max(0, 1 - dt * 2.5); this.look.yaw *= k; this.look.pitch *= k; }
+      c.toWorld(this.eye[0], this.eye[1], this.eye[2], tmp); camera.position.set(tmp[0], tmp[1], tmp[2]);
+      camera.quaternion.set(c.qx, c.qy, c.qz, c.qw).multiply(qY).multiply(_q.setFromAxisAngle(UP, this.look.yaw)).multiply(_q.setFromAxisAngle(ACROSS, GAZE + this.look.pitch));
+    } else if (mode === BONNET) {
       c.toWorld(0, 0.72, 0.78, tmp); camera.position.set(tmp[0], tmp[1], tmp[2]);
       camera.quaternion.set(c.qx, c.qy, c.qz, c.qw).multiply(qY);
     } else {
-      const front = mode === 2, b = vehicle.axles[front ? 0 : 1].body;
+      const front = mode === FRONT, b = vehicle.axles[front ? 0 : 1].body;
       c.toWorld(2.7, -0.05, front ? 4.4 : -4.6, tmp);
       camera.position.set(tmp[0], Math.max(tmp[1], terrain.heightAt(tmp[0], tmp[2]) + 0.25), tmp[2]);
       camera.up.set(0, 1, 0); camera.lookAt(b.px, b.py + 0.15, b.pz);

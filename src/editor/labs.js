@@ -81,8 +81,9 @@ export function freeId(id, labs) {
   for (let n = 2; ; n++) { const next = `${id.slice(0, 40 - String(n).length - 1)}-${n}`; if (!taken.has(next)) return next; }
 }
 
-/** Load a lab ('' for the open world) by reloading the page at its address. The vehicle stays the one in the address unless `car` names another. */
-export function openLab(id, edit = false, car = new URLSearchParams(location.hash.slice(1)).get('car') || '') {
-  location.hash = [id ? `lab=${id}` : '', car && car !== 'stock' ? `car=${car}` : '', edit ? 'edit' : ''].filter(Boolean).join('&');
+const inAddress = (name) => new URLSearchParams(location.hash.slice(1)).get(name) || '';
+/** Load a lab ('' for the open world) by reloading the page at its address. The vehicle and its upgrades stay those in the address unless `car` and `kit` name others. */
+export function openLab(id, edit = false, car = inAddress('car'), kit = inAddress('kit')) {
+  location.hash = [id ? `lab=${id}` : '', car && car !== 'stock' ? `car=${car}` : '', kit ? `kit=${kit}` : '', edit ? 'edit' : ''].filter(Boolean).join('&');
   location.reload();
 }

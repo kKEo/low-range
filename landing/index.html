@@ -41,7 +41,7 @@ button, input { font: inherit; }
 .scene { position: absolute; inset: auto 0 0; aspect-ratio: 16 / 9; }
 .scene > picture img { position: absolute; }
 .scene .back img { inset: 0; height: 100%; }
-.scene .front img { left: 21.094%; top: 47.014%; width: 42.852%; height: 37.917%; }
+.scene .front img { left: 23.672%; top: 48.542%; width: 41.133%; height: 39.653%; }
 .hero h1 { position: absolute; left: 0; right: 0; top: 26.5%; text-align: center; font-size: 18.7vw; line-height: 0.8; white-space: nowrap; animation: rise 1.1s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
 @keyframes rise { from { transform: translateY(26%); opacity: 0; } }
 .pitch { position: absolute; right: var(--edge); bottom: clamp(20px, 3.4vw, 60px); width: min(30vw, 480px); display: grid; gap: 22px; justify-items: start; }
@@ -139,7 +139,7 @@ pre { margin: 0; max-width: 100%; overflow-x: auto; padding: 18px 24px; backgrou
 @media (max-width: 860px) and (orientation: portrait) {
   .hero { height: min(100svh, 175.9vw); }
   .scene { aspect-ratio: 1080 / 1900; }
-  .scene .front img { left: 11.852%; top: 45.842%; width: 73.148%; height: 21.105%; }
+  .scene .front img { left: 10.648%; top: 45.397%; width: 72.870%; height: 22.462%; }
   .hero h1 { top: 17%; font-size: 32vw; line-height: 0.86; white-space: normal; }
   .pitch { left: var(--edge); right: var(--edge); width: auto; gap: 16px; bottom: 22px; }
 }
@@ -151,7 +151,7 @@ pre { margin: 0; max-width: 100%; overflow-x: auto; padding: 18px 24px; backgrou
   <div class="scene">
     <picture class="back"><source media="(max-width: 860px) and (orientation: portrait)" srcset="shots/hero-m.jpg"><img src="shots/hero.jpg" alt="An orange truck climbing over dirt mounds, its axles twisted, in front of grey mountains" width="2400" height="1350"></picture>
     <h1>Low Range</h1>
-    <picture class="front"><source media="(max-width: 860px) and (orientation: portrait)" srcset="shots/hero-m-truck.png"><img src="shots/hero-truck.png" alt="" width="1097" height="546"></picture>
+    <picture class="front"><source media="(max-width: 860px) and (orientation: portrait)" srcset="shots/hero-m-truck.png"><img src="shots/hero-truck.png" alt="" width="1053" height="571"></picture>
   </div>
   <div class="pitch">
     <p>A 4x4 simulator that runs in your browser. Drop into low range, lock the differentials and pick your line.</p>
@@ -174,12 +174,12 @@ pre { margin: 0; max-width: 100%; overflow-x: auto; padding: 18px 24px; backgrou
 
 <section class="works">
   <div class="wrap">
-    <div class="head"><h2>Every moving part is simulated</h2><p>What you see under the body is the physics itself, worked out a thousand times a second. Nothing here is an animation.</p></div>
+    <div class="head"><h2>Every moving part is simulated</h2><p>The axles, links, springs and shafts you see are the physics itself, worked out a thousand times a second. Nothing here is an animation.</p></div>
     <div class="xray">
-      <img src="shots/xray.png" alt="See-through view of the truck: tyres, axles, drive shafts, springs and links under a transparent body" width="1538" height="728" loading="lazy">
+      <img src="shots/xray.png" alt="See-through view of the truck: engine, gearbox, steering, axles, drive shafts, springs and links under a transparent body" width="1538" height="728" loading="lazy">
       <svg viewBox="0 0 1000 473" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="207" y1="440" x2="1" y2="540"/><line x1="305" y1="348" x2="251" y2="540"/><line x1="662" y1="355" x2="501" y2="540"/><line x1="825" y1="326" x2="751" y2="540"/>
-        <circle cx="207" cy="440" r="6"/><circle cx="305" cy="348" r="6"/><circle cx="662" cy="355" r="6"/><circle cx="825" cy="326" r="6"/>
+        <line x1="185" y1="423" x2="1" y2="540"/><line x1="224" y1="330" x2="251" y2="540"/><line x1="705" y1="354" x2="501" y2="540"/><line x1="772" y1="283" x2="751" y2="540"/>
+        <circle cx="185" cy="423" r="6"/><circle cx="224" cy="330" r="6"/><circle cx="705" cy="354" r="6"/><circle cx="772" cy="283" r="6"/>
       </svg>
     </div>
     <div class="parts">
@@ -271,7 +271,7 @@ make dev</code></pre>
       <dt>F and G</dt><dd>Lock the front or rear differential</dd>
       <dt>B</dt><dd>Air the tyres down, or back up</dd>
       <dt>1 to 0</dt><dd>Jump to an obstacle</dd>
-      <dt>C</dt><dd>Change camera</dd>
+      <dt>C</dt><dd>Change camera: from behind, the driver's seat, the axles, above</dd>
       <dt>R</dt><dd>Recover: back on your wheels</dd>
       <dt>L</dt><dd>Terrain editor</dd>
       <dt>Gamepad</dt><dd>Left stick steers, triggers are the pedals</dd>

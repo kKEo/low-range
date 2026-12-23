@@ -15,7 +15,7 @@ export class Drive {
   attach(conn) {
     if (this.count >= this.limit.drivers) { conn.send(JSON.stringify({ t: 'refused', why: 'busy' })); conn.close(1013, 'too many drivers'); return; }
     this.count++;
-    const me = { conn, id: this.nextId++, room: null, name: '', car: '', sent: 0, second: 0 };
+    const me = { conn, id: this.nextId++, room: null, name: '', car: '', kit: '', sent: 0, second: 0 };
     this.all.add(me);
     conn.on('message', (text) => {
       let m; try { m = JSON.parse(text); } catch { return; }
@@ -35,9 +35,9 @@ export class Drive {
     if (room && room.ground !== j.ground) { me.conn.send(JSON.stringify({ t: 'refused', why: 'ground', drivers: room.members.size })); return; }
     if (room && room.members.size >= this.limit.roomSize) { me.conn.send(JSON.stringify({ t: 'refused', why: 'full', drivers: room.members.size })); return; }
     if (!room) this.rooms.set(j.room, room = { ground: j.ground, members: new Map() });
-    me.room = j.room; me.name = j.name; me.car = j.car;
-    me.conn.send(JSON.stringify({ t: 'welcome', id: me.id, peers: [...room.members.values()].map((p) => ({ id: p.id, name: p.name, car: p.car })) }));
-    this._tell(room, me, { t: 'peer', id: me.id, name: me.name, car: me.car });
+    me.room = j.room; me.name = j.name; me.car = j.car; me.kit = j.kit;
+    me.conn.send(JSON.stringify({ t: 'welcome', id: me.id, peers: [...room.members.values()].map((p) => ({ id: p.id, name: p.name, car: p.car, kit: p.kit })) }));
+    this._tell(room, me, { t: 'peer', id: me.id, name: me.name, car: me.car, kit: me.kit });
     room.members.set(me.id, me);
   }
 

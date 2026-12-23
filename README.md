@@ -46,12 +46,16 @@ and there is no driving together: both need `make dev`.
 | `B` | Air the tyres down, or back up |
 | `M`, then `E` `Q` | Manual gearbox, shift up and down |
 | `1` … `9`, `0` | Jump to an obstacle (on a lab track: to a start) |
-| `C` | Camera: chase, bonnet, front axle, rear axle, overhead. Drag to look round, scroll to zoom. |
+| `C` | Camera: chase, driver's seat, bonnet, front axle, rear axle, overhead. Drag to look round, scroll to zoom. |
 | `R` | Recover: back on your wheels |
 | `K`, `N`, `P`, `H` | ABS, sound, pause, help |
 | `L` | Terrain editor (on a lab track: the lab editor) |
 
 A gamepad works too: left stick steers, the triggers are the pedals.
+
+From the driver's seat the truck's own dashboard takes the place of the instruments on the page: speed, revs, gear,
+transfer case, tyre pressure and warning lamps before you, roll, pitch and the driveline in the middle. The steering
+wheel, levers and pedals move with what you do.
 
 ## Lab tracks
 
@@ -154,6 +158,32 @@ longer does what its labs expect.
 Limits for now: two solid axles and four wheels, a wheelbase of 2.0 to 3.4 m, tyres of 36 to 46 cm radius.
 The body shape itself is the stock one; other bodies wait for model loading.
 
+## Upgrades
+
+**Upgrades** on the start card opens the workshop: pick parts for the vehicle, or a ready-made kit (Stock, Trail,
+Rock crawler), and see them on the truck at once. Drag it to look underneath. Everything is free.
+
+| Option | Choices | What it does |
+| --- | --- | --- |
+| Lift | +5, +10 cm | More clearance under the body; a higher centre of gravity |
+| Springs | soft, heavy duty | 20 % softer or 25 % stiffer, with dampers to match |
+| Dampers | long travel | 6 cm more droop |
+| Anti-roll bars | disconnected | The axles twist more easily; the body leans more |
+| Tyres | 33, 35, 37 inch | More clearance under the axles; heavier and slower to spin up |
+| Wheel spacers | +3, +5 cm a side | A wider stance, and room for wide tyres at full lock |
+| Axle gears | 4.56, 4.88 | Win back the pull that big tyres take away |
+
+What goes together is checked: 35 and 37 inch tyres need a lift, for example, and the message says so. Drop
+brackets, longer bump stops and steering stops are fitted by themselves when they are needed. The choice is kept in
+the address (`#lab=steps&kit=lift-5.tyres-35`), so a build can be bookmarked or shared, and other drivers see it.
+
+`src/upgrades.js` holds the options and their values, as changes to a vehicle's spec, so they fit every vehicle.
+With nothing picked the spec is left untouched. To drive the labs with a kit, without graphics:
+
+```sh
+make bench KIT=rock                        # or parts: make bench CAR=swb KIT=lift-5.tyres-35
+```
+
 ## Driving together
 
 Everyone who opens the same track from the same dev server sees the others' trucks, with their names over
@@ -200,9 +230,16 @@ name and pins each to its physics body every frame:
 - `axle_front`, `axle_rear`: each axle housing, with its origin at the axle's centre
 - `wheel_0` to `wheel_3`: front left, front right, rear left, rear right, each about its own centre
 
-Links, dampers, springs and prop shafts are still drawn from the physics points, so the mechanism on screen
-stays the simulated one. A material named `paint` or `roof` takes the vehicle's colours, and one named
+Links, dampers, springs, prop shafts, steering rods and the brackets they bolt to are still drawn from the physics
+points (`src/render/suspension.js`), so the mechanism on screen stays the simulated one. The brackets are for show:
+rocks do not touch them. A material named `paint` or `roof` takes the vehicle's colours, and one named
 `tail` glows under braking.
+
+The engine, gearbox, exhaust and cab (`src/render/powertrain.js`, `src/render/cab.js`) are part of the body, so a model
+brings its own, and they are for show as well. A model may also hold parts that move, as children of `body`, each about
+its own origin with +Y along the axis it turns about: `bonnet`, `fan`, `crank_pulley`, `steering_wheel`,
+`steering_shaft`, `steering_stub`, `gear_lever`, `transfer_lever`, `hand_lever`, `brake_pedal` and `throttle_pedal`. Two
+empties, `dials_main` and `dials_centre`, say where the dials go. A model without them keeps the instruments on the page.
 
 The physics can take the body's contact points from the model too: empties named `hull_*` (where the shell
 can touch the ground), `perimeter_*` (bumper-height points against tree trunks) and `float_*` (the columns
@@ -392,6 +429,14 @@ and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` che
 Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
 the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.
+`test/upgrades.test.mjs` checks the upgrades: what fits, that each one changes the driving the way it should, and
+that a vehicle without any is left as it was.
+`test/suspension.test.mjs` checks that nothing under the truck hangs in the air: on every upgrade and both
+wheelbases, each bracket leads to the frame or an axle, and both ends of every moving part sit in a mount at full
+bump, droop, twist and steering lock.
+`test/powertrain.test.mjs` checks the engine, gearbox, exhaust and steering on both wheelbases: every part is fixed to the
+frame through others, no axle, link, shaft or tyre touches any of it on any upgrade, and the steering is one line from the
+steering wheel to the box.
 `test/models.test.mjs` checks reading and writing `.glb` files, what a model must hold to fit a vehicle, and the
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
@@ -421,6 +466,8 @@ src/commands.js         driver commands as data, and what a truck does with each
 src/input.js            keyboard and gamepad
 src/surfaces.js         the ground surfaces and fluids, and their ids in files
 src/vehicles.js         vehicle files: the format, its checker, building a vehicle from its base and changes
+src/upgrades.js         lifts, springs, tyres and other upgrades: the options, what fits, what they do to a spec (runs under Node)
+src/workshop.js         the workshop on the start card, where upgrades are picked
 src/garage.js           the vehicle list and loading a vehicle in the page
 src/together.js         driving together: the messages, poses, the ground's fingerprint (runs under Node)
 src/net.js              the page's line to the dev server
@@ -438,7 +485,8 @@ tools/                  the build of the public site, dev server with its WebSoc
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             terrain mesh, the drawn truck, the model view and loader, other drivers' trucks, camera rig, wheel effects,
+src/render/             terrain mesh, the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
+                        the dials (instruments) and what moves in them (movers), its frame and running gear (suspension), the workshop's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/

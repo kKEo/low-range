@@ -8,6 +8,7 @@
 
 import { STOCK, VEHICLE, ENV } from './physics/config.js';
 import { buildVehicle, mergeSpec, overrideFaults, configFaults } from './physics/build.js';
+import { applyUpgrades, cleanPick, parseKit, kitText } from './upgrades.js';
 import { readGlb, modelInfo, modelPoints, modelFaults, rigFaults } from './model.js';
 
 export const FORMAT = 'low-range-vehicle';
@@ -56,16 +57,35 @@ export function checkVehicle(raw) {
   return Object.assign(def, { overrides: copy });
 }
 
-/** The stock truck, in the shape resolveVehicle returns. */
-export const stockVehicle = () => ({ def: null, spec: STOCK, cfg: VEHICLE });
+const pickOf = (kit) => (typeof kit === 'string' ? parseKit(kit) : cleanPick(kit));
+
+/** Fit upgrades to a spec. Throws an Error that says what to pick instead when they do not fit. */
+function upgraded(spec, pick) {
+  const u = applyUpgrades(spec, pick);
+  if (u.faults.length) fail(`These upgrades do not fit "${spec.name}". ${u.faults[0]}.`);
+  return u;
+}
+
+/**
+ * The stock truck, in the shape resolveVehicle returns, with the upgrades of `kit` fitted: a pick or its text
+ * (see upgrades.js). Without any it is the truck the baseline knows, hand-set values and all.
+ */
+export function stockVehicle(kit = '') {
+  const pick = pickOf(kit);
+  if (!kitText(pick)) return { def: null, spec: STOCK, cfg: VEHICLE, pick, fitted: [] };
+  const { spec, fitted } = upgraded(STOCK, pick), cfg = buildVehicle(spec, ENV), faults = configFaults(cfg);
+  if (faults.length) fail(`The stock truck cannot be built with these upgrades. ${faults[0]}.`);
+  return { def: null, spec, cfg, pick, fitted };
+}
 
 /**
  * Build a vehicle from its checked file. `read(id)` gives the raw content of another vehicle file, for a
  * vehicle that starts from one. `readModel(id)` gives the bytes of models/<id>.glb, for a vehicle that names
- * a model. Returns { def, spec, cfg }: cfg is what World.add takes.
+ * a model. `kit`: the upgrades to fit, a pick or its text (see upgrades.js). Returns { def, spec, cfg, pick, fitted }:
+ * cfg is what World.add takes, `fitted` names the parts the upgrades brought along.
  * Throws an Error that names the value at fault and says what to do.
  */
-export async function resolveVehicle(def, read, env = ENV, chain = [], readModel = null) {
+export async function resolveVehicle(def, read, env = ENV, chain = [], readModel = null, kit = '') {
   const where = `The vehicle "${def.name}" (vehicles/${def.id}.js)`;
   let base = STOCK;
   if (def.base !== STOCK_ID) {
@@ -81,7 +101,8 @@ export async function resolveVehicle(def, read, env = ENV, chain = [], readModel
   Object.assign(spec, { id: def.id, name: def.name, tip: def.tip });
   for (const k of ['paint', 'roof']) if (def[k]) spec[k] = colour(def[k]);
   if (def.model) {
-    // The model must fit the vehicle, and its contact points take the place of the spec's.
+    // The model must fit the vehicle as it comes, and its contact points take the place of the spec's. Upgrades
+    // go on afterwards: a lift or wheel spacers move the model's parts with the physics bodies.
     const file = `models/${def.model}.glb`;
     let bytes, info;
     try { if (!readModel) throw new Error('no reader'); bytes = await readModel(def.model); } catch { fail(`${where} names the model "${def.model}", but ${file} could not be read. Check that the file is there, or take "model" out of the vehicle file.`); }
@@ -91,7 +112,8 @@ export async function resolveVehicle(def, read, env = ENV, chain = [], readModel
     for (const [k, pts] of Object.entries(modelPoints(info))) if (pts) spec.chassis[k] = pts;
     spec.model = def.model;
   }
-  const cfg = buildVehicle(spec, env), faults = configFaults(cfg);
+  const pick = pickOf(kit), { spec: whole, fitted } = upgraded(spec, pick);
+  const cfg = buildVehicle(whole, env), faults = configFaults(cfg);
   if (faults.length) fail(`${where} cannot be built. ${faults[0]}.`);
-  return { def, spec, cfg };
+  return { def, spec: whole, cfg, pick, fitted };
 }
