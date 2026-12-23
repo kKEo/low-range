@@ -10,8 +10,11 @@ import { DRAWN, bodyStretch } from './powertrain.js';
 import { tunnelTop } from './body.js';
 
 const PLASTIC = 0x3a3936, PAD = 0x45433e, CLOTH = 0x7a7058, SIDE = 0x57503f, HEADLINER = 0xa39d89, KNOB = 0x191918;
+const RIM = 0.186;                         // the steering wheel's radius
 const DRIVER = 0.46;                       // how far left the driver sits
 const WHEEL = [DRIVER, 0.418, 0.325];       // the middle of the steering wheel
+// The pedals: the axle each hangs from (z from the front axle's shift), and the top edge of its pad, from there.
+const PEDALS = { brake: { at: [0.43, 0.10, 0.70], pad: [-0.206, -0.054] }, throttle: { at: [0.345, 0.07, 0.70], pad: [-0.166, -0.032] } };
 
 function layout(cfg) {
   const zOf = bodyStretch(cfg), df = cfg.axles[0].z - DRAWN.front, dash = zOf(0.63) - 0.63, wheel = [WHEEL[0], WHEEL[1], WHEEL[2] + dash];
@@ -21,6 +24,18 @@ function layout(cfg) {
 
 /** The driver's eye, in chassis coordinates. */
 export const driverEye = (cfg) => [DRIVER, 0.755, -0.20 + layout(cfg).seat];
+
+/** The levers by name: the axle each tips about, and the middle of its knob or grip from there, [y, z]. */
+function levers(ds) {
+  const zc = 0.24 + ds, yc = tunnelTop(0.24) - 0.03;
+  return { gear_lever: { at: [0.045, yc, zc + 0.05], knob: [0.215, -0.022] }, transfer_lever: { at: [-0.060, yc, zc + 0.03], knob: [0.165, -0.017] }, hand_lever: { at: [0.150, tunnelTop(0), -0.10 + ds], knob: [0.068, 0.220] } };
+}
+
+/** What whoever drives sits on and holds, in chassis coordinates (see driver.js): how far the seat and the pedals have moved with the wheelbase, the steering wheel's middle, axis and rim, the pedals, the levers. */
+export function controls(cfg) {
+  const { df, seat, wheel, j1 } = layout(cfg), lever = levers(seat), pedal = ({ at, pad }) => ({ at: [at[0], at[1], at[2] + df], pad });
+  return { x: DRIVER, seat, feet: df, wheel, axis: wheel.map((v, i) => v - j1[i]), rim: RIM, brake: pedal(PEDALS.brake), throttle: pedal(PEDALS.throttle), levers: lever };
+}
 
 /** Where the dials go: { name, at, lean }. A plane that faces the driver, leaned back. */
 export function dialSpots(cfg) {
@@ -84,7 +99,7 @@ function jointed(len, r) {
 export function cabMovers(cfg) {
   const { df, seat: ds, wheel, j1, j2, box: boxAt } = layout(cfg), sub = (a, b) => a.map((v, i) => v - b[i]), len = (v) => Math.hypot(...v), out = [];
   // The steering wheel and its shaft, down to the joint behind the firewall. In its own frame +Z is the top of the rim.
-  const col = len(sub(wheel, j1)), rim = [[new THREE.TorusGeometry(0.186, 0.0125, 10, 40).rotateX(Math.PI / 2), KNOB], [soft(0.115, 0.085, 0.045, 0, 0, 0, 0.016).rotateX(-Math.PI / 2).translate(0, -0.006, 0), PLASTIC], [cylY(0.024, 0.024, 0.006, 0, 0.018, 0, 16), 0xb8451c]];
+  const col = len(sub(wheel, j1)), rim = [[new THREE.TorusGeometry(RIM, 0.0125, 10, 40).rotateX(Math.PI / 2), KNOB], [soft(0.115, 0.085, 0.045, 0, 0, 0, 0.016).rotateX(-Math.PI / 2).translate(0, -0.006, 0), PLASTIC], [cylY(0.024, 0.024, 0.006, 0, 0.018, 0, 16), 0xb8451c]];
   for (const a of [Math.PI / 2, -Math.PI / 2, Math.PI]) rim.push([new THREE.BoxGeometry(0.024, 0.007, 0.15).translate(0, -0.008, 0.108).rotateY(a), 0x3c3c3a]);
   rim.push([new THREE.BoxGeometry(0.012, 0.004, 0.027).translate(0, 0.0, 0.186), 0xe8e4d4]);   // a band at the top, so that straight ahead can be seen
   rim.push([cylY(0.010, 0.010, col - 0.03, 0, -(col - 0.03) / 2 - 0.02, 0, 6), STEEL], [cylY(0.015, 0.015, 0.020, 0, -col + 0.036, 0, 10), IRON]);
@@ -94,12 +109,12 @@ export function cabMovers(cfg) {
   out.push({ name: 'steering_stub', parts: jointed(len(sub(j2, boxAt)), 0.0115), at: boxAt, axis: sub(j2, boxAt) });
   // Levers and pedals tip about an axle across the truck: drawn upright, forward is +Z of the truck.
   const tip = (name, at, parts) => { const q = alongAxis([1, 0, 0]).invert(); out.push({ name, at, axis: [1, 0, 0], parts: parts.map(([g, c]) => [g.applyQuaternion(q), c]) }); };
-  const zc = 0.24 + ds, yc = tunnelTop(0.24);
-  tip('gear_lever', [0.045, yc - 0.03, zc + 0.05], [[bar([0, 0.02, 0], [0, 0.20, -0.02], 0.007, 8), CHROME], [soft(0.044, 0.050, 0.040, 0, 0.215, -0.022, 0.012), KNOB], [cylY(0.024, 0.012, 0.04, 0, 0.075, -0.004, 12), RUBBER]]);
-  tip('transfer_lever', [-0.060, yc - 0.03, zc + 0.03], [[bar([0, 0.02, 0], [0, 0.15, -0.015], 0.007, 8), CHROME], [new THREE.SphereGeometry(0.022, 14, 10).translate(0, 0.165, -0.017), 0x8f2a18], [cylY(0.024, 0.012, 0.04, 0, 0.070, -0.004, 12), RUBBER]]);
-  tip('hand_lever', [0.150, tunnelTop(0) + 0.0, -0.10 + ds], [[bar([0, 0.01, 0], [0, 0.075, 0.24], 0.010, 8, 0.014), IRON], [bar([0, 0.055, 0.17], [0, 0.082, 0.27], 0.017, 10), KNOB]]);
-  const pz = 0.70 + df;
-  tip('brake_pedal', [0.43, 0.10, pz], [[bent([[0, 0, 0], [0, -0.12, -0.015], [0, -0.225, -0.045]], 0.008, 8, 6), IRON], [soft(0.095, 0.055, 0.016, 0, -0.232, -0.055, 0.005, 0.35), RUBBER]]);
-  tip('throttle_pedal', [0.345, 0.07, pz], [[bent([[0, 0, 0], [0, -0.12, -0.010], [0, -0.215, -0.035]], 0.007, 8, 6), IRON], [soft(0.050, 0.115, 0.014, 0, -0.220, -0.045, 0.005, 0.35), RUBBER]]);
+  const at = levers(ds);
+  tip('gear_lever', at.gear_lever.at, [[bar([0, 0.02, 0], [0, 0.20, -0.02], 0.007, 8), CHROME], [soft(0.044, 0.050, 0.040, 0, 0.215, -0.022, 0.012), KNOB], [cylY(0.024, 0.012, 0.04, 0, 0.075, -0.004, 12), RUBBER]]);
+  tip('transfer_lever', at.transfer_lever.at, [[bar([0, 0.02, 0], [0, 0.15, -0.015], 0.007, 8), CHROME], [new THREE.SphereGeometry(0.022, 14, 10).translate(0, 0.165, -0.017), 0x8f2a18], [cylY(0.024, 0.012, 0.04, 0, 0.070, -0.004, 12), RUBBER]]);
+  tip('hand_lever', at.hand_lever.at, [[bar([0, 0.01, 0], [0, 0.075, 0.24], 0.010, 8, 0.014), IRON], [bar([0, 0.055, 0.17], [0, 0.082, 0.27], 0.017, 10), KNOB]]);
+  const hung = ({ at }) => [at[0], at[1], at[2] + df];
+  tip('brake_pedal', hung(PEDALS.brake), [[bent([[0, 0, 0], [0, -0.12, -0.015], [0, -0.225, -0.045]], 0.008, 8, 6), IRON], [soft(0.095, 0.055, 0.016, 0, -0.232, -0.055, 0.005, 0.35), RUBBER]]);
+  tip('throttle_pedal', hung(PEDALS.throttle), [[bent([[0, 0, 0], [0, -0.12, -0.010], [0, -0.215, -0.035]], 0.007, 8, 6), IRON], [soft(0.050, 0.115, 0.014, 0, -0.220, -0.045, 0.005, 0.35), RUBBER]]);
   return out;
 }

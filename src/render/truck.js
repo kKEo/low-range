@@ -1,5 +1,5 @@
 // The truck, drawn from primitives: wheels, axle housings, and on the chassis the body (body.js), the engine, gearbox and
-// exhaust (powertrain.js) and the cab (cab.js). The running gear between chassis and axles is in suspension.js.
+// exhaust (powertrain.js) and the cab (cab.js) with its driver (driver.js). The running gear between chassis and axles is in suspension.js.
 // The wheels and axles are made to the vehicle's tyres and track, and the paint comes from the vehicle.
 
 import * as THREE from '../../vendor/three.module.js';
@@ -11,6 +11,7 @@ import { bodyParts, GLASS, HINGE } from './body.js';
 import { cabParts, cabMovers, dialSpots, driverEye } from './cab.js';
 import { Movers } from './movers.js';
 import { Instruments } from './instruments.js';
+import { Driver } from './driver.js';
 
 // How each kind of surface on the truck looks. The drawn truck and the model written from it (tools/make-model.mjs) share this.
 export const LOOK = {
@@ -90,6 +91,7 @@ export class TruckView {
     for (const m of own.moving) { const o = (m.name === 'bonnet' ? shade : inside)(new THREE.Mesh(m.geo, looks.get(m.look))); o.name = m.name; o.position.set(...m.at); o.quaternion.copy(m.turn); this.nodes.set(m.name, o); this.body.add(o); }
     for (const d of own.dials) { const o = new THREE.Object3D(); o.name = d.name; o.position.set(...d.at); o.quaternion.copy(d.turn); this.nodes.set(d.name, o); this.body.add(o); }
     this.movers = new Movers(vehicle, (name) => this.nodes.get(name));
+    this.driver = new Driver(vehicle, this.movers); this.body.add(this.driver.group);
     const glass = new THREE.Mesh(g.glass, material(LOOK.glass)); glass.renderOrder = 2; this.glass = glass.material; this.body.add(glass);
     this.headMat = material(LOOK.head);
     this.tailMat = material(LOOK.tail);
@@ -115,9 +117,11 @@ export class TruckView {
   /** Where the driver's eyes are, in chassis coordinates. */
   get eye() { return driverEye(this.v.cfg); }
   /** From the driver's seat the glass is clear; from outside it is tinted. */
-  seated(on) { this.glass.opacity = on ? 0.10 : LOOK.glass.opacity; }
+  seated(on) { this.glass.opacity = on ? 0.10 : LOOK.glass.opacity; this.driver.seated(on); }
+  /** Leave the seat empty: a truck that stands in the workshop. */
+  parked() { this.driver.group.removeFromParent(); }
   /** Seen from afar, what is inside the truck is not drawn. */
-  near(on) { this.works.visible = this.cab.visible = on; for (const [name, o] of this.nodes) if (name !== 'bonnet') o.visible = on; }
+  near(on) { this.works.visible = this.cab.visible = this.driver.group.visible = on; for (const [name, o] of this.nodes) if (name !== 'bonnet') o.visible = on; }
 
   update(braking) {
     const v = this.v, c = v.chassis;
@@ -130,7 +134,7 @@ export class TruckView {
       m.quaternion.multiply(_q.setFromAxisAngle(Y, w.steer)).multiply(_q.setFromAxisAngle(X, w.angle));
       if (w.side < 0) m.quaternion.multiply(this.flip);
     });
-    this.suspension.update(); this.movers.update();
+    this.suspension.update(); this.movers.update(); this.driver.update();
     if (this.instruments) this.instruments.update();
     this.tailMat.emissiveIntensity = braking ? BRAKING : LOOK.tail.emissiveIntensity;
   }
