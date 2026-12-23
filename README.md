@@ -57,6 +57,10 @@ From the driver's seat the truck's own dashboard takes the place of the instrume
 transfer case, tyre pressure and warning lamps before you, roll, pitch and the driveline in the middle. The steering
 wheel, levers and pedals move with what you do.
 
+Someone is at the wheel, in every truck on the track: the hands go round with the steering wheel and let it slide through them
+on big turns, and the right foot goes between throttle and brake. The driver is for show, and adds no weight to the truck.
+In the workshop the seat is empty.
+
 ## Lab tracks
 
 A lab is a level pad, 64 to 256 m across, with one obstacle or a short track on it. Pick one under **Track** on
@@ -240,6 +244,9 @@ brings its own, and they are for show as well. A model may also hold parts that 
 its own origin with +Y along the axis it turns about: `bonnet`, `fan`, `crank_pulley`, `steering_wheel`,
 `steering_shaft`, `steering_stub`, `gear_lever`, `transfer_lever`, `hand_lever`, `brake_pedal` and `throttle_pedal`. Two
 empties, `dials_main` and `dials_centre`, say where the dials go. A model without them keeps the instruments on the page.
+
+The driver (`src/render/driver.js`) is not part of the model and does not count towards its budget. It is drawn in any
+model that has a `steering_wheel`, and expects the seat, wheel and pedals where the built-in cab has them.
 
 The physics can take the body's contact points from the model too: empties named `hull_*` (where the shell
 can touch the ground), `perimeter_*` (bumper-height points against tree trunks) and `float_*` (the columns
@@ -437,6 +444,8 @@ bump, droop, twist and steering lock.
 `test/powertrain.test.mjs` checks the engine, gearbox, exhaust and steering on both wheelbases: every part is fixed to the
 frame through others, no axle, link, shaft or tyre touches any of it on any upgrade, and the steering is one line from the
 steering wheel to the box.
+`test/driver.test.mjs` checks the driver on both wheelbases: the hands stay on the rim from lock to lock and the foot on the
+pressed pedal, no limb is stretched, and nobody sits in the steering wheel, the door or the roof.
 `test/models.test.mjs` checks reading and writing `.glb` files, what a model must hold to fit a vehicle, and the
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
@@ -486,7 +495,7 @@ tools/                  the build of the public site, dev server with its WebSoc
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             terrain mesh, the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
-                        the dials (instruments) and what moves in them (movers), its frame and running gear (suspension), the workshop's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
+                        the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the workshop's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/
