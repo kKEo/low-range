@@ -5,6 +5,8 @@ import * as THREE from '../../vendor/three.module.js';
 import { simplex } from '../terrain.js';
 import { RUT } from '../physics/config.js';
 import { SURFACES } from '../surfaces.js';
+import { mudBelow, mudThin } from '../rutMud.js';
+import { dugDepth } from '../terrainEdit.js';
 
 const CH = 64;
 const STRIDE = [1, 2, 4, 8], DIST = [70, 180, 400];
@@ -15,6 +17,8 @@ export const TONES = SURFACES.map((s) => s.tones.map((h) => new THREE.Color(h)))
 export const RUT_TONES = SURFACES.map((s) => s.rutTones.map((h) => new THREE.Color(h)));
 /** How strongly a rut `wear` levels worn (of RUT.levels) shows: lightly worn tracks already read as a road. */
 export const rutShow = (wear) => Math.min(1, 1.8 * wear / RUT.levels);
+/** The mud in ruts, from stiff to thin. */
+export const MUD_TONES = [new THREE.Color(0x5e432b), new THREE.Color(0x4a3320)];
 const PAINT = new THREE.Color(0xd8d2bd), SNOW = new THREE.Color(0xeef1f2);
 
 function detailTexture(renderer) {
@@ -71,6 +75,23 @@ function addOverlay(material, u) {
   };
 }
 
+// The mud in ruts: stiff mud is dull and lumpy, thin mud smooth and shiny. It fades in over the first centimetres
+// and is opaque from there on, so it does not show how deep it is.
+function rutMudMaterial(tex) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, bumpMap: tex, bumpScale: 2.5, roughness: 1, metalness: 0, envMapIntensity: 0.38, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aMud; varying vec2 vMud;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMud = aMud;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vMud;   // depth in metres, and how thin')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif (vMud.x <= 0.0) discard;\ndiffuseColor.a *= smoothstep(0.0, 0.025, vMud.x);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.92, 0.17, smoothstep(0.1, 0.9, vMud.y));')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, smoothstep(0.0, 0.8, vMud.y) * 0.93));');
+  };
+  return m;
+}
+
 export class TerrainView {
   constructor(terrain, scene, renderer) {
     this.t = terrain; this.noise = simplex(977); this.scene = scene;
@@ -79,6 +100,7 @@ export class TerrainView {
     // uEd: contours on, steepness on, brush on. uBrush: x, z, radius, inner radius. uMark: x, z, radius of a second ring.
     this.overlay = { uEd: { value: new THREE.Vector3() }, uBrush: { value: new THREE.Vector4() }, uMark: { value: new THREE.Vector3() }, uBrushCol: { value: new THREE.Color(0xffb320) } };
     addOverlay(this.material, this.overlay);
+    this.rutMud = rutMudMaterial(tex);
     this.group = new THREE.Group(); scene.add(this.group);
     this.chunks = []; this.dirty = [];
     const nc = this.nc = terrain.n / CH;
@@ -128,6 +150,19 @@ export class TerrainView {
     });
   }
 
+  /** Show one of a chunk's meshes, and with the finest one the mud in its ruts. */
+  _show(ch, geo) {
+    ch.mesh.geometry = geo;
+    const mud = geo.userData.mud;
+    if (!mud) { if (ch.mud) ch.mud.visible = false; return; }
+    if (!ch.mud) {
+      ch.mud = new THREE.Mesh(mud, this.rutMud);
+      ch.mud.matrixAutoUpdate = false; ch.mud.receiveShadow = true; ch.mud.renderOrder = 1;
+      this.group.add(ch.mud);
+    }
+    ch.mud.geometry = mud; ch.mud.visible = true;
+  }
+
   /**
    * The heights or surfaces in grid rectangle rc = [ix0, iz0, ix1, iz1] changed. The chunks that show them
    * are redrawn by the next update() calls, nearest first, a few per frame so a huge brush stays fluid.
@@ -150,7 +185,7 @@ export class TerrainView {
       if (!ch.dirty) continue;   // already rebuilt by a change of detail
       ch.dirty = false;
       const old = ch.geos[ch.lod];
-      ch.mesh.geometry = ch.geos[ch.lod] = this._build(ch.cx, ch.cz, STRIDE[ch.lod]);
+      this._show(ch, ch.geos[ch.lod] = this._build(ch.cx, ch.cz, STRIDE[ch.lod]));
       if (old) old.dispose();
     }
   }
@@ -172,14 +207,54 @@ export class TerrainView {
         ch.geos[lod] = this._build(ch.cx, ch.cz, STRIDE[lod]); built++;
       }
       if (ch.dirty) { ch.dirty = false; if (ch.geos[ch.lod]) { ch.geos[ch.lod].dispose(); ch.geos[ch.lod] = null; } }   // what it showed was out of date
-      ch.mesh.geometry = ch.geos[lod]; ch.mesh.visible = true; ch.lod = lod;
+      this._show(ch, ch.geos[lod]); ch.mesh.visible = true; ch.lod = lod;
       if (lod >= 2) for (const k of [0, 1]) if (ch.geos[k]) { ch.geos[k].dispose(); ch.geos[k] = null; }
     }
     return built;
   }
 
+  /**
+   * The surface of the mud in the ruts of one chunk, or null when it has none. It is cut into the same triangles as
+   * the ground and the physics, so it meets the walls of the rut where the tyres find it.
+   */
+  _buildMud(cx, cz) {
+    const t = this.t, H = t.heights, M = t.mud, nv = t.nv, N = t.n, cell = t.cell, half = t.half, noise = this.noise, x0 = cx * CH, z0 = cz * CH;
+    let any = false;
+    for (let j = 0; j <= CH && !any; j++) for (let k = (z0 + j) * nv + x0, e = k + CH; k <= e; k++) if (M[k] !== 0) { any = true; break; }
+    if (!any) return null;
+    const top = (k) => H[k] + dugDepth(t, k) - mudBelow(M[k]);
+    const at = new Map(), pos = [], nor = [], col = [], uv = [], mud = [], idx = [];
+    const point = (i, j) => {
+      const k = j * nv + i;
+      if (at.has(k)) return at.get(k);
+      let y = 0, thin = 0, n = 0;   // a point without mud takes the level of the mud round it, and lies under the ground there
+      if (M[k] !== 0) { y = top(k); thin = mudThin(M[k]); n = 1; }
+      else for (let b = Math.max(0, j - 1); b <= Math.min(N, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(N, i + 1); a++) { const q = b * nv + a; if (M[q] !== 0) { y += top(q); thin += mudThin(M[q]); n++; } }
+      y /= n; thin /= n;
+      const y1 = (a, b) => { const q = clamp(j + b, 0, N) * nv + clamp(i + a, 0, N); return M[q] !== 0 ? top(q) : y; };
+      const gx = (y1(1, 0) - y1(-1, 0)) / (2 * cell), gz = (y1(0, 1) - y1(0, -1)) / (2 * cell), il = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
+      const wx = i * cell - half, wz = j * cell - half, shade = 1 + 0.16 * noise(wx * 0.9, wz * 0.9), a = MUD_TONES[0], b = MUD_TONES[1], v = pos.length / 3;
+      pos.push(wx, y, wz); nor.push(-gx * il, il, -gz * il); uv.push(wx / 3, wz / 3); mud.push(y - H[k], thin);
+      col.push((a.r + (b.r - a.r) * thin) * shade, (a.g + (b.g - a.g) * thin) * shade, (a.b + (b.b - a.b) * thin) * shade);
+      at.set(k, v);
+      return v;
+    };
+    for (let j = z0; j < z0 + CH; j++) for (let i = x0; i < x0 + CH; i++) {
+      for (const [a, b, c] of [[[i, j], [i, j + 1], [i + 1, j]], [[i + 1, j], [i, j + 1], [i + 1, j + 1]]]) {
+        if (M[a[1] * nv + a[0]] === 0 && M[b[1] * nv + b[0]] === 0 && M[c[1] * nv + c[0]] === 0) continue;
+        const p = point(...a), q = point(...b), r = point(...c);
+        if (mud[p * 2] > 0 || mud[q * 2] > 0 || mud[r * 2] > 0) idx.push(p, q, r);
+      }
+    }
+    if (!idx.length) return null;
+    const geo = new THREE.BufferGeometry(), put = (name, list, n) => geo.setAttribute(name, new THREE.Float32BufferAttribute(list, n));
+    put('position', pos, 3); put('normal', nor, 3); put('color', col, 3); put('uv', uv, 2); put('aMud', mud, 2);
+    geo.setIndex(idx); geo.computeBoundingSphere();
+    return geo;
+  }
+
   _build(cx, cz, s) {
-    const t = this.t, H = t.heights, S = t.surf, nv = t.nv, cell = t.cell, half = t.half, N = t.n, noise = this.noise;
+    const t = this.t, H = t.heights, S = t.surf, M = t.mud, nv = t.nv, cell = t.cell, half = t.half, N = t.n, noise = this.noise;
     const n = CH / s, w = n + 1, base = w * w, count = base + 4 * w;
     const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
     const x0 = cx * CH, z0 = cz * CH, id = 1 / (2 * s * cell);
@@ -206,6 +281,11 @@ export class TerrainView {
         if (wear > 0) {
           const m = rutShow(wear), c = RUT_TONES[sf][0], d = RUT_TONES[sf][1];
           r += (c.r + (d.r - c.r) * tone - r) * m; g += (c.g + (d.g - c.g) * tone - g) * m; bl += (c.b + (d.b - c.b) * tone - bl) * m;
+        }
+        // Mud in the rut: seen from afar it is a tint on the ground, and close by the ground at its edge is wet from it.
+        if (M[k] !== 0) {
+          const m = clamp((dugDepth(t, k) - mudBelow(M[k]) + 0.01) / 0.04, 0, 1) * 0.85, th = mudThin(M[k]), c = MUD_TONES[0], d = MUD_TONES[1];
+          r += (c.r + (d.r - c.r) * th - r) * m; g += (c.g + (d.g - c.g) * th - g) * m; bl += (c.b + (d.b - c.b) * th - bl) * m;
         }
         if (sf === 6 && !t.lab && Math.abs(wz + 80) < 0.3 && (Math.floor(wx / 6) & 1) === 0) { r = PAINT.r; g = PAINT.g; bl = PAINT.b; }
         if (h > 70) { const sn = clamp((h - 70 + 25 * noise(wx * 0.02, wz * 0.02)) / 45, 0, 1) * clamp(il * 2.4 - 0.9, 0, 1); r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
@@ -241,6 +321,8 @@ export class TerrainView {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
+    const mud = s === 1 ? this._buildMud(cx, cz) : null;
+    if (mud) { geo.userData.mud = mud; geo.addEventListener('dispose', () => mud.dispose()); }
     return geo;
   }
 }
