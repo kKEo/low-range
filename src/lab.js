@@ -8,7 +8,7 @@
 
 import { Terrain } from './terrain.js';
 import { SURF, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
-import { snapshotBase, applyEdits, collectEdits, isEmpty, encode, decode } from './terrainEdit.js';
+import { snapshotBase, applyEdits, collectEdits, isEmpty, encode, decode, MUD_VERSION } from './terrainEdit.js';
 
 export const FORMAT = 'low-range-lab';
 export const SIZES = [64, 96, 128, 192, 256];   // pad edge, metres
@@ -58,7 +58,7 @@ export const expected = (zone, car = 'stock') => (typeof zone.expect === 'boolea
 /** Check a lab as read from a file or sent to the server. Returns a clean copy; throws an Error that says what to do. */
 export function checkLab(raw) {
   if (!raw || typeof raw !== 'object' || raw.format !== FORMAT) fail(NOT_LAB);
-  if (raw.version !== 1 && raw.version !== 2) fail('This lab file was saved by a newer version of the simulator. Update the simulator to open it.');
+  if (![1, 2, MUD_VERSION].includes(raw.version)) fail('This lab file was saved by a newer version of the simulator. Update the simulator to open it.');
   const id = String(raw.id ?? '');
   if (!ID.test(id)) fail('The lab file has no usable id. Give it an "id" of lower-case letters, digits and hyphens, 40 characters at most.');
   const name = clean(raw.name, 60) || id, size = Number(raw.size), cell = Number(raw.cell), n = size / cell;
@@ -73,7 +73,7 @@ export function checkLab(raw) {
   if (raw.starts != null && !Array.isArray(raw.starts)) fail(`The "starts" of the lab "${name}" must be a list.`);
   const starts = (raw.starts || []).slice(0, MAX_STARTS).map((s, i) => checkStart(s, i, size / 2));
   if (raw.data != null && (typeof raw.data !== 'string' || !/^[A-Za-z0-9+/=]*$/.test(raw.data))) fail(`The lab file "${name}" ${DAMAGED}`);
-  const def = { format: FORMAT, version: FILE_VERSION, id, name, tip: clean(raw.tip, 300) };
+  const def = { format: FORMAT, version: raw.version === MUD_VERSION ? MUD_VERSION : FILE_VERSION, id, name, tip: clean(raw.tip, 300) };
   if (Number.isFinite(raw.order)) def.order = raw.order;
   return Object.assign(def, { size, cell, level, surface, surfaces: surfaceTable(), starts, data: raw.data || '' });
 }
@@ -130,7 +130,7 @@ export async function buildLab(def) {
 /** The lab as it stands, in the shape of its file. */
 export async function labDef(terrain, base) {
   const lab = terrain.lab, edits = collectEdits(terrain, base);
-  return checkLab({ format: FORMAT, version: FILE_VERSION, ...lab, surfaces: surfaceTable(), data: isEmpty(edits) ? '' : await pack(edits) });
+  return checkLab({ format: FORMAT, version: edits.tiles.some((x) => x.m) ? MUD_VERSION : FILE_VERSION, ...lab, surfaces: surfaceTable(), data: isEmpty(edits) ? '' : await pack(edits) });
 }
 
 /** An empty lab. */

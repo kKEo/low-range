@@ -4,7 +4,8 @@
 // origin carries purpose-built obstacles (see `zones`).
 
 import { RUT } from './physics/config.js';
-import { SURF, FLUID } from './surfaces.js';
+import { SURF, FLUID, RUTS } from './surfaces.js';
+import { mudBelow, mudHole, mudThin } from './rutMud.js';
 import { PROPS } from './props.js';
 import { ruts } from './terrainEdit.js';
 
@@ -63,8 +64,9 @@ export class Terrain {
     this.half = this.size / 2; this.inv = 1 / this.cell;
     this.heights = new Float32Array(this.nv * this.nv);
     this.surf = new Uint8Array(this.nv * this.nv);
+    this.mud = new Uint16Array(this.nv * this.nv);   // the mud in the ruts (see rutMud.js)
     this.waterY = WORLD.waterY;
-    this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0; this.rut = 0;
+    this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0; this.thin = -1; this.rut = 0;
     this._out = new Float64Array(3);
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
@@ -128,15 +130,40 @@ export class Terrain {
     return s & 7;
   }
 
-  /** What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to out[0]. */
+  /** What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to out[0]; out[1] says how thin the mud in a rut is, -1 for any other fluid. */
   fluidAt(x, z, out) {
     const m = this.fmask[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)];
     if (!m) return FLUID.NONE;
+    out[1] = -1;
     if (m & 2) {
       for (const p of this.mudPits) { const a = (x - p.x) / p.rx, b = (z - p.z) / p.rz; if (a * a + b * b < 1) { out[0] = p.y; return FLUID.MUD; } }
     }
-    if (m & 1) { out[0] = this.waterY; return FLUID.WATER; }
+    if (m & 8 && this._rutMud(x, z, out) && !(m & 1 && out[0] < this.waterY)) return FLUID.MUD;
+    if (m & 1) { out[0] = this.waterY; out[1] = -1; return FLUID.WATER; }
     return FLUID.NONE;
+  }
+
+  /**
+   * The mud standing in a rut at (x, z): its level to out[0], how thin it is to out[1]. False where the ground is dry
+   * or comes up through it. The level is taken from the corners of the ground triangle that hold mud.
+   */
+  _rutMud(x, z, out) {
+    const n = this.n, nv = this.nv, H = this.heights, S = this.surf, M = this.mud;
+    const fx = clamp((x + this.half) * this.inv, 0, n - 0.001), fz = clamp((z + this.half) * this.inv, 0, n - 0.001);
+    const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, i = iz * nv + ix, low = tx + tz <= 1;
+    let sum = 0, level = 0, thin = 0, ground = 0;
+    for (let c = 0; c < 3; c++) {
+      const k = c === 0 ? (low ? i : i + nv + 1) : c === 1 ? i + 1 : i + nv;
+      const w = c === 0 ? Math.abs(1 - tx - tz) : c === 1 ? (low ? tx : 1 - tz) : (low ? tz : 1 - tx);
+      const m = M[k], s = S[k];
+      ground += w * H[k];
+      if (m === 0) continue;
+      sum += w; thin += w * mudThin(m);
+      level += w * (H[k] + RUTS[s & 7].depth * (s >> 3) / RUT.levels + mudHole(m) - mudBelow(m));
+    }
+    if (sum < 1e-6 || level <= ground * sum) return false;
+    out[0] = level / sum; out[1] = thin / sum;
+    return true;
   }
 
   /** The trees and posts near (x, z). */
@@ -154,8 +181,8 @@ export class Terrain {
   /** Surface type at (x, z). How worn into ruts it is there, 0 .. 1, goes to this.rut. */
   surface(x, z) { const s = this.surfaceAt(x, z, this._out); this.rut = this._out[0]; return s; }
 
-  /** What stands on the ground at (x, z), as fluidAt gives it. The level it stands at goes to this.fluidY. */
-  fluid(x, z) { const f = this.fluidAt(x, z, this._out); if (f) this.fluidY = this._out[0]; return f; }
+  /** What stands on the ground at (x, z), as fluidAt gives it. The level it stands at goes to this.fluidY, how thin the mud in a rut is to this.thin. */
+  fluid(x, z) { const f = this.fluidAt(x, z, this._out); if (f) { this.fluidY = this._out[0]; this.thin = this._out[1]; } return f; }
 
   /** Name of the place the truck is in. */
   placeName(x, z) {
@@ -248,13 +275,19 @@ export class Terrain {
     return this;
   }
 
-  /** Where there is water or mud, on an 8 m grid. Run again after the ground or the mud pits change. */
+  /** Where there is water (1), a mud pit (2) or mud in ruts (8), on an 8 m grid. Run again after the ground, the mud pits or that mud change. */
   rebuildFluid() {
-    const nv = this.nv, c = this.cell, half = this.half, H = this.heights, gn = this.gridN, level = this.waterY + 0.02;
+    const nv = this.nv, c = this.cell, half = this.half, H = this.heights, M = this.mud, gn = this.gridN, level = this.waterY + 0.02;
     this.fmask.fill(0);
     for (let iz = 0; iz < nv; iz++) {
       const row = Math.min(gn - 1, (iz * c) >> 3) * gn;
-      for (let ix = 0, k = iz * nv; ix < nv; ix++, k++) if (H[k] < level) this.fmask[row + Math.min(gn - 1, (ix * c) >> 3)] |= 1;
+      for (let ix = 0, k = iz * nv; ix < nv; ix++, k++) {
+        if (H[k] < level) this.fmask[row + Math.min(gn - 1, (ix * c) >> 3)] |= 1;
+        if (M[k] !== 0) for (let a = -1; a <= 1; a += 2) for (let b = -1; b <= 1; b += 2) {   // the ground cells round the point, which may lie in the next square
+          const gx = ((ix + a * 0.5) * c) >> 3, gz = ((iz + b * 0.5) * c) >> 3;
+          if (gx >= 0 && gz >= 0 && gx < gn && gz < gn) this.fmask[gz * gn + gx] |= 8;
+        }
+      }
     }
     for (let k = 0; k < this.fmask.length; k++) {   // grow by one cell so the bank next to the water is covered
       if (this.fmask[k] & 1) for (const o of [-1, 1, -gn, gn]) { const j = k + o; if (j >= 0 && j < this.fmask.length && !(this.fmask[j] & 1)) this.fmask[j] |= 4; }
