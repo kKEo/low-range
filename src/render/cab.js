@@ -25,10 +25,16 @@ function layout(cfg) {
 /** The driver's eye, in chassis coordinates. */
 export const driverEye = (cfg) => [DRIVER, 0.755, -0.20 + layout(cfg).seat];
 
-/** What whoever drives sits on and holds, in chassis coordinates (see driver.js): how far the seat and the pedals have moved with the wheelbase, the steering wheel's middle, axis and rim, the pedals. */
+/** The levers by name: the axle each tips about, and the middle of its knob or grip from there, [y, z]. */
+function levers(ds) {
+  const zc = 0.24 + ds, yc = tunnelTop(0.24) - 0.03;
+  return { gear_lever: { at: [0.045, yc, zc + 0.05], knob: [0.215, -0.022] }, transfer_lever: { at: [-0.060, yc, zc + 0.03], knob: [0.165, -0.017] }, hand_lever: { at: [0.150, tunnelTop(0), -0.10 + ds], knob: [0.068, 0.220] } };
+}
+
+/** What whoever drives sits on and holds, in chassis coordinates (see driver.js): how far the seat and the pedals have moved with the wheelbase, the steering wheel's middle, axis and rim, the pedals, the levers. */
 export function controls(cfg) {
-  const { df, seat, wheel, j1 } = layout(cfg), pedal = ({ at, pad }) => ({ at: [at[0], at[1], at[2] + df], pad });
-  return { x: DRIVER, seat, feet: df, wheel, axis: wheel.map((v, i) => v - j1[i]), rim: RIM, brake: pedal(PEDALS.brake), throttle: pedal(PEDALS.throttle) };
+  const { df, seat, wheel, j1 } = layout(cfg), lever = levers(seat), pedal = ({ at, pad }) => ({ at: [at[0], at[1], at[2] + df], pad });
+  return { x: DRIVER, seat, feet: df, wheel, axis: wheel.map((v, i) => v - j1[i]), rim: RIM, brake: pedal(PEDALS.brake), throttle: pedal(PEDALS.throttle), levers: lever };
 }
 
 /** Where the dials go: { name, at, lean }. A plane that faces the driver, leaned back. */
@@ -103,10 +109,10 @@ export function cabMovers(cfg) {
   out.push({ name: 'steering_stub', parts: jointed(len(sub(j2, boxAt)), 0.0115), at: boxAt, axis: sub(j2, boxAt) });
   // Levers and pedals tip about an axle across the truck: drawn upright, forward is +Z of the truck.
   const tip = (name, at, parts) => { const q = alongAxis([1, 0, 0]).invert(); out.push({ name, at, axis: [1, 0, 0], parts: parts.map(([g, c]) => [g.applyQuaternion(q), c]) }); };
-  const zc = 0.24 + ds, yc = tunnelTop(0.24);
-  tip('gear_lever', [0.045, yc - 0.03, zc + 0.05], [[bar([0, 0.02, 0], [0, 0.20, -0.02], 0.007, 8), CHROME], [soft(0.044, 0.050, 0.040, 0, 0.215, -0.022, 0.012), KNOB], [cylY(0.024, 0.012, 0.04, 0, 0.075, -0.004, 12), RUBBER]]);
-  tip('transfer_lever', [-0.060, yc - 0.03, zc + 0.03], [[bar([0, 0.02, 0], [0, 0.15, -0.015], 0.007, 8), CHROME], [new THREE.SphereGeometry(0.022, 14, 10).translate(0, 0.165, -0.017), 0x8f2a18], [cylY(0.024, 0.012, 0.04, 0, 0.070, -0.004, 12), RUBBER]]);
-  tip('hand_lever', [0.150, tunnelTop(0) + 0.0, -0.10 + ds], [[bar([0, 0.01, 0], [0, 0.075, 0.24], 0.010, 8, 0.014), IRON], [bar([0, 0.055, 0.17], [0, 0.082, 0.27], 0.017, 10), KNOB]]);
+  const at = levers(ds);
+  tip('gear_lever', at.gear_lever.at, [[bar([0, 0.02, 0], [0, 0.20, -0.02], 0.007, 8), CHROME], [soft(0.044, 0.050, 0.040, 0, 0.215, -0.022, 0.012), KNOB], [cylY(0.024, 0.012, 0.04, 0, 0.075, -0.004, 12), RUBBER]]);
+  tip('transfer_lever', at.transfer_lever.at, [[bar([0, 0.02, 0], [0, 0.15, -0.015], 0.007, 8), CHROME], [new THREE.SphereGeometry(0.022, 14, 10).translate(0, 0.165, -0.017), 0x8f2a18], [cylY(0.024, 0.012, 0.04, 0, 0.070, -0.004, 12), RUBBER]]);
+  tip('hand_lever', at.hand_lever.at, [[bar([0, 0.01, 0], [0, 0.075, 0.24], 0.010, 8, 0.014), IRON], [bar([0, 0.055, 0.17], [0, 0.082, 0.27], 0.017, 10), KNOB]]);
   const hung = ({ at }) => [at[0], at[1], at[2] + df];
   tip('brake_pedal', hung(PEDALS.brake), [[bent([[0, 0, 0], [0, -0.12, -0.015], [0, -0.225, -0.045]], 0.008, 8, 6), IRON], [soft(0.095, 0.055, 0.016, 0, -0.232, -0.055, 0.005, 0.35), RUBBER]]);
   tip('throttle_pedal', hung(PEDALS.throttle), [[bent([[0, 0, 0], [0, -0.12, -0.010], [0, -0.215, -0.035]], 0.007, 8, 6), IRON], [soft(0.050, 0.115, 0.014, 0, -0.220, -0.045, 0.005, 0.35), RUBBER]]);

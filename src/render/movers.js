@@ -7,6 +7,8 @@ import * as THREE from '../../vendor/three.module.js';
 export const MOVING = ['bonnet', 'fan', 'crank_pulley', 'steering_wheel', 'steering_shaft', 'steering_stub', 'gear_lever', 'transfer_lever', 'hand_lever', 'brake_pedal', 'throttle_pedal'];
 /** Turns of the steering wheel per turn of the front wheels: two turns from lock to lock. A real box has more, but the keys go to full lock in 0.4 s. */
 export const STEERING_RATIO = 10;
+/** How long a lever waits for the hand that comes over to it, in seconds. It is for show: the gearbox has shifted by then. */
+export const REACH = 0.20;
 const Y = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion();
 
 /** The angle the front wheels are steered to, from the wheels: another driver's truck carries only those. */
@@ -20,6 +22,7 @@ export class Movers {
   /** find(name): the node of that name, or nothing. */
   constructor(vehicle, find) {
     this.v = vehicle; this.nodes = new Map(); this.at = {}; this.open = 0; this.turn = 0; this.time = vehicle.time; this.clock = 0; this.dt = 0;
+    this.shift = { name: '', since: Infinity }; this.aim = {};   // the lever that was moved last, and how long ago; where each lever is to go
     for (const name of MOVING) { const node = find(name); if (node) this.nodes.set(name, { node, rest: node.quaternion.clone() }); }
   }
 
@@ -44,8 +47,11 @@ export class Movers {
     this._set('steering_wheel', s); this._set('steering_shaft', s); this._set('steering_stub', s);
     this.dt = Math.max(dt, real * 0.5);
     const ease = (name, to) => { const a = this.at[name] ?? to, k = 1 - Math.exp(-14 * this.dt); this._set(name, Math.abs(to - a) < 1e-4 ? to : a + (to - a) * k); };
-    ease('gear_lever', d.gear < 0 ? 0.16 : d.gear === 0 ? 0 : d.manual ? -0.06 - 0.04 * d.gear : -0.16);
-    ease('transfer_lever', [0.24, 0, -0.24][d.transfer]);
+    // A lever that is to go elsewhere waits for the hand.
+    this.shift.since += this.dt;
+    const lever = (name, to) => { const was = this.aim[name] ?? to; this.aim[name] = to; if (was !== to) { this.shift.name = name; this.shift.since = 0; } if (this.shift.name !== name || this.shift.since >= REACH) ease(name, to); };
+    lever('gear_lever', d.gear < 0 ? 0.16 : d.gear === 0 ? 0 : d.manual ? -0.06 - 0.04 * d.gear : -0.16);
+    lever('transfer_lever', [0.24, 0, -0.24][d.transfer]);
     ease('hand_lever', -0.42 * v.handbrake);
     ease('brake_pedal', -0.24 * v.brake); ease('throttle_pedal', -0.26 * v.throttle);
   }

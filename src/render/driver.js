@@ -5,13 +5,16 @@
 import * as THREE from '../../vendor/three.module.js';
 import { merged } from './world.js';
 import { controls } from './cab.js';
-import { steerOf, STEERING_RATIO } from './movers.js';
+import { steerOf, STEERING_RATIO, REACH } from './movers.js';
 
 const SHIRT = 0x5d6f63, TROUSERS = 0x39414f, BELT = 0x1c1c1c, SKIN = 0xb98463, HAIR = 0x35261c, CAP = 0xb8451c, BOOT = 0x3a2c20, SOLE = 0x171513, SHADES = 0x101214;
 /** Lengths of the bones, and how far the wrist is from the rim. */
 export const BONES = { upper: 0.33, fore: 0.29, thigh: 0.44, shin: 0.42 };
 const WRIST = [0, 0.092, -0.014], ANKLE = [0, 0.095, 0.055], FLOOR = -0.270;
 const HOLD = 1.25, FOLLOW = 0.70;   // the hands hold the rim this far either side of its top, and go this far round with it; then it slides through them (radians)
+const STAY = 0.42, BACK = 0.24;     // the hand is off a lever this long after it was moved, and back on the rim after that long again (seconds)
+const HIP = [0.150, -0.210], NECK = [0.640, -0.290];   // what the trunk leans about, and the head turns about: [y, z]
+const LEAN = 0.090, STOOP = 0.110, SWAY = 0.16;        // the most the trunk leans to a side and forward, and how much for one g (radians)
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // --- shapes ----------------------------------------------------------------------------------------------------
@@ -84,7 +87,8 @@ function boot() {
 
 // --- the figure ------------------------------------------------------------------------------------------------
 
-const _m = new THREE.Matrix4(), _x = V(), _y = V(), _z = V(), _d = V(), _n = V();
+const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), smooth = (k) => k * k * (3 - 2 * k);
+const _q = new THREE.Quaternion(), _r = new THREE.Quaternion(), _p = V(), _m = new THREE.Matrix4(), _x = V(), _y = V(), _z = V(), _d = V(), _n = V();
 /** Turn a part so that its +Y lies along y and its +Z as near to z as that allows. */
 function face(q, y, z) { _y.copy(y).normalize(); _z.copy(z).addScaledVector(_y, -z.dot(_y)).normalize(); _x.crossVectors(_y, _z); return q.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)); }
 
@@ -94,8 +98,8 @@ export class Driver {
     this.v = vehicle; this.movers = movers; this.group = new THREE.Group(); this.group.name = 'driver';
     const c = this.at = controls(vehicle.cfg), look = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
     const mesh = (geo) => { const m = new THREE.Mesh(geo, look); m.receiveShadow = true; this.group.add(m); return m; };   // like all inside the cab, it throws no shadow
-    this.trunk = mesh(merged(trunk())); this.head = mesh(merged(head()));
-    for (const m of [this.trunk, this.head]) m.position.set(c.x, 0, c.seat);
+    this.trunk = mesh(merged(trunk()).translate(0, -HIP[0], -HIP[1])); this.head = mesh(merged(head()).translate(0, -NECK[0], -NECK[1]));
+    this.trunk.position.set(c.x, HIP[0], HIP[1] + c.seat);
     // Where the rim is: its middle, across, and the way to its top.
     this.hub = V(...c.wheel); this.axis = V(...c.axis).normalize(); this.across = V(1, 0, 0); this.top = V().crossVectors(this.across, this.axis);
     const { upper, fore, thigh, shin } = BONES, sleeve = merged([[limb([[0, 0.056], [0.08, 0.055], [0.22, 0.046], [upper, 0.043]]), SHIRT]]);
@@ -103,7 +107,10 @@ export class Driver {
     const over = merged([[limb([[0, 0.080], [0.12, 0.076], [0.30, 0.064], [thigh, 0.055]], 10), TROUSERS]]), under = merged([[limb([[0, 0.055], [0.10, 0.056], [0.24, 0.050], [shin - 0.05, 0.051]]), TROUSERS]]);
     const left = merged(hand()), right = mirrored(left), shoe = merged(boot());
     this.arms = [1, -1].map((s) => ({ s, root: V(c.x + s * 0.176, 0.548, -0.268 + c.seat), pole: V(s > 0 ? 0.08 : -0.35, -1, -0.05), a: mesh(sleeve), b: mesh(forearm), end: mesh(s > 0 ? left : right), la: upper, lb: fore, joint: V(), tip: V(), hold: V(), reach: 0 }));
+    for (const l of this.arms) l.rest = l.root.clone().sub(this.trunk.position);
     this.legs = [1, -1].map((s) => ({ s, root: V(c.x + s * 0.092, 0.192, -0.185 + c.seat), pole: V(s > 0 ? 0.12 : -0.10, 1, 0.45), a: mesh(over), b: mesh(under), end: mesh(shoe), la: thigh, lb: shin, joint: V(), tip: V(), hold: V(), reach: 0 }));
+    this.lean = [0, 0]; this.sway = [0, 0]; this.push = V(); this.was = null; this.gaze = 0;   // how far the trunk leans (to the left, forward) and how fast that changes; what the truck's speeding up does; where the head is turned
+    this.away = 0; this.lever = 'gear_lever';   // how far the right hand is on its way from the rim to a lever
     this.foot = 0;   // where the right foot is: 0 at the throttle, 1 at the brake
     this.update();
   }
@@ -122,8 +129,37 @@ export class Driver {
     l.b.position.copy(l.joint); face(l.b.quaternion, _d.copy(l.tip).sub(l.joint), l.pole); l.b.scale.y = k;
   }
 
+  /** Lean with the slope and the bends, keep the head nearly level, and look where the truck is going. */
+  _sit(dt) {
+    const v = this.v, b = v.chassis, now = [b.vx, b.vy, b.vz, v.time];
+    // How the truck speeds up is known only for one that is driven here. For another driver's the slope has to do.
+    if (this.was && v.time > this.was[3]) { const t = v.time - this.was[3], k = 1 - Math.exp(-10 * t); _p.set(...[0, 1, 2].map((i) => clamp((now[i] - this.was[i]) / t, -12, 12))); this.push.lerp(_p, k); }
+    if (!this.was || v.time !== this.was[3]) this.was = now;
+    // What pulls at the driver, seen from the truck: gravity less the truck's own speeding up.
+    _p.set(-this.push.x, -9.81 - this.push.y, -this.push.z).applyQuaternion(_q.set(b.qx, b.qy, b.qz, b.qw).invert()).divideScalar(9.81);
+    const to = [clamp(_p.x * SWAY, -LEAN, LEAN), clamp(_p.z * SWAY, 0, STOOP)];   // backwards there is the seat
+    for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 0.01) { const h = Math.min(left, 0.01); for (const i of [0, 1]) { this.sway[i] += (60 * (to[i] - this.lean[i]) - 9 * this.sway[i]) * h; this.lean[i] += this.sway[i] * h; } }
+    this.lean[0] = clamp(this.lean[0], -LEAN, LEAN); this.lean[1] = clamp(this.lean[1], 0, STOOP);
+    this.trunk.quaternion.setFromAxisAngle(Z, -this.lean[0]).multiply(_q.setFromAxisAngle(X, this.lean[1]));
+    for (const l of this.arms) l.root.copy(l.rest).applyQuaternion(this.trunk.quaternion).add(this.trunk.position);
+    // The head: into the bend, or over the shoulder to the middle of the truck when going backwards.
+    const look = v.drive.gear < 0 ? -1.05 : clamp(steerOf(v) * 1.1, -0.6, 0.6);
+    this.gaze += (look - this.gaze) * (1 - Math.exp(-6 * dt));
+    this.head.position.set(0, NECK[0] - HIP[0], NECK[1] - HIP[1]).applyQuaternion(this.trunk.quaternion).add(this.trunk.position);
+    this.head.quaternion.setFromAxisAngle(Z, this.lean[0] * 0.8).multiply(_q.setFromAxisAngle(X, -this.lean[1] * 0.5)).multiply(_q.setFromAxisAngle(Y, this.gaze));
+  }
+
+  /** How far the right hand is from the rim (0) to a lever (1), and which. */
+  _grab(dt) {
+    const { name, since } = this.movers.shift, hand = this.v.handbrake > 0.1;
+    if (hand) { if (this.away === 0 || this.lever === 'hand_lever') { this.lever = 'hand_lever'; this.away = Math.min(1, this.away + dt / REACH); return; } }
+    else if (since < STAY) { if (this.away === 0) this.lever = name; if (this.lever === name) { this.away = Math.min(1, this.away + dt / REACH); return; } }
+    this.away = Math.max(0, this.away - dt / BACK);   // back to the rim, also on the way from one lever to another
+  }
+
   /** Take the hands and feet to the controls. */
   update() {
+    const dt = this.movers.dt; this._sit(dt); this._grab(dt);
     const c = this.at, turn = FOLLOW * Math.tanh(steerOf(this.v) * STEERING_RATIO / FOLLOW), y = V(), z = V(), up = V();
     for (const l of this.arms) {
       const t = l.s * HOLD + turn;
@@ -131,12 +167,19 @@ export class Driver {
       up.copy(this.across).multiplyScalar(-l.s * Math.cos(t)).addScaledVector(this.top, l.s * Math.sin(t));   // along the rim, to its top
       y.copy(l.root).sub(l.hold); y.addScaledVector(up, -y.dot(up)).normalize(); z.crossVectors(up, y);
       l.end.position.copy(l.hold); face(l.end.quaternion, y, z);
-      l.tip.copy(l.hold).addScaledVector(y, WRIST[1]).addScaledVector(z, WRIST[2] * l.s);
+      if (l.s < 0 && this.away > 0) {
+        const k = smooth(this.away), { at: p, knob: [ky, kz] } = c.levers[this.lever], a = this.movers.at[this.lever] ?? 0, s = Math.sin(a), q = Math.cos(a);
+        l.hold.set(p[0], p[1] + ky * q - kz * s, p[2] + ky * s + kz * q);
+        if (this.lever === 'hand_lever') { up.set(0, ky * q - kz * s, ky * s + kz * q).normalize(); y.copy(l.root).sub(l.hold); y.addScaledVector(up, -y.dot(up)).normalize(); z.crossVectors(up, y); }   // round the grip
+        else { l.hold.y += 0.012; z.set(0, 1, 0); y.copy(l.root).sub(l.hold).setY(0).normalize(); y.y = 0.35; y.normalize(); }   // the palm on the knob
+        face(_r, y, z); l.end.quaternion.slerp(_r, k); l.end.position.lerp(l.hold, k); l.end.position.y += 0.05 * Math.sin(Math.PI * k);
+      }
+      l.tip.set(WRIST[0], WRIST[1], WRIST[2] * l.s).applyQuaternion(l.end.quaternion).add(l.end.position);
       this._bend(l);
     }
     // The left foot rests; the right one goes from one pedal to the other with its heel on the floor.
     const { brake, throttle } = this.v, to = brake > 0.02 && brake >= throttle ? 1 : throttle > 0.02 ? 0 : this.foot;
-    this.foot += (to - this.foot) * (1 - Math.exp(-16 * this.movers.dt)); if (Math.abs(to - this.foot) < 1e-3) this.foot = to;
+    this.foot += (to - this.foot) * (1 - Math.exp(-16 * dt)); if (Math.abs(to - this.foot) < 1e-3) this.foot = to;
     const pad = ({ at: p, pad: [py, pz] }, name) => { const a = this.movers.at[name] ?? 0, s = Math.sin(a), k = Math.cos(a); return V(p[0], p[1] + py * k - pz * s, p[2] + py * s + pz * k); };
     const f = this.foot, [left, right] = this.legs;
     right.hold.copy(pad(c.throttle, 'throttle_pedal')).lerp(pad(c.brake, 'brake_pedal'), f); right.hold.x += 0.015 * (1 - f) - 0.010 * f; right.hold.z -= 0.05 * Math.sin(Math.PI * f);
