@@ -10,7 +10,8 @@ import { History } from './history.js';
 import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft } from './store.js';
 import { askServer, saveToProject } from './labs.js';
 import { labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
-import { TONES, RUT_TONES, rutShow } from '../render/terrainMesh.js';
+import { mudBelow, mudThin } from '../rutMud.js';
+import { TONES, RUT_TONES, MUD_TONES, rutShow } from '../render/terrainMesh.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -30,6 +31,12 @@ const TOOLS = [
   { id: 'mud', name: 'Mud pit', uses: 's', hint: 'Click to dig a pit of deep mud the size of the brush; strength sets its depth. Shift-click drains a pit.' },
   { id: 'block', name: 'Block', uses: 's', hint: 'Drag along the block: as wide as the brush, level on top, the set height above where the drag starts. Shift digs a trench.' },
   { id: 'ruts', name: 'Ruts', uses: 's', hint: 'Drag along the road: two wheel ruts follow, as deep as each surface wears. Start on a road to carry it on. Shift fills ruts in.' },
+];
+// What the Ruts tool lays: ruts, ruts with mud in them, or only the mud, into ruts that are there already.
+const MUD_MODES = [
+  { name: 'Dry', hint: '' },
+  { name: 'Muddy', hint: 'Drag along the road: two wheel ruts follow, with mud in them. Depth and slipperiness are the average: both change from patch to patch. Shift fills ruts in.' },
+  { name: 'Mud only', hint: 'Drag over ruts to put mud in them. Depth and slipperiness are the average: both change from patch to patch. Shift drains the mud and leaves the ruts.' },
 ];
 const KEYS = '1234567890-';   // the key of each tool, in order
 const KINDS = [...PROPS.map((p) => p.name), 'Mixed'];   // what the Trees tool plants: each kind in props.js, and a mix of the trees
@@ -56,7 +63,7 @@ export class Editor {
     this.sizes = this.lab ? { lo: 0.4, hi: Math.min(80, this.terrain.half * 0.6) } : { lo: 1, hi: 80 };
     this.metaDirty = false; this.atSaved = false; this.saveJob = null;
     this.tool = 0; this.size = this.lab ? 2 : 8; this.strength = 0.5; this.hard = 0.4;
-    this.surface = 3; this.feature = 2; this.kind = PROPS.length; this.level = 0; this.lock = false;
+    this.surface = 3; this.feature = 2; this.kind = PROPS.length; this.mudMode = 0; this.mud = { depth: 0.12, thin: 0.6 }; this.level = 0; this.lock = false;
     this.cam = { x: 0, z: 0, y: 10, yaw: 0, pitch: 0.75, dist: 70 };
     this.target = new THREE.Vector3(); this.hit = null; this.over = false; this.px = 0; this.py = 0;
     this.drag = null; this.stroke = null; this.rampFrom = null; this.road = null; this.snap = null; this.shift = false; this.keys = new Set();
@@ -119,7 +126,7 @@ export class Editor {
     if (this.stroke) this._applyStroke(dt);
     if (this.road) this._layRoad(false);
     // Where a road laid from here would join one that is already there.
-    this.snap = this.hit && !this.drag && !this.shift && TOOLS[this.tool].id === 'ruts' ? E.nearRoad(this.terrain, this.hit.x, this.hit.z, SNAP) : null;
+    this.snap = this.hit && !this.drag && !this.shift && this._laysRoad() ? E.nearRoad(this.terrain, this.hit.x, this.hit.z, SNAP) : null;
     this._overlay();
     this.scene.fog.density = Math.min(this.fog0, 0.45 / c.dist);
     this.atmosphere.shadowSpan(clamp(c.dist * 0.9, 26, 170));
@@ -169,7 +176,7 @@ export class Editor {
   _overlay() {
     const u = this.ground.overlay, h = this.hit, tool = TOOLS[this.tool], soft = tool.uses.includes('e');
     // A road is as wide as the truck's track makes it, whatever the brush size; the brush is for filling ruts in.
-    const size = tool.id === 'ruts' && !this.shift && !this.stroke ? E.roadReach(this.terrain) : this.size, f = this.rampFrom || this.snap;
+    const size = this._laysRoad() && !this.shift && !this.stroke ? E.roadReach(this.terrain) : this.size, f = this.rampFrom || this.snap;
     u.uEd.value.set($('ed-contours').checked ? 1 : 0, $('ed-steep').checked ? 1 : 0, h || f ? 1 : 0);
     if (h) u.uBrush.value.set(h.x, h.z, size, size * (soft ? Math.min(this.hard, 0.98) : 0.98)); else u.uBrush.value.set(1e6, 1e6, 1, 0.5);
     if (f) u.uMark.value.set(f.x, f.z, size); else u.uMark.value.set(0, 0, 0);
@@ -194,10 +201,10 @@ export class Editor {
       return;
     }
     if (tool === 'ramp' || tool === 'block') { this.rampFrom = { x: h.x, z: h.z, y: h.y }; return; }
-    if (tool === 'ruts' && !this.shift) { this._startRoad(h); return; }
+    if (this._laysRoad() && !this.shift) { this._startRoad(h); return; }
     if (tool === 'flatten') { if (!this.lock) this.level = h.y; $('ed-level').textContent = `${this.level.toFixed(2)} m`; }
     this.history.begin(TOOLS[this.tool].name);
-    this.stroke = { x: h.x, z: h.z, acc: 0, trees: false };
+    this.stroke = { x: h.x, z: h.z, acc: 0, trees: false, mud: 0 };
   }
 
   _applyStroke(dt) {
@@ -230,6 +237,7 @@ export class Editor {
     else if (tool === 'flatten') E.flatten(t, x, z, r, hard, this.level, 1 - Math.exp(-dt * (1.5 + 20 * p)));
     else if (tool === 'roughen') E.roughen(t, x, z, r, hard, (0.1 + 2.4 * p * p) * dt, this.feature, this.noise);
     else if (tool === 'paint') E.paint(t, x, z, r, this.surface);
+    else if (tool === 'ruts' && this.mudMode === 2) s.mud += this.shift ? E.drainMud(t, x, z, r) : E.layMud(t, x, z, r, this.mud);
     else if (tool === 'ruts') E.fillRuts(t, x, z, r);   // only a Shift stroke comes here: laying is _layRoad
     return rc;
   }
@@ -237,6 +245,9 @@ export class Editor {
   // --- roads -------------------------------------------------------------------------------------
   // A road is one line. It trails the pointer on a short leash, which irons the wobble of the hand out of it,
   // and a point, once put down, stays put: so the ruts can be worn in while the line is still growing.
+
+  /** Whether a stroke of the tool in hand lays a road, rather than working on the ruts under the brush. */
+  _laysRoad() { return TOOLS[this.tool].id === 'ruts' && this.mudMode !== 2; }
 
   /** How worn the Ruts tool makes a road, 0 .. 1. */
   _wear() { return 0.1 + 0.9 * this.strength; }
@@ -246,7 +257,7 @@ export class Editor {
     let pts = [[h.x, h.z]];
     if (onto && onto.end) { const P = t.roads[onto.road]; pts = onto.end > 0 ? P.slice(-LEAD) : P.slice(0, LEAD).reverse(); }   // carried on: the road's last stretch comes along, so the join wears as one line
     else if (onto) pts = [[onto.x, onto.z]];   // branches off the side of a road
-    this.road = { pts, lead: pts.length, onto, laid: 0, worn: 0, wear: this._wear() };
+    this.road = { pts, lead: pts.length, onto, laid: 0, worn: 0, wear: this._wear(), mud: this.mudMode === 1 ? { ...this.mud } : null, muddied: 0 };
     this.history.begin('Ruts');
   }
 
@@ -277,6 +288,7 @@ export class Editor {
     if (rc) {
       this.history.touch(rc);
       R.worn += E.ruts(t, path, R.wear, { from, fade: [!R.onto, !join] });
+      if (R.mud) R.muddied += E.layMudAlong(t, path, R.mud, from);
       this.ground.invalidate(rc);
     }
     R.laid = pts.length;
@@ -287,6 +299,7 @@ export class Editor {
     const R = this.road, t = this.terrain, carried = R.onto && R.onto.end, own = carried ? R.pts.slice(R.lead) : R.pts;
     this.road = null;
     if (R.worn > 0 && own.length > (carried ? 0 : 1)) { E.addRoad(t, own, carried ? R.onto : null); this._finish(this.history.commit()); return; }
+    if (R.muddied > 0) { this._finish(this.history.commit()); return; }   // mud laid into ruts that were there already
     this.history.cancel();
     if (R.pts.length - R.lead < 1) this.hud.toast('Drag along the road to lay its ruts: they follow the pointer.', 4);
     else if (own.every((p) => !(RUTS[t.surface(p[0], p[1])].depth > 0))) this.hud.toast('Rock does not rut. Paint the road with a softer surface first (tool 7), then lay the ruts.', 6);
@@ -310,7 +323,13 @@ export class Editor {
     if (this.road) { if (!cancelRamp) this._layRoad(true); this._closeRoad(); }
     if (this.stroke) {
       const rect = this.history.open && this.history.open.rect;
-      if (rect && TOOLS[this.tool].id === 'ruts') E.pruneRoads(t, rect);   // a road whose ruts were filled in is no road
+      if (rect && TOOLS[this.tool].id === 'ruts' && this.mudMode !== 2) E.pruneRoads(t, rect);   // a road whose ruts were filled in is no road
+      if (TOOLS[this.tool].id === 'ruts' && this.mudMode === 2 && !this.stroke.mud) {
+        const drain = this.shift;
+        this.stroke = null; this.history.cancel();
+        if (!cancelRamp) this.hud.toast(drain ? 'There is no mud in the ruts here to drain. A mud pit is drained with the Mud pit tool (9).' : 'Nothing changed. Mud only goes into ruts: drag over a road that has them, or pick Muddy to lay new ruts with mud in them.', 5);
+        return;
+      }
       this.stroke = null; this._finish(this.history.commit());
     }
   }
@@ -521,6 +540,7 @@ export class Editor {
       const sf = t.surf[k] & 7, a = TONES[sf][0], b = TONES[sf][1], shade = clamp(0.95 - 0.9 * (gx * 0.52 + gz * 0.64), 0.45, 1.5);
       let r = (a.r + b.r) * 0.5, gr = (a.g + b.g) * 0.5, bl = (a.b + b.b) * 0.5;
       if (t.surf[k] > 7) { const m = rutShow(t.surf[k] >> 3), c = RUT_TONES[sf][0], e = RUT_TONES[sf][1]; r += ((c.r + e.r) * 0.5 - r) * m; gr += ((c.g + e.g) * 0.5 - gr) * m; bl += ((c.b + e.b) * 0.5 - bl) * m; }
+      if (t.mud[k] !== 0 && E.dugDepth(t, k) > mudBelow(t.mud[k])) { const q = mudThin(t.mud[k]), c = MUD_TONES[0], e = MUD_TONES[1]; r = c.r + (e.r - c.r) * q; gr = c.g + (e.g - c.g) * q; bl = c.b + (e.b - c.b) * q; }
       if (h > 70) { const s = clamp((h - 70) / 45, 0, 1); r += (0.9 - r) * s; gr += (0.92 - gr) * s; bl += (0.93 - bl) * s; }
       if (h < t.waterY) { r = 0.05; gr = 0.22; bl = 0.26; }
       const o = (v * MAP + u) * 4;   // tones are linear light; the square root is near enough to the screen curve
@@ -559,12 +579,15 @@ export class Editor {
       $('ed-surfaces').append(radio(() => this._surface(i), chip, s.name));
     });
     KINDS.forEach((name, i) => $('ed-kinds').append(radio(() => { this.kind = i; this._tool(this.tool); }, name)));
+    MUD_MODES.forEach((mode, i) => $('ed-mudmode').append(radio(() => { this._endStroke(true); this.mudMode = i; this._tool(this.tool); }, mode.name)));
     const slider = (id, get, set) => { const input = $(id); input.value = get(); input.addEventListener('input', () => { set(Number(input.value)); this._labels(); }); };
     const S = this.sizes;
     slider('ed-size', () => Math.round(100 * Math.log(this.size / S.lo) / Math.log(S.hi / S.lo)), (v) => { this.size = S.lo * Math.pow(S.hi / S.lo, v / 100); });
     slider('ed-strength', () => this.strength * 100, (v) => { this.strength = v / 100; });
     slider('ed-edge', () => (1 - this.hard) * 100, (v) => { this.hard = 1 - v / 100; });
     slider('ed-feature', () => Math.round(100 * Math.log(this.feature / 0.6) / Math.log(20 / 0.6)), (v) => { this.feature = 0.6 * Math.pow(20 / 0.6, v / 100); });
+    slider('ed-muddepth', () => Math.round(this.mud.depth * 100), (v) => { this.mud.depth = v / 100; });
+    slider('ed-mudthin', () => this.mud.thin * 100, (v) => { this.mud.thin = v / 100; });
     $('ed-lock').addEventListener('change', (e) => { this.lock = e.target.checked; });
     $('ed-undo').onclick = () => this.undo(); $('ed-redo').onclick = () => this.redo();
     $('ed-export').onclick = () => this._export(); $('ed-reset').onclick = () => this._reset();
@@ -593,8 +616,12 @@ export class Editor {
     const tool = TOOLS[i];
     [...$('ed-tools').children].forEach((b, j) => b.setAttribute('aria-checked', j === i));
     [...$('ed-kinds').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.kind));
-    $('ed-hint').textContent = tool.hint;
-    $('ed-strength-row').hidden = !tool.uses.includes('s');
+    const ruts = tool.id === 'ruts', mud = ruts ? this.mudMode : 0;
+    [...$('ed-mudmode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.mudMode));
+    $('ed-hint').textContent = MUD_MODES[mud].hint || tool.hint;
+    $('ed-mudmode').hidden = !ruts;
+    $('ed-muddepth-row').hidden = $('ed-mudthin-row').hidden = mud === 0;
+    $('ed-strength-row').hidden = !tool.uses.includes('s') || mud === 2;
     $('ed-edge-row').hidden = !tool.uses.includes('e');
     $('ed-surfaces').hidden = tool.id !== 'paint';
     $('ed-feature-row').hidden = tool.id !== 'roughen';
@@ -616,6 +643,9 @@ export class Editor {
     $('ed-strength-name').textContent = tool === 'trees' ? 'Density' : tool === 'mud' ? 'Depth' : tool === 'block' ? 'Height' : tool === 'ruts' ? 'Wear' : 'Strength';
     $('ed-strength-out').textContent = tool === 'mud' ? `${Math.round(25 + 75 * this.strength)} cm` : tool === 'block' ? `${Math.round(this._blockHeight() * 100)} cm` : `${Math.round((tool === 'ruts' ? this._wear() : this.strength) * 100)} %`;
     $('ed-edge-out').textContent = `${Math.round((1 - this.hard) * 100)} %`;
+    const thin = this.mud.thin;
+    $('ed-muddepth-out').textContent = `about ${Math.round(this.mud.depth * 100)} cm`;
+    $('ed-mudthin-out').textContent = thin < 0.25 ? 'Sticky' : thin < 0.5 ? 'Heavy' : thin < 0.75 ? 'Slippery' : 'Like soap';
     $('ed-feature-out').textContent = `${m(this.feature)} m`;
     $('ed-size').value = Math.round(100 * Math.log(this.size / this.sizes.lo) / Math.log(this.sizes.hi / this.sizes.lo));
   }
@@ -635,11 +665,11 @@ export class Editor {
       else text = `Ramp ${run.toFixed(1)} m long, ${rise >= 0 ? 'rises' : 'drops'} ${Math.abs(rise).toFixed(1)} m: ${deg.toFixed(0)}°${deg > 40 ? ', steeper than the truck can climb' : ''}`;
     } else if (h) {
       t.sample(h.x, h.z);
-      const wet = t.fluid(h.x, h.z), under = wet ? t.fluidY - t.h : 0;
+      const wet = t.fluid(h.x, h.z), under = wet ? t.fluidY - t.h : 0, thin = t.thin;
       const sf = t.surface(h.x, h.z), rut = RUTS[sf].depth * t.rut, name = SURFACES[sf].name;
-      text = `x ${h.x.toFixed(1)}  z ${h.z.toFixed(1)}  height ${t.h.toFixed(2)} m  slope ${(Math.atan(Math.hypot(t.gx, t.gz)) * 57.2958).toFixed(0)}°  ${name}${rut > 0.004 ? `, ruts ${cm(rut)}` : ''}${under > 0.02 ? `, ${FLUIDS[wet].name.toLowerCase()} ${under.toFixed(2)} m deep` : ''}`;
+      text = `x ${h.x.toFixed(1)}  z ${h.z.toFixed(1)}  height ${t.h.toFixed(2)} m  slope ${(Math.atan(Math.hypot(t.gx, t.gz)) * 57.2958).toFixed(0)}°  ${name}${rut > 0.004 ? `, ruts ${cm(rut)}` : ''}${under > (wet && thin >= 0 ? 0.004 : 0.02) ? `, ${FLUIDS[wet].name.toLowerCase()} ${thin >= 0 && wet ? `${cm(under)} deep, ${Math.round(thin * 100)} % slippery` : `${under.toFixed(2)} m deep`}` : ''}`;
       // With the Ruts tool: what a road would come to on this surface, and whether it would join one.
-      if (TOOLS[this.tool].id === 'ruts' && !this.shift) text += `\n${RUTS[sf].depth > 0 ? `Ruts wear ${cm(RUTS[sf].depth * this._wear())} into ${name.toLowerCase()}` : `${name} does not rut`}${this.snap ? (this.snap.end ? '. From here the road is carried on.' : '. From here a road branches off this one.') : '.'}`;
+      if (this._laysRoad() && !this.shift) text += `\n${RUTS[sf].depth > 0 ? `Ruts wear ${cm(RUTS[sf].depth * this._wear())} into ${name.toLowerCase()}` : `${name} does not rut`}${this.snap ? (this.snap.end ? '. From here the road is carried on.' : '. From here a road branches off this one.') : '.'}`;
     }
     if (out.textContent !== text) out.textContent = text;
   }
