@@ -1,4 +1,4 @@
-// Checks the lab tracks: the file format, the block tool, ruts on a pad, the tools that keep labs/ in order, the dev
+// Checks the lab tracks: the file format, the block tool, ruts on a pad and the mud in them, the tools that keep labs/ in order, the dev
 // server that saves labs, and that every lab in labs/ loads. Driving them is in baseline.test.mjs.
 // Run: node test/labs.test.mjs
 import fs from 'node:fs/promises';
@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { ENV } from '../src/physics/config.js';
-import { SURF, surfaceTable } from '../src/surfaces.js';
+import { SURF, FILE_VERSION, surfaceTable } from '../src/surfaces.js';
+import { groundHash } from '../src/together.js';
+import { History } from '../src/editor/history.js';
 import { MIXED } from '../src/props.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import * as E from '../src/terrainEdit.js';
@@ -107,6 +109,62 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   const { terrain: t2 } = await buildLab(labFromText(labToText(await labDef(t, base))));
   check(same(t.heights, t2.heights) && same(t.surf, t2.surf) && t2.roads.length === 1 && t2.roads[0].length === road.length && E.nearRoad(t2, 1, 51, 3).end === 1,
     'ruts: the lab file brings back the ruts and the road, ready to be carried on from its end');
+}
+
+// Mud in the ruts: laid, varied, drained, kept with the lab, and refused by a simulator that does not know it.
+{
+  const { terrain: t, base } = await buildLab(newLab('muddy', 'Muddy', { size: 64, cell: 0.25 })), road = [], deep = [], thin = [];
+  for (let z = -26; z <= 26; z++) road.push([0, z]);
+  E.ruts(t, road, 1); E.addRoad(t, road); E.settle(t);
+  const dry = [t.heights.slice(), t.surf.slice(), t.mud.slice()], hash = groundHash(t), plain = await labDef(t, base), hist = new History(t);
+  hist.begin('mud'); hist.touch(E.pathRect(t, road));
+  const laid = E.layMudAlong(t, road, { depth: 0.15, thin: 0.5 }), again = E.layMudAlong(t, road, { depth: 0.15, thin: 0.5 }, 20) + E.layMud(t, 0, 0, 6, { depth: 0.15, thin: 0.5 });
+  E.settle(t, hist.commit().rect);
+  let level = true, alike = 0, n = 0;
+  for (let z = -20; z <= 20; z += 0.5) {
+    const at = [-0.8, 0.8].map((x) => { const f = t.fluid(x, z); if (f !== 2 || !(t.thin >= 0) || t.fluidY > 9.98) level = false; const d = t.fluidY - t.heightAt(x, z); deep.push(d); thin.push(t.thin); return d; });
+    n++; if (Math.abs(at[0] - at[1]) < 0.002) alike++;
+  }
+  const lo = Math.min(...deep), hi = Math.max(...deep), slick = [Math.min(...thin), Math.max(...thin)], cm = (m) => (m * 100).toFixed(0);
+  check(laid > 300 && again === 0 && level && t.fluid(0, 0) === 0 && t.fluid(3, 0) === 0 && lo > 0.03 && lo < 0.1 && hi > 0.18 && hi < 0.31 && alike < n / 3,
+    `rut mud: ${cm(lo)} to ${cm(hi)} cm deep along one road, other in the left rut than in the right, and none on the crown or beside the road; laying it again changes nothing`);
+  check(slick[0] < 0.35 && slick[1] > 0.65, `rut mud: from ${(slick[0] * 100).toFixed(0)} to ${(slick[1] * 100).toFixed(0)} % slippery along the same road`);
+  const def = await labDef(t, base), { terrain: t2 } = await buildLab(labFromText(labToText(def)));
+  check(plain.version === FILE_VERSION && def.version === 3 && same(t.mud, t2.mud) && same(t.heights, t2.heights) && same(t.fmask, t2.fmask) && groundHash(t2) === groundHash(t) && groundHash(t) !== hash,
+    'rut mud: the lab file brings it back, and says version 3; without mud a lab stays at the version it was; the ground has another fingerprint');
+  const buf = E.encode(E.collectEdits(t, base));
+  check(E.decode(buf).tiles.some((x) => x.m) && /cut short or damaged/.test(said(() => E.decode(buf.slice(0, buf.byteLength - 100)))), 'rut mud: a file cut off in the middle of it is refused');
+
+  // The mud rides on the ground like the ruts, and goes with them, or alone.
+  const under = () => { t.fluid(0.8, 3); return t.fluidY - t.heightAt(0.8, 3); }, was = under();
+  for (let i = 0; i < 60; i++) E.flatten(t, 0, 3, 5, 0.9, 12, 0.3);
+  E.settle(t);
+  check(Math.abs(under() - was) < 1e-3 && Math.abs(t.heightAt(0, 3) - 12) < 1e-3, `rut mud: with the road lifted to 12 m the mud is still ${cm(under())} cm deep`);
+  hist.undo(); E.settle(t);
+  check(dry.every((a, i) => same(a, [t.heights, t.surf, t.mud][i])) && t.fluid(0.8, 3) === 0, 'rut mud: undo gives the dry ruts back exactly');
+  hist.redo(); E.settle(t);
+  E.drainMud(t, 0, 0, 40); E.settle(t);
+  let worst = 0; for (let k = 0; k < t.heights.length; k++) worst = Math.max(worst, Math.abs(t.heights[k] - dry[0][k]));
+  check(worst < 1e-5 && same(t.surf, dry[1]) && same(t.mud, dry[2]) && t.fluid(0.8, 3) === 0, 'rut mud: drained, the holes are filled and the ruts are as they were');
+  E.layMud(t, 0, 0, 40, { depth: 0.15, thin: 0.5 }); E.paint(t, 0, 0, 40, SURF.ROCK);
+  check(same(t.mud, dry[2]) && Math.abs(t.heightAt(0.8, 3) - 10) < 1e-5, 'rut mud: painted over with rock, which does not rut, it is gone with the ruts');
+  E.paint(t, 0, 0, 40, SURF.DIRT); E.layMud(t, 0, 0, 40, { depth: 0.15, thin: 0.5 }); E.fillRuts(t, 0, 0, 40);
+  worst = 0; for (const h of t.heights) worst = Math.max(worst, Math.abs(h - 10));
+  check(worst < 1e-5 && same(t.mud, dry[2]) && t.surf.every((s) => s < 8), 'rut mud: filling the ruts in takes the mud with it and leaves the pad level');
+
+  // What it does to the truck: thin mud lets the wheels spin, stiff mud holds the truck back.
+  const drive = async (o) => {
+    const { terrain: g } = await buildLab(newLab('go', 'Go'));
+    const line = []; for (let z = -50; z <= 50; z++) line.push([0, z]);
+    E.ruts(g, line, 1); if (o) E.layMudAlong(g, line, o); E.settle(g);
+    const v = new Vehicle(g); v.reset(0, -44, 0); v.drive.transfer = 2; v.drive.lockF = v.drive.lockR = true;
+    let spin = 0, c = 0, mud = 0;
+    for (let i = 0; i < 9 / ENV.substep; i++) { if (i % 16 === 0) { v.applyDriver(i > 1000 ? 0.6 : 0, 0, 0, 0, 0.016); if (i > 1000) { c++; for (const w of v.wheels) { spin += Math.abs(w.omega * 0.4 - w.vLong) / 4; mud = Math.max(mud, w.mud); } } } v.step(ENV.substep); }
+    return { far: v.chassis.pz + 44, spin: spin / c, mud };
+  };
+  const none = await drive(null), slip = await drive({ depth: 0.1, thin: 1 }), stiff = await drive({ depth: 0.1, thin: 0 });
+  check(none.mud === 0 && slip.mud > 0.1 && slip.spin > 1.7 * stiff.spin && stiff.spin > none.spin && stiff.far < none.far * 0.9 && slip.far < none.far * 0.95,
+    `rut mud: in 8 s the truck gets ${none.far.toFixed(0)} m in dry ruts, ${slip.far.toFixed(0)} m in slippery mud with its wheels spinning at ${slip.spin.toFixed(1)} m/s, ${stiff.far.toFixed(0)} m in sticky mud at ${stiff.spin.toFixed(1)} m/s`);
 }
 
 // A timed run: waits at the start, counts while driving, ends at the finish or on the roof.
