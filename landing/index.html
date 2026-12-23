@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Low Range: a 4x4 simulator in your browser</title>
-<meta name="claude:search" content="Landing page for Low Range, a 3D 4x4 off-road driving simulator that runs in the browser. Large pictures of an orange truck on mounds, sand, mud and a river ford, a see-through view of its suspension, ramps you can send it up, ten lab tracks, a before and after view of the terrain editor, two trucks and the controls. Also called a product page or project home page.">
+<meta name="claude:search" content="Landing page for Low Range, a 3D 4x4 off-road driving simulator that runs in the browser. Large pictures of an orange truck on mounds, sand, mud and a river ford, a see-through view of its suspension, ramps you can send it up, eleven lab tracks, a before and after view of the terrain editor, two trucks and the controls. Also called a product page or project home page.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Drive a live-axle truck over rock, mud, sand and water in your browser. Low range, locking differentials, ten test tracks and a terrain editor.">
+<meta name="description" content="Drive a live-axle truck over rock, mud, sand and water in your browser. Low range, locking differentials, eleven test tracks and a terrain editor.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;600&amp;family=Saira+Stencil+One&amp;display=swap" rel="stylesheet">
@@ -83,9 +83,10 @@ button, input { font: inherit; }
 .note { font-size: 16px; opacity: 0.85; grid-column: 1 / -1; max-width: 70ch; }
 
 .labs { padding-top: var(--gap); }
-.wall { list-style: none; padding: 0; margin-top: clamp(28px, 3.6vw, 60px); display: grid; grid-template-columns: repeat(5, 1fr); }
+.wall { list-style: none; padding: 0; margin-top: clamp(28px, 3.6vw, 60px); display: grid; grid-template-columns: repeat(4, 1fr); }
 .wall a { position: relative; display: block; text-decoration: none; overflow: hidden; }
 .wall img { aspect-ratio: 4 / 3.4; object-fit: cover; }
+.wall li:last-child { grid-column: span 2; } .wall li:last-child img { aspect-ratio: 8 / 3.4; object-position: 50% 70%; }   /* eleven tiles fill twelve places */
 .wall span { position: absolute; inset: auto 0 0; padding: 44px 16px 12px; background: linear-gradient(transparent, rgba(16, 14, 10, 0.82)); font-size: 16px; line-height: 1.35; }
 .wall b { display: block; font: 400 clamp(20px, 1.8vw, 29px)/1.15 var(--display); }
 .wall a:hover b { color: var(--amber); }
@@ -213,7 +214,7 @@ pre { margin: 0; max-width: 100%; overflow-x: auto; padding: 18px 24px; backgrou
     <p class="note">Low range, 60% throttle, held to 10 km/h. The replay is sped up; the times are real.</p>
   </div>
   <div class="labs">
-    <div class="wrap head"><h2>Ten labs, one obstacle each</h2><p>The ramps are one of them. Runs are timed from the orange flag to the green ones. You can build your own labs and share them as files.</p></div>
+    <div class="wrap head"><h2>Eleven labs, one obstacle each</h2><p>The ramps are one of them. Runs are timed from the orange flag to the green ones. You can build your own labs and share them as files.</p></div>
     <ul class="wall">
       <li><a href="../#lab=steps" data-sim><img src="shots/lab-steps.jpg" alt="The truck climbing onto a rock step" width="720" height="540" loading="lazy"><span><b>Steps</b>20 to 50 cm, square</span></a></li>
       <li><a href="../#lab=climbs" data-sim><img src="shots/lab-climbs.jpg" alt="The truck partway up a gravel ramp" width="720" height="540" loading="lazy"><span><b>Climbs</b>20° to 40° of gravel</span></a></li>
@@ -225,6 +226,7 @@ pre { margin: 0; max-width: 100%; overflow-x: auto; padding: 18px 24px; backgrou
       <li><a href="../#lab=surfaces" data-sim><img src="shots/lab-surfaces.jpg" alt="Strips of dirt, grass, sand and asphalt" width="720" height="540" loading="lazy"><span><b>Surfaces</b>100 m on five grounds</span></a></li>
       <li><a href="../#lab=rocks" data-sim><img src="shots/lab-rocks.jpg" alt="The truck among boulders" width="720" height="540" loading="lazy"><span><b>Rocks</b>Up to 60 cm</span></a></li>
       <li><a href="../#lab=ruts" data-sim><img src="shots/lab-ruts.jpg" alt="The truck on a rutted mud track" width="720" height="540" loading="lazy"><span><b>Ruts</b>7 to 30 cm deep</span></a></li>
+      <li><a href="../#lab=muddy-ruts" data-sim><img src="shots/lab-muddy-ruts.jpg" alt="The truck in ruts full of shiny mud" width="1200" height="900" loading="lazy"><span><b>Muddy ruts</b>Slippery, sticky, or deeper than they look</span></a></li>
     </ul>
   </div>
 </section>
