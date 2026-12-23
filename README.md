@@ -82,6 +82,7 @@ the start card (`H` brings the card back while driving) and press **Load**; the 
 | Surfaces | 100 m from a standstill on asphalt, gravel, dirt, grass and sand |
 | Rocks | Rock fields with rocks up to 25, 40 and 60 cm |
 | Ruts | Rutted tracks on grass, dirt, sand and mud, 7 to 30 cm deep, to follow and to steer out of |
+| Muddy ruts | Dirt ruts with mud in them: shallow or deep, slippery or sticky, and one track with holes hidden under the mud |
 
 Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving
 from a start to its finish is a timed run: the name plate counts the seconds, and at the finish you are told
@@ -292,7 +293,7 @@ drops the truck at the spot you are looking at, with no reload.
 | Trees | `8` | Plants conifers, broadleaves or a mix; `Shift` clears. Trunks are solid. |
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
 | Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
-| Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. |
+| Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. **Muddy** lays them with mud inside; **Mud only** puts mud into ruts that are already there, and with `Shift` drains it. |
 
 **Ruts** are part of the surface, not a shape dug by hand: every ground point holds its surface type and how
 worn it is, and sits that share of the surface's rut depth below the ground. So one road is deep in mud,
@@ -316,6 +317,23 @@ along a path, and the centre lines of the roads are kept (they show on the map):
 carried on from where it stops without a seam. The two trails of the generated world carry ruts too. The
 numbers are the `rut` row of each surface in `src/surfaces.js`.
 
+**Mud in the ruts** is a choice of the Ruts tool, with two sliders. **Mud depth** and **Slipperiness** set the
+average; both change from patch to patch along the road, and the left rut is not the same as the right one.
+Hollows gather more and wetter mud, slopes shed it. Where the mud is deeper than the rut, the ground is dug out
+under it, so a full rut looks the same whether it is 15 or 30 cm deep. The pointer's readout and, when driving,
+the dash give the depth.
+
+- **Slippery** mud is thin and shiny. It hardly holds the truck back, but the wheels spin.
+- **Sticky** mud is stiff and dull. It grips better, and drags on every wheel that is in it.
+- **Deep** mud drags more of either kind, and the holes under it can set the axles down on the crown between the
+  ruts. For the stock truck that starts at about 20 cm of rut and hole together; bigger tyres help.
+
+The mud rides along when the ground under the road is reshaped. It goes when it is drained, when the ruts are filled
+in, or when the road is painted with rock. Driving does not wear the ruts deeper or push the mud about. The grip and
+drag of this mud are estimates, in the `rut` row of the mud in `src/surfaces.js`; how a ground point holds it is in
+`src/rutMud.js`. Terrain and lab files with mud in their ruts say version 3, so an older copy of the simulator asks to be
+updated instead of showing dry holes.
+
 | Mouse and keys | Action |
 | --- | --- |
 | Drag | Use the tool |
@@ -338,7 +356,7 @@ host each keep their own. **Export** writes a `.lrt` file you can keep or move; 
 save prompt and writes the same data as a `.json` file; Import reads both.)
 
 A saved terrain is not a copy of the world but the difference from the generated one: the 64 × 64 vertex
-tiles that changed (height difference and surface, ruts included), plus the trees, mud pits and roads if those were touched
+tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits and roads if those were touched
 (`src/terrainEdit.js`). If the world generator in `src/terrain.js` is changed later, old edits are laid over
 the new ground and the simulator says so.
 
@@ -359,7 +377,8 @@ Everything in `src/physics/` is plain JavaScript with no dependency on the rende
   curve at speed, combined slip, load sensitivity and a friction that fades with sliding speed. Seven surfaces
   have their own stiffness, grip and rolling resistance; mud and water add drag and buoyancy. Ruts are real
   troughs in the ground, so their walls steer the tyres and the crown between them can ground the axles; the
-  worn surface in a rut also has its own grip and rolling resistance.
+  worn surface in a rut also has its own grip and rolling resistance. Mud in a rut lies over the ground that
+  carries the wheel: how thin it is decides how much it drags and how far it cuts the grip, fully from 3 cm deep.
 - **Driveline** (`drivetrain.js`). V8 torque curve with idle control and rev limiter, torque converter
   with lock-up clutch, five-speed automatic with manual mode, part-time transfer case with low range, open
   differentials with lockers, and brakes with ABS. Rigid couplings and friction elements are velocity
@@ -487,6 +506,7 @@ src/net.js              the page's line to the dev server
 src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
 src/props.js            what is planted on the ground: trees and posts, and their ids in files
 src/terrain.js          world generation and ground queries
+src/rutMud.js           how a ground point holds the mud in a rut
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
