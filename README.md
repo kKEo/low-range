@@ -58,7 +58,10 @@ transfer case, tyre pressure and warning lamps before you, roll, pitch and the d
 wheel, levers and pedals move with what you do.
 
 Someone is at the wheel, in every truck on the track: the hands go round with the steering wheel and let it slide through them
-on big turns, and the right foot goes between throttle and brake. The driver is for show, and adds no weight to the truck.
+on big turns, and the right foot goes between throttle and brake. The right hand comes over to the lever for a shift, the transfer
+case and the handbrake. The driver leans with slopes, braking and bends, looks into a bend, and looks round when backing up.
+The driver is for show, and adds no weight to the truck. Of other players' drivers you see the steering, the leaning on slopes and
+the looking into bends: pedals, levers and gears are not sent between pages.
 In the workshop the seat is empty.
 
 ## Lab tracks
@@ -445,7 +448,8 @@ bump, droop, twist and steering lock.
 frame through others, no axle, link, shaft or tyre touches any of it on any upgrade, and the steering is one line from the
 steering wheel to the box.
 `test/driver.test.mjs` checks the driver on both wheelbases: the hands stay on the rim from lock to lock and the foot on the
-pressed pedal, no limb is stretched, and nobody sits in the steering wheel, the door or the roof.
+pressed pedal, the hand reaches each lever before it moves, no limb is stretched, and nobody sits in the steering
+wheel, the door or the roof, leaning or not.
 `test/models.test.mjs` checks reading and writing `.glb` files, what a model must hold to fit a vehicle, and the
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
