@@ -99,6 +99,15 @@ try {
     const pose = new Array(32).fill(1); a2.say({ t: 'pose', p: pose }); const p = await b.got('pose');
     a2.say(join('Ann', ['echo'], 'annsannsann')); const still = await a2.got('mod-off');
     check(offA.why === 'failed' && offB.why === 'failed' && still.why === 'failed' && p && lines.length === 1 && /switched off for world.*mods\/echo\/server\.js/s.test(lines[0]), 'server: a part that throws is switched off for its track, its drivers are told, the terminal says what to do, and poses still go round');
+    const kept = server.drive.mods.rooms.size, odd = await page(port); server.drive.limit.joinsPerSecond = 1000;
+    for (let i = 0; i < 30; i++) odd.say({ ...join('Odd', Array.from({ length: 16 }, (_, k) => `no-${i}-${k}`)), room: `lab-x${i}` });
+    await sleep(400); const grown = server.drive.mods.rooms.size - kept, told = (await odd.got('mod-off'))?.why;
+    server.drive.mods.most = 4; for (let i = 0; i < 12; i++) { odd.say({ ...join('Odd', ['photo-mode']), room: `lab-y${i}` }); await sleep(15); } await sleep(200); const most = server.drive.mods.rooms.size;
+    check(grown === 0 && told === 'off' && most <= 4, 'server: mods that do not exist leave nothing behind, and rooms nobody is in make place for new ones');
+    odd.inbox.length = 0; odd.say({ ...join('Odd', []), mods: [{ toString: 1 }, [[]], null, 'photo-mode'] }); const fine = await odd.got('welcome');
+    const err = [], was = server.drive._take; server.drive.say = (x) => err.push(x); server.drive._take = () => { throw new Error('unforeseen'); }; const gone = new Promise((r) => odd.ws.addEventListener('close', () => r(true))); odd.say({ t: 'leave' }); odd.say(join('Odd', [])); const cut = await Promise.race([gone, sleep(1500).then(() => false)]); server.drive._take = was;
+    a2.inbox.length = 0; b.say({ t: 'pose', p: pose }); const on = await a2.got('pose');
+    check(!!fine && cut && err.length === 1 && !!on && server.drive.rooms.get('world').members.size === 3, 'server: a list of mods with nonsense in it is read past; a message it cannot handle costs only its sender the line');
     const list = await fetch(`http://127.0.0.1:${port}/api/mods`).then((r) => r.json());
     check(list.mods.map((m) => m.id).join() === 'echo,photo-mode', 'server: it lists the mods a driver may switch on');
   } finally { await new Promise((r) => server.close(r)); }
@@ -108,7 +117,7 @@ try {
     const list = await fetch(`http://127.0.0.1:${none.port}/api/mods`).then((r) => r.json());
     check(w && off.why === 'off' && globalThis.echoLoaded === was && list.mods.length === 0, 'MODS=none: the server offers no mods and loads none, and a page that asks for one is told and drives on');
   } finally { await new Promise((r) => none.server.close(r)); }
-  check(checkJoin({ room: 'world', ground: H, mods: ['a', '../b', 7], key: 'NO' }).mods.join() === 'a,7' && checkJoin({ room: 'world', ground: H }).mods.length === 0, 'join: names that are no mods are dropped');
+  check(checkJoin({ room: 'world', ground: H, mods: ['a', '../b', 7, { toString: 1 }], key: 'NO' }).mods.join() === 'a' && checkJoin({ room: 'world', ground: H }).mods.length === 0, 'join: names that are no mods are dropped');
 } finally { await fs.rm(tmp, { recursive: true, force: true }); }
 
 // The promise of the whole thing: with the rules of every mod on, every lab start is driven exactly as without.

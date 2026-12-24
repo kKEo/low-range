@@ -42,7 +42,7 @@ export function checkJoin(m) {
   if (!m || typeof m.room !== 'string' || !/^(world|lab-[a-z0-9][a-z0-9-]{0,39})$/.test(m.room)) return null;
   if (typeof m.ground !== 'string' || !/^[0-9a-f]{16}$/.test(m.ground)) return null;
   return { room: m.room, ground: m.ground, name: clean(m.name, 24) || 'Driver', car: typeof m.car === 'string' && ID.test(m.car) ? m.car : 'stock', kit: kitText(parseKit(m.kit)),
-    mods: Array.isArray(m.mods) ? parseMods(m.mods.join(',')) : [], key: typeof m.key === 'string' && /^[a-z0-9]{8,40}$/.test(m.key) ? m.key : '' };
+    mods: Array.isArray(m.mods) ? parseMods(m.mods.slice(0, 16).filter((id) => typeof id === 'string').join(',')) : [], key: typeof m.key === 'string' && /^[a-z0-9]{8,40}$/.test(m.key) ? m.key : '' };
 }
 
 // --- the ground's fingerprint ---------------------------------------------------------------------------
