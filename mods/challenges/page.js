@@ -3,10 +3,12 @@
 import { EGGS, PER_EGG, MEDALS, medal, total, inWords } from './score.js';
 import { lineOf } from './lane.js';
 import gold from './gold.js';
+import { matchView, STYLE as MATCH_STYLE } from './matchView.js';
 import { groundHash } from '../../src/together.js';
 
 const STYLE = `
-.ch { position: absolute; top: 64px; right: 16px; width: 268px; padding: 10px 14px 9px; font: 15px/1.3 var(--body); color: var(--bone); }
+.ch-side { position: absolute; top: 64px; right: 16px; width: 268px; display: flex; flex-direction: column; gap: 8px; }
+.ch { padding: 10px 14px 9px; font: 15px/1.3 var(--body); color: var(--bone); }
 .ch h3 { margin: 0; font: 700 13px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
 .ch p { margin: 0; }
 .ch small { display: block; font-size: 13px; line-height: 1.3; color: var(--khaki); }
@@ -21,12 +23,12 @@ const STYLE = `
 .ch-list span:nth-child(3n) { color: var(--khaki); font: 12px/1.5 var(--mono); }
 .mod-card[data-mod="challenges"] { padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); font-size: 15px; line-height: 1.3; }
 .mod-card[data-mod="challenges"] p { margin: 0; }
-@media (max-width: 900px) { .ch { top: 16px; width: 226px; } .ch-eggs i { width: 14px; height: 19px; } }
+@media (max-width: 900px) { .ch-side { top: 16px; width: 226px; } .ch-eggs i { width: 14px; height: 19px; } }
 @media (prefers-reduced-motion: reduce) { .ch-eggs i { transition: none; } }
 `;
 
 /** An element with a class and a text, or with children. */
-export const el = (tag, cls = '', inside = '') => { const n = document.createElement(tag); if (cls) n.className = cls; if (Array.isArray(inside)) n.append(...inside); else n.textContent = inside; return n; };
+const el = (tag, cls = '', inside = '') => { const n = document.createElement(tag); if (cls) n.className = cls; if (Array.isArray(inside)) n.append(...inside); else n.textContent = inside; return n; };
 const dot = (m) => { const n = el('i', `ch-medal ${MEDALS[m]}`); n.title = m ? `${MEDALS[m]} medal` : 'no medal yet'; return n; };
 
 /** A short crack for a broken egg. */
@@ -40,7 +42,7 @@ function crack(ctx, out) {
 
 export default (game) => {
   const { rules, terrain, lab, zones } = game, lanes = lab ? [...zones.keys()].filter((i) => zones[i].goal) : [];
-  game.layer.append(el('style', '', STYLE));
+  game.layer.append(el('style', '', STYLE + MATCH_STYLE));
   if (!lanes.length) {
     game.card.append(el('p', '', `Challenges are driven on lab tracks with timed lanes. ${lab ? 'This lab has none: give a start a finish in the lab editor (L)' : 'Pick one under Track'}, for example Steps, and press Load.`));
     return {};
@@ -68,7 +70,8 @@ export default (game) => {
 
   // --- the panel ------------------------------------------------------------------------------------
   const title = el('h3'), eggs = el('div', 'ch-eggs', Array.from({ length: EGGS }, () => el('i'))), now = el('p', 'ch-now'), foot = el('small'), panel = el('section', 'ch panel', [title, eggs, now, foot]);
-  panel.setAttribute('aria-label', 'Challenge'); eggs.setAttribute('role', 'img'); panel.hidden = true; game.layer.append(panel);
+  panel.setAttribute('aria-label', 'Challenge'); eggs.setAttribute('role', 'img'); panel.hidden = true;
+  const side = el('div', 'ch-side', [panel]); game.layer.append(side);
   const set = (n, text) => { if (n.textContent !== text) n.textContent = text; };
 
   // --- low poles along both sides of the lane being driven ------------------------------------------
@@ -86,6 +89,8 @@ export default (game) => {
     }
   };
 
+  const match = matchView(game, { el, rules, side, lanes });
+
   let slow = 0;
   const show = () => {
     const a = rules.attempt(game.car);
@@ -95,14 +100,17 @@ export default (game) => {
     set(title, zones[a.lane].name);
     [...eggs.children].forEach((n, i) => n.classList.toggle('broken', i >= a.eggs)); eggs.setAttribute('aria-label', `${a.eggs} of ${EGGS} eggs whole`);
     if (a.out) set(now, 'Out of the lane'); else now.replaceChildren(`${total(a.time, a.eggs).toFixed(1)} s`, el('span', '', a.eggs < EGGS ? `  ${a.time.toFixed(1)} + ${(EGGS - a.eggs) * PER_EGG}` : ''));
-    set(foot, `${toBeat(a.lane)}${had ? `. Your best: ${had.total.toFixed(1)} s` : ''}. R starts again.`.replace('..', '.'));
+    set(foot, `${toBeat(a.lane)}${had ? `. Your best: ${had.total.toFixed(1)} s` : ''}. R starts again. ${match.hint}`.replace('..', '.').trim());
   };
 
   return {
+    message(m) { if (m.view) match.take(m.view); },
+    line(online) { match.line(online); },
     frame(dt) {
       let broke = false;
       for (const n of rules.news.splice(0)) {
         if (n.car !== game.car) continue;
+        if (n.type === 'end' && match.racing) match.report(n);
         if (n.type === 'egg') broke = true;
         else if (n.type === 'out') game.toast('You left the lane, so this attempt does not count. Press R to start again.', 5);
         else if (n.type === 'void') game.toast('You reached the finish, but left the lane on the way. Press R to start again.', 5);
@@ -113,6 +121,7 @@ export default (game) => {
         }
       }
       if (broke) game.play(crack);
+      match.tick();
       if ((slow += dt) > 0.08 || broke) { slow = 0; show(); }
     },
   };
