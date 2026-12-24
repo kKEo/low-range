@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline site mods mod node
+.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline site mods mod gold node
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -54,6 +54,9 @@ mods: node ## Rebuild the list of game mods after adding or removing a folder in
 
 mod: node ## Start a new game mod from a copy of the horn (make mod NAME=photo)
 	@node tools/mods.mjs new $(NAME)
+
+gold: node ## Measure the results to beat for gold in the challenges mod, for labs that are new or changed
+	@node mods/challenges/measure.mjs
 
 models: node ## List the models in models/ and check each against the size budget
 	@node tools/models.mjs

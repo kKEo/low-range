@@ -1,0 +1,95 @@
+// The rules: ten eggs on board, lanes with sides, and R for a fresh start. They follow every truck in the world
+// and add nothing to its forces, so the trucks drive as they always do.
+
+import { EGGS, KNOCK, total } from './score.js';
+import { laneSide, lineOf } from './lane.js';
+
+const G = 9.81, SMOOTH = 60;   // the chassis' acceleration is smoothed over 1/60 s: what the load feels, not the solver's noise
+const QUIET = 0.2;             // seconds under 1 g that end a knock; what comes after is the next one
+
+export class Rules {
+  constructor(world) {
+    this.world = world;
+    this.cars = [];        // per vehicle: the attempt it is on
+    this.news = [];        // for whoever shows it: { type: 'egg' | 'out' | 'end', car, ... }; empty it when read
+    this.only = null;      // the one lane that may be driven, by its place in the starts, during a round
+    this.held = false;     // true: everyone is held at the start on the handbrake
+    this.sides = new Map();
+  }
+
+  /** The attempt vehicle `car` is on: { lane, on, eggs, time, along, out, side, ... }. `lane` is -1 off the timed lanes. */
+  attempt(car) { return this.cars[car] || this._fresh(car, this.world.runs[car] ? this.world.ground.zones.indexOf(this.world.runs[car].zone) : -1); }
+
+  /** The sides of a lane, metres from its middle. */
+  side(lane) {
+    const zone = this.world.ground.zones[lane];
+    if (!this.sides.has(zone)) this.sides.set(zone, laneSide(this.world.ground, zone));
+    return this.sides.get(zone);
+  }
+
+  _fresh(car, lane) {
+    const zone = this.world.ground.zones[lane], timed = !!(this.world.lab && zone && zone.goal), c = this.world.vehicles[car].chassis;
+    return this.cars[car] = { lane: timed ? lane : -1, line: timed ? lineOf(zone) : null, side: timed ? this.side(lane) : 0, reach: timed ? zone.goal[2] : 0,
+      on: false, eggs: EGGS, time: 0, along: 0, out: false, vx: c.vx, vy: c.vy, vz: c.vz, ax: 0, ay: 0, az: 0, peak: 0, broke: 0, quiet: 0 };
+  }
+
+  step(dt) {
+    const W = this.world;
+    for (let i = 0; i < W.vehicles.length; i++) {
+      const run = W.runs[i], a = this.attempt(i), c = W.vehicles[i].chassis;
+      if (run && a.lane >= 0 && run.state === 'running') {
+        a.on = true; a.time = run.time;
+        this._knock(i, a, c, dt);
+        const px = c.px - a.line.x, pz = c.pz - a.line.z, along = (px * a.line.ux + pz * a.line.uz) / Math.max(1, a.line.length - a.reach);
+        if (!a.out) {
+          if (along > a.along) a.along = Math.min(1, along);
+          if (Math.abs(px * a.line.uz - pz * a.line.ux) > a.side) { a.out = true; this._say({ type: 'out', car: i }); this._end(i, a, false, 'out'); }
+        }
+      }
+      a.vx = c.vx; a.vy = c.vy; a.vz = c.vz;
+    }
+  }
+
+  _knock(car, a, c, dt) {
+    const k = Math.min(1, dt * SMOOTH);
+    a.ax += ((c.vx - a.vx) / dt - a.ax) * k; a.ay += ((c.vy - a.vy) / dt - a.ay) * k; a.az += ((c.vz - a.vz) / dt - a.az) * k;
+    const g = Math.sqrt(a.ax * a.ax + a.ay * a.ay + a.az * a.az) / G;
+    if (g <= 1) { if (a.peak && (a.quiet += dt) > QUIET) { a.peak = 0; a.broke = 0; } return; }
+    a.quiet = 0;
+    if (g <= a.peak) return;
+    a.peak = g;
+    const due = Math.min(a.eggs + a.broke, Math.max(0, Math.ceil(g - KNOCK)));   // what this one knock breaks in all
+    if (due > a.broke) { const n = due - a.broke; a.broke = due; a.eggs -= n; this._say({ type: 'egg', car, broken: n, eggs: a.eggs, g }); }
+  }
+
+  event(e) {
+    const a = this.attempt(e.car);
+    if (e.type === 'run') { a.time = e.run.time; if (!a.out) this._end(e.car, a, e.outcome === 'cleared', e.outcome === 'cleared' ? 'cleared' : 'over'); else this._say({ type: 'void', car: e.car }); } else if (e.type === 'start') {
+      this._end(e.car, a, false, 'left');
+      this._fresh(e.car, this.world.ground.zones.indexOf(e.zone));
+    }
+  }
+
+  // An attempt counts once, however it ends.
+  _end(car, a, cleared, how) {
+    if (!a.on || a.ended) return;
+    a.ended = true;
+    this._say({ type: 'end', car, how, lane: a.lane, cleared, time: a.time, eggs: a.eggs, total: total(a.time, a.eggs), along: cleared ? 1 : Math.min(0.99, a.along) });
+  }
+
+  /** Close the attempt vehicle `car` is on, as when the bell rings: it counts for how far it got. */
+  close(car) { this._end(car, this.attempt(car), false, 'bell'); }
+
+  _say(n) { this.news.push(n); if (this.news.length > 100) this.news.shift(); }   // nobody may be reading
+
+  command(cmd) {
+    if (cmd.type === 'drive') return this.held ? { instead: { ...cmd, fwd: 0, back: 0, hand: 1 } } : undefined;
+    const lane = this.only ?? this.attempt(cmd.car ?? 0).lane;
+    if (lane < 0) return undefined;
+    if (cmd.type === 'recover') return { instead: { type: 'start', value: lane }, say: 'Back at the start with ten fresh eggs.' };
+    if (this.only !== null && ((cmd.type === 'start' && cmd.value !== lane) || cmd.type === 'place')) return { instead: { type: 'start', value: lane }, say: `This round is on ${this.world.ground.zones[lane].name}.` };
+    return undefined;
+  }
+}
+
+export default (world) => new Rules(world);
