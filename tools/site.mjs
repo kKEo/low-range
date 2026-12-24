@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ROOT } from './labs.mjs';
 
-const SIMULATOR = ['index.html', 'src', 'labs', 'vehicles', 'models', 'vendor'];   // what the simulator needs to run
+const SIMULATOR = ['index.html', 'src', 'labs', 'vehicles', 'models', 'mods', 'vendor'];   // what the simulator needs to run
 const LEAVE_OUT = new Set(['three.cdn.js', '.DS_Store']);
 const stop = (text) => { console.error(text); process.exit(1); };
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback; };
@@ -21,7 +21,7 @@ await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(out, { recursive: true });
 await fs.writeFile(path.join(out, MARK), 'Made by tools/site.mjs, which empties this folder on every build.\n');
 
-const copy = (from, to) => fs.cp(path.join(ROOT, from), path.join(out, to), { recursive: true, filter: (f) => !LEAVE_OUT.has(path.basename(f)) });
+const copy = (from, to) => fs.cp(path.join(ROOT, from), path.join(out, to), { recursive: true, filter: (f) => !LEAVE_OUT.has(path.basename(f)) && !/[\\/]mods[\\/][^\\/]+[\\/](server\.js|robot\.js|.*\.mjs)$/.test(f) });   // a mod's parts for the server, and its tools and tests, have no use there
 await copy('landing', '.');
 for (const f of SIMULATOR) await copy(f, path.join('drive', f));
 
@@ -56,7 +56,7 @@ for (const f of files) {
     const text = await fs.readFile(path.join(out, f), 'utf8');
     for (const m of text.matchAll(/(?:href|src|srcset)[=:]\s*["']([^"'\s]+)["']/g)) need(f, m[1]);
     for (const m of text.matchAll(/#lab=([a-z0-9-]+)/g)) if (!have.has(`drive/labs/${m[1]}.js`)) missing.push(`  ${f} links to the lab "${m[1]}"`);
-  } else if (f.startsWith('drive/src/') && f.endsWith('.js')) {
+  } else if (/^drive\/(src|mods)\//.test(f) && f.endsWith('.js')) {
     const text = await fs.readFile(path.join(out, f), 'utf8');
     for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]/g)) need(f, m[1]);
   }

@@ -19,14 +19,26 @@ function nameTag(text) {
   return tag;
 }
 
+/** Draw a truck see-through, or as it was. The trucks share their materials, so it gets thin copies of its own. */
+function seeThrough(o, on) {
+  o.tag.visible = !on;
+  const thin = o.thins || (o.thins = new Map()), copy = (m) => { if (!thin.has(m)) { const c = m.clone(); c.transparent = true; c.opacity = (m.opacity ?? 1) * 0.22; c.depthWrite = false; thin.set(m, c); } return thin.get(m); };
+  o.holder.traverse((n) => {
+    if (!n.material || n === o.tag) return;
+    if (on) { n.userData.solid = n.material; n.material = Array.isArray(n.material) ? n.material.map(copy) : copy(n.material); } else if (n.userData.solid) { n.material = n.userData.solid; n.userData.solid = null; }
+  });
+}
+
 export class Others {
   /** loadCfg(carId, kit): resolves the config of a vehicle by its id, with its upgrades (the stock truck for one this page does not have). */
-  constructor(scene, terrain, loadCfg) { this.scene = scene; this.terrain = terrain; this.loadCfg = loadCfg; this.list = new Map(); }
+  constructor(scene, terrain, loadCfg) { this.scene = scene; this.terrain = terrain; this.loadCfg = loadCfg; this.list = new Map(); this.fade = 0; }
 
   get size() { return this.list.size; }
   /** The trucks there are to see just now. */
   vehicles() { return [...this.list.values()].filter((o) => o.ghost && o.holder.visible).map((o) => o.ghost.v); }
   names() { return [...this.list.values()].map((o) => o.name); }
+  /** Where driver `id`'s truck is drawn: { x, y, z }, or null while it is not. */
+  at(id) { const o = this.list.get(id); if (!o || !o.ghost || !o.holder.visible) return null; const c = o.ghost.v.chassis; return { x: c.px, y: c.py, z: c.pz }; }
 
   /** Someone is on this track: { id, name, car, kit }. Their truck appears once its first poses have come. */
   async add(peer) {
@@ -58,8 +70,11 @@ export class Others {
     if (o.ghost) o.ghost.push(p, now); else if (o.early.length < 40) o.early.push([p, now]);
   }
 
-  /** Place every truck for this frame. eye: where the camera is, to leave out what cannot be made out from there. */
-  update(now, eye) {
+  /**
+   * Place every truck for this frame. eye: where the camera is, to leave out what cannot be made out from there.
+   * own: this page's chassis. With `fade` set, a truck nearer to it than that is drawn see-through and without its name.
+   */
+  update(now, eye, own = null) {
     for (const o of this.list.values()) {
       if (!o.ghost) continue;
       const on = o.ghost.apply(now);
@@ -69,6 +84,8 @@ export class Others {
       const c = o.ghost.v.chassis;
       o.view.near(!eye || Math.hypot(eye.x - c.px, eye.y - c.py, eye.z - c.pz) < 30);
       o.tag.position.set(c.px, c.py + 2.1, c.pz);
+      const thin = !!own && this.fade > 0 && Math.hypot(own.px - c.px, own.pz - c.pz) < this.fade;
+      if (thin !== !!o.thin) { o.thin = thin; seeThrough(o, thin); }
     }
   }
 }
