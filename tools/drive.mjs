@@ -4,9 +4,11 @@
 import { checkJoin, checkPose } from '../src/together.js';
 
 export class Drive {
-  constructor({ roomSize = 16, drivers = 64, posesPerSecond = 40 } = {}) {
+  /** mods: the server's side of the game mods (ModRooms in modRooms.mjs), or null to do without. */
+  constructor({ roomSize = 16, drivers = 64, posesPerSecond = 40, joinsPerSecond = 10, mods = null, say = console.error } = {}) {
+    this.mods = mods; this.say = say;
     this.rooms = new Map();   // room name -> { ground, members: Map(id -> member) }
-    this.limit = { roomSize, drivers, posesPerSecond };
+    this.limit = { roomSize, drivers, posesPerSecond, joinsPerSecond };
     this.all = new Set();     // every client, on a ground or not yet
     this.count = 0; this.nextId = 1;
   }
@@ -15,19 +17,29 @@ export class Drive {
   attach(conn) {
     if (this.count >= this.limit.drivers) { conn.send(JSON.stringify({ t: 'refused', why: 'busy' })); conn.close(1013, 'too many drivers'); return; }
     this.count++;
-    const me = { conn, id: this.nextId++, room: null, name: '', car: '', kit: '', sent: 0, second: 0 };
+    const me = { conn, id: this.nextId++, room: null, name: '', car: '', kit: '', key: '', pose: null, sent: 0, said: 0, joins: 0, second: 0 };
     this.all.add(me);
     conn.on('message', (text) => {
+      if (me.gone) return;   // what was still under way when the line was cut
       let m; try { m = JSON.parse(text); } catch { return; }
       if (!m || typeof m !== 'object') return;
-      if (m.t === 'join') this._join(me, m);
-      else if (m.t === 'pose') this._pose(me, m);
-      else if (m.t === 'leave') this._leave(me);
+      // Whatever a client sends, it can cost no more than its own line: the others drive on.
+      try { this._take(me, m); } catch (e) { this.say(`A message from driver ${me.id} could not be handled, so that driver was disconnected; the others are not affected. Their page connects again by itself.\n  ${e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n  ') : e}`); conn.close(1008, 'message not understood'); }
     });
-    conn.on('close', () => { this._leave(me); this.all.delete(me); this.count--; });
+    conn.on('close', () => { me.gone = true; this._leave(me); this.all.delete(me); this.count--; });
+  }
+
+  _take(me, m) {
+    if (m.t === 'join') this._join(me, m);
+    else if (m.t === 'pose') this._pose(me, m);
+    else if (m.t === 'mod') this._mod(me, m);
+    else if (m.t === 'leave') this._leave(me);
   }
 
   _join(me, m) {
+    // A page joins when it loads, and again when its driver changes the name or the ground. More than that is no page.
+    this._second(me);
+    if (++me.joins > this.limit.joinsPerSecond) return;
     const j = checkJoin(m);
     if (!j) { me.conn.send(JSON.stringify({ t: 'refused', why: 'malformed' })); return; }
     this._leave(me);
@@ -35,26 +47,36 @@ export class Drive {
     if (room && room.ground !== j.ground) { me.conn.send(JSON.stringify({ t: 'refused', why: 'ground', drivers: room.members.size })); return; }
     if (room && room.members.size >= this.limit.roomSize) { me.conn.send(JSON.stringify({ t: 'refused', why: 'full', drivers: room.members.size })); return; }
     if (!room) this.rooms.set(j.room, room = { ground: j.ground, members: new Map() });
-    me.room = j.room; me.name = j.name; me.car = j.car; me.kit = j.kit;
+    me.room = j.room; me.name = j.name; me.car = j.car; me.kit = j.kit; me.key = j.key || `driver${me.id}`; me.pose = null;
     me.conn.send(JSON.stringify({ t: 'welcome', id: me.id, peers: [...room.members.values()].map((p) => ({ id: p.id, name: p.name, car: p.car, kit: p.kit })) }));
     this._tell(room, me, { t: 'peer', id: me.id, name: me.name, car: me.car, kit: me.kit });
     room.members.set(me.id, me);
+    if (this.mods) this.mods.join(me, j.room, j.ground, j.mods);
+    else for (const id of j.mods) me.conn.send(JSON.stringify({ t: 'mod-off', mod: id, why: 'off' }));
   }
 
   _pose(me, m) {
     const room = this.rooms.get(me.room);
     if (!room) return;
     // No more than the limit in any one second: a page sends twenty.
-    const second = Math.floor(Date.now() / 1000);
-    if (second !== me.second) { me.second = second; me.sent = 0; }
+    this._second(me);
     if (++me.sent > this.limit.posesPerSecond) return;
     const p = checkPose(m.p);
-    if (p) this._tell(room, me, { t: 'pose', id: me.id, p });
+    if (p) { me.pose = p; this._tell(room, me, { t: 'pose', id: me.id, p }); }
   }
+
+  // A mod's message goes to that mod's part on the server, and to nobody else. The same limit holds.
+  _mod(me, m) {
+    this._second(me);
+    if (this.mods && me.room && ++me.said <= this.limit.posesPerSecond) this.mods.message(me, m.mod, m.m);
+  }
+
+  _second(me) { const second = Math.floor(Date.now() / 1000); if (second !== me.second) { me.second = second; me.sent = me.said = me.joins = 0; } }
 
   _leave(me) {
     const room = this.rooms.get(me.room);
     me.room = null;
+    if (this.mods) this.mods.leave(me);
     if (!room || !room.members.delete(me.id)) return;
     if (!room.members.size) { for (const [name, r] of this.rooms) if (r === room) this.rooms.delete(name); return; }
     this._tell(room, me, { t: 'left', id: me.id });

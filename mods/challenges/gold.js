@@ -1,0 +1,258 @@
+// The results to beat for gold, and the pace that gave them. Written by "make gold": do not edit by hand.
+export default {
+ "steps": {
+  "ground": "167ef1cde991acf7",
+  "lanes": {
+   "20 cm step": {
+    "best": 4.8,
+    "pace": 12
+   },
+   "30 cm step": {
+    "best": 6.8,
+    "pace": 8
+   },
+   "40 cm step": {
+    "best": 11.5,
+    "pace": "own"
+   },
+   "50 cm step": {
+    "best": 16.8,
+    "pace": "own"
+   }
+  }
+ },
+ "climbs": {
+  "ground": "4cdcb0043da80832",
+  "lanes": {
+   "20° climb": {
+    "best": 6.5,
+    "pace": 18
+   },
+   "25° climb": {
+    "best": 5.9,
+    "pace": 18
+   },
+   "30° climb": {
+    "best": 8.8,
+    "pace": 12
+   },
+   "35° climb": {
+    "best": 14.6,
+    "pace": 12
+   },
+   "40° climb": {
+    "best": 27,
+    "pace": 18
+   }
+  }
+ },
+ "twist": {
+  "ground": "eaa45c572a52b2ad",
+  "lanes": {
+   "25 cm bumps": {
+    "best": 4.8,
+    "pace": 35
+   },
+   "40 cm bumps": {
+    "best": 16.7,
+    "pace": 8
+   },
+   "55 cm bumps": {
+    "best": 25.9,
+    "pace": "own"
+   }
+  }
+ },
+ "side-slopes": {
+  "ground": "50855522727a4b20",
+  "lanes": {
+   "20° bank": {
+    "best": 5.2,
+    "pace": 250
+   },
+   "25° bank": {
+    "best": 5.4,
+    "pace": 250
+   },
+   "30° bank": {
+    "best": 7.2,
+    "pace": 35
+   },
+   "35° bank": {
+    "best": 28.9,
+    "pace": "own"
+   },
+   "40° bank": {
+    "best": null,
+    "pace": "own"
+   }
+  }
+ },
+ "breakover": {
+  "ground": "d0ed613f98e85021",
+  "lanes": {
+   "Ridge, 12° faces": {
+    "best": 3.9,
+    "pace": 25
+   },
+   "Ridge, 18° faces": {
+    "best": 6.6,
+    "pace": 12
+   },
+   "Ridge, 25° faces": {
+    "best": 8.2,
+    "pace": 8
+   },
+   "Ditch, 20° faces": {
+    "best": 15.4,
+    "pace": "own"
+   },
+   "Ditch, 30° faces": {
+    "best": 14.3,
+    "pace": "own"
+   }
+  }
+ },
+ "mud": {
+  "ground": "d80b148aed5ef868",
+  "lanes": {
+   "30 cm of mud": {
+    "best": 11.6,
+    "pace": 250
+   },
+   "50 cm of mud": {
+    "best": 17.8,
+    "pace": 250
+   },
+   "80 cm of mud": {
+    "best": 31.8,
+    "pace": 25
+   }
+  }
+ },
+ "wading": {
+  "ground": "31f8b2dd010429f6",
+  "lanes": {
+   "40 cm ford": {
+    "best": 6.8,
+    "pace": 25
+   },
+   "70 cm ford": {
+    "best": 10.1,
+    "pace": 25
+   },
+   "100 cm ford": {
+    "best": 16.8,
+    "pace": 25
+   }
+  }
+ },
+ "surfaces": {
+  "ground": "f2325f80bda0e30e",
+  "lanes": {
+   "Asphalt, 100 m": {
+    "best": 6.5,
+    "pace": "own"
+   },
+   "Gravel, 100 m": {
+    "best": 6.7,
+    "pace": "own"
+   },
+   "Dirt, 100 m": {
+    "best": 6.6,
+    "pace": "own"
+   },
+   "Grass, 100 m": {
+    "best": 6.9,
+    "pace": "own"
+   },
+   "Sand, 100 m": {
+    "best": 7.5,
+    "pace": "own"
+   }
+  }
+ },
+ "rocks": {
+  "ground": "72ad1378a270655a",
+  "lanes": {
+   "Rocks to 25 cm": {
+    "best": 5.3,
+    "pace": 35
+   },
+   "Rocks to 40 cm": {
+    "best": 12,
+    "pace": 25
+   },
+   "Rocks to 60 cm": {
+    "best": 18.8,
+    "pace": 12
+   }
+  }
+ },
+ "ruts": {
+  "ground": "2330e7d35f8702c5",
+  "lanes": {
+   "Grass ruts, 7 cm": {
+    "best": 4.6,
+    "pace": 250
+   },
+   "Dirt ruts, 8 cm": {
+    "best": 4.5,
+    "pace": 250
+   },
+   "Dirt ruts, 16 cm": {
+    "best": 4.4,
+    "pace": 250
+   },
+   "Sand ruts, 18 cm": {
+    "best": 4.9,
+    "pace": 250
+   },
+   "Mud ruts, 15 cm": {
+    "best": 5.8,
+    "pace": 250
+   },
+   "Mud ruts, 30 cm": {
+    "best": null,
+    "pace": "own"
+   },
+   "Out of dirt ruts": {
+    "best": 3.4,
+    "pace": 250
+   },
+   "Out of mud ruts": {
+    "best": 14.2,
+    "pace": 8
+   }
+  }
+ },
+ "muddy-ruts": {
+  "ground": "46849be16a04df2f",
+  "lanes": {
+   "Shallow, slippery": {
+    "best": 6.5,
+    "pace": 35
+   },
+   "Shallow, sticky": {
+    "best": 9.9,
+    "pace": 35
+   },
+   "Deep, slippery": {
+    "best": 10.4,
+    "pace": 35
+   },
+   "Deep, sticky": {
+    "best": 18.4,
+    "pace": 35
+   },
+   "Hidden holes": {
+    "best": null,
+    "pace": "own"
+   },
+   "Out of muddy ruts": {
+    "best": 3.5,
+    "pace": 250
+   }
+  }
+ }
+};

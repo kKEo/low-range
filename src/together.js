@@ -11,14 +11,19 @@
 //                                                               kit: the upgrades on the car (kitText in upgrades.js), may be left out
 //                    { t: 'pose', p: [...] }                    see packPose
 //                    { t: 'leave' }
+//                    { t: 'mod', mod, m }                       a message of a game mod to its part on the server
+//                                                               (its 'join' then also has mods: [ids] and key, see mods.js)
 //   server to page   { t: 'welcome', id, peers: [{ id, name, car, kit }] }
 //                    { t: 'peer', id, name, car, kit }          someone came
 //                    { t: 'left', id }                          someone went
 //                    { t: 'pose', id, p }                       someone's pose
 //                    { t: 'refused', why }                      'ground': the others there drive on other ground;
 //                                                               'full', 'busy', 'malformed'
+//                    { t: 'mod', mod, m }                       a message of a game mod's part on the server
+//                    { t: 'mod-off', mod, why }                 'off': switched off on this server; 'failed': it stopped with an error
 
 import { parseKit, kitText } from './upgrades.js';
+import { parseMods } from './mods.js';
 
 export const POSES_PER_SECOND = 20;
 /** How far behind the newest pose a truck is drawn, seconds: long enough to have a later pose to steer towards. */
@@ -32,11 +37,12 @@ const clean = (s, max) => (typeof s === 'string' ? s.replace(/[\u{0}-\u{1f}\u{7f
 /** The room for a ground: every lab is one, the open world another. */
 export const roomOf = (lab) => (lab ? `lab-${lab.id}` : 'world');
 
-/** A join message, checked. Returns { room, ground, name, car, kit } or null. */
+/** A join message, checked. Returns { room, ground, name, car, kit, mods, key } or null. */
 export function checkJoin(m) {
   if (!m || typeof m.room !== 'string' || !/^(world|lab-[a-z0-9][a-z0-9-]{0,39})$/.test(m.room)) return null;
   if (typeof m.ground !== 'string' || !/^[0-9a-f]{16}$/.test(m.ground)) return null;
-  return { room: m.room, ground: m.ground, name: clean(m.name, 24) || 'Driver', car: typeof m.car === 'string' && ID.test(m.car) ? m.car : 'stock', kit: kitText(parseKit(m.kit)) };
+  return { room: m.room, ground: m.ground, name: clean(m.name, 24) || 'Driver', car: typeof m.car === 'string' && ID.test(m.car) ? m.car : 'stock', kit: kitText(parseKit(m.kit)),
+    mods: Array.isArray(m.mods) ? parseMods(m.mods.slice(0, 16).filter((id) => typeof id === 'string').join(',')) : [], key: typeof m.key === 'string' && /^[a-z0-9]{8,40}$/.test(m.key) ? m.key : '' };
 }
 
 // --- the ground's fingerprint ---------------------------------------------------------------------------

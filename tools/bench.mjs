@@ -17,9 +17,10 @@ import { digest } from './digest.mjs';
 const DT = ENV.substep, DEG = 180 / Math.PI;
 export const RUN_DEFAULTS = { mode: '4L', locks: true, aired: false, throttle: 0.5, cap: 8, seconds: 30 };
 
-/** Drive from `zone` to its goal: hold the throttle up to a speed cap and steer at the finish. The driver only sends commands. */
-export function driveStart(terrain, zone, cfg = VEHICLE) {
+/** Drive from `zone` to its goal: hold the throttle up to a speed cap and steer at the finish. The driver only sends commands. setUp(world) may add to the world before it starts. */
+export function driveStart(terrain, zone, cfg = VEHICLE, setUp = null) {
   const r = { ...RUN_DEFAULTS, ...zone.run }, world = new World(terrain), v = world.add(cfg, zone), run = world.runs[0], g = zone.goal, t0 = performance.now();
+  if (setUp) setUp(world);
   world.send({ type: 'transfer', value: r.mode });
   world.send({ type: 'lock', axle: 'front', value: r.locks }); world.send({ type: 'lock', axle: 'rear', value: r.locks });
   world.send({ type: 'air', value: r.aired });
@@ -40,12 +41,12 @@ export function driveStart(terrain, zone, cfg = VEHICLE) {
 }
 
 /** Every start with a finish, in every lab asked for (all of them when `ids` is empty), driven by the vehicle `cfg`. */
-export async function benchAll(root = ROOT, ids = [], cfg = VEHICLE) {
+export async function benchAll(root = ROOT, ids = [], cfg = VEHICLE, setUp = null) {
   const { labs } = await rebuildIndex(root), rows = [];
   for (const entry of labs) {
     if (ids.length && !ids.includes(entry.id)) continue;
     const def = await readLab(root, entry.id), { terrain } = await buildLab(def);
-    for (const zone of terrain.zones) if (zone.goal) rows.push({ lab: def, zone, car: cfg.id, ...driveStart(terrain, zone, cfg) });
+    for (const zone of terrain.zones) if (zone.goal) rows.push({ lab: def, zone, car: cfg.id, ...driveStart(terrain, zone, cfg, setUp) });
   }
   return rows;
 }
