@@ -26,7 +26,36 @@ export class World {
     // What happened, for whoever shows it: { type: 'run', car, outcome, run }, { type: 'edge', car, zone }.
     // The page empties the list every frame. Without a listener it stays short: one entry per run or edge.
     this.events = [];
+    this.mods = [];       // the rules of the game mods that are on: { id, rules, failed }, in the order they were added
+    this.said = '';       // what a mod had to say about the last command it refused or replaced
   }
+
+  /**
+   * Add the rules of a game mod (see mods.js). They look on and may turn commands down, but add no forces, so
+   * a truck drives the same with them. Each function is optional:
+   *   step(dt)       after the vehicles have moved, every fixed step: a thousand times a second, so make no objects
+   *   event(e)       what happened: 'run' and 'edge' as in `events`, and 'start' { car, zone } when a truck was put at a start
+   *   command(cmd)   before a command is carried out. Return nothing to let it pass, { refuse: 'why' } to turn it
+   *                  down, or { instead: cmd, say: 'why' } to carry out another one in its place
+   * Rules that throw are taken off, and failed(error) is told. The world carries on without them.
+   */
+  use(id, rules, failed = () => {}) { this.mods.push({ id, rules, failed }); return rules; }
+
+  /** Take the rules of a mod off again. */
+  drop(id) { this.mods = this.mods.filter((m) => m.id !== id); }
+
+  /** Call a function of every mod's rules. The first answer to `command` ends the round. */
+  _mods(hook, arg) {
+    const M = this.mods;   // drop() makes a new list, so this one can be walked to its end
+    for (let i = 0; i < M.length; i++) {
+      const rules = M[i].rules;
+      if (!rules[hook]) continue;
+      try { const answer = rules[hook](arg); if (answer && hook === 'command') return answer; } catch (e) { this.drop(M[i].id); M[i].failed(e); }
+    }
+    return null;
+  }
+
+  _happened(e) { this.events.push(e); if (this.mods.length) this._mods('event', e); }
 
   /** The lab track this ground is, or null in the open world. */
   get lab() { return this.ground.lab || null; }
@@ -69,14 +98,15 @@ export class World {
     const q = this.queue, V = this.vehicles, dt = this.dt;
     while (q.length && q[0].step <= this.step) this._apply(q.shift());
     for (let i = 0; i < V.length; i++) V[i].step(dt);
+    if (this.mods.length) this._mods('step', dt);
     const lim = this.ground.half - (this.lab ? EDGE : MAP_EDGE);
     for (let i = 0; i < V.length; i++) {
       const c = V[i].chassis, run = this.runs[i];
       if (lim > 0 && (!Number.isFinite(c.px + c.py + c.pz) || Math.abs(c.px) > lim || Math.abs(c.pz) > lim || c.py < -30)) {   // off the map, or lost
         const zone = this.ground.zones[0];
-        if (zone) { this._start(i, zone); this.events.push({ type: 'edge', car: i, zone }); continue; }
+        if (zone) { this._start(i, zone); this._happened({ type: 'edge', car: i, zone }); continue; }
       }
-      if (run) { const outcome = run.update(V[i], dt); if (outcome) this.events.push({ type: 'run', car: i, outcome, run }); }
+      if (run) { const outcome = run.update(V[i], dt); if (outcome) this._happened({ type: 'run', car: i, outcome, run }); }
     }
     this.step++;
   }
@@ -86,6 +116,12 @@ export class World {
   //   { type: 'place', x, z, heading }       put the truck down there, or where it stands when x is left out; ends its timed run
   // 'recover' is the vehicle's own, but a recovery during a timed run is counted against it here.
   _apply(cmd) {
+    if (this.mods.length) {
+      const answer = this._mods('command', cmd);
+      this.said = answer ? answer.refuse || answer.say || '' : '';
+      if (answer && answer.refuse !== undefined) return REFUSED.MOD;
+      if (answer && answer.instead) cmd = { ...answer.instead, car: cmd.car, step: cmd.step };
+    }
     const v = this.vehicles[cmd.car];
     let result;
     if (!v) result = REFUSED.UNKNOWN;
@@ -109,6 +145,7 @@ export class World {
   _start(car, zone) {
     this.vehicles[car].reset(zone.x, zone.z, zone.heading);
     this._arm(car, zone);
+    if (this.mods.length) this._mods('event', { type: 'start', car, zone });
   }
 
   // On a lab, driving from a start to its finish is a timed run.

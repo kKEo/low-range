@@ -82,8 +82,8 @@ export function freeId(id, labs) {
 }
 
 const inAddress = (name) => new URLSearchParams(location.hash.slice(1)).get(name) || '';
-/** Load a lab ('' for the open world) by reloading the page at its address. The vehicle and its upgrades stay those in the address unless `car` and `kit` name others. */
-export function openLab(id, edit = false, car = inAddress('car'), kit = inAddress('kit')) {
-  location.hash = [id ? `lab=${id}` : '', car && car !== 'stock' ? `car=${car}` : '', kit ? `kit=${kit}` : '', edit ? 'edit' : ''].filter(Boolean).join('&');
+/** Load a lab ('' for the open world) by reloading the page at its address. The vehicle, its upgrades and the game mods stay those in the address unless `car`, `kit` and `mods` name others. */
+export function openLab(id, edit = false, car = inAddress('car'), kit = inAddress('kit'), mods = inAddress('mods')) {
+  location.hash = [id ? `lab=${id}` : '', car && car !== 'stock' ? `car=${car}` : '', kit ? `kit=${kit}` : '', mods ? `mods=${mods}` : '', edit ? 'edit' : ''].filter(Boolean).join('&');
   location.reload();
 }

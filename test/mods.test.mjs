@@ -1,0 +1,123 @@
+// Checks the game mods: their descriptions and list, that nothing of a mod is loaded while it is off, what its
+// rules may do to a run and what they cannot, that a mod that throws ends alone, that no mod in mods/ changes
+// how the trucks drive, and the server's part: who hears whom, and how it is switched off.
+// Run: node test/mods.test.mjs
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { World } from '../src/world.js';
+import { REFUSED } from '../src/commands.js';
+import { buildLab } from '../src/lab.js';
+import { checkMod, parseMods } from '../src/mods.js';
+import { checkJoin } from '../src/together.js';
+import { ROOT, readLab } from '../tools/labs.mjs';
+import { rebuildIndex, newMod, load } from '../tools/mods.mjs';
+import { createServer } from '../tools/serve.mjs';
+import { benchAll } from '../tools/bench.mjs';
+import { digest } from '../tools/digest.mjs';
+
+const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
+const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const drive = (fwd) => ({ type: 'drive', fwd, back: 0, steer: 0, hand: 0, dt: 0.016 });
+const hold = (world, seconds, fwd) => { for (let i = 0, n = Math.round(seconds * 1000); i < n; i++) { if (i % 16 === 0) world.send(drive(fwd)); world.tick(); } };
+
+// The description of a mod, and the text that names some.
+{
+  const raw = { format: 'low-range-mod', version: 1, id: 'x', name: ' X\t1 ', tip: 'T', parts: ['page', 'rules'] }, bad = (o, f = 'x') => said(() => checkMod({ ...raw, ...o }, f));
+  const all = [bad({ format: 'y' }), bad({ version: 2 }), bad({ id: 'X!' }), bad({}, 'z'), bad({ parts: [] }), bad({ parts: ['engine'] }), bad({ needs: 'luck' })];
+  check(checkMod(raw, 'x').name === 'X 1' && checkMod(raw, 'x').parts.join() === 'rules,page' && all.every((t) => t.length > 40), `description: a sound one passes, ${all.length} faulty ones are refused in words, such as "${all[3]}"`);
+  check(parseMods('horn, challenges,horn,../x,').join() === 'horn,challenges' && parseMods(null).length === 0, 'names: a list is read once each, and what is not a name is left out');
+}
+
+// What rules may do to a run: look on, turn a command down, put another in its place. And no more than that.
+const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
+{
+  const bare = new World(terrain); bare.add(); hold(bare, 5, 0.5);
+  const world = new World(terrain); world.add(); const seen = [];
+  let steps = 0; world.use('watch', { step() { steps++; }, event(e) { seen.push(e.type); } });
+  hold(world, 5, 0.5);
+  check(steps === 5000 && digest(world.vehicles[0]) === digest(bare.vehicles[0]), 'rules: called on each of 5,000 steps, they leave the truck in the same state to the last bit');
+
+  world.use('strict', { command: (c) => (c.type === 'transfer' && c.value === '4L' ? { refuse: 'Not in this round.' } : c.type === 'recover' ? { instead: { type: 'start', value: 1 }, say: 'Back to the start.' } : undefined) });
+  world.log = [];
+  const no = world.send({ type: 'transfer', value: '4L' }), why = world.said, yes = world.send({ type: 'transfer', value: '2H' }), quiet = world.said;
+  const back = world.send({ type: 'recover' }), at = world.vehicles[0].chassis, z = terrain.zones[1];
+  check(no === REFUSED.MOD && why === 'Not in this round.' && yes === null && quiet === '' && back === null && world.said === 'Back to the start.' && Math.hypot(at.px - z.x, at.pz - z.z) < 0.01 && world.runs[0].state === 'ready' && seen.includes('start') && world.log.map((c) => c.type).join() === 'transfer,start',
+    'rules: one command is turned down with a word why, another replaced; the record of the run holds what was carried out');
+
+  const held = new World(terrain), v = held.add(); held.use('hold', { command: (c) => (c.type === 'drive' ? { instead: { ...c, fwd: 0, back: 0, hand: 1 } } : undefined) });
+  hold(held, 5, 1);
+  check(Math.hypot(v.chassis.px - terrain.zones[0].x, v.chassis.pz - terrain.zones[0].z) < 0.02, 'rules: with the pedals swapped for the handbrake, a truck at full throttle stays at the start for 5 s');
+}
+
+// A mod that throws ends alone.
+{
+  const bare = new World(terrain); bare.add(); hold(bare, 3, 0.5);
+  const world = new World(terrain); world.add(); let n = 0, after = 0; const told = [];
+  world.use('bad', { step() { if (++n === 1000) throw new Error('broken'); } }, (e) => told.push(e.message));
+  world.use('good', { step() { after++; } });
+  hold(world, 3, 0.5);
+  check(told.join() === 'broken' && n === 1000 && after === 3000 && world.mods.length === 1 && digest(world.vehicles[0]) === digest(bare.vehicles[0]), 'crash: rules that throw are taken off and reported once; the other mod misses no step, and the truck drives as without');
+}
+
+// The mods folder: listed, and a faulty one left out with the reason. "make mod" gives a mod that works.
+const { mods, skipped } = await rebuildIndex(ROOT, false);
+check(skipped.length === 0 && mods.some((m) => m.id === 'horn') && JSON.stringify((await import('../mods/index.js')).default) === JSON.stringify(mods), skipped.length ? `mods/: ${skipped.map((s) => s.why).join('; ')}` : `mods/: ${mods.map((m) => m.id).join(', ')} are sound, and mods/index.js lists them`);
+const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-mods-'));
+try {
+  await fs.writeFile(path.join(tmp, 'package.json'), '{ "type": "module" }');
+  await newMod(tmp, 'photo-mode', path.join(ROOT, 'mods', 'horn'));
+  await fs.mkdir(path.join(tmp, 'mods', 'empty'));
+  const got = await rebuildIndex(tmp), twice = await newMod(tmp, 'photo-mode').then(() => '', (e) => e.message), odd = await newMod(tmp, 'No Good').then(() => '', (e) => e.message);
+  check(got.mods.length === 1 && got.mods[0].id === 'photo-mode' && got.mods[0].name === 'Photo mode' && got.skipped.length === 1 && /has no mod\.js/.test(got.skipped[0].why) && /already a mod/.test(twice) && /make mod NAME/.test(odd), 'make mod: a new mod gets its own name and is listed; a folder without mod.js is left out; a taken or unusable name is refused');
+
+  // The server's part, through a real server: loaded when first used, private to those who have it on, and alone in its failure.
+  const put = async (id, parts, server) => { await fs.mkdir(path.join(tmp, 'mods', id), { recursive: true }); await fs.writeFile(path.join(tmp, 'mods', id, 'mod.js'), `export default { format: 'low-range-mod', version: 1, id: '${id}', name: '${id}', tip: '', parts: ${JSON.stringify(parts)} };`); await fs.writeFile(path.join(tmp, 'mods', id, 'server.js'), server); };
+  await put('echo', ['server'], "globalThis.echoLoaded = (globalThis.echoLoaded || 0) + 1; export default (room) => { let n = 0; return { join(d) { room.send(d, { hello: d.key, n: ++n, here: room.drivers.size }); }, message(d, m) { if (m.boom) throw new Error('boom'); room.tell({ from: d.name, m }, d); } }; };");
+  await fs.rm(path.join(tmp, 'mods', 'empty'), { recursive: true });
+  const open = async (options) => { const server = createServer({ root: tmp, ...options }); await new Promise((r) => server.listen(0, '127.0.0.1', r)); return { server, port: server.address().port }; };
+  const page = (port) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/api/drive`), inbox = [];
+    ws.addEventListener('message', (e) => inbox.push(JSON.parse(e.data))); ws.addEventListener('error', () => reject(new Error('refused')));
+    ws.addEventListener('open', () => resolve({ ws, inbox, say: (m) => ws.send(JSON.stringify(m)), async got(t, ms = 2000) { for (let w = 0; w < ms; w += 5) { const i = inbox.findIndex((m) => m.t === t); if (i >= 0) return inbox.splice(i, 1)[0]; await sleep(5); } return null; } }));
+  });
+  const H = 'a'.repeat(16), join = (name, ids, key) => ({ t: 'join', room: 'world', ground: H, name, mods: ids, key });
+  const lines = [], { server, port } = await open(); server.drive.mods.say = (t) => lines.push(t);
+  try {
+    const a = await page(port), b = await page(port), c = await page(port);
+    c.say({ t: 'join', room: 'world', ground: H, name: 'Cy' }); await c.got('welcome');
+    const before = globalThis.echoLoaded || 0;
+    a.say(join('Ann', ['echo'], 'annsannsann')); const ha = await a.got('mod'); b.say(join('Ben', ['echo', 'photo-mode'], 'bensbensben')); const hb = await b.got('mod');
+    a.say({ t: 'mod', mod: 'echo', m: { x: 1 } }); const heard = await b.got('mod');
+    b.say({ t: 'mod', mod: 'photo-mode', m: { honk: true } }); c.say({ t: 'mod', mod: 'echo', m: { x: 2 } }); await sleep(100);
+    check(before === 0 && globalThis.echoLoaded === 1 && ha.m.hello === 'annsannsann' && hb.m.here === 2 && heard.mod === 'echo' && heard.m.from === 'Ann' && heard.m.m.x === 1 && !a.inbox.some((m) => m.t === 'mod') && !c.inbox.some((m) => /^mod/.test(m.t)) && c.inbox.filter((m) => m.t === 'peer').length === 2,
+      'server: a mod is loaded when the first driver with it joins; its messages reach those who have it on, while a driver without it sees the others come and hears nothing of it');
+    a.ws.close(); await sleep(80); const a2 = await page(port); a2.say(join('Ann', ['echo'], 'annsannsann')); const again = await a2.got('mod');
+    check(again.m.hello === 'annsannsann' && again.m.n === 3, 'server: after a reload a driver comes back to the same room under the same key');
+    b.say({ t: 'mod', mod: 'echo', m: { boom: true } }); const offA = await a2.got('mod-off'), offB = await b.got('mod-off'); b.inbox.length = 0;
+    const pose = new Array(32).fill(1); a2.say({ t: 'pose', p: pose }); const p = await b.got('pose');
+    a2.say(join('Ann', ['echo'], 'annsannsann')); const still = await a2.got('mod-off');
+    check(offA.why === 'failed' && offB.why === 'failed' && still.why === 'failed' && p && lines.length === 1 && /switched off for world.*mods\/echo\/server\.js/s.test(lines[0]), 'server: a part that throws is switched off for its track, its drivers are told, the terminal says what to do, and poses still go round');
+    const list = await fetch(`http://127.0.0.1:${port}/api/mods`).then((r) => r.json());
+    check(list.mods.map((m) => m.id).join() === 'echo,photo-mode', 'server: it lists the mods a driver may switch on');
+  } finally { await new Promise((r) => server.close(r)); }
+  const none = await open({ mods: [] });
+  try {
+    const a = await page(none.port), was = globalThis.echoLoaded; a.say(join('Ann', ['echo'], 'annsannsann')); const w = await a.got('welcome'), off = await a.got('mod-off');
+    const list = await fetch(`http://127.0.0.1:${none.port}/api/mods`).then((r) => r.json());
+    check(w && off.why === 'off' && globalThis.echoLoaded === was && list.mods.length === 0, 'MODS=none: the server offers no mods and loads none, and a page that asks for one is told and drives on');
+  } finally { await new Promise((r) => none.server.close(r)); }
+  check(checkJoin({ room: 'world', ground: H, mods: ['a', '../b', 7], key: 'NO' }).mods.join() === 'a,7' && checkJoin({ room: 'world', ground: H }).mods.length === 0, 'join: names that are no mods are dropped');
+} finally { await fs.rm(tmp, { recursive: true, force: true }); }
+
+// The promise of the whole thing: with the rules of every mod on, every lab start is driven exactly as without.
+{
+  const rules = []; for (const m of mods) if (m.parts.includes('rules')) rules.push([m.id, (await load(path.join(ROOT, 'mods', m.id, 'rules.js'))).default]);
+  if (!rules.length) check(true, 'driving: no mod in mods/ brings rules');
+  else {
+    const plain = await benchAll(ROOT), failed = [], modded = await benchAll(ROOT, [], undefined, (world) => { for (const [id, make] of rules) world.use(id, make(world), (e) => failed.push(`${id}: ${e.message}`)); });
+    const other = plain.filter((r, i) => r.hash !== modded[i].hash).map((r) => `${r.lab.id}/${r.zone.name}`);
+    check(!other.length && !failed.length, other.length || failed.length ? `driving: with ${rules.map((r) => r[0]).join(', ')} on, these differ or fail: ${[...other, ...failed].slice(0, 5).join('; ')}. The rules of a mod may look on and turn commands down, but not touch the truck.` : `driving: with the rules of ${rules.map((r) => r[0]).join(', ')} on, all ${plain.length} lab starts end in the same state to the last bit`);
+  }
+}

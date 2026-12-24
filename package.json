@@ -6,10 +6,11 @@
   "description": "A 3D 4x4 simulator for the browser with a custom rigid-body, tyre and driveline model.",
   "scripts": {
     "start": "node tools/serve.mjs",
-    "test": "node test/physics.test.mjs && node test/vehicles.test.mjs && node test/upgrades.test.mjs && node test/suspension.test.mjs && node test/powertrain.test.mjs && node test/driver.test.mjs && node test/models.test.mjs && node test/world.test.mjs && node test/editor.test.mjs && node test/labs.test.mjs && node test/props.test.mjs && node test/commands.test.mjs && node test/together.test.mjs && node test/baseline.test.mjs",
+    "test": "node test/physics.test.mjs && node test/vehicles.test.mjs && node test/upgrades.test.mjs && node test/suspension.test.mjs && node test/powertrain.test.mjs && node test/driver.test.mjs && node test/models.test.mjs && node test/world.test.mjs && node test/editor.test.mjs && node test/labs.test.mjs && node test/props.test.mjs && node test/commands.test.mjs && node test/together.test.mjs && node test/mods.test.mjs && node tools/mods.mjs test && node test/baseline.test.mjs",
     "baseline": "node tools/baseline.mjs",
     "labs": "node tools/labs.mjs index",
     "vehicles": "node tools/vehicles.mjs index",
+    "mods": "node tools/mods.mjs index",
     "bench": "node tools/bench.mjs"
   }
 }

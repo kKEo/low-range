@@ -27,6 +27,7 @@ export const REFUSED = {
   AUTOMATIC: 'automatic',        // shifting by hand needs the manual gearbox
   ROLLING_BACK: 'rolling-back',  // stop before leaving reverse
   ROLLING: 'rolling',            // stop before selecting reverse
+  MOD: 'mod',                    // a game mod does not allow it just now; World.said has its words for the driver
 };
 
 /**
