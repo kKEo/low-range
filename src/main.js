@@ -29,10 +29,18 @@ import { Workshop } from './workshop.js';
 import { NATURE } from './flora.js';
 import { Nature } from './nature.js';
 import { stockVehicle } from './vehicles.js';
+import { Mods } from './modHost.js';
+import { modsText } from './mods.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const canvas = $('view'), card = $('card'), go = $('go'), edit = $('edit'), bar = $('bar'), status = $('status');
+
+/** A key of this tab, so that a mod's part on the server knows the driver again after a reload. */
+function pageKey() {
+  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, '0')).join('');
+  try { let k = sessionStorage.getItem('low-range-tab'); if (!k) sessionStorage.setItem('low-range-tab', k = fresh()); return k; } catch { return fresh(); }
+}
 
 function fail(what, err) {
   console.error(err);
@@ -41,6 +49,7 @@ function fail(what, err) {
   card.classList.remove('hidden'); card.classList.add('error');
 }
 
+const mods = new Mods();   // the game mods that are on; without any, nothing of them is loaded
 
 async function boot() {
   let renderer;
@@ -56,7 +65,8 @@ async function boot() {
   window.addEventListener('resize', resize); resize();
 
   // The address says what to load: #lab=<id> a lab track, nothing the open world; car=<id> a vehicle from vehicles/,
-  // nothing the stock truck; kit=<text> the upgrades fitted to it (see upgrades.js); "edit" opens the editor.
+  // nothing the stock truck; kit=<text> the upgrades fitted to it (see upgrades.js); mods=<ids> the game mods that
+  // are on (see mods.js); "edit" opens the editor.
   const route = new URLSearchParams(location.hash.slice(1));
   let terrain = null, base = null, terrainNote = '', labSaved = null, labDraft = false, labError = '';
   if (route.get('lab')) {
@@ -103,6 +113,7 @@ async function boot() {
     try { car = await loadVehicle(car.cfg.id, route.get('kit')); } catch (e) { console.warn('Upgrades not fitted:', e); carError = `${e instanceof Error ? e.message : 'The upgrades could not be fitted.'} The vehicle is loaded without upgrades.`; }
   }
   const kit = kitText(car.pick);
+  await mods.load(route.get('mods'));
 
   let saved = window.claude?.hot?.data;
   if (saved && ((saved.lab || null) !== (lab ? lab.id : null) || (saved.car || 'stock') !== car.cfg.id || (saved.kit || '') !== kit)) saved = null;   // a position kept from another track, another truck or other upgrades means nothing here
@@ -111,6 +122,7 @@ async function boot() {
   const world = new World(terrain), start = terrain.zones[0];
   const vehicle = world.add(car.cfg), me = vehicle.id;
   const send = (cmd) => world.send({ car: me, ...cmd });
+  mods.join(world);
   if (saved) {
     const there = { type: 'place', x: saved.x ?? start.x, z: saved.z ?? start.z, heading: saved.heading ?? start.heading };
     send(there);
@@ -162,7 +174,7 @@ async function boot() {
   rig.eye = truck.eye;
   const hasDials = truck.dials();
   /** Put the truck at start i of the ground. On a lab the world times the run from there. */
-  const jump = (i) => { const z = terrain.zones[i]; if (!z || send({ type: 'start', value: i }) !== null) return; rig.behind(z.heading); hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
+  const jump = (i) => { const z = terrain.zones[i]; if (!z) return; if (send({ type: 'start', value: i }) !== null) { if (world.said) hud.toast(world.said, 4); return; } rig.behind(vehicle.heading); if (world.said) { hud.toast(world.said, 4); return; } hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
   const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.classList.add('hidden'); driving = true; paused = false; canvas.focus(); if (!started) { started = true; rig.yaw = 0; hud.toast(terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5); } };
   go.addEventListener('click', begin);
 
@@ -193,7 +205,9 @@ async function boot() {
       hud.toast(x === null ? 'Back in the truck.' : 'Dropped in. Press L to go back to the editor.', 2.5);
     },
   });
+  const noEditor = new Map();   // mod id -> why the editor is closed just now
   const openEditor = () => {
+    if (noEditor.size) { hud.toast([...noEditor.values()][0], 5); return; }
     card.classList.add('hidden'); driving = false; paused = false; sound.quiet(true);
     editor.enter(vehicle.chassis.px, vehicle.chassis.pz, vehicle.heading);
     hud.toast(lab ? 'Lab editor. Build the obstacle, add a start and a finish, then press Save lab.' : 'Terrain editor. Shape the ground, then press Drive here.', 4);
@@ -229,7 +243,7 @@ async function boot() {
   SURFACES.forEach((sf, i) => $('lab-surface').append(Object.assign(document.createElement('option'), { value: i, textContent: sf.name, selected: i === NEW_LAB.surface })));
   $('lab-copy-row').hidden = !lab;
   $('lab-copy').addEventListener('change', (e) => { for (const id of ['lab-size', 'lab-cell', 'lab-surface']) $(id).disabled = e.target.checked; });
-  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value, false, carPick.value || 'stock', nextKit); });
+  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; await editor.flush(); openLab(pick.value, false, carPick.value || 'stock', nextKit, pickedMods()); });
   // The workshop: upgrades for the picked vehicle. What was picked last goes along with Load.
   let nextKit = kit;
   const tellKit = () => {
@@ -240,11 +254,21 @@ async function boot() {
   const workshop = new Workshop($('workshop'), {
     carId: () => carPick.value || car.cfg.id, pick: car.pick,
     onPick: (text) => { nextKit = text; tellKit(); },
-    onTake: async (id, text) => { await editor.flush(); if (id === car.cfg.id && text === kit) { workshop.close(); $('ws-take').disabled = false; return; } openLab(pick.value, false, id, text); },
+    onTake: async (id, text) => { await editor.flush(); if (id === car.cfg.id && text === kit) { workshop.close(); $('ws-take').disabled = false; return; } openLab(pick.value, false, id, text, pickedMods()); },
   });
   workshop.onClose = () => { card.inert = false; $('ws-open').focus(); };
   $('ws-open').addEventListener('click', () => { card.inert = true; workshop.show(); });
   tellKit();
+  // The game mods there are to pick. Like the vehicle, a change takes effect with Load.
+  const modBoxes = mods.offered.map((m) => {
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', value: m.id, checked: mods.ids.includes(m.id) }), label = document.createElement('label');
+    label.className = 'ed-check'; label.title = m.tip; label.append(box, m.name); $('mods-list').append(label);
+    box.addEventListener('change', () => { $('mods-note').textContent = `${box.checked ? `${m.name}. ${m.tip}` : `${m.name} will be off.`} Press Load.`; });
+    return box;
+  });
+  const pickedMods = () => modsText(modBoxes.filter((b) => b.checked).map((b) => b.value));
+  $('mods-row').hidden = !modBoxes.length;
+  $('mods-note').textContent = mods.notes.join(' ');
   $('lab-new').addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) $('lab-name').focus(); });
   $('lab-cancel').addEventListener('click', () => { form.hidden = true; say(''); });
   form.addEventListener('submit', async (e) => {
@@ -283,22 +307,25 @@ async function boot() {
   const tellCompany = (text) => { company.textContent = text; };
   const whoIsHere = () => tellCompany(others.size ? `On this track with you: ${others.names().join(', ')}.` : 'Nobody else is on this track yet. Open this address in another window, or on another computer, to drive together.');
   const meet = (p) => others.add(p).catch((e) => { console.warn('Another driver\'s truck could not be drawn:', e); others.remove(p.id); });
+  const fades = new Map();   // mod id -> how near another truck is drawn see-through
   let net = null, rejoin = () => {};
   if (!hosted && await askServer()) {
     net = new Together(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/drive`, {
-      welcome(id, peers) { others.clear(); for (const p of peers) meet(p); $('driver-row').hidden = false; whoIsHere(); },
+      welcome(id, peers) { others.clear(); for (const p of peers) meet(p); $('driver-row').hidden = false; whoIsHere(); mods.line(id); },
       peer(p) { meet(p); whoIsHere(); hud.toast(`${p.name} is on this track too.`, 4); },
       left(id) { const o = others.remove(id); whoIsHere(); if (o) hud.toast(`${o.name} has left.`, 3); },
       pose(id, p) { others.pose(id, p, performance.now() / 1000); },
       refused(why, drivers) {
-        others.clear(); $('driver-row').hidden = false;
+        others.clear(); mods.line(0); $('driver-row').hidden = false;
         tellCompany(why === 'ground' ? `${drivers === 1 ? 'Someone is' : `${drivers} drivers are`} on this track, but on other ground than yours: one of you has changes kept in one browser only. Save the lab into the project (L, then Save lab) and reload, to drive together.`
           : why === 'full' ? `This track is full (${drivers} drivers). You are driving on your own.` : 'The server is not taking more drivers just now. You are driving on your own.');
       },
-      down() { others.clear(); tellCompany('The line to the server dropped. Trying again every few seconds; start it with "make dev" if it was stopped.'); },
+      mod(id, m) { mods.message(id, m); },
+      modOff(id, why) { mods.offline(id, why); },
+      down() { others.clear(); mods.line(0); tellCompany('The line to the server dropped. Trying again every few seconds; start it with "make dev" if it was stopped.'); },
     });
     let joinedAs = '';
-    rejoin = () => { const as = `${groundHash(terrain)} ${driver}`; if (as !== joinedAs) { joinedAs = as; net.join(roomOf(lab), as.slice(0, 16), driver, car.cfg.id, kit); } };
+    rejoin = () => { const as = `${groundHash(terrain)} ${driver}`; if (as !== joinedAs) { joinedAs = as; net.join(roomOf(lab), as.slice(0, 16), driver, car.cfg.id, kit, mods.ids.length ? { mods: mods.ids, key: pageKey() } : null); } };
     rejoin();
     nameBox.addEventListener('change', () => {
       driver = nameBox.value.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; nameBox.value = driver;
@@ -306,6 +333,25 @@ async function boot() {
       rejoin();
     });
   }
+
+  // What the mods may use (see README.md, "Game mods"). Each gets a layer, a section, a scene group, keys and storage of its own on top.
+  mods.start({
+    world, vehicle, terrain, lab, car: me, scene, zones: terrain.zones,
+    send, toast: (text, seconds) => hud.toast(text, seconds),
+    /** The camera at once behind the truck, after it was put somewhere else. */
+    behind: () => rig.behind(vehicle.heading),
+    /** Take the driver to the wheel, if the start card is still up. */
+    drive: () => { if (!driving && !editor.active) begin(); },
+    get driving() { return driving && !editor.active; },
+    get driver() { return driver; },
+    others: { get size() { return others.size; }, at: (id) => others.at(id) },
+    /** play((ctx, out) => ...) makes a sound with the Web Audio API, once the driver has the sound on. */
+    play: (fn) => { if (sound.ctx && sound.ctx.state === 'running' && !sound.muted) fn(sound.ctx, sound.master); },
+    line: () => net,
+    lockEditor: (id, why) => { if (why) noEditor.set(id, why); else noEditor.delete(id); },
+    fadeOthers: (id, near) => { if (near > 0) fades.set(id, near); else fades.delete(id); others.fade = Math.max(0, ...fades.values()); },
+    release: (id) => { noEditor.delete(id); fades.delete(id); others.fade = Math.max(0, ...fades.values()); },
+  });
 
   // --- the keys: each one becomes a command to the world, and its answer a line on the dash ---
   const fit = vehicle.cfg.features;   // what this truck is fitted with: the messages follow it
@@ -331,6 +377,8 @@ async function boot() {
     KeyH() { if (card.classList.contains('hidden')) { card.classList.remove('hidden'); go.textContent = 'Back to the truck'; driving = false; go.focus(); } else begin(); },
     Escape() { actions.KeyH(); },
   };
+  /** Do what a key stands for. What a mod had to say about it has the last word. */
+  const act = (code) => { world.said = ''; const { px, pz } = vehicle.chassis; actions[code](); if (world.said) hud.toast(world.said, 4); if (Math.hypot(vehicle.chassis.px - px, vehicle.chassis.pz - pz) > 1) rig.behind(vehicle.heading); };
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (!editor.active && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) return;   // typing a lab's name, or choosing a track
@@ -341,11 +389,12 @@ async function boot() {
     input.down(e.code);
     if (e.target === go && (e.code === 'Enter' || e.code === 'Space')) return;
     if (/^Digit\d$/.test(e.code) && driving) { const n = Number(e.code.slice(5)); jump(n === 0 ? 9 : n - 1); return; }
-    if (actions[e.code] && (driving || e.code === 'KeyH' || e.code === 'Escape')) actions[e.code]();
+    if (actions[e.code] && (driving || e.code === 'KeyH' || e.code === 'Escape')) act(e.code);
+    else if (driving) mods.key(e.code);
   });
 
   // --- frame loop --------------------------------------------------------------------------
-  const IDLE = [0, 0, 0, 0], padKey = (code) => actions[code]();
+  const IDLE = [0, 0, 0, 0], padKey = (code) => act(code);
   let last = performance.now(), zoneT = 0, roofT = 0;
   function frame(nowMs) {
     requestAnimationFrame(frame);
@@ -360,6 +409,7 @@ async function boot() {
         if (e.car !== me) continue;
         if (e.type === 'run') hud.toast(e.run.summary(e.outcome), 10);
         else if (e.type === 'edge') { rig.behind(e.zone.heading); hud.toast(lab ? 'That was the edge of the lab pad. Back at the first start.' : 'That was the edge of the map. Back at base camp.', 4); }
+        mods.tell('event', e);
       }
       world.events.length = 0;
       const c = vehicle.chassis, run = world.runs[me];
@@ -372,8 +422,9 @@ async function boot() {
       effects.emit(vehicle, dt); effects.update(dt, canvas.clientHeight);
       sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, effects.slide, effects.rough, vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);
     }
+    mods.tell('frame', dt, now);
     truck.update(vehicle.brake > 0.05 || vehicle.hold);
-    if (net) { if (!editor.active) net.send(vehicle, now); others.update(now, camera.position); }
+    if (net) { if (!editor.active) net.send(vehicle, now); others.update(now, camera.position, vehicle.chassis); }
     if (editor.active) focus.copy(editor.target);
     else { rig.update(vehicle, paused ? 0 : dt, now, driving); focus.set(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz); }
     ground.update(camera.position, 4, editor.active ? editor.focus : null);
@@ -387,10 +438,12 @@ async function boot() {
     if (!workshop.open) renderer.render(scene, camera);
   }
   // For the console and for tests. world.send({ type: 'transfer', value: '4L' }) is how to change the truck from there.
-  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, get run() { return world.runs[me]; } };
+  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, mods, get run() { return world.runs[me]; } };
   requestAnimationFrame(frame);
   if (route.has('edit')) openEditor();
 }
 
 boot().catch((e) => fail('The simulator stopped while starting up.', e));
-window.addEventListener('error', (e) => fail('The simulator hit an error and stopped.', e.error || e.message));
+// An error in a mod ends that mod, not the simulator.
+window.addEventListener('error', (e) => { if (!mods.caught(e.filename, e.error || e.message)) fail('The simulator hit an error and stopped.', e.error || e.message); });
+window.addEventListener('unhandledrejection', (e) => { if (mods.caught(e.reason?.stack, e.reason)) e.preventDefault(); });

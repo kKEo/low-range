@@ -1,6 +1,7 @@
 // The dev server: serves the project folder, lets the lab editor save lab tracks into labs/, and passes the
 // poses of everyone driving on the same track between their pages (WebSocket at /api/drive, see drive.mjs).
-// Run: node tools/serve.mjs [--port 8377] [--host 127.0.0.1] [--root <folder>]
+// Run: node tools/serve.mjs [--port 8377] [--host 127.0.0.1] [--root <folder>] [--mods none]
+//      --mods   the game mods drivers may switch on: none, or a list such as horn,challenges. All of them when left out.
 // It answers only requests addressed to this machine, and takes writes only from its own pages.
 import http from 'node:http';
 import fs from 'node:fs';
@@ -10,6 +11,9 @@ import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 import { rebuildIndex as rebuildVehicles } from './vehicles.mjs';
 import { upgrade, refuse } from './ws.mjs';
 import { Drive } from './drive.mjs';
+import { ModRooms } from './modRooms.mjs';
+import { rebuildIndex as rebuildMods } from './mods.mjs';
+import { parseMods } from '../src/mods.js';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
 const MAX_BODY = 32e6;
@@ -28,7 +32,8 @@ function body(req) {
   });
 }
 
-export function createServer({ root = ROOT, host = '127.0.0.1' } = {}) {
+/** mods: the ids of the game mods drivers may switch on, or null for all of them. */
+export function createServer({ root = ROOT, host = '127.0.0.1', mods = null } = {}) {
   root = path.resolve(root);
   const allowed = new Set([...LOCAL, host.toLowerCase()]);
 
@@ -58,6 +63,7 @@ export function createServer({ root = ROOT, host = '127.0.0.1' } = {}) {
       if (!allowed.has(hostOf(req.headers.host))) return send(res, 403, 'This dev server answers only at localhost or 127.0.0.1. Open it at that address.');
       let pathname;
       try { pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { return send(res, 400, 'That address is not valid.'); }
+      if (pathname === '/api/mods' && req.method === 'GET') return json(res, 200, { mods: (await rebuildMods(root)).mods.filter((m) => !mods || mods.includes(m.id)) });
       if (pathname === '/api/labs' || pathname.startsWith('/api/labs/')) return await api(req, res, pathname.slice(9));
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'This server only serves files, and saves labs at /api/labs/<id>.');
       const parts = pathname.split('/').filter(Boolean);
@@ -77,7 +83,7 @@ export function createServer({ root = ROOT, host = '127.0.0.1' } = {}) {
   });
 
   // Driving together. Only this server's own pages may connect, as with saving labs.
-  const drive = new Drive();
+  const drive = new Drive({ mods: new ModRooms({ root, allowed: mods }) });
   server.drive = drive;
   server.on('upgrade', (req, socket) => {
     socket.on('error', () => socket.destroy());
@@ -91,7 +97,7 @@ export function createServer({ root = ROOT, host = '127.0.0.1' } = {}) {
   sweep.unref();
   // Closing the server hangs up on everyone driving together first: an open connection would keep it from closing.
   const close = server.close.bind(server);
-  server.close = (done) => { clearInterval(sweep); for (const p of [...drive.all]) p.conn.close(1001, 'server closing'); return close(done); };
+  server.close = (done) => { clearInterval(sweep); for (const p of [...drive.all]) p.conn.close(1001, 'server closing'); drive.mods.close(); return close(done); };
   return server;
 }
 
@@ -102,12 +108,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { labs, skipped } = await rebuildIndex(root);
   for (const s of skipped) console.log(`Lab left out of the list, ${s.file}: ${s.why}`);
   for (const s of (await rebuildVehicles(root)).skipped) console.log(`Vehicle left out of the list, ${s.file}: ${s.why}`);
-  const server = createServer({ root, host });
+  const picked = arg('mods', process.env.MODS || ''), found = await rebuildMods(root), mods = picked ? (picked === 'none' ? [] : parseMods(picked)) : null;
+  for (const s of found.skipped) console.log(`Mod left out of the list, ${s.file}: ${s.why}`);
+  for (const id of mods || []) if (!found.mods.some((m) => m.id === id)) console.log(`There is no mod called "${id}" in mods/. The mods are: ${found.mods.map((m) => m.id).join(', ') || 'none'}.`);
+  const open = found.mods.filter((m) => !mods || mods.includes(m.id));
+  const server = createServer({ root, host, mods });
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE') console.error(`Port ${port} is already in use. If that is this server, just open http://${host}:${port}/\nOtherwise start it on a free port, for example: make dev PORT=8400`);
     else if (e.code === 'EACCES') console.error(`This account may not listen on port ${port}. Use a port above 1024, for example: make dev PORT=8400`);
     else console.error(`The dev server could not start (${e.code || e.message}). Check the --host and --port values and try again.`);
     process.exit(1);
   });
-  server.listen(port, host, () => console.log(`Low Range is at http://${host}:${port}/  with ${labs.length} lab track${labs.length === 1 ? '' : 's'}  (Ctrl-C stops the server)`));
+  server.listen(port, host, () => console.log(`Low Range is at http://${host}:${port}/  with ${labs.length} lab track${labs.length === 1 ? '' : 's'}  (Ctrl-C stops the server)${open.length ? `\nGame mods to switch on from the start card: ${open.map((m) => m.name).join(', ')}` : found.mods.length ? '\nGame mods are switched off.' : ''}`));
 }

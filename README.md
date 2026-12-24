@@ -31,7 +31,7 @@ python3 -m http.server 8401 --bind 127.0.0.1 --directory _site    # then open ht
 `.github/workflows/pages.yml` tests, builds and publishes it on every push to `master`, at
 <https://kkeo.github.io/low-range/>. It needs one setting, once: on GitHub, **Settings → Pages → Build and
 deployment → Source: GitHub Actions**. On the public site, terrain and labs are kept in the visitor's browser,
-and there is no driving together: both need `make dev`.
+and there is no driving together: both need `make dev`. Game mods that do without a server work there too.
 
 ## Controls
 
@@ -244,6 +244,8 @@ make dev
 make robot LAB=steps CAR=swb        # in a second terminal: a robot drives slow circles on the steps lab
 ```
 
+With `MODS=challenges` the robot also plays in matches (see Game mods).
+
 To drive with someone on your network, start the server at your computer's network address and give them
 that address. Anyone who can open the page can also save labs into the project, so do this on a network you trust.
 
@@ -257,6 +259,71 @@ fingerprint of its ground, and a page whose ground differs (a lab with changes k
 told so and drives alone until the lab is saved into the project. The messages are described in
 `src/together.js`; the server's part is `tools/drive.mjs`, on a small WebSocket implementation of its own
 (`tools/ws.mjs`), so the project still has no dependencies.
+
+## Game mods
+
+A game mod adds something to the game that a driver may want or not. Every mod is off until it is ticked under
+**Game mods** on the start card and **Load** is pressed; the address then holds it (`#lab=steps&mods=horn`), so a
+bookmark or a link brings it along. While a mod is off, nothing of it is loaded.
+
+| Mod | What it adds |
+| --- | --- |
+| Challenges | Drive the timed lanes of a lab with ten eggs on board, for medals or in a match against others (see below) |
+| Horn | `U` sounds the horn, and the other drivers on the track who have the mod on hear it |
+
+Drivers with different mods can share a track: a driver without a mod sees the trucks of the others, and nothing
+else of it. Whoever runs the server decides which ones it offers:
+
+```sh
+make dev MODS=none         # no game mods for anybody
+make dev MODS=horn         # only the ones named
+```
+
+**Challenges.** Ten eggs ride along on every timed lane. A knock harder than 1.5 g breaks one, and each further g
+another; every broken egg adds 5 seconds to the time. Low poles mark the sides of the lane: leave it and the attempt
+does not count. `R` goes back to the start with ten fresh eggs. There is a bronze medal for getting through, silver for
+ten whole eggs, and gold for beating the best result of the bench driver. On the three lanes that it cannot clear,
+getting through is gold. Medals are kept in the browser, and stay there while the mod is off.
+
+**Matches.** On the dev server, `J` opens a match on the lab you are on, and the others who have Challenges on press
+`J` to join; the one who opened it begins. A match has 3, 5 or 7 rounds. In each round everyone drives the same lane at
+the same time for 90 seconds, as often as they like, and the best attempt counts; trucks close to yours are drawn
+see-through. The best three get 5, 3 and 2 points, everyone else who tried gets 1, and whoever is last picks the next
+lane. Reloading the page, to fit other upgrades for example, keeps your place and your points. To play without company,
+start a robot or two:
+
+```sh
+make robot LAB=steps MODS=challenges NAME=Rosie
+```
+
+A match stays on one lab. The server (`mods/challenges/match.js`) keeps the clock and the points, but each page reports
+its own attempts: only what cannot be true is refused. That will do among friends, and is no protection against cheats.
+
+Without the eggs, full throttle is the quickest way over 21 of the 23 lanes that have an obstacle; with them, over
+none. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
+`make gold` measures the labs that are new or have changed, your own ones too. Until then a lab has no gold to win.
+
+**Making one.** `make mod NAME=photo` starts a mod in `mods/photo/` from a copy of the horn. A mod is a folder with
+`mod.js`, which says what it is (`src/mods.js` lists the fields), and one or more of these parts:
+
+- `rules.js` runs with the simulation, under Node as well as in the page: `export default (world) => ({ step(dt),
+  event(e), command(cmd) })`. It can follow every truck and its timed run, and turn a driver's command down or put
+  another in its place (`World.use` in `src/world.js`).
+- `page.js` draws and listens: `export default (game) => ({ frame(dt, now), event(e), message(m), line(online), stop() })`.
+  `game` holds a layer over the view, a section on the start card, a group in the scene, keys, messages, sounds and
+  a store in the browser (`src/modHost.js`, and `mods.start` in `src/main.js`).
+- `server.js` passes messages between the drivers who have the mod on: `export default (room) => ({ join(driver),
+  leave(driver), message(driver, m), close() })` (`tools/modRooms.mjs`).
+- `robot.js` is what the robot driver does with the mod (`tools/robot.mjs`).
+
+Every function may be left out. A mod may bring its own tests in `test.mjs`; `make test` runs them. After adding or
+removing a folder by hand, `make mods` rebuilds the list; the dev server does it too when it starts.
+
+A mod that throws an error is switched off, on the page or on the server, wherever it happened. The driver, or the
+terminal, is told what to do, and the game goes on. Mods cannot change how a truck drives: `make test` drives every
+lab start with the rules of all mods on, and fails when one ends differently. They are ordinary code without a
+sandbox, though, and a server part runs on your computer with your rights, so add only mods you trust. They are
+loaded from the project's own folder, never from another address.
 
 ## Models
 
@@ -514,6 +581,8 @@ truck's way, that a bush leaves the driving alone, and that every shape is sound
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
 poses, the ground's fingerprint, and two pages' worth of it through a real server.
+`test/mods.test.mjs` checks the game mods: their descriptions, what their rules may do, that one that throws ends alone,
+the server's part, and that none of them changes how the trucks drive. `node tools/mods.mjs test` runs the mods' own tests.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
 replay, and the world's rules.
 `test/baseline.test.mjs` is the safety net for changes that are meant to leave the driving alone: it drives
@@ -543,6 +612,8 @@ src/workshop.js         the workshop on the start card, where upgrades are picke
 src/garage.js           the vehicle list and loading a vehicle in the page
 src/together.js         driving together: the messages, poses, the ground's fingerprint (runs under Node)
 src/net.js              the page's line to the dev server
+src/mods.js             game mods: what a mod's description holds (runs under Node)
+src/modHost.js          game mods in the page: loading them, what they may use, and taking out one that fails
 src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
 src/props.js            what is planted on the ground: trees and posts, and their ids in files
 src/habitat.js          what kind of country a spot is: woods, meadow, bank, rock
@@ -557,6 +628,7 @@ src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawin
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list
 vehicles/               the vehicles besides the stock truck, one module each, and their list
+mods/                   the game mods, one folder each, and their list
 models/                 glTF models (.glb): the stock truck and the post
 landing/                a page that presents the project, with screenshots (http://127.0.0.1:8377/landing/ while the server runs)
 tools/                  the build of the public site, dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles

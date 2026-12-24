@@ -1,0 +1,161 @@
+// A match in the page: opening and joining one, the countdown, the table while driving, the points, and the end.
+// The referee is on the server (match.js); this shows what it says and reports this truck's attempts.
+import { inWords } from './score.js';
+import { ROUNDS } from './match.js';
+
+export const STYLE = `
+.ch-match { pointer-events: auto; }
+.ch-menu { margin-top: 12px; }
+.ch-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.ch-head b { font: 700 20px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.ch-head b.last { color: var(--signal); }
+.ch-table { display: grid; grid-template-columns: 1.4em 1fr auto auto; gap: 3px 9px; margin: 8px 0; font-size: 15px; line-height: 1.25; }
+.ch-table > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-table .n { color: var(--khaki); } .ch-table .t { font: 13px/1.5 var(--mono); text-align: right; } .ch-table .p { min-width: 2ch; font: 700 13px/1.5 var(--mono); text-align: right; color: var(--amber); }
+.ch-table .me { font-weight: 700; color: var(--amber); } .ch-table .gone { opacity: 0.5; }
+.ch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.ch-row button { padding: 8px 11px 6px; border: 1px solid var(--khaki); font: 700 13px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bone); background: none; cursor: pointer; }
+.ch-row button.main { color: var(--soot); background: var(--amber); border-color: var(--amber); }
+.ch-row button:hover { background: rgba(236, 229, 208, 0.16); } .ch-row button.main:hover { background: var(--bone); }
+.ch-row button:focus-visible, .ch-row select:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.ch-row select { padding: 6px 8px 4px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); color: var(--bone); background: var(--soot); }
+.ch-big { position: absolute; top: 24%; left: 50%; transform: translateX(-50%); text-align: center; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7); }
+.ch-big b { display: block; font: 400 130px/0.95 var(--display); color: var(--amber); }
+.ch-big span { font: 700 22px/1.2 var(--body); letter-spacing: 0.06em; color: var(--bone); }
+.ch-board { position: absolute; top: 122px; left: 50%; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); max-height: calc(100% - 330px); overflow: auto; padding: 16px 22px 14px; pointer-events: auto; background: rgba(20, 20, 15, 0.86); border-left: 4px solid var(--amber); font-size: 16px; }
+.ch-board h2 { margin: 0; font: 400 30px/1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; }
+.ch-board p { margin: 8px 0 0; line-height: 1.35; } .ch-board .ch-table { font-size: 17px; gap: 5px 12px; margin: 12px 0 4px; }
+`;
+
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/** el: makes elements; rules: the rules of this page's world; side: the column the panel goes into. */
+export function matchView(game, { el, rules, side, lanes }) {
+  const { zones } = game, me = game.car;
+  const panel = el('section', 'ch panel ch-match'), big = el('div', 'ch-big'), board = el('section', 'ch-board'), menu = el('div');
+  panel.setAttribute('aria-label', 'Match'); board.setAttribute('aria-label', 'Results'); big.setAttribute('role', 'status');
+  panel.hidden = big.hidden = board.hidden = true;
+  side.append(panel); game.layer.append(big, board); menu.className = 'ch-menu'; game.card.append(menu);
+
+  let view = null, got = 0, round = 0, going = 0, rounds = 5, drawn = '';
+  const clock = () => performance.now() / 1000, left = () => (view && view.left !== null ? Math.max(0, view.left - (clock() - got)) : 0);
+  const mine = () => !!view && view.me > 0, player = (n) => view.table.find((p) => p.n === n);
+  const button = (text, fn, main = false) => { const b = el('button', main ? 'main' : '', text); b.type = 'button'; game.listen(b, 'click', () => { b.blur(); fn(); }); return b; };
+  const open = () => { const at = rules.attempt(me).lane; game.net.send({ do: 'open', rounds, lane: at >= 0 ? at : lanes[0] }); };
+  const send = (what) => () => game.net.send({ do: what });
+
+  /** What J does, and the button that says so. */
+  const next = () => {
+    if (!game.net.online || !view) return null;
+    if (view.phase === 'idle' || view.phase === 'podium') return ['Open a match', open];
+    if (!mine()) return ['Join the match', send('join')];
+    if (view.phase === 'lobby' && view.host === view.me) return view.table.filter((p) => p.here).length > 1 ? ['Begin', send('begin')] : null;
+    return null;
+  };
+  game.key('KeyJ', () => { const n = next(); if (n) n[1](); else if (!game.net.online) game.toast('A match needs the dev server. Start it with "make dev", then reload the page.', 4); });
+
+  const release = () => { rules.only = null; rules.held = false; round = 0; game.fadeOthers(0); };
+  /** Stand at the start of the round's lane, with fresh eggs. */
+  const line = () => {
+    round = view.round; rules.only = view.lane; rules.held = true;
+    game.send({ type: 'start', value: view.lane }); rules.news.length = 0;
+    game.behind(); game.drive(); game.fadeOthers(5);
+  };
+  const report = (n) => { if (round && (n.cleared || n.along > 0.02)) game.net.send({ do: 'attempt', round, cleared: n.cleared, time: n.time, eggs: n.eggs, along: n.along }); };
+
+  function take(v) {
+    const was = view; view = v; got = clock();
+    game.lockEditor(mine() && v.phase !== 'podium' && v.phase !== 'idle' ? 'You are in a match, and its ground has to stay as it is. Leave the match first, then open the editor.' : null);
+    if (!mine() || v.phase === 'idle' || v.phase === 'podium' || v.phase === 'lobby') { if (round) release(); }
+    else if (v.phase === 'count' || v.phase === 'drive') {
+      if (v.round !== round) line();
+      if (v.phase === 'drive' && rules.held) { rules.held = false; going = clock(); }
+    } else if (v.phase === 'pick' && round) {
+      rules.close(me);   // the bell: what this attempt got counts
+      for (const n of rules.news) if (n.type === 'end' && n.car === me) report(n);
+      rules.news.length = 0; release();
+    }
+    if (was && v.phase === 'lobby' && was.phase !== 'lobby' && !mine()) game.toast(`${player(v.host)?.name || 'Someone'} opens a match. Press J to join.`, 8);
+    if (was && was.phase !== 'idle' && v.phase === 'idle' && was.phase !== 'podium') game.toast('The match is over: nobody is left in it.', 4);
+    draw();
+  }
+
+  const result = (b) => (!b ? 'no attempt' : b.cleared ? `${b.total.toFixed(1)} s` : `${Math.round(b.along * 100)} % of the way`);
+  const table = (rows, points) => {
+    const t = el('div', 'ch-table');
+    rows.forEach((p, i) => {
+      const c = `${p.n === view.me ? ' me' : ''}${p.here ? '' : ' gone'}`;
+      t.append(el('span', `n${c}`, String(i + 1)), el('span', c.trim(), `${p.name}${p.here ? '' : ' (away)'}`), el('span', `t${c}`, view.phase === 'lobby' ? '' : result(p.best)), el('span', `p${c}`, view.phase === 'lobby' ? '' : points(p)));
+    });
+    return t;
+  };
+
+  /** Everything but the clocks: drawn when the referee has something new. */
+  function draw() {
+    const n = next(), key = JSON.stringify([view && { ...view, left: 0 }, game.net.online, game.driving, rounds]);
+    if (key === drawn) return;
+    drawn = key;
+    menu.replaceChildren(); board.replaceChildren(); panel.replaceChildren(); board.hidden = true; panel.hidden = true;
+    if (!view || !game.net.online) { menu.append(el('p', '', game.net.online ? 'A match needs a lab that is saved in the project: open the editor (L), press Save lab, then reload the page.' : 'Matches against others need the dev server ("make dev").')); return; }
+    const on = view.phase !== 'idle' && view.phase !== 'podium', drive = game.driving;
+
+    // the start card
+    const row = el('div', 'ch-row');
+    if (!on) {
+      const pick = el('select'); pick.setAttribute('aria-label', 'Rounds'); for (const r of ROUNDS) { const o = el('option', '', `${r} rounds`); o.value = r; o.selected = r === rounds; pick.append(o); }
+      game.listen(pick, 'change', () => { rounds = Number(pick.value); }); row.append(pick);
+    }
+    if (n) row.append(button(n[0], n[1]));
+    if (mine() && on) row.append(button('Leave the match', send('quit')));
+    menu.append(el('p', '', on ? `A match is on: ${view.table.map((p) => p.name).join(', ')}.` : 'Or drive a match against the others on this track. A robot plays too: make robot LAB=' + game.lab.id + ' MODS=challenges.'), row);
+    if (!drive) return;
+
+    // the panel at the side
+    if (on) {
+      const head = el('div', 'ch-head', [el('h3', '', view.phase === 'lobby' ? `Match, ${view.rounds} rounds` : `Round ${view.round} of ${view.rounds}`), el('b')]), foot = el('div', 'ch-row');
+      const host = player(view.host), alone = view.table.filter((p) => p.here).length < 2;
+      panel.append(head, table(view.table, (p) => String(p.points)));
+      if (view.phase === 'lobby') panel.append(el('small', '', !mine() ? 'You can still join.' : alone ? 'Waiting for others to join.' : view.host === view.me ? 'Everyone here? Then begin.' : `Waiting for ${host ? host.name : 'the host'} to begin.`));
+      if (n) foot.append(button(`${n[0]} (J)`, n[1], true));
+      if (mine()) foot.append(button('Leave', send('quit')));
+      panel.append(foot); panel.hidden = false;
+    }
+
+    // the board in the middle, between rounds and at the end
+    if ((view.phase === 'pick' || view.phase === 'podium') && mine()) {
+      if (view.phase === 'pick') {
+        const mineNow = player(view.me), picks = view.picker > 0, my = view.picker === view.me;
+        board.append(el('h2', '', zones[view.lane].name), table(view.table, (p) => `+${p.gained} (${p.points})`));
+        if (mineNow?.best?.cleared) board.append(el('p', '', `Your best: ${inWords(mineNow.best)}.`));
+        if (picks) board.append(el('p', '', my ? 'You are last, so you pick the next lane:' : `${player(view.picker).name} is last and picks the next lane.`));
+        if (my) board.append(el('div', 'ch-row', lanes.map((i) => button(zones[i].name, () => game.net.send({ do: 'pick', lane: i })))));
+      } else {
+        const by = [...view.table].sort((a, b) => b.points - a.points), top = by.filter((p) => p.points === by[0].points), most = (f) => { const m = Math.max(...view.table.map(f)); return m > 0 ? `${view.table.filter((p) => f(p) === m).map((p) => p.name).join(' and ')} (${m})` : ''; };
+        board.append(el('h2', '', top.length > 1 ? `${top.map((p) => p.name).join(' and ')} share the win` : `${top[0].name} wins`));
+        const t = el('div', 'ch-table'); by.forEach((p) => { const c = p.n === view.me ? ' me' : ''; t.append(el('span', `n${c}`, String(1 + by.filter((q) => q.points > p.points).length)), el('span', c.trim(), p.name), el('span', 't', ''), el('span', `p${c}`, `${p.points} points`)); });
+        board.append(t);
+        if (most((p) => p.whole)) board.append(el('p', '', `Most eggs brought home: ${most((p) => p.whole)}. Most attempts: ${most((p) => p.tried)}.`));
+        board.append(el('div', 'ch-row', [button('Open another match (J)', open, true), button('Close', () => { board.hidden = true; })]));
+      }
+      board.hidden = false;
+    }
+  }
+
+  let bigText = '';
+  /** Every frame: the clocks. */
+  function tick() {
+    draw();
+    const s = left(), b = panel.querySelector('.ch-head b');
+    if (b) { const text = !view || view.phase === 'lobby' ? '' : view.phase === 'pick' ? `${Math.ceil(s)} s` : mmss(Math.ceil(s)); if (b.textContent !== text) b.textContent = text; b.classList.toggle('last', view.phase === 'drive' && s < 10); }
+    const text = !mine() || !game.driving ? '' : view.phase === 'count' ? String(Math.max(1, Math.ceil(s))) : view.phase === 'drive' && clock() - going < 1.2 ? 'Go' : '';
+    if (text !== bigText) { bigText = text; big.replaceChildren(...(text ? [el('b', '', text), el('span', '', text === 'Go' ? '' : `Round ${view.round}: ${zones[view.lane].name}`)] : [])); big.hidden = !text; }
+  }
+
+  return {
+    take, tick, report,
+    /** In a round just now? Then R and the number keys lead to its lane. */
+    get racing() { return round > 0; },
+    get hint() { const n = next(); return n && view.phase === 'idle' ? 'J opens a match.' : ''; },
+    line(online) { if (!online) { view = null; if (round) release(); game.lockEditor(null); } drawn = ''; draw(); },
+  };
+}

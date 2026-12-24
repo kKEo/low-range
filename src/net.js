@@ -6,7 +6,7 @@ import { POSES_PER_SECOND, packPose } from './together.js';
 export class Together {
   /**
    * url: the server's address, ws://<host>/api/drive. on: what to do with what comes in, each optional:
-   * welcome(id, peers), peer(peer), left(id), pose(id, p), refused(why, drivers), down()
+   * welcome(id, peers), peer(peer), left(id), pose(id, p), refused(why, drivers), down(), mod(id, m), modOff(id, why)
    */
   constructor(url, on = {}) {
     this.url = url; this.on = on;
@@ -27,6 +27,8 @@ export class Together {
       else if (m.t === 'peer') on.peer?.(m);
       else if (m.t === 'left') on.left?.(m.id);
       else if (m.t === 'pose') on.pose?.(m.id, m.p);
+      else if (m.t === 'mod') on.mod?.(m.mod, m.m);
+      else if (m.t === 'mod-off') on.modOff?.(m.mod, m.why);
       else if (m.t === 'refused') { this.joined = false; on.refused?.(m.why, m.drivers || 0); }
     });
     ws.addEventListener('close', () => {
@@ -38,9 +40,12 @@ export class Together {
     ws.addEventListener('error', () => { /* 'close' follows, and tries again */ });
   }
 
-  /** Say which track this page is on, with which ground, as whom, in what and with which upgrades. Say it again when any of it changes. */
-  join(room, ground, name, car, kit = '') {
-    this.want = { room, ground, name, car, kit }; this.joined = false;
+  /**
+   * Say which track this page is on, with which ground, as whom, in what and with which upgrades. Say it again when any of it changes.
+   * extra: { mods, key } when game mods are on: which ones, and a key by which their part on the server knows this page after a reload.
+   */
+  join(room, ground, name, car, kit = '', extra = null) {
+    this.want = { room, ground, name, car, kit, ...extra }; this.joined = false;
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ t: 'join', ...this.want }));
   }
 
@@ -50,6 +55,9 @@ export class Together {
     this.sentAt = now;
     this.ws.send(JSON.stringify({ t: 'pose', p: packPose(vehicle, now) }));
   }
+
+  /** A message of a game mod to its part on the server. Returns false when there is no line to it. */
+  mod(id, m) { if (!this.joined) return false; this.ws.send(JSON.stringify({ t: 'mod', mod: id, m })); return true; }
 
   close() { this.closed = true; clearTimeout(this.retry); if (this.ws) this.ws.close(); }
 }

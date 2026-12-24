@@ -1,0 +1,120 @@
+// Checks the challenges mod: the scoring, the eggs, the sides of the lanes, starting again, and the results to
+// beat for gold. Run: node mods/challenges/test.mjs   (make test runs it too)
+import { World } from '../../src/world.js';
+import { buildLab } from '../../src/lab.js';
+import { groundHash } from '../../src/together.js';
+import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
+import { EGGS, total, better, medal, inWords } from './score.js';
+import { Rules } from './rules.js';
+import { laneSide } from './lane.js';
+import { attempt, measureLab } from './measure.mjs';
+import gold from './gold.js';
+import { Match, SECONDS, POINTS } from './match.js';
+import { createServer } from '../../tools/serve.mjs';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+
+const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
+const drive = (fwd, steer = 0) => ({ type: 'drive', fwd, back: 0, steer, hand: 0, dt: 0.016 });
+const go = (world, seconds, fwd, steer = 0) => { for (let i = 0, n = Math.round(seconds * 1000); i < n; i++) { if (i % 16 === 0) world.send(drive(fwd, steer)); world.tick(); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ground = async (id) => (await buildLab(await readLab(ROOT, id))).terrain;
+
+{
+  const a = { cleared: true, time: 10, eggs: 10, total: total(10, 10), along: 1 }, b = { cleared: true, time: 4, eggs: 8, total: total(4, 8), along: 1 }, c = { cleared: false, along: 0.9 }, d = { cleared: false, along: 0.2 };
+  check(b.total === 14 && [d, b, c, a].sort(better).map((x) => x.along + (x.total || 0)).join() === '11,15,0.9,0.2', 'score: 4 s with two broken eggs is 14 s and loses to 10 s with none; a lane not cleared comes after, by how far it was driven');
+  check(medal(c, 20) === 0 && medal(b, 12) === 1 && medal(a, 9) === 2 && medal(b, 14.1) === 3 && medal(a, null) === 3 && medal(a, undefined) === 2 && /4\.0 s \+ 2 broken eggs \(10 s\) = 14\.0 s/.test(inWords(b)), 'medals: bronze for clearing, silver for ten eggs, gold for beating the bench driver, or for clearing what it cannot; no gold on a lane that was not measured');
+}
+
+const steps = await ground('steps');
+{
+  const crawl = attempt(steps, steps.zones[3], 'own'), flat = attempt(steps, steps.zones[3], 250), low = attempt(steps, steps.zones[0], 'own');
+  check(low.cleared && low.eggs === EGGS && crawl.cleared && crawl.eggs >= 8 && flat.cleared && flat.eggs <= 3 && flat.time < crawl.time / 3 && flat.total > crawl.total * 2, `eggs: over the 50 cm step a crawl keeps ${crawl.eggs} and scores ${crawl.total.toFixed(1)} s; flat out is there in ${flat.time.toFixed(1)} s with ${flat.eggs} left and scores ${flat.total.toFixed(1)} s`);
+}
+{
+  const world = new World(steps); world.add(); const rules = world.use('challenges', new Rules(world));
+  world.send({ type: 'transfer', value: '4H' }); go(world, 1, 0); const still = !rules.attempt(0).on;
+  go(world, 1.6, 0.8); const under = rules.attempt(0).on && rules.attempt(0).time > 0;
+  world.send({ type: 'recover' }); const c = world.vehicles[0].chassis, z = steps.zones[0], back = Math.hypot(c.px - z.x, c.pz - z.z) < 0.01, a = rules.attempt(0), left = rules.news.filter((n) => n.type === 'end');
+  check(still && under && back && !a.on && a.eggs === EGGS && /ten fresh eggs/.test(world.said) && left.length === 1 && left[0].how === 'left' && left[0].along > 0 && left[0].along < 1, `again: R goes back to the start with ten fresh eggs, and the attempt that was left counts for the ${(left[0].along * 100).toFixed(0)} % it got`);
+  rules.news.length = 0; go(world, 2.2, 0.6, 1); go(world, 6, 0.4);
+  const out = rules.news.filter((n) => n.type === 'out').length, ends = rules.news.filter((n) => n.type === 'end');
+  check(out === 1 && ends.length === 1 && ends[0].how === 'out' && !ends[0].cleared, 'sides: a truck that turns out of its lane is told once, and the attempt does not count');
+  rules.only = 2; rules.held = true;
+  world.send({ type: 'start', value: 0 }); const at = world.vehicles[0].chassis.px === steps.zones[2].x, why = world.said; go(world, 4, 1);
+  const held = Math.abs(world.vehicles[0].chassis.pz - steps.zones[2].z) < 0.02; rules.held = false; go(world, 3, 0.7);
+  check(at && /This round is on 40 cm step/.test(why) && held && world.vehicles[0].chassis.pz > steps.zones[2].z + 1, 'a round: every start leads to its lane, and the truck stands at it until it is let go');
+}
+
+// The sides: narrow enough that every obstacle has to be driven, wide enough for the bench driver to stay inside.
+{
+  const { labs } = await rebuildIndex(ROOT, false), odd = [], widths = []; let lanes = 0;
+  for (const { id } of labs) { const t = await ground(id); for (const z of t.zones) if (z.goal) { const w = laneSide(t, z); lanes++; widths.push(w); if (!(w >= 1.25 && w <= 6)) odd.push(`${id}/${z.name}: ${w}`); } }
+  check(lanes >= 50 && !odd.length, `sides: ${lanes} lanes, the truck's middle may stray ${Math.min(...widths)} to ${Math.max(...widths)} m${odd.length ? `: ${odd.join(', ')}` : ''}`);
+}
+
+// Gold: there for every timed lane, and never for flooring it where there is something to drive over.
+{
+  const { labs } = await rebuildIndex(ROOT, false), missing = [], old = [], floored = [], OBSTACLES = ['breakover', 'climbs', 'rocks', 'steps', 'twist', 'wading']; let n = 0;
+  for (const { id } of labs) {
+    const t = await ground(id), g = gold[id], timed = t.zones.filter((z) => z.goal);
+    if (timed.length && g && g.ground !== groundHash(t)) old.push(id);
+    for (const z of timed) { if (!g || !g.lanes[z.name]) { missing.push(`${id}/${z.name}`); continue; } if (OBSTACLES.includes(id)) { n++; if (g.lanes[z.name].pace === 250) floored.push(`${id}/${z.name}`); } }
+  }
+  check(!missing.length && !old.length, missing.length || old.length ? `gold: out of date for ${[...old, ...missing].slice(0, 5).join(', ')}. Measure again with: make gold` : `gold: measured for every timed lane, on the ground as it is now`);
+  check(n === 23 && !floored.length, floored.length ? `gold: flat out is best on ${floored.join(', ')}, so eggs are too cheap there` : `gold: flat out is best on none of the ${n} lanes with an obstacle`);
+  const again = await measureLab('steps'), off = Object.entries(again.lanes).filter(([k, l]) => l.pace === 250 || Math.abs(l.best - gold.steps.lanes[k].best) > Math.max(5.1, l.best * 0.1));   // another JavaScript engine may break an egg more or less
+  check(!off.length, 'gold: measured again, the steps lab gives what the file says');
+}
+
+// The referee, with a clock of the test's own: a match from opening to podium.
+{
+  let t = 0; const lanes = [0, 1, 2, 3].map((index) => ({ index, name: `Lane ${index}`, length: 20 })), m = new Match({ lanes, now: () => t, random: () => 0 });
+  const pass = (s) => { for (let i = 0; i < s * 5; i++) { t += 0.2; m.tick(); } }, clear = (time, eggs = 10) => ({ round: m.round, cleared: true, time, eggs, along: 1 }), part = (along) => ({ round: m.round, cleared: false, time: 5, eggs: 10, along });
+  const opened = m.open('a', 'Ann', 3, 2), again = m.open('b', 'Ben', 3, 0), alone = m.begin('a');
+  m.join('b', 'Ben'); m.join('c', 'Cy'); m.join('r', 'Robot', true); const wrong = m.begin('b'), begun = m.begin('a');
+  check(opened && !again && !alone && !wrong && begun && m.phase === 'count' && m.lane === 2, 'match: one is open at a time; it takes two to begin, and only the host can');
+  const early = m.report('a', clear(5)); pass(SECONDS.count); pass(20);
+  const refused = [m.report('a', { ...clear(8), round: 7 }), m.report('a', clear(60)), m.report('a', clear(8, 11)), m.report('a', clear(8, 9.5)), m.report('a', clear(0.1)), m.report('x', clear(8)), m.report('a', { round: 1 })];
+  m.report('a', clear(8, 8)); m.report('a', clear(12)); m.report('b', clear(5, 7)); m.report('c', part(0.6)); m.report('r', clear(12));
+  check(early === 'phase' && refused.every((w) => w) && m.players.get('a').best.total === 12 && m.players.get('a').tries === 2, `match: the best attempt counts; reports that cannot be true are refused (${refused.join(', ')})`);
+  pass(SECONDS.drive - 19.6); const pts = ['a', 'r', 'b', 'c'].map((k) => m.players.get(k).points), picker = m.picker, soon = m.pick('c', 3);
+  m.report('c', clear(14)); const late = m.players.get('b').gained;   // on the bell
+  check(pts.join() === `${POINTS[0]},${POINTS[0]},${POINTS[2]},1` && picker === 'c' && !soon && late === 1 && m.players.get('c').points === 2, 'match: 5, 3 and 2 points for the best three, 1 for trying, the same for equal results; one that comes in with the bell still counts');
+  pass(2); const robotPicks = m.pick('r', 0), who = m.picker, picked = m.pick(who, 1);
+  check(who === 'b' && !robotPicks && picked && m.round === 2 && m.lane === 1 && m.phase === 'count' && m.players.get('a').best === null, 'match: whoever is last picks the next lane');
+  m.leave('a'); pass(3); m.join('a', 'Ann'); const kept = m.players.get('a').points === 5 && m.host === 'a'; m.leave('a'); pass(6); const handed = m.host; m.join('a', 'Ann');
+  pass(SECONDS.count + SECONDS.drive); const nobody = [...m.players.values()].every((p) => p.gained === 0); pass(SECONDS.pick + 1);
+  check(kept && handed === 'b' && nobody && m.round === 3 && ![2, 1].includes(m.lane), 'match: a reload keeps the points, a host who stays away is replaced, and when nobody picks it is a lane that was not driven yet');
+  pass(SECONDS.count + SECONDS.drive + SECONDS.last); const end = m.phase, v = m.view('a'); pass(SECONDS.podium + 1);
+  check(end === 'podium' && v.me === 1 && v.table.length === 4 && v.table.find((p) => p.name === 'Ann').whole === 10 && m.phase === 'idle' && m.open('b', 'Ben', 5, 0), 'match: after the last round comes the podium, and then another match can be opened');
+  m.join('r', 'Robot', true); m.leave('b'); pass(70); const deserted = m.phase; m.open('c', 'Cy', 3, 0); m.leave('c', true);
+  check(deserted === 'idle' && m.phase === 'idle', 'match: one with nobody but robots left ends by itself');
+}
+
+// A whole match through a real server: two robots, each in a process of its own, against a driver who mostly watches.
+{
+  Object.assign(SECONDS, { count: 1, drive: 13, pick: 2.5, last: 1, podium: 20 });
+  const server = createServer({ root: ROOT }); await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port, robots = ['Rosie', 'Rob'].map((name) => spawn(process.execPath, [path.join(ROOT, 'tools/robot.mjs'), '--lab', 'steps', '--mods', 'challenges', '--name', name, '--port', String(port), '--host', '127.0.0.1'], { stdio: 'ignore' }));
+  const mark = groundHash(await ground('steps')), views = []; let ws = null;
+  const join = () => new Promise((resolve, reject) => {
+    ws = new WebSocket(`ws://127.0.0.1:${port}/api/drive`); ws.addEventListener('error', reject);
+    ws.addEventListener('open', () => { ws.send(JSON.stringify({ t: 'join', room: 'lab-steps', ground: mark, name: 'Ann', mods: ['challenges'], key: 'annsannsann' })); resolve(); });
+    ws.addEventListener('message', (e) => { const x = JSON.parse(e.data); if (x.t === 'mod') views.push(x.m.view); });
+  });
+  const say = (m) => ws.send(JSON.stringify({ t: 'mod', mod: 'challenges', m })), until = async (f, s = 30) => { for (let i = 0; i < s * 50; i++) { const v = views[views.length - 1]; if (v && f(v)) return v; await sleep(20); } return null; };
+  try {
+    await join(); await until((v) => v.phase === 'idle'); say({ do: 'open', rounds: 3, lane: 0 });
+    const full = await until((v) => v.table.length === 3); say({ do: 'begin' });
+    await until((v) => v.phase === 'drive'); await sleep(3000); say({ do: 'attempt', round: 1, cleared: true, time: 2, eggs: 10, along: 1 }); say({ do: 'attempt', round: 1, cleared: false, time: 2, eggs: 10, along: 0.1 });
+    const first = await until((v) => v.phase === 'pick' && v.picker);
+    const ann = first?.table.find((p) => p.name === 'Ann'), bots = first?.table.filter((p) => p.robot) || [];
+    check(full && ann?.best.cleared === false && ann.points === 2 && bots.length === 2 && bots.every((p) => p.best?.cleared && p.points >= 3) && first.picker === first.me, `real server: the robots join and clear the lane (${bots.map((p) => `${p.name} ${p.best?.total.toFixed(1)} s`).join(', ')}); a claimed finish without a truck there is not believed; the last one picks`);
+    await sleep(1700); say({ do: 'pick', lane: 1 }); const second = await until((v) => v.round === 2);
+    ws.close(); await sleep(300); views.length = 0; await join(); const back = await until((v) => v.me > 0);
+    check(second?.lane === 1 && back && back.round === 2 && back.table.find((p) => p.n === back.me).points === 2, 'real server: the picked lane is next, and after a reload the driver is back in the match with the points');
+    const podium = await until((v) => v.phase === 'podium', 60);
+    check(podium && podium.round === 3 && podium.table.filter((p) => p.robot).every((p) => p.points >= 9 && p.tried >= 3), `real server: three rounds to the podium, ${podium?.table.map((p) => `${p.name} ${p.points}`).join(', ')}`);
+  } catch (e) { check(false, `the match on a real server stopped: ${e.stack || e}`); } finally { for (const r of robots) r.kill('SIGINT'); ws?.close(); await sleep(300); await new Promise((r) => server.close(r)); }
+}

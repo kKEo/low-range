@@ -1,0 +1,128 @@
+// The page's part: the eggs and the result in a panel, low poles along the lane, and the medals on the start card.
+
+import { EGGS, PER_EGG, MEDALS, medal, total, inWords } from './score.js';
+import { lineOf } from './lane.js';
+import gold from './gold.js';
+import { matchView, STYLE as MATCH_STYLE } from './matchView.js';
+import { groundHash } from '../../src/together.js';
+
+const STYLE = `
+.ch-side { position: absolute; top: 64px; right: 16px; width: 268px; display: flex; flex-direction: column; gap: 8px; }
+.ch { padding: 10px 14px 9px; font: 15px/1.3 var(--body); color: var(--bone); }
+.ch h3 { margin: 0; font: 700 13px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
+.ch p { margin: 0; }
+.ch small { display: block; font-size: 13px; line-height: 1.3; color: var(--khaki); }
+.ch-eggs { display: flex; gap: 5px; margin: 8px 0 7px; }
+.ch-eggs i { width: 18px; height: 24px; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: var(--bone); transition: background 0.4s, transform 0.4s; }
+.ch-eggs i.broken { background: none; box-shadow: inset 0 0 0 2px var(--signal); transform: scale(0.8); }
+.ch-now { font: 700 20px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+.ch-now span { font-size: 13px; font-weight: 400; color: var(--khaki); }
+.ch-medal { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--khaki); }
+.ch-medal.bronze { background: #c07a45; box-shadow: none; } .ch-medal.silver { background: #cfd4d6; box-shadow: none; } .ch-medal.gold { background: #ffc93c; box-shadow: none; }
+.ch-list { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: 3px 10px; margin: 6px 0 0; font-size: 14px; line-height: 1.3; }
+.ch-list span:nth-child(3n) { color: var(--khaki); font: 12px/1.5 var(--mono); }
+.mod-card[data-mod="challenges"] { padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); font-size: 15px; line-height: 1.3; }
+.mod-card[data-mod="challenges"] p { margin: 0; }
+@media (max-width: 900px) { .ch-side { top: 16px; width: 226px; } .ch-eggs i { width: 14px; height: 19px; } }
+@media (prefers-reduced-motion: reduce) { .ch-eggs i { transition: none; } }
+`;
+
+/** An element with a class and a text, or with children. */
+const el = (tag, cls = '', inside = '') => { const n = document.createElement(tag); if (cls) n.className = cls; if (Array.isArray(inside)) n.append(...inside); else n.textContent = inside; return n; };
+const dot = (m) => { const n = el('i', `ch-medal ${MEDALS[m]}`); n.title = m ? `${MEDALS[m]} medal` : 'no medal yet'; return n; };
+
+/** A short crack for a broken egg. */
+function crack(ctx, out) {
+  const t = ctx.currentTime, n = Math.round(ctx.sampleRate * 0.09), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / n * 7);
+  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = buf; f.type = 'highpass'; f.frequency.value = 1700; g.gain.value = 0.7;
+  s.connect(f); f.connect(g); g.connect(out); s.start(t);
+}
+
+export default (game) => {
+  const { rules, terrain, lab, zones } = game, lanes = lab ? [...zones.keys()].filter((i) => zones[i].goal) : [];
+  game.layer.append(el('style', '', STYLE + MATCH_STYLE));
+  if (!lanes.length) {
+    game.card.append(el('p', '', `Challenges are driven on lab tracks with timed lanes. ${lab ? 'This lab has none: give a start a finish in the lab editor (L)' : 'Pick one under Track'}, for example Steps, and press Load.`));
+    return {};
+  }
+
+  // --- medals: kept in this browser, by lab and lane ------------------------------------------------
+  const measured = gold[lab.id] && gold[lab.id].ground === groundHash(terrain) ? gold[lab.id].lanes : {};
+  const bestOf = (i) => measured[zones[i].name]?.best, keyOf = (i) => `${lab.id}/${zones[i].name}`;
+  let medals = game.store.get('medals', {});
+  /** Take note of a cleared lane. Returns { medal, isBest }. */
+  const keep = (a) => {
+    const had = medals[keyOf(a.lane)], m = medal(a, bestOf(a.lane)), isBest = !had || a.total < had.total;
+    medals = { ...game.store.get('medals', {}), [keyOf(a.lane)]: { medal: Math.max(m, had?.medal || 0), total: isBest ? a.total : had.total } };
+    game.store.set('medals', medals); fillCard();
+    return { medal: m, more: m > (had?.medal || 0), isBest };
+  };
+  const toBeat = (i) => { const b = bestOf(i); return b === undefined ? 'No gold here yet: run "make gold" to measure this lab.' : b === null ? 'Gold: just clear it. The bench driver cannot.' : `Gold: under ${b.toFixed(1)} s`; };
+
+  function fillCard() {
+    const all = Object.values(medals), n = (m) => all.filter((x) => x.medal === m).length, list = el('div', 'ch-list');
+    for (const i of lanes) { const had = medals[keyOf(i)]; list.append(dot(had?.medal || 0), el('span', '', zones[i].name), el('span', '', had ? `${had.total.toFixed(1)} s` : toBeat(i).startsWith('Gold: under') ? `gold ${bestOf(i).toFixed(1)} s` : '')); }
+    solo.replaceChildren(el('p', '', `Ten eggs on board. A hard knock breaks some, and each broken egg adds ${PER_EGG} s. Medals so far: ${n(3)} gold, ${n(2)} silver, ${n(1)} bronze.`), list);
+  }
+  const solo = el('div'); game.card.append(solo); fillCard();
+
+  // --- the panel ------------------------------------------------------------------------------------
+  const title = el('h3'), eggs = el('div', 'ch-eggs', Array.from({ length: EGGS }, () => el('i'))), now = el('p', 'ch-now'), foot = el('small'), panel = el('section', 'ch panel', [title, eggs, now, foot]);
+  panel.setAttribute('aria-label', 'Challenge'); eggs.setAttribute('role', 'img'); panel.hidden = true;
+  const side = el('div', 'ch-side', [panel]); game.layer.append(side);
+  const set = (n, text) => { if (n.textContent !== text) n.textContent = text; };
+
+  // --- low poles along both sides of the lane being driven ------------------------------------------
+  const { THREE } = game, stick = new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6).translate(0, 0.35, 0), red = new THREE.MeshStandardMaterial({ color: 0xe8e2cf, roughness: 0.8 }), cap = new THREE.CylinderGeometry(0.034, 0.034, 0.2, 6).translate(0, 0.62, 0), hot = new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.8 });
+  let poled = -1;
+  const setPoles = (lane) => {
+    if (lane === poled) return;
+    poled = lane; for (const m of [...game.scene.children]) { game.scene.remove(m); m.dispose?.(); }
+    if (lane < 0) return;
+    const { x, z, ux, uz, length } = lineOf(zones[lane]), out = rules.side(lane) + 1, n = Math.max(2, Math.round(length / 3) + 1), m = new THREE.Matrix4();   // the truck is about 2 m wide, and its middle is what counts
+    for (const [geo, mat] of [[stick, red], [cap, hot]]) {
+      const all = new THREE.InstancedMesh(geo, mat, n * 2); all.castShadow = true;
+      for (let i = 0; i < n * 2; i++) { const s = (i >> 1) * length / (n - 1), o = i % 2 ? out : -out, px = x + ux * s + uz * o, pz = z + uz * s - ux * o; all.setMatrixAt(i, m.makeTranslation(px, terrain.heightAt(px, pz) - 0.03, pz)); }
+      all.instanceMatrix.needsUpdate = true; all.computeBoundingSphere(); game.scene.add(all);
+    }
+  };
+
+  const match = matchView(game, { el, rules, side, lanes });
+
+  let slow = 0;
+  const show = () => {
+    const a = rules.attempt(game.car);
+    panel.hidden = a.lane < 0 || !game.driving; setPoles(a.lane);
+    if (panel.hidden) return;
+    const had = medals[keyOf(a.lane)];
+    set(title, zones[a.lane].name);
+    [...eggs.children].forEach((n, i) => n.classList.toggle('broken', i >= a.eggs)); eggs.setAttribute('aria-label', `${a.eggs} of ${EGGS} eggs whole`);
+    if (a.out) set(now, 'Out of the lane'); else now.replaceChildren(`${total(a.time, a.eggs).toFixed(1)} s`, el('span', '', a.eggs < EGGS ? `  ${a.time.toFixed(1)} + ${(EGGS - a.eggs) * PER_EGG}` : ''));
+    set(foot, `${toBeat(a.lane)}${had ? `. Your best: ${had.total.toFixed(1)} s` : ''}. R starts again. ${match.hint}`.replace('..', '.').trim());
+  };
+
+  return {
+    message(m) { if (m.view) match.take(m.view); },
+    line(online) { match.line(online); },
+    frame(dt) {
+      let broke = false;
+      for (const n of rules.news.splice(0)) {
+        if (n.car !== game.car) continue;
+        if (n.type === 'end' && match.racing) match.report(n);
+        if (n.type === 'egg') broke = true;
+        else if (n.type === 'out') game.toast('You left the lane, so this attempt does not count. Press R to start again.', 5);
+        else if (n.type === 'void') game.toast('You reached the finish, but left the lane on the way. Press R to start again.', 5);
+        else if (n.type === 'end' && n.how === 'over') game.toast('The truck went over, and the eggs with it. Press R to start again.', 5);
+        else if (n.type === 'end' && n.cleared) {
+          const k = keep(n);
+          game.toast(`${zones[n.lane].name}: ${inWords(n)}. ${k.more ? `${MEDALS[k.medal][0].toUpperCase()}${MEDALS[k.medal].slice(1)} medal!` : k.isBest ? 'Your best so far.' : ''} ${k.medal < 3 ? `${toBeat(n.lane)}.`.replace('..', '.') : ''}`.trim(), 9);
+        }
+      }
+      if (broke) game.play(crack);
+      match.tick();
+      if ((slow += dt) > 0.08 || broke) { slow = 0; show(); }
+    },
+  };
+};
