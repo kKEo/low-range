@@ -26,6 +26,8 @@ import { listLabs, loadLab, keepLab, openLab, freeId, hosted, askServer } from '
 import { listVehicles, loadVehicle } from './garage.js';
 import { kitText, parseKit, OPTIONS } from './upgrades.js';
 import { Workshop } from './workshop.js';
+import { NATURE } from './flora.js';
+import { Nature } from './nature.js';
 import { stockVehicle } from './vehicles.js';
 
 const $ = (id) => document.getElementById(id);
@@ -135,6 +137,10 @@ async function boot() {
   // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
   const { view: truck, error: modelError } = await vehicleView(scene, vehicle);
   const effects = new Effects(scene, terrain);
+  // The undergrowth and the animals. They follow the ground and the trees when those are edited.
+  const nature = new Nature(scene, terrain, trees, effects.fx), gaze = new THREE.Vector3();
+  ground.onChange = (rc) => nature.reground(rc);
+  const woods = { refresh() { trees.refresh(); nature.replant(); } };
   const hud = new Hud(), sound = new Sound();
   const focus = new THREE.Vector3(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz);
   for (let i = 0; i < 40; i++) {   // build the ground in view before the first frame
@@ -162,7 +168,7 @@ async function boot() {
 
   // --- terrain editor ----------------------------------------------------------------------
   const editor = new Editor({
-    terrain, base, ground, trees, markers, atmosphere, scene, camera, canvas, hud,
+    terrain, base, ground, trees: woods, markers, atmosphere, scene, camera, canvas, hud,
     saved: labSaved, draft: labDraft,
     onLabs: () => fillLabs(),
     // A lab file was imported: keep it under a name of its own, then open it.
@@ -258,6 +264,14 @@ async function boot() {
   });
   fillLabs();
 
+  // --- nature: how much of it is drawn, on the start card and on the V key ----------------------
+  const naturePick = $('nature-pick'), animalsPick = $('animals-pick');
+  const setNature = (level, animals) => { nature.set(level, animals); naturePick.value = NATURE[level].id; animalsPick.checked = animals; $('nature-note').textContent = NATURE[level].tip; };
+  naturePick.replaceChildren(...NATURE.map((n) => Object.assign(document.createElement('option'), { value: n.id, textContent: n.name, title: n.tip })));
+  naturePick.addEventListener('change', () => setNature(NATURE.findIndex((n) => n.id === naturePick.value), nature.on));
+  animalsPick.addEventListener('change', () => setNature(nature.level, animalsPick.checked));
+  setNature(nature.level, nature.on);
+
   // --- driving together -----------------------------------------------------------------------
   // Served by the dev server, the page tells it where this truck is, and draws the trucks of everyone else who
   // is on the same track with the same ground (see together.js). Hosted elsewhere there is nobody to tell.
@@ -312,6 +326,7 @@ async function boot() {
     KeyC() { hud.toast(`Camera: ${rig.next()}`, 1.5); },
     KeyR() { send({ type: 'recover' }); hud.toast('Recovered: back on your wheels.', 2); },
     KeyN() { hud.toast(sound.toggle() ? 'Sound off.' : 'Sound on.', 1.5); },
+    KeyV() { setNature((nature.level + 1) % NATURE.length, nature.on); hud.toast(`Nature: ${NATURE[nature.level].name}. ${NATURE[nature.level].tip}`, 3); },
     KeyP() { paused = !paused; hud.toast(paused ? 'Paused. Press P to carry on.' : 'Running.', paused ? 1e6 : 1.5); },
     KeyH() { if (card.classList.contains('hidden')) { card.classList.remove('hidden'); go.textContent = 'Back to the truck'; driving = false; go.focus(); } else begin(); },
     Escape() { actions.KeyH(); },
@@ -362,6 +377,8 @@ async function boot() {
     if (editor.active) focus.copy(editor.target);
     else { rig.update(vehicle, paused ? 0 : dt, now, driving); focus.set(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz); }
     ground.update(camera.position, 4, editor.active ? editor.focus : null);
+    camera.getWorldDirection(gaze);
+    nature.update(paused && !editor.active ? 0 : dt, now, camera.position, gaze, editor.active ? editor.focus || focus : camera.position, [vehicle, ...others.vehicles()]);
     atmosphere.update(camera, focus, now);
     // From the driver's seat the truck's own dials stand in for those on the page.
     const seated = driving && !editor.active && rig.inCab;
@@ -370,7 +387,7 @@ async function boot() {
     if (!workshop.open) renderer.render(scene, camera);
   }
   // For the console and for tests. world.send({ type: 'transfer', value: '4L' }) is how to change the truck from there.
-  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, get run() { return world.runs[me]; } };
+  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, get run() { return world.runs[me]; } };
   requestAnimationFrame(frame);
   if (route.has('edit')) openEditor();
 }

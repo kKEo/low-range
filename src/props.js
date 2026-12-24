@@ -1,4 +1,4 @@
-// Things that stand on the ground: the trees, and a post. One entry per kind says how it is drawn, how large
+// Things that stand on the ground: the trees, a post and a bush. One entry per kind says how it is drawn, how large
 // planting makes it, and what the truck meets when it drives into one. Plain data and no drawing, so the
 // physics, the editor, the tools and the tests all read the same list.
 //
@@ -10,12 +10,14 @@
 // model   the id of a file in models/ to draw it from (see ../model.js)
 // r, h    the radius and the height planting gives it, metres: [smallest, how much more at most]
 // drawn   the radius and the height the shape or the model is made at; each one is scaled from there
-// solid   how much of its height stops the truck: a tree's trunk is bare to about half way up, a post is solid to its top
+// solid   how much of its height stops the truck: a tree's trunk is bare to about half way up, a post is solid to its top,
+//         and a bush, at 0, gives way
 // apart   how close two may stand, metres
 export const PROPS = [
   { id: 'conifer', name: 'Conifer', shape: 'conifer', r: [0.17, 0.14], h: [7, 8], drawn: [0.2, 10], solid: 0.5, apart: 3 },
   { id: 'broadleaf', name: 'Broadleaf', shape: 'broadleaf', r: [0.17, 0.14], h: [7, 8], drawn: [0.2, 10], solid: 0.5, apart: 3 },
   { id: 'post', name: 'Post', model: 'post', r: [0.12, 0], h: [1.5, 0], drawn: [0.12, 1.5], solid: 1, apart: 1 },
+  { id: 'bush', name: 'Bush', shape: 'bush', r: [0.6, 0.5], h: [1.1, 1.1], drawn: [0.8, 1.5], solid: 0, apart: 1.2 },
 ];
 /** The place of each kind in the list, by name: PROP.POST and so on. */
 export const PROP = Object.fromEntries(PROPS.map((p, i) => [p.id.toUpperCase(), i]));

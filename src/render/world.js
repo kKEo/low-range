@@ -3,6 +3,8 @@
 import * as THREE from '../../vendor/three.module.js';
 import { PROPS, MARKERS } from '../props.js';
 import { loadModel } from './models.js';
+import { REAL } from './plants.js';
+import { living, leafMaterial } from './leaves.js';
 
 export const SUN_DIR = new THREE.Vector3(0.52, 0.56, 0.64).normalize();
 const HORIZON = new THREE.Color(0xc9d9df);
@@ -102,36 +104,70 @@ const SHAPES = {
     [cone(2.1, 3.4, 2.4), 0x2c4a2a], [cone(1.65, 3.0, 4.5), 0x325230], [cone(1.2, 2.6, 6.3), 0x375a33], [cone(0.72, 2.2, 7.8), 0x3d6338]]),
   broadleaf: () => merged([[new THREE.CylinderGeometry(0.13, 0.22, 4.8, 6).translate(0, 2.4, 0), 0x5a4630],
     [blob(2.3, 0, 6.3, 0), 0x5d7a2c], [blob(1.7, 1.3, 5.3, 0.4), 0x6a8733], [blob(1.6, -1.0, 5.6, -0.9), 0x55702a]]),
+  bush: () => merged([[blob(0.66, 0, 0.84, 0), 0x55742c], [blob(0.5, 0.45, 0.52, 0.15), 0x648535], [blob(0.48, -0.4, 0.5, 0.3), 0x4b6828], [blob(0.44, -0.08, 0.46, -0.48), 0x5d7c30]]),
 };
+
+// What the realistic level draws the same kinds as. A kind with two looks is shared out between them.
+const LOOKS = { conifer: ['spruce', 'spruce', 'pine'], broadleaf: ['oak', 'birch'], bush: ['bush'] };
+const NEAR = 60, STEP = 6;   // trees within NEAR metres get all their leaves; looked at again every STEP metres
 
 /** Everything planted on the ground (terrain.trees), each kind drawn as props.js says: from a built-in shape, or from a model. */
 export function buildTrees(scene, terrain) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
   // Per kind, the pieces to draw at every one of them. A kind with a model has none until the model has loaded.
-  const pieces = PROPS.map((k) => (k.shape ? [{ geo: SHAPES[k.shape](), mat, at: null, tint: true }] : []));
+  const pieces = PROPS.map((k) => (k.shape ? [{ geo: SHAPES[k.shape](), mat: k.solid ? mat : living(mat.clone(), { bends: true }), at: null, tint: true }] : []));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-  let meshes = [];
+  let meshes = [], real = false, leaves = null, soft = null;   // soft: leaves that lie down under the truck
+  const looks = new Map();   // the realistic shapes, made when they are first drawn: look -> { near, far, size }
+  let groups = [], seen = null;
+  const place = (mesh, i, t, k, at, tint, size = 1) => {
+    const wide = t.r / k.drawn[0];
+    p.set(t.x, t.y, t.z); q.setFromAxisAngle(up, t.rot); s.set(wide * size, t.h / k.drawn[1] * size, wide * size);
+    m.compose(p, q, s); if (at) m.multiply(at);
+    mesh.setMatrixAt(i, m);
+    if (tint) mesh.setColorAt(i, c.setScalar(0.8 + ((t.rot * 7.3) % 1) * 0.4));
+  };
+  const instanced = (geo, material, n, shadow) => {
+    const mesh = new THREE.InstancedMesh(geo, material, Math.max(1, n));
+    mesh.castShadow = shadow; mesh.frustumCulled = false;
+    scene.add(mesh); meshes.push(mesh);
+    return mesh;
+  };
   /** Draw terrain.trees as it is now. Call again after trees are planted, removed or moved. */
   const refresh = () => {
     for (const old of meshes) { scene.remove(old); old.dispose(); }
-    meshes = [];
+    meshes = []; groups = []; seen = null;
     PROPS.forEach((k, kind) => {
-      const list = terrain.trees.filter((t) => t.kind === kind);
-      for (const piece of pieces[kind]) {
-        const mesh = new THREE.InstancedMesh(piece.geo, piece.mat, Math.max(1, list.length));
-        mesh.count = list.length;
-        list.forEach((t, i) => {
-          const wide = t.r / k.drawn[0];
-          p.set(t.x, t.y, t.z); q.setFromAxisAngle(up, t.rot); s.set(wide, t.h / k.drawn[1], wide);
-          m.compose(p, q, s); if (piece.at) m.multiply(piece.at);
-          mesh.setMatrixAt(i, m);
-          if (piece.tint) mesh.setColorAt(i, c.setScalar(0.8 + ((t.rot * 7.3) % 1) * 0.4));
+      const list = terrain.trees.filter((t) => t.kind === kind), names = real && LOOKS[k.id];
+      if (names) {
+        names.forEach((name, j) => {
+          const mine = list.filter((t) => Math.floor((t.rot * 3.7 % 1) * names.length) === j);
+          if (!mine.length) return;
+          if (!looks.has(name)) { const L = REAL[name]; looks.set(name, L.near ? { near: L.near(), far: L.far(), size: 1 } : { near: L(), far: null, size: k.drawn[1] }); }
+          const L = looks.get(name);
+          groups.push({ k, size: L.size, list: mine, near: instanced(L.near, k.solid ? leaves : soft, mine.length, true), far: L.far && instanced(L.far, leaves, mine.length, false) });
         });
-        mesh.castShadow = true; mesh.frustumCulled = false;
-        scene.add(mesh); meshes.push(mesh);
+        return;
+      }
+      for (const piece of pieces[kind]) {
+        const mesh = instanced(piece.geo, piece.mat, list.length, true);
+        mesh.count = list.length;
+        list.forEach((t, i) => place(mesh, i, t, k, piece.at, piece.tint));
       }
     });
   };
+  /** Give the trees near the eye all their leaves, and those far off fewer and larger ones. */
+  const update = (eye) => {
+    if (!real || (seen && Math.hypot(seen.x - eye.x, seen.z - eye.z) < STEP)) return;
+    seen = { x: eye.x, z: eye.z };
+    for (const g of groups) {
+      let a = 0, b = 0;
+      for (const t of g.list) if (!g.far || Math.hypot(t.x - eye.x, t.z - eye.z) < NEAR) place(g.near, a++, t, g.k, null, true, g.size); else place(g.far, b++, t, g.k, null, true, g.size);
+      for (const [mesh, n] of [[g.near, a], [g.far, b]]) if (mesh) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
+    }
+  };
+  /** Trees with leaves and bark (true), or as plain shapes. */
+  const setReal = (on) => { if (on === real) return; real = on; if (on && !leaves) { leaves = leafMaterial(); soft = leafMaterial({ bends: true }); } refresh(); };
   PROPS.forEach((k, kind) => {
     if (!k.model) return;
     loadModel(k.model).then((root) => {
@@ -141,7 +177,7 @@ export function buildTrees(scene, terrain) {
     }).catch((e) => console.warn(`${k.name} is not drawn:`, e.message));
   });
   refresh();
-  return { refresh };
+  return { refresh, update, setReal };
 }
 
 /** A striped pole with a pennant at every place the number keys jump to, and a pair of green ones at each finish. */

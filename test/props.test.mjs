@@ -18,7 +18,7 @@ const pad = async () => buildLab(newLab('props', 'Props', { size: 64, cell: 0.5 
 {
   const models = (await listModels(ROOT)).map((m) => m.id), bad = [];
   for (const p of PROPS) {
-    const ok = /^[a-z][a-z0-9-]*$/.test(p.id) && p.name && (typeof p.shape === 'string') !== (typeof p.model === 'string') && [p.r, p.h, p.drawn].every((v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) && p.solid > 0 && p.solid <= 1 && p.apart > 0;
+    const ok = /^[a-z][a-z0-9-]*$/.test(p.id) && p.name && (typeof p.shape === 'string') !== (typeof p.model === 'string') && [p.r, p.h, p.drawn].every((v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) && p.solid >= 0 && p.solid <= 1 && p.apart > 0;
     if (!ok) bad.push(`"${p.id}" lacks one of: a name, a shape or a model (one of the two), r, h, drawn, solid, apart`);
     else if (p.model && !models.includes(p.model)) bad.push(`"${p.id}" is drawn from models/${p.model}.glb, which is not there. Run: make built-in-models`);
   }

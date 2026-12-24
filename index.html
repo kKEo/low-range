@@ -171,6 +171,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 .labs select, .labs input[type="text"] { min-width: 0; padding: 7px 8px 5px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; color: var(--bone); background: var(--soot); }
 .labs-row select { flex: 1; }
 .labs-row > label { min-width: 68px; }
+#animals-row { font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); }
 #driver-name { flex: 0 1 150px; }
 #together { flex: 1; font: 500 14px/1.3 var(--body); color: var(--khaki); }
 #lab-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
@@ -178,7 +179,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 #lab-form .wide { grid-column: 1 / -1; }
 #lab-form .ed-check { flex-direction: row; font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); }
 #lab-note { margin: 0; min-height: 1.3em; font-size: 14px; line-height: 1.3; color: var(--khaki); }
-#kit-note { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
+#kit-note, #nature-note { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
 #lab-note.warn { color: var(--bone); }
 .ed-lab { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); }
 .ed-lab b { font: 700 13px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
@@ -252,6 +253,12 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
       <button id="lab-load" type="button" class="ghost">Load</button>
       <button id="lab-new" type="button" class="ghost">New lab</button>
     </div>
+    <div class="labs-row">
+      <label for="nature-pick">Nature</label>
+      <select id="nature-pick" aria-describedby="nature-note"></select>
+      <label class="ed-check" id="animals-row"><input id="animals-pick" type="checkbox" checked>Animals</label>
+    </div>
+    <p id="nature-note"></p>
     <form id="lab-form" hidden>
       <label class="wide">Name of the new lab<input id="lab-name" type="text" maxlength="60" autocomplete="off" placeholder="Logs, 30 cm"></label>
       <label>Pad<select id="lab-size"></select></label>
@@ -275,6 +282,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
     <dt>C</dt><dd>Camera: from behind, the driver's seat, the bonnet, the axles, above. Drag to look round, scroll to zoom.</dd>
     <dt>R</dt><dd>Recover: back on your wheels</dd>
     <dt>L</dt><dd>Terrain editor: reshape the land, then drive it</dd>
+    <dt>V</dt><dd>Nature: from trees only to realistic</dd>
     <dt>K · N · P</dt><dd>ABS, sound, pause. A gamepad works too.</dd>
   </dl>
 </section>
