@@ -14,7 +14,7 @@ export default [
   {
     "id": "horn",
     "name": "Horn",
-    "tip": "V sounds the horn, and the other drivers with this mod hear it.",
+    "tip": "U sounds the horn, and the other drivers with this mod hear it.",
     "parts": [
       "page",
       "server"
