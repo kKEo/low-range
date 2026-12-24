@@ -6,7 +6,9 @@ export default [
     "tip": "Drive the timed lanes with ten eggs on board. Hard knocks break them.",
     "parts": [
       "rules",
-      "page"
+      "page",
+      "server",
+      "robot"
     ]
   },
   {

@@ -67,8 +67,8 @@ built-in-models: node ## Write the models the simulator makes itself: the stock 
 starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all afresh)
 	@node tools/make-labs.mjs $(if $(FORCE),--force,)
 
-robot: node ## A robot driver for company on a track, to try driving together alone (make robot LAB=steps CAR=swb)
-	@node tools/robot.mjs $(if $(LAB),--lab $(LAB),) $(if $(CAR),--car $(CAR),) $(if $(KIT),--kit $(KIT),) --port $(PORT) --host $(HOST)
+robot: node ## A robot driver for company on a track, to try driving together alone (make robot LAB=steps CAR=swb; one that plays along: MODS=challenges)
+	@node tools/robot.mjs $(if $(LAB),--lab $(LAB),) $(if $(CAR),--car $(CAR),) $(if $(KIT),--kit $(KIT),) $(if $(MODS),--mods $(MODS),) $(if $(NAME),--name "$(NAME)",) --port $(PORT) --host $(HOST)
 
 bench: node ## Drive every lab start to its finish, without graphics, and print what happened (another vehicle: make bench CAR=swb; with upgrades: KIT=trail)
 	@node tools/bench.mjs $(if $(CAR),--car $(CAR),) $(if $(KIT),--kit $(KIT),)

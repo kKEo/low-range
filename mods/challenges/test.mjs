@@ -9,10 +9,15 @@ import { Rules } from './rules.js';
 import { laneSide } from './lane.js';
 import { attempt, measureLab } from './measure.mjs';
 import gold from './gold.js';
+import { Match, SECONDS, POINTS } from './match.js';
+import { createServer } from '../../tools/serve.mjs';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const drive = (fwd, steer = 0) => ({ type: 'drive', fwd, back: 0, steer, hand: 0, dt: 0.016 });
 const go = (world, seconds, fwd, steer = 0) => { for (let i = 0, n = Math.round(seconds * 1000); i < n; i++) { if (i % 16 === 0) world.send(drive(fwd, steer)); world.tick(); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ground = async (id) => (await buildLab(await readLab(ROOT, id))).terrain;
 
 {
@@ -60,4 +65,56 @@ const steps = await ground('steps');
   check(n === 23 && !floored.length, floored.length ? `gold: flat out is best on ${floored.join(', ')}, so eggs are too cheap there` : `gold: flat out is best on none of the ${n} lanes with an obstacle`);
   const again = await measureLab('steps'), off = Object.entries(again.lanes).filter(([k, l]) => l.pace === 250 || Math.abs(l.best - gold.steps.lanes[k].best) > Math.max(5.1, l.best * 0.1));   // another JavaScript engine may break an egg more or less
   check(!off.length, 'gold: measured again, the steps lab gives what the file says');
+}
+
+// The referee, with a clock of the test's own: a match from opening to podium.
+{
+  let t = 0; const lanes = [0, 1, 2, 3].map((index) => ({ index, name: `Lane ${index}`, length: 20 })), m = new Match({ lanes, now: () => t, random: () => 0 });
+  const pass = (s) => { for (let i = 0; i < s * 5; i++) { t += 0.2; m.tick(); } }, clear = (time, eggs = 10) => ({ round: m.round, cleared: true, time, eggs, along: 1 }), part = (along) => ({ round: m.round, cleared: false, time: 5, eggs: 10, along });
+  const opened = m.open('a', 'Ann', 3, 2), again = m.open('b', 'Ben', 3, 0), alone = m.begin('a');
+  m.join('b', 'Ben'); m.join('c', 'Cy'); m.join('r', 'Robot', true); const wrong = m.begin('b'), begun = m.begin('a');
+  check(opened && !again && !alone && !wrong && begun && m.phase === 'count' && m.lane === 2, 'match: one is open at a time; it takes two to begin, and only the host can');
+  const early = m.report('a', clear(5)); pass(SECONDS.count); pass(20);
+  const refused = [m.report('a', { ...clear(8), round: 7 }), m.report('a', clear(60)), m.report('a', clear(8, 11)), m.report('a', clear(8, 9.5)), m.report('a', clear(0.1)), m.report('x', clear(8)), m.report('a', { round: 1 })];
+  m.report('a', clear(8, 8)); m.report('a', clear(12)); m.report('b', clear(5, 7)); m.report('c', part(0.6)); m.report('r', clear(12));
+  check(early === 'phase' && refused.every((w) => w) && m.players.get('a').best.total === 12 && m.players.get('a').tries === 2, `match: the best attempt counts; reports that cannot be true are refused (${refused.join(', ')})`);
+  pass(SECONDS.drive - 19.6); const pts = ['a', 'r', 'b', 'c'].map((k) => m.players.get(k).points), picker = m.picker, soon = m.pick('c', 3);
+  m.report('c', clear(14)); const late = m.players.get('b').gained;   // on the bell
+  check(pts.join() === `${POINTS[0]},${POINTS[0]},${POINTS[2]},1` && picker === 'c' && !soon && late === 1 && m.players.get('c').points === 2, 'match: 5, 3 and 2 points for the best three, 1 for trying, the same for equal results; one that comes in with the bell still counts');
+  pass(2); const robotPicks = m.pick('r', 0), who = m.picker, picked = m.pick(who, 1);
+  check(who === 'b' && !robotPicks && picked && m.round === 2 && m.lane === 1 && m.phase === 'count' && m.players.get('a').best === null, 'match: whoever is last picks the next lane');
+  m.leave('a'); pass(3); m.join('a', 'Ann'); const kept = m.players.get('a').points === 5 && m.host === 'a'; m.leave('a'); pass(6); const handed = m.host; m.join('a', 'Ann');
+  pass(SECONDS.count + SECONDS.drive); const nobody = [...m.players.values()].every((p) => p.gained === 0); pass(SECONDS.pick + 1);
+  check(kept && handed === 'b' && nobody && m.round === 3 && ![2, 1].includes(m.lane), 'match: a reload keeps the points, a host who stays away is replaced, and when nobody picks it is a lane that was not driven yet');
+  pass(SECONDS.count + SECONDS.drive + SECONDS.last); const end = m.phase, v = m.view('a'); pass(SECONDS.podium + 1);
+  check(end === 'podium' && v.me === 1 && v.table.length === 4 && v.table.find((p) => p.name === 'Ann').whole === 10 && m.phase === 'idle' && m.open('b', 'Ben', 5, 0), 'match: after the last round comes the podium, and then another match can be opened');
+  m.join('r', 'Robot', true); m.leave('b'); pass(70); const deserted = m.phase; m.open('c', 'Cy', 3, 0); m.leave('c', true);
+  check(deserted === 'idle' && m.phase === 'idle', 'match: one with nobody but robots left ends by itself');
+}
+
+// A whole match through a real server: two robots, each in a process of its own, against a driver who mostly watches.
+{
+  Object.assign(SECONDS, { count: 1, drive: 13, pick: 2.5, last: 1, podium: 20 });
+  const server = createServer({ root: ROOT }); await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port, robots = ['Rosie', 'Rob'].map((name) => spawn(process.execPath, [path.join(ROOT, 'tools/robot.mjs'), '--lab', 'steps', '--mods', 'challenges', '--name', name, '--port', String(port), '--host', '127.0.0.1'], { stdio: 'ignore' }));
+  const mark = groundHash(await ground('steps')), views = []; let ws = null;
+  const join = () => new Promise((resolve, reject) => {
+    ws = new WebSocket(`ws://127.0.0.1:${port}/api/drive`); ws.addEventListener('error', reject);
+    ws.addEventListener('open', () => { ws.send(JSON.stringify({ t: 'join', room: 'lab-steps', ground: mark, name: 'Ann', mods: ['challenges'], key: 'annsannsann' })); resolve(); });
+    ws.addEventListener('message', (e) => { const x = JSON.parse(e.data); if (x.t === 'mod') views.push(x.m.view); });
+  });
+  const say = (m) => ws.send(JSON.stringify({ t: 'mod', mod: 'challenges', m })), until = async (f, s = 30) => { for (let i = 0; i < s * 50; i++) { const v = views[views.length - 1]; if (v && f(v)) return v; await sleep(20); } return null; };
+  try {
+    await join(); await until((v) => v.phase === 'idle'); say({ do: 'open', rounds: 3, lane: 0 });
+    const full = await until((v) => v.table.length === 3); say({ do: 'begin' });
+    await until((v) => v.phase === 'drive'); await sleep(3000); say({ do: 'attempt', round: 1, cleared: true, time: 2, eggs: 10, along: 1 }); say({ do: 'attempt', round: 1, cleared: false, time: 2, eggs: 10, along: 0.1 });
+    const first = await until((v) => v.phase === 'pick' && v.picker);
+    const ann = first?.table.find((p) => p.name === 'Ann'), bots = first?.table.filter((p) => p.robot) || [];
+    check(full && ann?.best.cleared === false && ann.points === 2 && bots.length === 2 && bots.every((p) => p.best?.cleared && p.points >= 3) && first.picker === first.me, `real server: the robots join and clear the lane (${bots.map((p) => `${p.name} ${p.best?.total.toFixed(1)} s`).join(', ')}); a claimed finish without a truck there is not believed; the last one picks`);
+    await sleep(1700); say({ do: 'pick', lane: 1 }); const second = await until((v) => v.round === 2);
+    ws.close(); await sleep(300); views.length = 0; await join(); const back = await until((v) => v.me > 0);
+    check(second?.lane === 1 && back && back.round === 2 && back.table.find((p) => p.n === back.me).points === 2, 'real server: the picked lane is next, and after a reload the driver is back in the match with the points');
+    const podium = await until((v) => v.phase === 'podium', 60);
+    check(podium && podium.round === 3 && podium.table.filter((p) => p.robot).every((p) => p.points >= 9 && p.tried >= 3), `real server: three rounds to the podium, ${podium?.table.map((p) => `${p.name} ${p.points}`).join(', ')}`);
+  } catch (e) { check(false, `the match on a real server stopped: ${e.stack || e}`); } finally { for (const r of robots) r.kill('SIGINT'); ws?.close(); await sleep(300); await new Promise((r) => server.close(r)); }
 }
