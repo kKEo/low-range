@@ -307,6 +307,7 @@ export class Terrain {
     this.treeCells = new Array(gn * gn);
     for (const t of this.trees) {
       t.solid = (PROPS[t.kind] || PROPS[0]).solid;   // how much of its height stops the truck
+      if (!t.solid) continue;   // a bush gives way
       const rr = t.r + 0.1;
       for (const [ox, oz] of [[-rr, -rr], [rr, -rr], [-rr, rr], [rr, rr]]) {
         const gx = (t.x + ox + half) >> 3, gz = (t.z + oz + half) >> 3;

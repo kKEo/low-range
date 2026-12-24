@@ -49,6 +49,7 @@ and there is no driving together: both need `make dev`.
 | `C` | Camera: chase, driver's seat, bonnet, front axle, rear axle, overhead. Drag to look round, scroll to zoom. |
 | `R` | Recover: back on your wheels |
 | `K`, `N`, `P`, `H` | ABS, sound, pause, help |
+| `V` | Nature: trees only, bushes, undergrowth, realistic |
 | `L` | Terrain editor (on a lab track: the lab editor) |
 
 A gamepad works too: left stick steers, the triggers are the pedals.
@@ -83,6 +84,7 @@ the start card (`H` brings the card back while driving) and press **Load**; the 
 | Rocks | Rock fields with rocks up to 25, 40 and 60 cm |
 | Ruts | Rutted tracks on grass, dirt, sand and mud, 7 to 30 cm deep, to follow and to steer out of |
 | Muddy ruts | Dirt ruts with mud in them: shallow or deep, slippery or sticky, and one track with holes hidden under the mud |
+| Wildlife | Woods, a lake, crags and a wallow, with the animals of each. Nothing is timed here. |
 
 Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving
 from a start to its finish is a timed run: the name plate counts the seconds, and at the finish you are told
@@ -121,6 +123,42 @@ A start may carry `"run"` (how the bench drives it: `mode` 2H, 4H or 4L, `locks`
 speed `cap` in km/h, `seconds`) and `"expect"` (`true`: the truck clears it; `false`: it does not). The tests
 fail when a start no longer does what its lab expects, so a change to the truck that costs it a climb shows
 up at once. Starts made in the editor have no `"expect"` and are only reported.
+
+## Nature
+
+**Nature** on the start card, or `V` while driving, says how much of the living world is drawn. The choice is kept
+in the browser.
+
+| Level | What is drawn |
+| --- | --- |
+| Trees only | The trees, as plain shapes. The lightest. |
+| Bushes | Bushes, junipers and saplings too |
+| Undergrowth | Ferns, tall grass, heather, wild flowers, reeds, mushrooms, stones, stumps and fallen branches too. The default. |
+| Realistic | Everything with leaves, needles and bark, moving in the wind; oaks, birches, spruces and pines instead of two kinds of tree; thicker undergrowth, and finer animals with fur |
+
+In a wood in the open world, that is about 0.8, 1.2, 1.4 and 2.4 million triangles a frame, shadows included.
+
+**Plants** grow where they belong: ferns and mushrooms under trees, flowers and tall grass in the open, reeds along
+the water, heather on poor ground. They keep off the trails and the proving ground, follow the ground when it is edited, and
+come up by themselves where trees are planted. They lie down under the truck and do not slow it. `src/flora.js` lists
+them: where each grows, how thickly, how large. They are worked out from the place, so nothing of them is saved.
+
+**Animals** live where they would (tick **Animals** off to be without):
+
+| Country | Who lives there |
+| --- | --- |
+| Woods | Brown bears, wolves, wild boar, songbirds |
+| Edge of the woods, meadows | Roe deer, foxes, rabbits, hooded crows |
+| Rock | Chamois, with buzzards circling above |
+| Water and its banks | Trout, mallards, grey herons, and now and then a bear |
+| Mud | Wild boar |
+
+They feed, wander and keep to their group. When a truck comes near they look up, and when it comes nearer they make off, or
+take wing. A truck standing still may come much closer than one at speed. `src/fauna.js` lists them, with what each likes
+and how shy it is; to add one, add an entry there and its shape in `src/render/creatures.js`.
+
+The animals are for show. They are no part of the physics, get out of every truck's way, and on a shared track each page has
+its own. A lab pad has plants and animals once twelve trees stand on it; test pads stay bare.
 
 ## Vehicles
 
@@ -269,7 +307,7 @@ to see what a model must hold. If a model fails to load in the page, the truck i
 shapes and the start card says why.
 
 What is planted on the ground is a list as well, `src/props.js`: conifers and broadleaves drawn from built-in
-shapes, and a post drawn from `models/post.glb`. Each kind says how large planting makes it and how much of
+shapes, a post drawn from `models/post.glb`, and a bush, which the truck drives through. Each kind says how large planting makes it and how much of
 its height stops the truck. The Trees tool of the editor offers every kind in the list, and saved terrains
 name the kinds by id.
 
@@ -290,7 +328,7 @@ drops the truck at the spot you are looking at, with no reload.
 | Ramp | `5` | Drag from the foot to the top: an evenly graded strip as wide as the brush. The readout shows length, rise and gradient. |
 | Roughen | `6` | Lumps and hollows of a chosen size: rocks at 1 m, swells at 10 m |
 | Surface | `7` | Paints grass, dirt, gravel, rock, mud, sand or asphalt; grip and sinkage follow. `Shift`-click picks up a surface. |
-| Trees | `8` | Plants conifers, broadleaves or a mix; `Shift` clears. Trunks are solid. |
+| Trees | `8` | Plants conifers, broadleaves or a mix, posts, or bushes; `Shift` clears. Trunks and posts are solid. |
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
 | Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
 | Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. **Muddy** lays them with mud inside; **Mud only** puts mud into ruts that are already there, and with `Shift` drains it. |
@@ -471,6 +509,8 @@ pressed pedal, the hand reaches each lever before it moves, no limb is stretched
 wheel, the door or the roof, leaning or not.
 `test/models.test.mjs` checks reading and writing `.glb` files, what a model must hold to fit a vehicle, and the
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
+`test/nature.test.mjs` checks the undergrowth and the animals: that each is where it belongs, that the animals get out of a
+truck's way, that a bush leaves the driving alone, and that every shape is sound.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
 poses, the ground's fingerprint, and two pages' worth of it through a real server.
@@ -505,6 +545,11 @@ src/together.js         driving together: the messages, poses, the ground's fing
 src/net.js              the page's line to the dev server
 src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
 src/props.js            what is planted on the ground: trees and posts, and their ids in files
+src/habitat.js          what kind of country a spot is: woods, meadow, bank, rock
+src/flora.js            the undergrowth: the plants, where they grow, the levels of detail (runs under Node)
+src/fauna.js            the animals: where each lives, how fast and how shy it is
+src/wildlife.js         what the animals do (no drawing, runs under Node)
+src/nature.js           brings those together for the page
 src/terrain.js          world generation and ground queries
 src/rutMud.js           how a ground point holds the mud in a rut
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
@@ -520,7 +565,7 @@ src/physics/            body, vehicle (bodies, state, the order of the step), co
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             terrain mesh, the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the workshop's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
-                        sky, trees, particles
+                        sky, trees, particles, plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/
 ```

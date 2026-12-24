@@ -4,10 +4,11 @@
 // Run: node tools/make-labs.mjs [--force]
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Terrain } from '../src/terrain.js';
 import { SURF, SURFACES, RUTS } from '../src/surfaces.js';
-import { snapshotBase, settle, ruts, addRoad, layMudAlong } from '../src/terrainEdit.js';
+import { snapshotBase, settle, ruts, addRoad, layMudAlong, plantTrees } from '../src/terrainEdit.js';
 import { NEW_LAB, labDef } from '../src/lab.js';
+import { Terrain, simplex } from '../src/terrain.js';
+import { MIXED } from '../src/props.js';
 import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 
 const tan = (deg) => Math.tan(deg * Math.PI / 180);
@@ -183,6 +184,45 @@ const LABS = [
       add({ name: 'Out of muddy ruts', x: -24, z: -26, tip: `Leave the shallow, sticky ruts to the left and stop between the poles beside the track. Turn in firmly, and use the drier spots. ${LOW}`, goal: [-18, 8, 2.5], run: { throttle: 0.6, cap: 12 } });
     },
   },
+  {
+    id: 'wildlife', name: 'Wildlife', surface: SURF.GRASS, size: 256, cell: 0.5, level: 1.5,
+    tip: 'Woods, a lake, crags and a wallow, each with the animals that live there. Drive slowly and stop: they let a quiet truck come closer.',
+    build(t, L, add) {
+      const noise = simplex(77);
+      let seed = 1224; const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+      const blob = (x, z, cx, cz, rx, rz) => Math.hypot((x - cx) / rx, (z - cz) / rz) + 0.16 * noise(x * 0.035, z * 0.035);   // under 1 inside a ragged round
+      t._stamp(-t.half, t.half, -t.half, t.half, (x, z, k) => {
+        const rim = 1 - smooth(t.half - 22, t.half - 6, Math.max(Math.abs(x), Math.abs(z)));   // level at the pad's edge, where the plain begins
+        let h = L + rim * (0.7 * noise(x * 0.018, z * 0.018) + 0.5), s = noise(x * 0.03 + 40, z * 0.03) > 0.55 ? SURF.DIRT : SURF.GRASS;
+        const crag = blob(x, z, 74, 78, 38, 34);   // the crags, in the north-east
+        if (crag < 1.1) { const up = 1 - smooth(0.25, 1.08, crag); h += up * (9 + 3.2 * noise(x * 0.06, z * 0.06) + 1.0 * noise(x * 0.2, z * 0.2)); if (crag < 1) s = SURF.ROCK; }
+        const lake = blob(x, z, 72, -34, 34, 46);   // the lake, in the south-east: a shelving bank of sand and gravel, 1.4 m deep in the middle
+        if (lake < 1.35) { h = h + (-1.4 - h) * (1 - smooth(0.45, 1.3, lake)); if (lake < 1.08) s = lake < 0.72 ? SURF.GRAVEL : SURF.SAND; }
+        const wallow = Math.hypot((x + 22) / 11, (z + 66) / 7);   // the wallow
+        if (wallow < 1.5) { h += (L + 0.35 - h) * (1 - smooth(1, 1.5, wallow)); if (wallow < 1) h -= 0.35 * Math.pow(1 - wallow * wallow, 0.7); if (wallow < 1.25) s = SURF.MUD; }
+        t.heights[k] = Math.round(h * 64) / 64; t.surf[k] = s;   // in steps of 1.6 cm, which keeps the file small
+      });
+      t.mudPits.push({ x: -22, z: -66, rx: 11, rz: 7, y: L + 0.28 });
+      // A track from the south through the meadow and the woods.
+      const line = [], ends = [[-46, -108], [-50, -60], [-34, -10], [-58, 36], [-40, 100]];
+      for (let i = 0; i < ends.length - 1; i++) for (let q = 0; q < 50; q++) {
+        const u = q / 50, [a, b, c, d] = [ends[Math.max(0, i - 1)], ends[i], ends[i + 1], ends[Math.min(ends.length - 1, i + 2)]];
+        line.push([0, 1].map((j) => 0.5 * (2 * b[j] + (c[j] - a[j]) * u + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * u * u + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * u * u * u)));
+      }
+      for (const [x, z] of line) t._stamp(x - 2.6, x + 2.6, z - 2.6, z + 2.6, (px, pz, k) => { if (Math.hypot(px - x, pz - z) < 2.4) t.surf[k] = SURF.DIRT; });
+      ruts(t, line, 0.4); addRoad(t, line);
+      settle(t);
+      // The woods, in the north-west and thinner along the south; clear of the track, the rock and the bank.
+      for (const [x, z, r, n] of [[-88, 62, 27, 90], [-24, 66, 26, 85], [-84, 12, 25, 70], [-14, 28, 20, 45], [-94, -40, 20, 30], [14, 104, 14, 22], [-30, -100, 14, 20], [30, -100, 18, 22], [22, -6, 14, 9]]) plantTrees(t, x, z, r, n, MIXED, rand);
+      const near = (o) => line.some(([x, z]) => Math.hypot(o.x - x, o.z - z) < 4.5) || t.surface(o.x, o.z) !== SURF.GRASS;
+      t.trees = t.trees.filter((o) => !near(o)); t.indexTrees();
+      add({ name: 'Forest track', x: -46, z: -104, tip: 'Follow the ruts through the meadow and into the woods: roe deer on the edge, boar, wolves and a bear further in.' });
+      add({ name: 'In the woods', x: -56, z: 34, tip: 'Bushes, ferns and saplings under the trees. V changes how much of it is drawn.' });
+      add({ name: 'Lake', x: 22, z: -36, heading: Math.PI / 2, tip: 'Ducks on the water, a heron in the reeds, and trout that jump now and then.' });
+      add({ name: 'Crags', x: 26, z: 60, heading: 1.2, tip: 'Chamois keep to the rock, and buzzards circle over it.' });
+      add({ name: 'Wallow', x: -2, z: -66, heading: -Math.PI / 2, tip: 'Boar like the mud. So do trucks, up to a point.' });
+    },
+  },
 ];
 
 const force = process.argv.includes('--force');
@@ -191,7 +231,7 @@ for (const [order, lab] of LABS.entries()) {
   if (!force && await fs.stat(path.join(ROOT, 'labs', `${lab.id}.js`)).catch(() => null)) { console.log(`kept   labs/${lab.id}.js (already there; --force writes it afresh)`); continue; }
   const pad = { ...NEW_LAB, surface: lab.surface, ...(lab.size ? { size: lab.size, cell: lab.cell } : {}), ...(lab.level !== undefined ? { level: lab.level } : {}) };
   const t = Terrain.flat(pad), base = snapshotBase(t), starts = [];
-  lab.build(t, pad.level, (s) => starts.push({ heading: 0, ...s, expect: Object.fromEntries(Object.entries(NOT_CLEARED).map(([car, stops]) => [car, !stops.has(`${lab.id}/${s.name}`)])) }));
+  lab.build(t, pad.level, (s) => starts.push({ heading: 0, ...s, ...(s.goal && { expect: Object.fromEntries(Object.entries(NOT_CLEARED).map(([car, stops]) => [car, !stops.has(`${lab.id}/${s.name}`)])) }) }));
   settle(t);
   t.lab = { id: lab.id, name: lab.name, tip: lab.tip, order: order + 1, ...pad, starts };
   const def = await writeLab(ROOT, await labDef(t, base));
