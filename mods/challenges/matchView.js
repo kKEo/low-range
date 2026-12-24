@@ -96,7 +96,7 @@ export function matchView(game, { el, rules, side, lanes }) {
     if (key === drawn) return;
     drawn = key;
     menu.replaceChildren(); board.replaceChildren(); panel.replaceChildren(); board.hidden = true; panel.hidden = true;
-    if (!view || !game.net.online) { menu.append(el('p', '', 'Matches against others need the dev server ("make dev").')); return; }
+    if (!view || !game.net.online) { menu.append(el('p', '', game.net.online ? 'A match needs a lab that is saved in the project: open the editor (L), press Save lab, then reload the page.' : 'Matches against others need the dev server ("make dev").')); return; }
     const on = view.phase !== 'idle' && view.phase !== 'podium', drive = game.driving;
 
     // the start card
