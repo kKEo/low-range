@@ -100,6 +100,15 @@ export default [
     "order": 11
   },
   {
+    "id": "wildlife",
+    "name": "Wildlife",
+    "tip": "Woods, a lake, crags and a wallow, each with the animals that live there. Drive slowly and stop: they let a quiet truck come closer.",
+    "size": 256,
+    "cell": 0.5,
+    "starts": 5,
+    "order": 12
+  },
+  {
     "id": "dirt-n-mud",
     "name": "Dirt n Mud",
     "tip": "",

@@ -168,6 +168,7 @@ export class TerrainView {
    * are redrawn by the next update() calls, nearest first, a few per frame so a huge brush stays fluid.
    */
   invalidate(rc) {
+    if (this.onChange) this.onChange(rc);
     const reach = 9, nc = this.nc;   // a vertex's shading looks up to 8 cells to each side at the coarsest detail
     const cx0 = Math.max(0, Math.floor((rc[0] - reach) / CH)), cx1 = Math.min(nc - 1, Math.floor((rc[2] + reach) / CH));
     const cz0 = Math.max(0, Math.floor((rc[1] - reach) / CH)), cz1 = Math.min(nc - 1, Math.floor((rc[3] + reach) / CH));

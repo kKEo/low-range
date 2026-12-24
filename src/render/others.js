@@ -24,6 +24,8 @@ export class Others {
   constructor(scene, terrain, loadCfg) { this.scene = scene; this.terrain = terrain; this.loadCfg = loadCfg; this.list = new Map(); }
 
   get size() { return this.list.size; }
+  /** The trucks there are to see just now. */
+  vehicles() { return [...this.list.values()].filter((o) => o.ghost && o.holder.visible).map((o) => o.ghost.v); }
   names() { return [...this.list.values()].map((o) => o.name); }
 
   /** Someone is on this track: { id, name, car, kit }. Their truck appears once its first poses have come. */
