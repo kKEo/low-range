@@ -269,7 +269,7 @@ bookmark or a link brings it along. While a mod is off, nothing of it is loaded.
 | Mod | What it adds |
 | --- | --- |
 | Challenges | Drive the timed lanes of a lab with ten eggs on board, for medals or in a match against others (see below) |
-| Horn | `V` sounds the horn, and the other drivers on the track who have the mod on hear it |
+| Horn | `U` sounds the horn, and the other drivers on the track who have the mod on hear it |
 
 Drivers with different mods can share a track: a driver without a mod sees the trucks of the others, and nothing
 else of it. Whoever runs the server decides which ones it offers:

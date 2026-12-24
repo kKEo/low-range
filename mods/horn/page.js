@@ -1,4 +1,4 @@
-// The page's part: V sounds the horn here and tells the others; theirs are heard from where their trucks are.
+// The page's part: U sounds the horn here and tells the others; theirs are heard from where their trucks are.
 
 /** Two notes, a little rough, as a truck's horn is. loud: 0 .. 1. */
 function honk(ctx, out, loud) {
@@ -11,7 +11,7 @@ function honk(ctx, out, loud) {
 
 export default (game) => {
   let last = -1;
-  game.key('KeyV', () => {
+  game.key('KeyU', () => {
     const now = performance.now() / 1000;
     if (now - last < 0.6) return;
     last = now;
