@@ -22,9 +22,10 @@ export class Hud {
     this.col = { bone: css('--bone'), khaki: css('--khaki'), amber: css('--amber'), signal: css('--signal'), moss: css('--moss'), soot: css('--soot') };
     this.font = { mono: css('--mono'), body: css('--body') };
     this.toastT = 0; this.slow = 0;
+    this.wording = (text) => text;   // the page may put a message into other words (see main.js, touch)
   }
 
-  toast(text, seconds = 3.2) { this.el.toast.textContent = text; this.el.toast.classList.add('on'); this.toastT = seconds; }
+  toast(text, seconds = 3.2) { this.el.toast.textContent = this.wording(text); this.el.toast.classList.add('on'); this.toastT = seconds; }
   zone(name) { if (this.el.zone.textContent !== name) this.el.zone.textContent = name; }
 
   update(v, dt) {

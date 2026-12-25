@@ -1,4 +1,4 @@
-// The camera that follows a truck: six views, the mouse to look round and the wheel to zoom.
+// The camera that follows a truck: six views, the mouse or a finger to look round, the wheel or a pinch to zoom.
 
 import * as THREE from '../../vendor/three.module.js';
 
@@ -20,12 +20,22 @@ export class CameraRig {
     this.yaw = 0.6; this.pitch = 0.24; this.dist = 9; this.heading = heading;
     this.drag = -10;                 // when the mouse last turned the view, seconds
     this.pos = new THREE.Vector3(); this.ready = false;
-    let dragging = false;
-    canvas.addEventListener('pointerdown', (e) => { if (blocked()) return; dragging = true; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointerup', () => { dragging = false; });
-    canvas.addEventListener('pointercancel', () => { dragging = false; });
-    canvas.addEventListener('pointermove', (e) => { if (!dragging || blocked()) return; this.drag = performance.now() / 1000; if (this.mode === SEAT) { this.look.yaw = clamp(this.look.yaw + e.movementX * 0.004, -2.6, 2.6); this.look.pitch = clamp(this.look.pitch + e.movementY * 0.003, -0.75, 0.8); return; } this.yaw -= e.movementX * 0.006; this.pitch = clamp(this.pitch + e.movementY * 0.004, -0.12, 1.35); });
-    canvas.addEventListener('wheel', (e) => { if (blocked()) return; e.preventDefault(); this.dist = clamp(this.dist * Math.exp(e.deltaY * 0.001), 4.5, 45); }, { passive: false });
+    const held = new Map();          // the mouse button or the fingers on the view: pointer id -> where it is
+    const apart = () => { const [a, b] = held.values(); return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)); };
+    const zoom = (by) => { this.dist = clamp(this.dist * by, 4.5, 45); };
+    canvas.addEventListener('pointerdown', (e) => { if (blocked()) return; held.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId); });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, (e) => { held.delete(e.pointerId); });
+    canvas.addEventListener('pointermove', (e) => {
+      const p = held.get(e.pointerId);
+      if (!p || blocked()) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y, was = held.size === 2 ? apart() : 0;
+      p.x = e.clientX; p.y = e.clientY;
+      if (held.size > 1) { if (was) zoom(was / apart()); return; }   // two fingers: pinch to zoom
+      this.drag = performance.now() / 1000;
+      if (this.mode === SEAT) { this.look.yaw = clamp(this.look.yaw + dx * 0.004, -2.6, 2.6); this.look.pitch = clamp(this.look.pitch + dy * 0.003, -0.75, 0.8); return; }
+      this.yaw -= dx * 0.006; this.pitch = clamp(this.pitch + dy * 0.004, -0.12, 1.35);
+    });
+    canvas.addEventListener('wheel', (e) => { if (blocked()) return; e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); }, { passive: false });
   }
 
   /** Switch to the next view. Returns its name. */
