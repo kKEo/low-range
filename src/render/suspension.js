@@ -285,6 +285,9 @@ export class Suspension {
     }
   }
 
+  /** Throw shadows, or not. */
+  shadows(on) { for (const m of this.root.children) m.castShadow = on; }
+
   /** A point of a body, in the world. */
   _at(body, p, out) { body.toWorld(p[0], p[1], p[2], _a); return out.set(_a[0], _a[1], _a[2]); }
   _onKnuckle(w, p, out) { const k = this.knuckles[w.i]; return out.set(p[0], p[1], p[2]).applyQuaternion(k.quaternion).add(k.position); }

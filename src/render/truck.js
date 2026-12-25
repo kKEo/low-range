@@ -123,6 +123,11 @@ export class TruckView {
   /** Seen from afar, what is inside the truck is not drawn. */
   near(on) { this.works.visible = this.cab.visible = this.driver.group.visible = on; for (const [name, o] of this.nodes) if (name !== 'bonnet') o.visible = on; }
 
+  /** Light graphics: the running gear throws no shadow. */
+  plain(on) { this.suspension.shadows(!on); }
+  /** Draw the engine, gearbox and exhaust? From above, the body hides them. */
+  belly(on) { this.works.visible = on; }
+
   update(braking) {
     const v = this.v, c = v.chassis;
     this.body.position.set(c.px, c.py, c.pz); this.body.quaternion.set(c.qx, c.qy, c.qz, c.qw);
