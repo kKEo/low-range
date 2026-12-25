@@ -12,3 +12,6 @@ _site/
 
 # Settings of one person's Claude Code
 .claude/settings.local.json
+
+# The game server's data, when it runs from here
+.data/

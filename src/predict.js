@@ -15,7 +15,7 @@ const SAME = { place: 0.01, turn: 0.004, speed: 0.06 };   // closer than this th
 const TOUCH = 12;               // metres within which another truck may be bumped into before the next snapshot
 const SNAP = 3;                 // metres from which a jump is shown as one
 const FADE = 0.11;              // seconds in which a jump fades to a third
-const WANT = [2, 8];            // ticks of input that should always wait at the server: at best, and on a line where they come in bursts
+const WANT = [2, 24];           // ticks of input that should always wait at the server: at best, and on a line where they come in bursts
 const HURRY = 0.12;             // how much faster than the clock the page may run to catch up
 const DRAG = 7;                 // m/s²: how hard a pushed truck's tyres hold it, for the others, which are not simulated here
 const CLOSE = [8, 15];          // metres: nearer than the first, another truck is drawn where it is now; beyond the second, where it was a moment ago
@@ -51,7 +51,7 @@ export class Predictor {
     this.axes = [0, 0, 0, 0]; this.commands = [];
     this.now = new Float64Array(this.v.stateSize); this.ahead = false;   // the truck between two ticks, while a frame shows it a bit further
     this.off = [0, 0, 0]; this.offTurn = [0, 0, 0, 1];
-    this.want = WANT[0]; this.least = Infinity; this.seen = 0; this.lastAck = 0; this.owed = 0;
+    this.want = WANT[0]; this.calm = 0; this.least = Infinity; this.seen = 0; this.lastAck = 0; this.owed = 0;
     this.out = [];
     this.stats = { corrections: 0, visible: 0, most: 0, replayed: 0 };
   }
@@ -213,8 +213,9 @@ export class Predictor {
   // The inputs have to reach the server before it needs them. Run a little faster while too few wait there, a little slower while too many do.
   _keepAhead(s) {
     this.least = Math.min(this.least, s.lead);
-    if (s.lead <= 0 && !this.fresh) { this.want = Math.min(WANT[1], this.want + 1); this.owed = Math.min(30, this.want - s.lead) * TICK; this.least = Infinity; this.seen = -8; this.rate = 1; return; }   // what is under way now is late already, so wait before judging again
+    if (s.lead <= 0 && !this.fresh) { if (this.owed < TICK) this.want = Math.min(WANT[1], this.want + (s.lead < -4 ? 3 : 1)); this.calm = 0; this.owed = Math.min(30, this.want - s.lead) * TICK; this.least = Infinity; this.seen = -8; this.rate = 1; return; }   // what is under way now is late already, so wait before judging again
     if (++this.seen < 20) return;
+    if (++this.calm > 20 && this.want > WANT[0]) { this.want--; this.calm = 0; }   // twenty seconds without one coming late: try with fewer
     const off = this.want - this.least;
     this.rate = 1 + Math.max(-0.04, Math.min(0.04, off * 0.01));
     if (off < -25) { this.owed += (off + 4) * TICK; this.rate = 1; }

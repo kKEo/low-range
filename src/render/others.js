@@ -31,7 +31,7 @@ function seeThrough(o, on) {
 
 export class Others {
   /** loadCfg(carId, kit): resolves the config of a vehicle by its id, with its upgrades (the stock truck for one this page does not have). */
-  constructor(scene, terrain, loadCfg) { this.scene = scene; this.terrain = terrain; this.loadCfg = loadCfg; this.list = new Map(); this.fade = 0; }
+  constructor(scene, terrain, loadCfg) { this.scene = scene; this.terrain = terrain; this.loadCfg = loadCfg; this.list = new Map(); this.fade = 0; this.adjust = null; }
 
   get size() { return this.list.size; }
   /** The trucks there are to see just now. */
@@ -72,14 +72,16 @@ export class Others {
 
   /**
    * Place every truck for this frame. eye: where the camera is, to leave out what cannot be made out from there.
+   * adjust(id, vehicle), if set, may move a truck on before it is drawn (see predict.js).
    * own: this page's chassis. With `fade` set, a truck nearer to it than that is drawn see-through and without its name.
    */
   update(now, eye, own = null) {
-    for (const o of this.list.values()) {
+    for (const [id, o] of this.list) {
       if (!o.ghost) continue;
       const on = o.ghost.apply(now);
       o.holder.visible = on;
       if (!on) continue;
+      if (this.adjust) this.adjust(id, o.ghost.v);
       o.view.update(o.ghost.braking);
       const c = o.ghost.v.chassis;
       o.view.near(!eye || Math.hypot(eye.x - c.px, eye.y - c.py, eye.z - c.pz) < 30);

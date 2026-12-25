@@ -18,8 +18,12 @@ import { readMod, load } from './mods.mjs';
 import { readLab } from './labs.mjs';
 
 export class ModRooms {
-  /** allowed: null for every mod in mods/, or a list of ids (an empty one switches them all off). most: how many rooms there may be at once. */
-  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error }) {
+  /**
+   * allowed: null for every mod in mods/, or a list of ids (an empty one switches them all off). most: how many rooms there may be at once.
+   * labOf(room name): resolves to the lab driven on there, or null; left out, it is read from labs/.
+   */
+  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null }) {
+    this.labOf = labOf || ((name) => (name.startsWith('lab-') ? readLab(root, name.slice(4)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }) : Promise.resolve(null)));
     this.root = root; this.allowed = allowed && new Set(allowed); this.linger = linger; this.most = most; this.say = say;
     this.rooms = new Map();   // 'lab-steps horn' -> the room, the oldest first
   }
@@ -85,7 +89,7 @@ export class ModRooms {
     const make = (await load(path.join(this.root, 'mods', id, 'server.js'))).default;
     at.part = await make({
       name, drivers: at.drivers,
-      lab: () => (name.startsWith('lab-') ? readLab(this.root, name.slice(4)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }) : Promise.resolve(null)),
+      lab: () => this.labOf(name),
       send: (driver, m) => { if (!at.dead && at.drivers.has(driver)) driver.me.conn.send(JSON.stringify({ t: 'mod', mod: id, m })); },
       tell: (m, except) => { if (at.dead) return; const text = JSON.stringify({ t: 'mod', mod: id, m }); for (const d of at.drivers) if (d !== except) d.me.conn.send(text); },
       every: (ms, fn) => { if (at.closed) return; const t = setInterval(() => this._try(at, fn), ms); t.unref?.(); at.timers.push(t); },

@@ -192,6 +192,24 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 #lab-form label { display: flex; flex-direction: column; gap: 4px; }
 #lab-form .wide { grid-column: 1 / -1; }
 #lab-form .ed-check { flex-direction: row; font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); }
+/* online games */
+#online { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(236, 229, 208, 0.18); border-bottom: 0; }
+#online[hidden], #online [hidden] { display: none; }
+#online p { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
+#online p.warn, #online-notice { color: var(--bone); }
+#game-in, #game-out, #game-form, #report-form { display: flex; flex-direction: column; gap: 10px; }
+#game-code { font: 700 22px/1 var(--mono); letter-spacing: 0.12em; color: var(--amber); }
+#join-code { width: 9ch; text-transform: uppercase; }
+#online a { color: var(--khaki); }
+.small { padding: 6px 8px 4px; font-size: 12px; letter-spacing: 0.08em; }
+#online summary { font: 700 12px/1.6 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--khaki); cursor: pointer; }
+#online summary:focus-visible, #online .ed-check:focus-within { outline: 2px solid var(--bone); outline-offset: 3px; }
+#online .ed-check { font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); cursor: pointer; }
+#online ul { margin: 6px 0 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
+#online li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid rgba(236, 229, 208, 0.12); font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+#online li span { flex: 1 1 170px; } #online li i { color: var(--khaki); font-style: normal; }
+#game-mods { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+#mine-account { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--khaki); }
 #lab-note { margin: 0; min-height: 1.3em; font-size: 14px; line-height: 1.3; color: var(--khaki); }
 #mods-list { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 #mods-list .ed-check { font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; text-transform: none; color: var(--bone); cursor: pointer; }
@@ -355,6 +373,47 @@ body.touching #card .ed-check input { width: 22px; height: 22px; }
   </div>
   <div id="detail"></div>
   <p id="full-note" hidden>For full screen on an iPhone, use Share, then Add to Home Screen, and open the game from there.</p>
+  <div class="labs" id="online" hidden>
+    <p id="online-notice" hidden></p>
+    <div id="game-in" hidden>
+      <div class="labs-row"><label>Game</label><b id="game-code"></b><button id="game-copy" type="button" class="ghost small">Copy link</button><button id="game-leave" type="button" class="ghost small">Leave</button></div>
+      <p id="game-name"></p>
+      <p id="game-company" role="status"></p>
+      <ul id="game-results" aria-label="Best times" hidden></ul>
+    </div>
+    <div id="game-out" hidden>
+      <form id="join-form" class="labs-row">
+        <label for="join-code">Online</label>
+        <button id="game-new" type="button" class="ghost">New game</button>
+        <input id="join-code" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Code of the game to join">
+        <button type="submit" class="ghost">Join</button>
+      </form>
+      <form id="game-form" hidden>
+        <div class="labs-row"><label for="game-track">On</label><select id="game-track"></select></div>
+        <div class="labs-row"><label for="game-drivers">For</label><select id="game-drivers"></select></div>
+        <label class="ed-check" id="game-contact-row"><input id="game-contact" type="checkbox" checked>Trucks can push each other</label>
+        <label class="ed-check"><input id="game-listed" type="checkbox">Anyone may join: show it under Open games</label>
+        <div id="game-mods" role="group" aria-label="Game mods"></div>
+        <div class="labs-row" id="game-invite-row" hidden><label for="game-invite">Invite code</label><input id="game-invite" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div>
+        <div class="labs-row"><button id="game-create" type="submit" class="ghost">Create and join</button></div>
+      </form>
+      <div class="labs-row" id="track-save-row" hidden><button id="track-save" type="button" class="ghost">Save this track</button><p>on the server, to share it or make games on it</p></div>
+      <details id="games-more"><summary>Open games</summary><ul id="games-list"></ul></details>
+      <details id="library-more"><summary>Player tracks</summary>
+        <form id="library-form" class="labs-row"><input id="library-q" type="text" maxlength="40" placeholder="Name or maker" aria-label="Search the player tracks"><select id="library-sort" aria-label="Order"><option value="new">Newest</option><option value="played">Most played</option></select><button type="submit" class="ghost small">Search</button></form>
+        <ul id="library-list"></ul>
+        <form id="report-form" hidden>
+          <p>What is wrong with <b id="report-name"></b>?</p>
+          <div class="labs-row"><select id="report-why" aria-label="Reason"></select></div>
+          <div class="labs-row"><input id="report-said" type="text" maxlength="1000" placeholder="More about it, if you like" aria-label="More about it" style="flex:1"></div>
+          <div class="labs-row"><button type="submit" class="ghost small">Send report</button><button id="report-cancel" type="button" class="ghost small">Cancel</button></div>
+        </form>
+      </details>
+      <details id="mine-more"><summary>My tracks</summary><ul id="mine-list"></ul><div id="mine-account"></div></details>
+    </div>
+    <p id="online-note" role="status"></p>
+    <p><a href="./terms">Terms</a> · <a href="./privacy">Privacy</a></p>
+  </div>
   <div class="labs" id="labs" hidden>
     <div class="labs-row">
       <label for="car-pick">Vehicle</label>
@@ -367,7 +426,7 @@ body.touching #card .ed-check input { width: 22px; height: 22px; }
       <input id="driver-name" type="text" maxlength="24" autocomplete="off" spellcheck="false">
       <span id="together" role="status"></span>
     </div>
-    <div class="labs-row">
+    <div class="labs-row" id="lab-row">
       <label for="lab-pick">Track</label>
       <select id="lab-pick"></select>
       <button id="lab-load" type="button" class="ghost">Load</button>

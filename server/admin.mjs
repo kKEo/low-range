@@ -1,0 +1,85 @@
+// For whoever runs the game server: look tracks over, take them down, turn switches. It works on the server's file while
+// the server runs. Run: node server/admin.mjs [command], with the server's DATA_DIR; without a command it says what there is.
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { readConfig } from './config.mjs';
+import { Store, SWITCHES } from './store.mjs';
+import { clean } from '../src/online.js';
+
+const HELP = `Tracks
+  queue                      tracks waiting for the library
+  show <track>               one track: its facts, its reports
+  file <track> [to]          write the track's lab file, to look at in the editor (Import)
+  approve <track>            put the version you looked at into the library
+  decline <track> <reason>   its maker sees the reason
+  hide <track> <reason>      take a track down everywhere; its games end within half a minute
+  unhide <track>
+  reports                    open reports
+  done <report>              a report is dealt with
+  ban <track>                its maker may make nothing more here; their tracks are taken down
+Server
+  switch                     how the switches stand
+  switch <name> <on|off>     games, uploads or contact
+  notice [text]              a line for everyone on the start card; nothing takes it away
+  numbers [days]             games, drivers and tracks a day
+  backup <file>              a copy of the whole file, safe while the server runs`;
+
+const day = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+class Wrong extends Error {}
+
+/** One command. Returns the text to print. */
+export async function admin(store, [what, ...rest]) {
+  const wrong = (text) => { throw new Wrong(text); };
+  const track = () => store.track(String(rest[0] || '').toUpperCase()) || wrong(`There is no track "${rest[0] || ''}".`);
+  const reason = () => clean(rest.slice(1).join(' '), 300) || wrong('Give a reason: the track\'s maker sees it.');
+  const row = (t) => `${t.id}  ${t.name}  by ${t.author}  version ${t.version}`;
+  switch (what) {
+    case 'queue': return store.list("SELECT * FROM tracks WHERE listing = 'waiting' AND hidden = '' ORDER BY changed").map(row).join('\n') || 'No track is waiting.';
+    case 'show': {
+      const t = track(), v = store.version(t.id, t.version), f = JSON.parse(v.facts);
+      return [row(t), t.tip, `sharing ${t.sharing}, listing ${t.listing}${t.listed ? `, version ${t.listed} is in the library` : ''}${t.hidden ? `, TAKEN DOWN: ${t.hidden}` : ''}, ${t.plays} games`,
+        `${f.size} m pad, ${f.starts} starts, ${f.lanes} timed, ${f.trees} trees, ${f.pits} mud pits, costs ${f.cost} ms a second`, v.proof === null ? 'not yet driven to a finish by its maker' : `driven by its maker in ${v.proof} s (${v.proof_car})`,
+        ...store.list('SELECT * FROM reports WHERE track = ? ORDER BY made DESC LIMIT 20', t.id).map((r) => `report ${r.id}${r.done ? ' (done)' : ''}, ${day(r.made)}: ${r.why}. ${r.said}`)].filter(Boolean).join('\n');
+    }
+    case 'file': { const t = track(), to = rest[1] || `${t.id}.json`; await fs.writeFile(to, store.version(t.id, t.version).def); return `Version ${t.version} is in ${to}. To look at it: L, then Import, in the simulator.`; }
+    case 'approve': {
+      const t = track();
+      if (t.listing !== 'waiting' || t.hidden) wrong('This track is not waiting. If its maker changed it since, they have to send it in again.');
+      store.run("UPDATE tracks SET listing = 'approved', listed = version, note = '' WHERE id = ? AND version = ?", t.id, t.version);
+      return `Version ${t.version} of "${t.name}" is in the library.`;
+    }
+    case 'decline': { const t = track(), why = reason(); if (t.listing !== 'waiting') wrong('This track is not waiting.'); store.run("UPDATE tracks SET listing = 'declined', note = ? WHERE id = ?", why, t.id); return `Declined "${t.name}".`; }
+    case 'hide': { const t = track(), why = reason(); store.run('UPDATE tracks SET hidden = ? WHERE id = ?', why, t.id); return `"${t.name}" is taken down.`; }
+    case 'unhide': { const t = track(); store.run("UPDATE tracks SET hidden = '' WHERE id = ?", t.id); return `"${t.name}" is back.`; }
+    case 'reports': return store.list('SELECT r.*, t.name FROM reports r JOIN tracks t ON t.id = r.track WHERE done = 0 ORDER BY made').map((r) => `${r.id}  ${day(r.made)}  ${r.track}  ${r.name}: ${r.why}. ${r.said}`).join('\n') || 'No open reports.';
+    case 'done': return store.run('UPDATE reports SET done = 1 WHERE id = ?', Number(rest[0]) || 0).changes ? 'Done.' : wrong('There is no such report.');
+    case 'ban': { const t = track(); store.all(() => { store.run('UPDATE accounts SET banned = 1 WHERE id = ?', t.account); store.run("UPDATE tracks SET hidden = 'Account closed' WHERE account = ? AND hidden = ''", t.account); }); return `The maker of "${t.name}" is kept out.`; }
+    case 'switch': {
+      const names = Object.keys(SWITCHES).filter((n) => n !== 'notice');
+      if (!rest.length) return names.map((n) => `${n.padEnd(8)} ${store.setting(n, SWITCHES[n])}`).join('\n');
+      if (!names.includes(rest[0]) || !['on', 'off'].includes(rest[1])) wrong(`The switches are ${names.join(', ')}, each on or off.`);
+      store.set(rest[0], rest[1]); return `${rest[0]} ${rest[1]}. It takes effect within half a minute.`;
+    }
+    case 'notice': store.set('notice', clean(rest.join(' '), 200)); return rest.length ? 'The notice is up.' : 'The notice is gone.';
+    case 'numbers': {
+      const days = Math.max(1, Math.min(400, Number(rest[0]) || 7)), out = new Map();
+      for (const r of store.list('SELECT * FROM numbers WHERE day >= ? ORDER BY day, what', new Date(store.now() - days * 86400e3).toISOString().slice(0, 10))) out.set(r.day, [...(out.get(r.day) || []), `${r.what} ${r.n}`]);
+      return [...out].map(([d, l]) => `${d}  ${l.join(', ')}`).join('\n') || 'Nothing has been counted yet.';
+    }
+    case 'backup': { const to = rest[0] || wrong('Say which file to write.'); if (await fs.stat(to).catch(() => null)) wrong(`${to} is already there.`); store.run('VACUUM INTO ?', path.resolve(to)); return `Written to ${to}.`; }
+    default: return HELP;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const args = process.argv.slice(2);
+    if (!args.length) console.log(HELP); else {
+      const file = path.join(readConfig().data, 'low-range.db');
+      if (!await fs.stat(file).catch(() => null)) throw new Wrong(`There is no server file at ${file}. Set DATA_DIR to the server's data folder.`);
+      const store = new Store(file);
+      try { console.log(await admin(store, args)); } finally { store.close(); }
+    }
+  } catch (e) { console.error(e instanceof Wrong || e.friendly ? e.message : e); process.exitCode = 1; }
+}

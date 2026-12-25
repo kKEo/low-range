@@ -28,9 +28,9 @@ export async function writeLab(root, raw) {
   return def;
 }
 
-/** Rebuild labs/index.js from the lab files in the folder. Returns { labs, skipped }. */
-export async function rebuildIndex(root) {
-  await fs.mkdir(dir(root), { recursive: true });
+/** Rebuild labs/index.js from the lab files in the folder. Returns { labs, skipped }; with write false it only looks. */
+export async function rebuildIndex(root, write = true) {
+  if (write) await fs.mkdir(dir(root), { recursive: true });
   const labs = [], skipped = [];
   for (const name of (await fs.readdir(dir(root))).sort()) {
     if (!name.endsWith('.js') || name === 'index.js') continue;
@@ -43,7 +43,7 @@ export async function rebuildIndex(root) {
     } catch (err) { skipped.push({ file: `labs/${name}`, why: err.message }); }
   }
   labs.sort((a, b) => (a.order ?? 1000) - (b.order ?? 1000) || a.name.localeCompare(b.name));
-  await put(path.join(dir(root), 'index.js'), `// The lab tracks in this folder. Rebuilt by the dev server and by "make labs": do not edit by hand.\nexport default ${JSON.stringify(labs, null, 2)};\n`);
+  if (write) await put(path.join(dir(root), 'index.js'), `// The lab tracks in this folder. Rebuilt by the dev server and by "make labs": do not edit by hand.\nexport default ${JSON.stringify(labs, null, 2)};\n`);
   return { labs, skipped };
 }
 

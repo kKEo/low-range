@@ -1,0 +1,77 @@
+// Is a track somebody sent fit to be driven on by others? The check runs in a thread of its own, with a limit on its
+// time and its memory, for the file may have been made to cost as much as it can.
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { fileURLToPath } from 'node:url';
+import { checkLab, buildLab, unpack, SIZES, CELLS } from '../src/lab.js';
+import { World } from '../src/world.js';
+import { driveStart } from '../tools/bench.mjs';
+
+export const LIMITS = { bytes: 1e6, trees: 4000, pits: 64, roads: 100, roadPoints: 20000, height: 200, seconds: 10, slow: 60 };
+const no = (text) => { throw Object.assign(new Error(text), { friendly: true }); };
+
+/** Check a track. Returns { def, facts }; throws an Error that tells its maker what to change. Costs as much as the track makes it. */
+export async function checkTrack(raw) {
+  const def = checkLab(raw), L = LIMITS;
+  delete def.order;
+  if (!SIZES.includes(def.size) || !CELLS.includes(def.cell)) no(`A shared track needs a pad of ${SIZES.join(', ')} m with a grid of ${CELLS.join(' or ')} m.`);
+  const edits = def.data ? await unpack(def.data, def.name) : { tiles: [], trees: null, mudPits: null, roads: null };
+  const trees = edits.trees ? edits.trees.length / 6 : 0, pits = edits.mudPits ? edits.mudPits.length : 0, roads = edits.roads || [];
+  if (trees > L.trees) no(`The track has ${trees} trees and posts. Take some out: a shared track may have ${L.trees}.`);
+  if (pits > L.pits) no(`The track has ${pits} mud pits. Take some out: a shared track may have ${L.pits}.`);
+  if (roads.length > L.roads || roads.reduce((n, r) => n + r.length, 0) > L.roadPoints) no('The track has too many roads. Take some out, or draw them again with longer strokes.');
+  if (new Set(edits.tiles.map((t) => t.id)).size !== edits.tiles.length) no('The track\'s file is damaged. Save it again in the lab editor.');
+  const half = def.size / 2;
+  if (edits.trees) for (let i = 0; i < edits.trees.length; i += 6) {
+    const [x, z, r, h, , rot] = edits.trees.subarray(i, i + 6);
+    if (!(Math.abs(x) <= half && Math.abs(z) <= half && r >= 0 && r <= 3 && h >= 0 && h <= 60 && Number.isFinite(rot))) no('A tree or post of the track is damaged. Plant the trees again in the lab editor.');
+  }
+  for (const p of edits.mudPits || []) if (!(Math.abs(p.x) <= half && Math.abs(p.z) <= half && p.rx <= half && p.rz <= half && Math.abs(p.y) <= L.height)) no('A mud pit of the track is damaged. Make the pits again in the lab editor.');
+  const { terrain } = await buildLab(def), H = terrain.heights;
+  let low = Infinity, high = -Infinity;
+  for (let i = 0; i < H.length; i++) { const h = H[i]; if (!(h >= low)) low = h; if (!(h <= high)) high = h; }
+  if (!(high - low <= L.height && low >= -L.height && high <= 2 * L.height)) no(`The ground goes up and down by more than ${L.height} m. Make it flatter.`);
+
+  // Drive every lane for a while: the truck must stay in one piece, and the ground must not cost much more than any other.
+  let ms = 0, seconds = 0, lanes = 0, cleared = 0;
+  for (const zone of terrain.zones) {
+    let sure, s;
+    if (zone.goal) { lanes++; const r = driveStart(terrain, { ...zone, run: { ...zone.run, seconds: Math.min(L.seconds, zone.run?.seconds ?? L.seconds) } }); sure = r.finite; ms += r.ms; s = Math.max(r.time, 0.5); if (r.cleared) cleared++; } else {
+      const w = new World(terrain), v = w.add(undefined, zone), t0 = performance.now();
+      for (let i = 0; i < 1500; i++) w.tick();
+      ms += performance.now() - t0; s = 1.5; sure = Number.isFinite(v.chassis.px + v.chassis.py + v.chassis.pz);
+    }
+    if (!sure) no(`The truck does not stay whole at the start "${zone.name}". Smooth the ground there, or move the start.`);
+    seconds += s;
+  }
+  if (ms / seconds > L.slow) no('This track takes too much computing to drive on. Take out some mud, trees or posts.');
+  return { def, facts: { size: def.size, starts: terrain.zones.length, lanes, cleared, trees, pits, cost: Math.round(ms / seconds) } };
+}
+
+if (!isMainThread && workerData && workerData.track) {
+  try { parentPort.postMessage(await checkTrack(workerData.track)); } catch (e) { parentPort.postMessage({ error: e instanceof Error ? e.message : String(e) }); }
+}
+
+/** Checks one track at a time, and lets a few wait. */
+export class Checker {
+  constructor({ timeout = 30000, waiting = 8 } = {}) { this.timeout = timeout; this.most = waiting; this.count = 0; this.last = Promise.resolve(); }
+
+  /** Resolves to { def, facts }, or rejects with what to tell the maker; `busy` is set when it was not looked at. */
+  check(track) {
+    if (this.count >= this.most) return Promise.reject(Object.assign(new Error('Many tracks are being checked just now. Try again in a minute.'), { friendly: true, busy: true }));
+    this.count++;
+    const mine = this.last.then(() => this._one(track));
+    this.last = mine.catch(() => {});
+    return mine.finally(() => { this.count--; });
+  }
+
+  _one(track) {
+    return new Promise((resolve, reject) => {
+      const w = new Worker(fileURLToPath(import.meta.url), { workerData: { track }, resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 }, stdout: false });
+      const end = (fn, v) => { clearTimeout(t); fn(v); w.terminate(); }, bad = (text) => end(reject, Object.assign(new Error(text), { friendly: true }));
+      const t = setTimeout(() => bad('This track takes too long to check. Make it smaller or simpler.'), this.timeout);
+      w.once('message', (m) => (m.error !== undefined ? bad(m.error) : end(resolve, m)));
+      w.once('error', (e) => { console.error('A track check failed:', e.message); bad('This track could not be checked. Make it smaller or simpler, then try again.'); });
+      w.once('exit', () => bad('This track could not be checked.'));
+    });
+  }
+}

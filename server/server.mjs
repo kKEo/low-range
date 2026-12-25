@@ -1,0 +1,130 @@
+// The game server: hands out the page, runs the games, keeps the tracks. For the public internet, behind a proxy that
+// does the encryption (see deploy/README.md). The dev server is another one (tools/serve.mjs), and must stay at home.
+// Run: node server/server.mjs      settings come from the environment, see config.mjs
+import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { readConfig, ROOT } from './config.mjs';
+import { Store, SWITCHES } from './store.mjs';
+import { Online } from './online.mjs';
+import { Checker } from './check.mjs';
+import { SignIn } from './signin.mjs';
+import { Limits, place } from './limits.mjs';
+import { readFiles, policy } from './files.mjs';
+import { pages } from './pages.mjs';
+import { Api, Answer } from './api.mjs';
+import { upgrade, refuse } from '../tools/ws.mjs';
+import { rebuildIndex as readMods } from '../tools/mods.mjs';
+
+const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60] };
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+export async function start(config, { root = ROOT, say = console.error } = {}) {
+  const store = new Store(path.join(config.data, 'low-range.db'));
+  const mods = (await readMods(root, false)).mods, limits = new Limits(LIMITS);
+  const files = await readFiles(root), rules = policy(files.get('/index.html').body.toString('utf8'), config.site), texts = pages(config);
+  const online = new Online({
+    config, root, mods: mods.map((m) => m.id), say,
+    count: (what, n) => { try { store.count(what, n); } catch (e) { say('Not counted:', e.message); } },
+    // A track may be offered to everyone once its maker has driven it to a finish here.
+    ran({ game, driver, run }) { if (run.outcome === 'cleared' && game.track.kind === 'shared' && driver.account && store.track(game.track.id)?.account === driver.account) store.prove(game.track.id, game.track.version, run.time, driver.car); },
+    may: (g) => { if (g.track.kind !== 'shared') return true; const t = store.track(g.track.id); return !!t && !t.hidden; },
+  });
+  const checker = new Checker(), signIn = new SignIn({ config, store });
+  const api = new Api({ config, root, store, online, checker, signIn, limits, mods });
+  const own = new Set([new URL(config.site).host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]);
+
+  /** The address a request comes from. Only the proxy on this machine is believed when it names another. */
+  const from = (req) => {
+    const near = req.socket.remoteAddress || '';
+    if (!config.proxied || !LOOPBACK.has(near)) return near;
+    return String(req.headers['x-forwarded-for'] || near).split(',').pop().trim();
+  };
+  const cookie = (req, name) => { for (const c of String(req.headers.cookie || '').split(';')) { const i = c.indexOf('='); if (i > 0 && c.slice(0, i).trim() === name) return c.slice(i + 1).trim(); } return ''; };
+  const sameOrigin = (req) => { try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; } };
+
+  const headers = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', ...(config.secure ? { 'Strict-Transport-Security': 'max-age=15552000' } : {}) };
+  const answer = (req, res, code, body, type, more = {}) => {
+    if (res.headersSent) return;
+    res.writeHead(code, { ...headers, 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', ...more });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  };
+  const json = (req, res, code, value, more) => answer(req, res, code, JSON.stringify(value), 'application/json; charset=utf-8', more);
+
+  const server = http.createServer({ requestTimeout: 30000, headersTimeout: 15000, maxHeaderSize: 16384 }, async (req, res) => {
+    const who = place(from(req));
+    try {
+      if (!own.has(req.headers.host)) return answer(req, res, 421, 'This server does not answer at this address.', 'text/plain; charset=utf-8');
+      let url; try { url = new URL(req.url, config.site); } catch { return answer(req, res, 400, 'That address is not valid.', 'text/plain; charset=utf-8'); }
+      const p = url.pathname;
+      if (p === '/healthz') {
+        const well = online.workers.every((w) => w.up), near = LOOPBACK.has(req.socket.remoteAddress) && !req.headers['x-forwarded-for'];
+        return json(req, res, well ? 200 : 503, { ok: well, ...(near ? { draining: online.draining, games: online.games.size, drivers: online.drivers, workers: online.workers.map((w) => w.load), memory: Math.round(process.memoryUsage.rss() / 1e6) } : {}) });
+      }
+      if (!limits.take('request', who)) return json(req, res, 429, { error: 'Too many requests. Wait a minute, then try again.' }, { 'Retry-After': '30' });
+      if (p.startsWith('/api/') || p.startsWith('/auth/')) {
+        if (req.method !== 'GET' && !(sameOrigin(req) && (req.method === 'DELETE' || /^application\/json\b/.test(req.headers['content-type'] || '')))) throw new Answer(403, { error: 'This can only be done from the game\'s own page.' });
+        const r = await api.handle(req, url, { who, token: cookie(req, 'lr_session'), browser: cookie(req, 'lr_signin') });
+        if (r.to) { res.writeHead(303, { ...headers, Location: r.to, 'Cache-Control': 'no-store', ...(r.cookies ? { 'Set-Cookie': r.cookies } : {}) }); return res.end(); }
+        return json(req, res, r.code || 200, r.body, r.cookies ? { 'Set-Cookie': r.cookies } : {});
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') return answer(req, res, 405, 'This address can only be read.', 'text/plain; charset=utf-8', { Allow: 'GET, HEAD' });
+      if (texts[p]) return answer(req, res, 200, texts[p], 'text/html; charset=utf-8', { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" });
+      const f = files.get(p);
+      if (!f) return answer(req, res, 404, 'There is nothing at this address.', 'text/plain; charset=utf-8');
+      const more = { 'Cache-Control': 'no-cache', ETag: f.etag, ...(f.type.startsWith('text/html') ? { 'Content-Security-Policy': rules } : {}) };
+      if (String(req.headers['if-none-match'] || '').replace(/W\/|-(gzip|zstd|br)/g, '') === f.etag) { res.writeHead(304, { ...headers, ...more }); return res.end(); }
+      return answer(req, res, 200, f.body, f.type, more);
+    } catch (e) {
+      if (e instanceof Answer) return json(req, res, e.code, e.body);
+      say('A request failed:', e);
+      return json(req, res, 500, { error: 'Something went wrong on the server. Try again in a minute.' });
+    }
+  });
+
+  server.on('upgrade', (req, socket) => {
+    socket.on('error', () => socket.destroy());
+    const address = from(req);
+    if (!own.has(req.headers.host) || !sameOrigin(req)) return refuse(socket, 403, 'Only the game\'s own page may connect here.');
+    if (new URL(req.url, config.site).pathname !== '/api/play') return refuse(socket, 404, 'Pages in a game connect at /api/play.');
+    if (!limits.take('line', place(address))) return refuse(socket, 403, 'Too many connections. Wait a minute.');
+    const conn = upgrade(req, socket);
+    if (conn) online.attach(conn, address, store.who(cookie(req, 'lr_session'))?.id || 0);
+    return undefined;
+  });
+
+  const switches = () => online.setContact(store.setting('contact', SWITCHES.contact) === 'on');
+  const minute = setInterval(() => { try { limits.tidy(); switches(); } catch (e) { say(e); } }, 20e3), hour = setInterval(() => { try { store.tidy(); } catch (e) { say(e); } }, 3600e3);
+  try { await online.ready; } catch (e) { await online.close(); store.close(); throw e; }
+  switches(); store.tidy();
+  await new Promise((ok, not) => { server.once('error', not); server.listen(config.port, config.host, ok); });
+
+  let closing = null;
+  const close = () => closing || (closing = (async () => {
+    clearInterval(minute); clearInterval(hour);
+    await online.close();
+    server.closeAllConnections();
+    await new Promise((done) => { server.close(done); });
+    store.close();
+  })());
+  /** Take no new games, and close when the last one has ended, or when the time is up. */
+  const drain = async (minutes = config.drainMinutes) => {
+    online.draining = true;
+    const until = Date.now() + minutes * 60e3;
+    while (!closing && online.games.size && Date.now() < until) await new Promise((r) => { setTimeout(r, 1000); });
+    return close();
+  };
+  return { server, store, online, close, drain, config, port: server.address().port };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const config = readConfig(), s = await start(config);
+    console.log(`The game server is at ${config.site}/ (port ${config.port}), with ${config.workers} worker${config.workers === 1 ? '' : 's'}.`);
+    process.on('SIGTERM', () => { console.log(`Taking no new games. ${s.online.games.size} still run${s.online.games.size === 1 ? 's' : ''}.`); s.drain().then(() => process.exit(0)); });
+    process.on('SIGINT', () => { s.close().then(() => process.exit(0)); });
+  } catch (e) {
+    console.error(e.friendly ? e.message : e.code === 'EADDRINUSE' ? `The port is already in use. Set PORT to a free one.` : e);
+    process.exit(1);
+  }
+}

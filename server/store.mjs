@@ -1,0 +1,146 @@
+// What the server keeps: accounts, tracks and reports, in one SQLite file. Two servers may have it open at once while
+// one takes over from the other. Names of things here are the server's own; what a page may see is picked in tracks.mjs.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { CODE_LETTERS } from '../src/online.js';
+
+export const secret = () => crypto.randomBytes(24).toString('base64url');
+export const hash = (text) => crypto.createHash('sha256').update(text).digest('hex');
+/** A random name of n letters. */
+export function code(n) { let s = ''; for (let i = 0; i < n; i++) s += CODE_LETTERS[crypto.randomInt(CODE_LETTERS.length)]; return s; }
+
+const DAY = 86400e3;
+const SESSION_DAYS = 180;
+
+// Each entry brings the file one version on. Entries are only ever added: a file made by an older server gets the new ones.
+// A server of the version before must still be able to work with the result, since it finishes its games on it.
+const VERSIONS = [`
+  CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', made INTEGER NOT NULL, banned INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE identities (provider TEXT NOT NULL, subject TEXT NOT NULL, account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, PRIMARY KEY (provider, subject)) WITHOUT ROWID;
+  CREATE TABLE sessions (token TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, seen INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE signins (state TEXT PRIMARY KEY, browser TEXT NOT NULL, provider TEXT NOT NULL, verifier TEXT NOT NULL, back TEXT NOT NULL, made INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE tracks (
+    id TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, name TEXT NOT NULL, tip TEXT NOT NULL, author TEXT NOT NULL,
+    version INTEGER NOT NULL, sharing TEXT NOT NULL DEFAULT 'private', listing TEXT NOT NULL DEFAULT 'none', listed INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '', hidden TEXT NOT NULL DEFAULT '', plays INTEGER NOT NULL DEFAULT 0, made INTEGER NOT NULL, changed INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE INDEX tracks_account ON tracks(account);
+  CREATE INDEX tracks_listing ON tracks(listing, changed);
+  CREATE TABLE versions (
+    track TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, version INTEGER NOT NULL, hash TEXT NOT NULL, def TEXT NOT NULL, facts TEXT NOT NULL,
+    proof REAL, proof_car TEXT, made INTEGER NOT NULL, PRIMARY KEY (track, version));
+  CREATE TABLE reports (id INTEGER PRIMARY KEY, track TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, why TEXT NOT NULL, said TEXT NOT NULL, made INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+  CREATE TABLE numbers (day TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, what)) WITHOUT ROWID;
+`];
+
+export class Store {
+  /** file: where, or ':memory:'. */
+  constructor(file, now = () => Date.now()) {
+    this.now = now; this.kept = new Map();
+    if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    const db = this.db = new DatabaseSync(file, { timeout: 5000 });
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+    this.all((d) => {
+      const at = d.prepare('PRAGMA user_version').get().user_version;
+      for (let v = at; v < VERSIONS.length; v++) d.exec(VERSIONS[v]);
+      if (at < VERSIONS.length) d.exec(`PRAGMA user_version = ${VERSIONS.length}`);
+    });
+  }
+
+  _do(sql) { let s = this.kept.get(sql); if (!s) this.kept.set(sql, s = this.db.prepare(sql)); return s; }
+  get(sql, ...a) { return this._do(sql).get(...a); }
+  run(sql, ...a) { return this._do(sql).run(...a); }
+  list(sql, ...a) { return this._do(sql).all(...a); }
+  /** Do all of fn, or none of it. */
+  all(fn) { this.db.exec('BEGIN IMMEDIATE'); try { const r = fn(this.db); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; } }
+  close() { this.db.close(); }
+
+  // --- accounts and sessions. Of a session only a fingerprint is kept, so that a copy of the file lets nobody in.
+
+  /** Make a guest account. Returns { account, token }; the token goes into the browser's cookie. */
+  guest(name) { return this.all(() => { const id = Number(this.run('INSERT INTO accounts (name, made) VALUES (?, ?)', name, this.now()).lastInsertRowid); return { account: this.account(id), token: this.session(id) }; }); }
+  session(account) { const token = secret(); this.run('INSERT INTO sessions (token, account, seen) VALUES (?, ?, ?)', hash(token), account, this.now()); return token; }
+  endSession(token) { this.run('DELETE FROM sessions WHERE token = ?', hash(token)); }
+
+  account(id) {
+    const a = this.get('SELECT id, name, banned FROM accounts WHERE id = ?', id);
+    return a ? { ...a, signedIn: !!this.get('SELECT 1 FROM identities WHERE account = ? LIMIT 1', id) } : null;
+  }
+
+  /** The account behind a cookie, or null. */
+  who(token) {
+    if (!token || token.length > 100) return null;
+    const key = hash(token), s = this.get('SELECT account, seen FROM sessions WHERE token = ?', key), now = this.now();
+    if (!s || now - s.seen > SESSION_DAYS * DAY) return null;
+    if (now - s.seen > DAY) this.run('UPDATE sessions SET seen = ? WHERE token = ?', now, key);
+    return this.account(s.account);
+  }
+
+  /** Someone signed in with a provider. What the browser's guest account had comes along. Returns the account's id. */
+  signIn(provider, subject, name, guest) {
+    return this.all(() => {
+      const known = this.get('SELECT account FROM identities WHERE provider = ? AND subject = ?', provider, subject);
+      const take = guest && !guest.signedIn && !guest.banned ? guest.id : 0;
+      if (known) {
+        if (take && take !== known.account) { this.run('UPDATE tracks SET account = ? WHERE account = ?', known.account, take); this.run('DELETE FROM accounts WHERE id = ?', take); }
+        return known.account;
+      }
+      const id = take || Number(this.run('INSERT INTO accounts (name, made) VALUES (?, ?)', name, this.now()).lastInsertRowid);
+      this.run('INSERT INTO identities (provider, subject, account) VALUES (?, ?, ?)', provider, subject, id);
+      return id;
+    });
+  }
+
+  /** The account with its tracks, sessions and reports about them: gone for good. */
+  forget(account) { this.run('DELETE FROM accounts WHERE id = ?', account); }
+
+  // --- tracks
+
+  track(id) { return this.get('SELECT * FROM tracks WHERE id = ?', id) || null; }
+  version(track, version) { return this.get('SELECT * FROM versions WHERE track = ? AND version = ?', track, version) || null; }
+  tracksOf(account) { return this.list('SELECT t.*, v.proof, v.facts FROM tracks t JOIN versions v ON v.track = t.id AND v.version = t.version WHERE account = ? ORDER BY changed DESC', account); }
+
+  /** Save a track, or a new version of one the account has. The same ground again makes no new version. Returns the track. */
+  saveTrack(account, author, def, facts, id = null) {
+    const text = JSON.stringify(def), sum = hash(JSON.stringify({ ...def, name: '', tip: '', id: '' })), now = this.now();
+    return this.all(() => {
+      const had = id ? this.track(id) : null;
+      if (!had) {
+        id = code(10);
+        this.run('INSERT INTO tracks (id, account, name, tip, author, version, made, changed) VALUES (?, ?, ?, ?, ?, 1, ?, ?)', id, account, def.name, def.tip, author, now, now);
+        this.run('INSERT INTO versions (track, version, hash, def, facts, made) VALUES (?, 1, ?, ?, ?, ?)', id, sum, text, JSON.stringify(facts), now);
+        return this.track(id);
+      }
+      const last = this.version(id, had.version), same = last.hash === sum;
+      if (last.def === text) return had;
+      // A new name is a new version too, for a listed name has been approved. A drive proves the ground, so it is kept with the ground.
+      this.run('INSERT INTO versions (track, version, hash, def, facts, proof, proof_car, made) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, had.version + 1, sum, text, JSON.stringify(facts), same ? last.proof : null, same ? last.proof_car : null, now);
+      this.run("UPDATE tracks SET name = ?, tip = ?, author = ?, version = version + 1, changed = ?, listing = CASE listing WHEN 'waiting' THEN 'none' WHEN 'declined' THEN 'none' ELSE listing END WHERE id = ?", def.name, def.tip, author, now, id);
+      this.run('DELETE FROM versions WHERE track = ? AND version < ? AND version <> ?', id, had.version - 8, had.listed);   // the last ten, and the one in the library
+      return this.track(id);
+    });
+  }
+
+  /** Its maker drove this version from a start to its finish, on the server. */
+  prove(track, version, time, car) { this.run('UPDATE versions SET proof = ?, proof_car = ? WHERE track = ? AND version = ? AND (proof IS NULL OR proof > ?)', time, car, track, version, time); }
+
+  // --- switches an operator can turn while the server runs, and how much goes on
+
+  setting(name, otherwise = '') { return this.get('SELECT value FROM settings WHERE name = ?', name)?.value ?? otherwise; }
+  set(name, value) { this.run('INSERT INTO settings (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value', name, String(value)); }
+  count(what, n = 1) { this.run('INSERT INTO numbers (day, what, n) VALUES (?, ?, ?) ON CONFLICT (day, what) DO UPDATE SET n = n + excluded.n', new Date(this.now()).toISOString().slice(0, 10), what, n); }
+
+  /** Throw away what nobody comes back for. Call once in a while. */
+  tidy() {
+    const now = this.now();
+    this.run('DELETE FROM sessions WHERE seen < ?', now - SESSION_DAYS * DAY);
+    this.run('DELETE FROM signins WHERE made < ?', now - 600e3);
+    this.run('DELETE FROM accounts WHERE banned = 0 AND made < ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE account = accounts.id) AND NOT EXISTS (SELECT 1 FROM identities WHERE account = accounts.id) AND NOT EXISTS (SELECT 1 FROM tracks WHERE account = accounts.id)', now - DAY);
+    this.run('DELETE FROM numbers WHERE day < ?', new Date(now - 400 * DAY).toISOString().slice(0, 10));
+  }
+}
+
+/** The switches, and what they stand at when nobody has touched them. */
+export const SWITCHES = { games: 'on', uploads: 'on', contact: 'on', notice: '' };

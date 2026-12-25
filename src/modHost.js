@@ -25,9 +25,9 @@ export class Mods {
 
   get ids() { return this.on.map((m) => m.id); }
 
-  /** Load the mods named in `text`, from the address. What could not be loaded is said in `notes`; the rest goes on. */
-  async load(text) {
-    this.offered = await listMods();
+  /** Load the mods named in `text`, from the address. What could not be loaded is said in `notes`; the rest goes on. offered: the mods there are to pick, when the page knows better than the mods folder. */
+  async load(text, offered = null) {
+    this.offered = offered || await listMods();
     for (const id of parseMods(text)) {
       if (!this.offered.some((m) => m.id === id)) { this.notes.push(`The game mod "${id}" is not available here, so it is off, and you can drive without it. If this is your server, check that mods/${id} exists and that it was not started with MODS=none.`); continue; }
       try {
