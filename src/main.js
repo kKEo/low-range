@@ -30,6 +30,7 @@ import { kitText, parseKit, OPTIONS } from './upgrades.js';
 import { Workshop } from './workshop.js';
 import { NATURE } from './flora.js';
 import { Nature } from './nature.js';
+import { GRAPHICS, FULL, LIGHT, AUTO, SLOW, LATE, Pace, levelFor, pickedGraphics, keepGraphics } from './graphics.js';
 import { stockVehicle } from './vehicles.js';
 import { Mods } from './modHost.js';
 import { modsText } from './mods.js';
@@ -57,7 +58,6 @@ async function boot() {
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
   catch (e) { fail('This browser could not start 3D graphics (WebGL).', e); return; }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
 
@@ -151,8 +151,18 @@ async function boot() {
   // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
   const { view: truck, error: modelError } = await vehicleView(scene, vehicle);
   const effects = new Effects(scene, terrain);
+  let graphicsPick = pickedGraphics(), tooSlow = false;   // tooSlow: automatic graphics went down to light on this visit
+  const phone = window.matchMedia('(pointer: coarse)').matches;
+  let graphics = levelFor(graphicsPick, phone);
+  /** Draw at the level `graphics`. Nature has its own say in it (see setGraphics). */
+  const applyGraphics = () => {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, graphics.ratio)); atmosphere.shadowSize(graphics.shadows);
+    ground.detail = graphics.ground; effects.share = graphics.dust; trees.setLight(graphics.light); truck.plain(graphics.light); truck.belly(true);
+    document.body.classList.toggle('light', graphics.light);
+  };
+  applyGraphics();
   // The undergrowth and the animals. They follow the ground and the trees when those are edited.
-  const nature = new Nature(scene, terrain, trees, effects.fx), gaze = new THREE.Vector3();
+  const nature = new Nature(scene, terrain, trees, effects.fx, graphics.light), gaze = new THREE.Vector3();
   ground.onChange = (rc) => nature.reground(rc);
   const woods = { refresh() { trees.refresh(); nature.replant(); } };
   const hud = new Hud(), sound = new Sound();
@@ -300,6 +310,34 @@ async function boot() {
   animalsPick.addEventListener('change', () => setNature(nature.level, animalsPick.checked));
   setNature(nature.level, nature.on);
 
+  // --- graphics: full or light, on the start card. Automatic is light on a phone, and wherever full turns out too slow -----
+  const graphicsPicker = $('graphics-pick'), pace = new Pace();
+  let warned = false;   // that the game runs slow: said once at each level
+  const setGraphics = () => {
+    const now = levelFor(graphicsPick, phone, tooSlow);
+    if (now !== graphics) {
+      graphics = now; warned = false; pace.reset();
+      applyGraphics(); nature.setLight(graphics.light); setNature(nature.level, nature.on);
+    }
+    graphicsPicker.value = graphicsPick;
+    $('graphics-note').textContent = graphicsPick === AUTO ? `Now ${graphics.name.toLowerCase()}. ${graphics.tip}` : graphics.tip;
+  };
+  graphicsPicker.replaceChildren(...[{ id: AUTO, name: 'Automatic' }, ...GRAPHICS].map((g) => Object.assign(document.createElement('option'), { value: g.id, textContent: g.name })));
+  graphicsPicker.addEventListener('change', () => { graphicsPick = graphicsPicker.value; tooSlow = false; keepGraphics(graphicsPick); setGraphics(); });
+  setGraphics();
+  /** A frame at the wheel took ms milliseconds. */
+  const watchPace = (ms) => {
+    const average = pace.frame(ms);
+    if (average > SLOW && graphicsPick === AUTO && graphics === FULL) {
+      tooSlow = true; setGraphics();
+      hud.toast('The picture was slow, so the graphics are now light. To change that, pick Graphics on the start card.', 7);
+    } else if (average > LATE && !warned) {
+      warned = true;
+      const less = graphics !== LIGHT ? 'pick Light under Graphics' : nature.level > 0 ? 'pick Trees only under Nature' : nature.wildlife.animals.length ? 'switch Animals off' : '';
+      hud.toast(`This device cannot keep up, so the game runs slower than real time.${less ? ` It may help to ${less} on the start card.` : ''}`, 8);
+    }
+  };
+
   // --- driving together -----------------------------------------------------------------------
   // Served by the dev server, the page tells it where this truck is, and draws the trucks of everyone else who
   // is on the same track with the same ground (see together.js). Hosted elsewhere there is nobody to tell.
@@ -436,11 +474,17 @@ async function boot() {
   // --- frame loop --------------------------------------------------------------------------
   const IDLE = [0, 0, 0, 0], padKey = (code) => act(code);
   let last = performance.now(), zoneT = 0, roofT = 0;
+  /** Is the eye high enough above the truck's floor for the body to hide what is under the bonnet and the floor? */
+  const hidesBelly = (c, eye) => {
+    const x = eye.x - c.px, y = eye.y - c.py, z = eye.z - c.pz;
+    return x * c.r01 + y * c.r11 + z * c.r21 > 0.6 + 0.12 * Math.hypot(x, y, z);
+  };
   function frame(nowMs) {
     requestAnimationFrame(frame);
-    const now = nowMs / 1000, dt = Math.min((nowMs - last) / 1000, 0.1); last = nowMs;
+    const now = nowMs / 1000, took = nowMs - last, dt = Math.min(took / 1000, 0.1); last = nowMs;
     if (waitUpright()) return;
-    if (canvas.width !== Math.round(canvas.clientWidth * renderer.getPixelRatio())) resize();
+    if (driving && !paused && !editor.active) watchPace(took); else pace.reset();
+    if (canvas.width !== Math.floor(canvas.clientWidth * renderer.getPixelRatio())) resize();
     if (editor.active) editor.update(dt, now);
     else if (!paused) {
       const [fwd, back, steer, hand] = driving ? input.read(padKey) : IDLE;
@@ -468,7 +512,8 @@ async function boot() {
     if (net) { if (!editor.active) net.send(vehicle, now); others.update(now, camera.position, vehicle.chassis); }
     if (editor.active) focus.copy(editor.target);
     else { rig.update(vehicle, paused ? 0 : dt, now, driving); focus.set(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz); }
-    ground.update(camera.position, 4, editor.active ? editor.focus : null);
+    ground.update(camera.position, 4, editor.active ? editor.focus : graphics.light ? focus : null);   // light: the finest ground does not reach far, so see that the wheels stand on it
+    if (graphics.light) truck.belly(!hidesBelly(vehicle.chassis, camera.position));
     camera.getWorldDirection(gaze);
     nature.update(paused && !editor.active ? 0 : dt, now, camera.position, gaze, editor.active ? editor.focus || focus : camera.position, [vehicle, ...others.vehicles()]);
     atmosphere.update(camera, focus, now);

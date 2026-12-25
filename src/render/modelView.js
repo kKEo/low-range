@@ -42,7 +42,7 @@ export class ModelView {
 
     // The vehicle's colours go onto the materials named "paint" and "roof"; "tail" glows under braking.
     const own = new Map(), mine = (m) => { if (!own.has(m)) own.set(m, m.clone()); return own.get(m); };
-    this.tail = []; this.glass = new Map();
+    this.tail = []; this.glass = new Map(); this.works = [];
     for (const p of parts) p.node.traverse((o) => {
       if (!o.isMesh) return;
       const named = (m) => {
@@ -52,6 +52,7 @@ export class ModelView {
         return m;
       };
       o.material = Array.isArray(o.material) ? o.material.map(named) : named(o.material);
+      if (o.material.name === 'works' && o.parent === this.body.node) this.works.push(o);   // engine, gearbox and exhaust
       const glass = [].concat(o.material).some((m) => m.name === 'glass' || m.transparent);
       o.castShadow = !glass && ![].concat(o.material).some((m) => m.name === 'works' || m.name === 'cab'); o.receiveShadow = !glass;
     });
@@ -72,6 +73,10 @@ export class ModelView {
   seated(on) { for (const [m, was] of this.glass) m.opacity = on ? Math.min(was, 0.10) : was; if (this.driver) this.driver.seated(on); }
   /** Leave the seat empty: a truck that stands in the workshop. */
   parked() { if (this.driver) this.driver.group.removeFromParent(); }
+
+  /** See TruckView. */
+  plain(on) { this.suspension.shadows(!on); }
+  belly(on) { for (const o of this.works) o.visible = on; }
 
   update(braking) {
     const v = this.v, c = v.chassis, set = (part, b) => part.node.quaternion.set(b.qx, b.qy, b.qz, b.qw);

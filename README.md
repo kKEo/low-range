@@ -145,6 +145,8 @@ in the browser.
 
 In a wood in the open world, that is about 0.8, 1.2, 1.4 and 2.4 million triangles a frame, shadows included.
 
+The numbers are for full graphics; light graphics keep a choice of their own, and start with trees only (see Graphics).
+
 **Plants** grow where they belong: ferns and mushrooms under trees, flowers and tall grass in the open, reeds along
 the water, heather on poor ground. They keep off the trails and the proving ground, follow the ground when it is edited, and
 come up by themselves where trees are planted. They lie down under the truck and do not slow it. `src/flora.js` lists
@@ -166,6 +168,19 @@ and how shy it is; to add one, add an entry there and its shape in `src/render/c
 
 The animals are for show. They are no part of the physics, get out of every truck's way, and on a shared track each page has
 its own. A lab pad has plants and animals once twelve trees stand on it; test pads stay bare.
+
+## Graphics
+
+**Graphics** on the start card says how much work the picture may be. The choice is kept in the browser.
+
+| Choice | What is drawn |
+| --- | --- |
+| Automatic | Light on a phone or tablet, full elsewhere. If full takes more than 40 ms a frame for four seconds of driving, it goes down to light for that visit. |
+| Full | Up to 1.5 pixels per CSS pixel and a 2048 pixel shadow map |
+| Light | One pixel per CSS pixel, a 1024 pixel shadow map, less dust, coarser ground from nearer by, plain trees beyond 60 m as simpler shapes without shadows, no blur behind the instruments, and no engine or gearbox where the body hides them |
+
+At Base camp light draws about 0.35 million triangles a frame, against 1 million for full, and in a wood 0.2 against 1.3. Below 20 frames a second the simulation cannot keep up
+with the clock and runs slower than real time; the page then says so, and what may help. The levels are in `src/graphics.js`. None of it changes how a truck drives.
 
 ## Vehicles
 
@@ -585,6 +600,7 @@ wheel, the door or the roof, leaning or not.
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
 `test/nature.test.mjs` checks the undergrowth and the animals: that each is where it belongs, that the animals get out of a
 truck's way, that a bush leaves the driving alone, and that every shape is sound.
+`test/graphics.test.mjs` checks which graphics level is drawn when, and what counts as slow.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
 poses, the ground's fingerprint, and two pages' worth of it through a real server.
@@ -631,6 +647,7 @@ src/flora.js            the undergrowth: the plants, where they grow, the levels
 src/fauna.js            the animals: where each lives, how fast and how shy it is
 src/wildlife.js         what the animals do (no drawing, runs under Node)
 src/nature.js           brings those together for the page
+src/graphics.js         the graphics levels, and the watch on slow frames (runs under Node)
 src/terrain.js          world generation and ground queries
 src/rutMud.js           how a ground point holds the mud in a rut
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)

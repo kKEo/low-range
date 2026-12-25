@@ -93,6 +93,12 @@ export function buildAtmosphere(scene, renderer) {
       sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.far = 260 * half / 26;
       sc.updateProjectionMatrix();
     },
+    /** The side of the shadow map, pixels. */
+    shadowSize(size) {
+      if (sun.shadow.mapSize.x === size) return;
+      sun.shadow.mapSize.set(size, size);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }   // the next frame makes one of the new size
+    },
   };
 }
 
@@ -107,6 +113,13 @@ const SHAPES = {
   bush: () => merged([[blob(0.66, 0, 0.84, 0), 0x55742c], [blob(0.5, 0.45, 0.52, 0.15), 0x648535], [blob(0.48, -0.4, 0.5, 0.3), 0x4b6828], [blob(0.44, -0.08, 0.46, -0.48), 0x5d7c30]]),
 };
 
+// The same trees from afar, for light graphics: a tenth to a fifth of the triangles.
+const stem = (top, bottom, h) => new THREE.CylinderGeometry(top, bottom, h, 3, 1, true).translate(0, h / 2, 0);
+const FAR_SHAPES = {
+  conifer: () => merged([[stem(0.12, 0.22, 3.4), 0x4a3524], [new THREE.ConeGeometry(2.0, 5.2, 6, 1, true).translate(0, 5.0, 0), 0x2f4e2d], [new THREE.ConeGeometry(1.2, 4.2, 6, 1, true).translate(0, 7.9, 0), 0x395e35]]),
+  broadleaf: () => merged([[stem(0.13, 0.22, 4.8), 0x5a4630], [new THREE.IcosahedronGeometry(2.4, 0).translate(0, 6.3, 0), 0x5d7a2c], [new THREE.IcosahedronGeometry(2.0, 0).translate(0.4, 5.3, -0.2), 0x64822f]]),
+};
+
 // What the realistic level draws the same kinds as. A kind with two looks is shared out between them.
 const LOOKS = { conifer: ['spruce', 'spruce', 'pine'], broadleaf: ['oak', 'birch'], bush: ['bush'] };
 const NEAR = 60, STEP = 6;   // trees within NEAR metres get all their leaves; looked at again every STEP metres
@@ -117,8 +130,9 @@ export function buildTrees(scene, terrain) {
   // Per kind, the pieces to draw at every one of them. A kind with a model has none until the model has loaded.
   const pieces = PROPS.map((k) => (k.shape ? [{ geo: SHAPES[k.shape](), mat: k.solid ? mat : living(mat.clone(), { bends: true }), at: null, tint: true }] : []));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-  let meshes = [], real = false, leaves = null, soft = null;   // soft: leaves that lie down under the truck
+  let meshes = [], real = false, light = false, leaves = null, soft = null;   // soft: leaves that lie down under the truck
   const looks = new Map();   // the realistic shapes, made when they are first drawn: look -> { near, far, size }
+  const farGeo = new Map();   // the simple shapes, made when they are first drawn
   let groups = [], seen = null;
   const place = (mesh, i, t, k, at, tint, size = 1) => {
     const wide = t.r / k.drawn[0];
@@ -149,6 +163,12 @@ export function buildTrees(scene, terrain) {
         });
         return;
       }
+      if (light && list.length && FAR_SHAPES[k.shape]) {
+        if (!farGeo.has(k.shape)) farGeo.set(k.shape, FAR_SHAPES[k.shape]());
+        const [{ geo, mat: own }] = pieces[kind];
+        groups.push({ k, size: 1, list, near: instanced(geo, own, list.length, true), far: instanced(farGeo.get(k.shape), own, list.length, false) });
+        return;
+      }
       for (const piece of pieces[kind]) {
         const mesh = instanced(piece.geo, piece.mat, list.length, true);
         mesh.count = list.length;
@@ -156,9 +176,9 @@ export function buildTrees(scene, terrain) {
       }
     });
   };
-  /** Give the trees near the eye all their leaves, and those far off fewer and larger ones. */
+  /** Where trees come in two shapes (realistic, or light graphics): the full one near the eye, the simpler one far off. */
   const update = (eye) => {
-    if (!real || (seen && Math.hypot(seen.x - eye.x, seen.z - eye.z) < STEP)) return;
+    if (!groups.length || (seen && Math.hypot(seen.x - eye.x, seen.z - eye.z) < STEP)) return;
     seen = { x: eye.x, z: eye.z };
     for (const g of groups) {
       let a = 0, b = 0;
@@ -168,6 +188,8 @@ export function buildTrees(scene, terrain) {
   };
   /** Trees with leaves and bark (true), or as plain shapes. */
   const setReal = (on) => { if (on === real) return; real = on; if (on && !leaves) { leaves = leafMaterial(); soft = leafMaterial({ bends: true }); } refresh(); };
+  /** Light graphics: plain trees far off are drawn simpler, and only those near the eye throw a shadow. */
+  const setLight = (on) => { if (on === light) return; light = on; refresh(); };
   PROPS.forEach((k, kind) => {
     if (!k.model) return;
     loadModel(k.model).then((root) => {
@@ -177,7 +199,7 @@ export function buildTrees(scene, terrain) {
     }).catch((e) => console.warn(`${k.name} is not drawn:`, e.message));
   });
   refresh();
-  return { refresh, update, setReal };
+  return { refresh, update, setReal, setLight };
 }
 
 /** A striped pole with a pennant at every place the number keys jump to, and a pair of green ones at each finish. */
