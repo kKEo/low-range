@@ -80,13 +80,33 @@ export function checkLab(raw) {
 
 // --- the record of the ground, packed into text -------------------------------------------------
 
-const gz = (buf, Stream) => new Response(new Blob([buf]).stream().pipeThrough(new Stream('gzip'))).arrayBuffer();
+const gz = (buf) => new Response(new Blob([buf]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 
 export async function pack(edits) {
-  const raw = encode(edits), bytes = new Uint8Array(typeof CompressionStream === 'function' ? await gz(raw, CompressionStream) : raw);
+  const raw = encode(edits), bytes = new Uint8Array(typeof CompressionStream === 'function' ? await gz(raw) : raw);
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
+}
+
+/** The most a packed record may unpack to. The largest pad there can be takes 8.3 MB, and its trees a little more. */
+export const MAX_UNPACKED = 12e6;
+
+/** Unpack gzip, but stop as soon as it gets larger than a lab can be: a small file can be made to unpack to gigabytes. */
+async function gunzip(buf, max) {
+  const reader = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(), parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { reader.cancel().catch(() => {}); throw new Error('too large'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out.buffer;
 }
 
 export async function unpack(text, name = 'lab') {
@@ -95,7 +115,7 @@ export async function unpack(text, name = 'lab') {
   const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
   if (head[0] === 0x1f && head[1] === 0x8b) {
     if (typeof DecompressionStream !== 'function') fail('This browser cannot unpack lab files. Open the simulator in a current Chrome, Edge, Firefox or Safari.');
-    try { buf = await gz(buf, DecompressionStream); } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
+    try { buf = await gunzip(buf, MAX_UNPACKED); } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
   }
   try { return decode(buf); } catch (e) { fail(e && e.named ? `The lab "${name}" cannot be opened. ${e.message}` : `The lab file "${name}" ${DAMAGED}`); }
 }

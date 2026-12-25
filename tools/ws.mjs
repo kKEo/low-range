@@ -1,10 +1,11 @@
 // A small WebSocket server side (RFC 6455), written here so the project keeps no dependencies. It does what
-// driving together needs and no more: text messages both ways, ping and pong, a size limit, a clean close.
+// driving together needs and no more: text messages both ways, binary ones to
+// the client, ping and pong, a size limit, a limit on what may wait for a slow client, and a clean close.
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const TEXT = 1, CLOSE = 8, PING = 9, PONG = 10;
+const TEXT = 1, BINARY = 2, CLOSE = 8, PING = 9, PONG = 10;
 
 /** The answer a server gives to a client's Sec-WebSocket-Key. */
 export const acceptKey = (key) => crypto.createHash('sha1').update(key + GUID).digest('base64');
@@ -74,10 +75,14 @@ export class Connection extends EventEmitter {
   }
 
   _write(frame) { if (this.open && !this.socket.destroyed) this.socket.write(frame); }
+  /** Bytes that wait for a client slower than what it is sent. */
+  get waiting() { return this.socket.writableLength; }
   _gone() { if (!this.open) return; this.open = false; this.emit('close'); }
 
   /** Send a text message. */
   send(text) { this._write(encodeFrame(TEXT, Buffer.from(text, 'utf8'))); }
+  /** Send bytes, as one binary message. */
+  sendBytes(bytes) { this._write(encodeFrame(BINARY, bytes)); }
   /** Ask whether the client is still there; see `alive` at the next round. */
   ping() { this.alive = false; this._write(encodeFrame(PING)); }
   /** Say goodbye and hang up. */
