@@ -257,7 +257,7 @@ make bench KIT=rock                        # or parts: make bench CAR=swb KIT=li
 Everyone who opens the same track from the same dev server sees the others' trucks, with their names over
 them. Each page drives its own truck with its own physics and tells the server where it is twenty times a
 second; the others draw it from those poses, about a tenth of a second behind. Trucks do not push each
-other yet: for that one computer must simulate them all, which is the next step.
+other here: for that one computer must simulate them all, which is what the game server does (see Online games).
 
 To try it alone, start the server and a robot driver for company, then open the track:
 
@@ -281,6 +281,33 @@ fingerprint of its ground, and a page whose ground differs (a lab with changes k
 told so and drives alone until the lab is saved into the project. The messages are described in
 `src/together.js`; the server's part is `tools/drive.mjs`, on a small WebSocket implementation of its own
 (`tools/ws.mjs`), so the project still has no dependencies.
+
+## Online games
+
+`server/` is a game server for the public internet. Everyone can make a game on a track of their choice: the open world,
+any lab, a lab of their own, or one another player has shared. They hand on its link or its six-letter code, or let it
+show under Open games. `make dev` stays what it was, a server for your own computer: never put that one on the internet.
+
+```sh
+make online                         # needs Node.js 24; then open http://127.0.0.1:8400/
+make load DRIVERS=32                # in a second terminal: fills it with robots and says how it keeps up
+```
+
+- **The server drives every truck.** Pages send what their drivers do, 62 times a second; the server runs the physics and
+  says 21 times a second where everyone is. Your own truck answers at once all the same, because the page drives it too, a
+  little ahead of the server, and corrects itself when the server disagrees (`src/predict.js`). So a page
+  cannot claim a place or a time it did not drive, and trucks can **push each other** (`src/physics/contact.js`), unless the game was made
+  without that.
+- **Reloading or losing the line** gives you your truck back within half a minute.
+- **Tracks.** Open a lab and press *Save this track* on the start card. It is for you alone until you copy its link. Before
+  anyone else drives a track the server checks it: its size, how much is on it, and that a truck can be driven on it. To
+  get it into the library, *Player tracks*, drive one of its lanes to the finish in a game, sign in, and press *Publish*;
+  whoever runs the server looks at it first. A later change is not shown there until it has been looked at too.
+- **Without an account** you can do everything but publish. Your tracks then belong to your browser.
+- **Game mods** are picked when a game is made, and hold for everyone in it. **The editor** is closed in a game.
+
+How to put it on a Linode, bring new versions out without ending games, and look after it: [deploy/README.md](deploy/README.md).
+The messages are described in `src/online.js`, the settings in `deploy/low-range.env.example`.
 
 ## Game mods
 
@@ -604,6 +631,10 @@ truck's way, that a bush leaves the driving alone, and that every shape is sound
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
 poses, the ground's fingerprint, and two pages' worth of it through a real server.
+`test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
+runs it, and a page that drives ahead of it over a slow line.
+`test/server.test.mjs` checks the game server through its door: files, games, players' tracks from saving to the library,
+signing in, the operator's tool and closing down. Both need Node.js 24.
 `test/mods.test.mjs` checks the game mods: their descriptions, what their rules may do, that one that throws ends alone,
 the server's part, and that none of them changes how the trucks drive. `node tools/mods.mjs test` runs the mods' own tests.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
@@ -638,6 +669,10 @@ src/workshop.js         the workshop on the start card, where upgrades are picke
 src/garage.js           the vehicle list and loading a vehicle in the page
 src/together.js         driving together: the messages, poses, the ground's fingerprint (runs under Node)
 src/net.js              the page's line to the dev server
+src/online.js           online games: the messages between page and game server, the ticks, the snapshots (runs under Node)
+src/predict.js          drives this page's truck ahead of the game server and corrects it (no drawing, runs under Node)
+src/gameLine.js         the page's line to the game server
+src/onlineCard.js       online games and shared tracks on the start card
 src/mods.js             game mods: what a mod's description holds (runs under Node)
 src/modHost.js          game mods in the page: loading them, what they may use, and taking out one that fails
 src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
@@ -658,6 +693,9 @@ vehicles/               the vehicles besides the stock truck, one module each, a
 mods/                   the game mods, one folder each, and their list
 models/                 glTF models (.glb): the stock truck and the post
 landing/                a page that presents the project, with screenshots (http://127.0.0.1:8377/landing/ while the server runs)
+server/                 the game server: server (its door), api, online (games and connections), worker and game (the driving), check
+                        (is a track fit for others?), store (SQLite), signin, admin (the operator's tool), load (robots that measure it)
+deploy/                 what it takes to run the game server on a Linode, and a guide
 tools/                  the build of the public site, dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),

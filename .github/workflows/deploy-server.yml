@@ -1,0 +1,34 @@
+# Puts a version of the game server on the air. It runs only when somebody starts it: Actions, deploy-server, Run workflow.
+# Before the first time, follow "Deploying from GitHub" in deploy/README.md. Without that it says what is missing and stops.
+name: deploy-server
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: game-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: make test
+      - name: Put it on the air
+        env:
+          HOST: ${{ vars.GAME_SERVER_HOST }}
+          KNOWN_HOST: ${{ vars.GAME_SERVER_KNOWN_HOST }}
+          KEY: ${{ secrets.GAME_SERVER_SSH_KEY }}
+        run: |
+          if [ -z "$HOST" ] || [ -z "$KNOWN_HOST" ] || [ -z "$KEY" ]; then
+            echo "::error::Set GAME_SERVER_HOST, GAME_SERVER_KNOWN_HOST and GAME_SERVER_SSH_KEY in the environment game-server. deploy/README.md says how."
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/key && chmod 600 ~/.ssh/key
+          printf '%s\n' "$KNOWN_HOST" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/key -o StrictHostKeyChecking=yes "deploy@$HOST" "$GITHUB_SHA"
