@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline site mods mod gold node online load admin
+.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline site mods mod gold node online load admin podman image container stack stack-status stack-down
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -91,3 +91,31 @@ baseline: node ## Record how the truck drives now as the new baseline (after a c
 
 site: node ## Build the public site into _site/: the landing page, with the simulator in drive/ (GitHub Pages runs this)
 	@node tools/site.mjs $(if $(SITE_URL),--url $(SITE_URL),)
+
+# Containers, tried here with Podman. The server runs the same image with Docker Compose (deploy/README.md).
+STACK := $(CURDIR)/.stack
+STACK_ENV := LOW_RANGE_DIR=$(STACK) ENGINE=podman
+
+podman:
+	@command -v podman >/dev/null 2>&1 || { echo "Podman was not found. Install it from https://podman.io, start it (podman machine init, then podman machine start), and run this again."; exit 1; }
+	@podman info >/dev/null 2>&1 || { echo "Podman does not answer. Start its machine with: podman machine start"; exit 1; }
+
+image: podman ## Build the game server's container image with Podman (low-range:local)
+	@podman build -q -t localhost/low-range:local . >/dev/null && echo "Built localhost/low-range:local."
+
+container: image ## Run the image alone at http://localhost:8400, the server's data kept in a Podman volume (stop it with Ctrl-C)
+	@podman run --rm -it --name low-range-try -p 8400:8400 -v low-range-try:/data -e PUBLIC_URL=http://localhost:8400 -e WORKERS=$(or $(WORKERS),1) localhost/low-range:local
+
+stack: image ## Put the image on the air as on the server: proxy and slots a/b, at https://localhost:8443 (again: a new version, as low-range-deploy does)
+	@mkdir -p $(STACK)/caddy $(STACK)/backups
+	@cp deploy/compose.yaml $(STACK)/ && cp deploy/caddy/Caddyfile $(STACK)/caddy/
+	@[ -f $(STACK)/.env ] || printf 'DOMAIN=localhost\nIMAGE=localhost/low-range\nHTTP_PORT=8080\nHTTPS_PORT=8443\nBACKUP_DIR=./backups\n' > $(STACK)/.env
+	@[ -f $(STACK)/server.env ] || printf 'PUBLIC_URL=https://localhost:8443\nOPERATOR=Tried here\nCONTACT=nobody@example.com\nWORKERS=1\nDRAIN_MINUTES=5\n' > $(STACK)/server.env
+	@$(STACK_ENV) PULL=0 FORCE=$(FORCE) bash deploy/deploy.sh local
+	@echo "Open https://localhost:8443 (the certificate is Caddy's own, so the browser asks once)."
+
+stack-status: podman ## How the slots of the stack are, as low-range-status says it on the server
+	@$(STACK_ENV) bash deploy/status.sh
+
+stack-down: podman ## Stop the stack and remove its containers (its data stays, in Podman volumes)
+	@cd $(STACK) && podman compose down -t 5 2>/dev/null; rm -f $(STACK)/active $(STACK)/caddy/active.caddy

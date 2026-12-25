@@ -1,0 +1,14 @@
+# Left out of the container image: what only development, tests and the deployment itself need.
+.git
+.github
+.claude
+.data
+.stack
+_site
+node_modules
+test
+deploy
+landing
+Dockerfile
+.dockerignore
+**/.DS_Store

@@ -3,8 +3,26 @@
 This folder turns one Linode into a public game server. The server hands out the game itself, so players open one
 address and nothing has to be installed. What the server does is described in the project's README, "Online games".
 
-Tried so far: the server, the proxy's settings and the change from one version to the next, on a test machine with a
-stand-in for systemd. `setup.sh` itself has not been run on a Linode yet, so watch its first run.
+Everything runs in containers: the game server's image (`Dockerfile` at the top of the project), built by the workflow
+`deploy-server` and kept in GitHub's registry, and Caddy as the proxy. Docker Compose runs them on the Linode
+(`compose.yaml`); here, Podman runs the same files.
+
+Tried so far: the image, the whole stack and the change from one version to the next, with Podman on a Mac (`make stack`).
+`setup.sh` itself has not been run on a Linode yet, so watch its first run.
+
+## Trying it here with Podman
+
+```sh
+make image          # build localhost/low-range:local
+make container      # run the image alone at http://localhost:8400
+make stack          # proxy and slots, as on the server, at https://localhost:8443; run it again for a new version
+make stack-status   # which slot is on the air, and how busy each one is
+make stack-down     # stop it; the data stays in Podman volumes
+```
+
+`make stack` keeps its settings in `.stack/` (`.env`, `server.env`), which git leaves out. It runs the same `deploy.sh`,
+`status.sh`, `admin.sh` and `backup.sh` as the server, with `LOW_RANGE_DIR=.stack ENGINE=podman`. To drive robots through
+the proxy: `NODE_TLS_REJECT_UNAUTHORIZED=0 node server/load.mjs --url https://localhost:8443/a/` (or `/b/`, the slot on the air).
 
 ## What you need
 
@@ -25,10 +43,15 @@ stand-in for systemd. `setup.sh` itself has not been run on a Linode yet, so wat
    ssh root@<address> bash deploy/setup.sh play.example.com
    ```
 
-   It installs Node.js 24 and Caddy from their own package sources, makes an account for the server that may do nothing
-   else, sets the firewall and nightly backups, and puts the newest `master` on the air. For another version:
-   `VERSION=<branch> bash deploy/setup.sh ...`. Caddy fetches the certificate by itself.
-3. Fill in `/etc/low-range/server.env`: at least `OPERATOR` and `CONTACT`, which the terms and the privacy page show, and
+   It installs Docker with its Compose plugin from Docker's own package source, puts `compose.yaml` and the Caddyfile in
+   `/opt/low-range`, sets the firewall and nightly backups, and puts the image `master` on the air. For another version:
+   `VERSION=<commit hash> bash deploy/setup.sh ...`. Caddy fetches the certificate by itself.
+
+   The image has to be in the registry first: run the workflow `deploy-server` once (it builds the image even before the
+   server is set up, and then stops with a word on what is missing). The registry keeps a new package private: under
+   the repository's Packages, `low-range`, Package settings, make it public. Or keep it private and give `setup.sh` a
+   token that may only read packages: `GHCR_TOKEN=<token> bash deploy/setup.sh ...`.
+3. Fill in `/opt/low-range/server.env`: at least `OPERATOR` and `CONTACT`, which the terms and the privacy page show, and
    `INVITE_CODES` while only friends are to make games. Then `low-range-deploy`.
 4. Open the address, make a game, and send somebody the link.
 
@@ -38,16 +61,21 @@ have them checked before you open the server to everyone.
 ## A new version
 
 ```sh
-sudo low-range-deploy            # the newest master; or name a commit, tag or branch
+sudo low-range-deploy            # the image master; or name a commit (its full hash) the workflow has built
 ```
 
-Two copies can run at once, in the slots `a` and `b`. The new version starts in the free one; when it answers, new
-visitors go there, and the old one stops when its last game has ended, 90 minutes later at most. If the new version does
-not start, nothing changes. To go back, deploy the commit before.
+Two copies can run at once, in the containers `low-range-a` and `low-range-b`. The new version starts in the free one;
+when it answers, new visitors go there, and the old one gets SIGTERM: it takes no new games and stops when its last game
+has ended, 90 minutes later at most. If the new version does not start, nothing changes. To go back, deploy the commit
+before. Each slot is pinned to the image it fetched, so a tag that moves on does not change a running slot.
+
+After a change to `compose.yaml` or the Caddyfile, run `setup.sh` again (it leaves the settings alone) and then
+`low-range-deploy`. A changed proxy is started afresh, which ends the lines of the players in a game.
 
 ### Deploying from GitHub
 
-The workflow `deploy-server` does the same at the press of a button, after the tests. It needs a key that can do nothing
+The workflow `deploy-server` does the same at the press of a button: it runs the tests, builds the image, puts it in the
+registry as `ghcr.io/kkeo/low-range:<commit>` (and `:<branch>`), and has the server put that commit on the air. It needs a key that can do nothing
 but this. On the Linode, as root:
 
 ```sh
@@ -77,13 +105,17 @@ low-range-admin numbers          # games, drivers and tracks a day
 ```
 
 - **Is it well?** `https://<domain>/healthz` answers 200 when it is: point a free uptime monitor at it. On the machine,
-  `curl -s localhost:8401/healthz` (or 8402) also tells how busy each worker is and by how much it is late. More than 60 ms
-  late, and the server sends new games elsewhere or turns them away by itself.
-- **What was said**: `journalctl -u 'low-range@*' -f`. Neither the server nor the proxy writes down who visits.
+  `low-range-status` also tells which slot is on the air, how busy each worker is and by how much it is late. More than
+  60 ms late, and the server sends new games elsewhere or turns them away by itself.
+- **What was said**: `docker logs -f low-range-a` (or `-b`, or `low-range-caddy`). Neither the server nor the proxy writes
+  down who visits.
 - **Backups** are in `/var/backups/low-range`, one a night for two weeks. They belong on another machine too: install
-  `rclone`, set up an Object Storage bucket, and put `BACKUP_TO=<remote>:<bucket>/low-range` into `/etc/low-range/backup.env`.
-- **Bringing one back**: stop both slots, unpack the copy to `/var/lib/low-range/low-range.db`, remove the `-wal` and `-shm`
-  files beside it, `chown low-range` it, and start the slot named in `/etc/low-range/active`. Try it once before you need it.
+  `rclone`, set up an Object Storage bucket, and put `BACKUP_TO=<remote>:<bucket>/low-range` into `/opt/low-range/backup.env`.
+  A track file written by `low-range-admin file <track>` lands there too.
+- **The data** is in the Docker volume `low-range_data`, which both slots share. `docker compose down -v` would delete it: don't.
+- **Bringing one back**: stop both slots (`docker stop -t 5 low-range-a low-range-b`), then
+  `docker run --rm -v low-range_data:/data -v /var/backups/low-range:/backups --entrypoint sh $(grep '^IMAGE_A=' /opt/low-range/.env | cut -d= -f2) -c 'gunzip -c /backups/<copy>.db.gz > /data/low-range.db && rm -f /data/low-range.db-wal /data/low-range.db-shm'`,
+  and `sudo FORCE=1 low-range-deploy`. Try it once before you need it.
 - **How many drivers does it carry?** `node server/load.mjs --url https://<domain> --drivers 32` from another computer.
   The limits on one address (12 games in ten minutes, 24 connections) hold for robots too, so more than 24 need several computers.
 

@@ -1,0 +1,83 @@
+# The game server and its proxy, as containers. Docker Compose runs it on the server (/opt/low-range), Podman here
+# (make stack). Settings: .env beside this file (DOMAIN, the image of each slot, ports) and server.env (the server's own).
+#
+# Two copies of the server can run at once, in the slots "a" and "b". low-range-deploy starts the new version in the free
+# slot, sends new visitors there, and lets the old one go on until its last game has ended. Do not start both with a plain
+# "docker compose up": use low-range-deploy.
+name: low-range
+
+x-server: &server
+  restart: unless-stopped
+  env_file: server.env
+  # Each slot lists its environment in full, since a merged key is replaced, not added to. BEHIND_PROXY is the proxy's
+  # fixed address below: only the proxy is believed when it says where a request comes from.
+  volumes:
+    - data:/data
+    - ${BACKUP_DIR:-./backups}:/backups
+  # On "stop" a slot takes no new games and ends with its last one, or after DRAIN_MINUTES (90 unless set).
+  stop_signal: SIGTERM
+  stop_grace_period: 3h
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  ulimits:
+    nofile: 65536
+  networks: [inside]
+
+services:
+  server-a:
+    <<: *server
+    image: ${IMAGE_A:-ghcr.io/kkeo/low-range:master}
+    container_name: low-range-a
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8400
+      DATA_DIR: /data
+      BEHIND_PROXY: 10.77.0.200
+      SLOT: a
+  server-b:
+    <<: *server
+    image: ${IMAGE_B:-ghcr.io/kkeo/low-range:master}
+    container_name: low-range-b
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 8400
+      DATA_DIR: /data
+      BEHIND_PROXY: 10.77.0.200
+      SLOT: b
+
+  caddy:
+    image: docker.io/library/caddy:2
+    container_name: low-range-caddy
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env to the address players open, for example play.example.com}
+    ports:
+      - ${HTTP_PORT:-80}:80
+      - ${HTTPS_PORT:-443}:443
+      - ${HTTPS_PORT:-443}:443/udp
+    volumes:
+      # Caddyfile, and active.caddy that low-range-deploy writes.
+      - ./caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      inside:
+        ipv4_address: 10.77.0.200
+
+networks:
+  inside:
+    ipam:
+      config:
+        # Containers get addresses from the lower half; the proxy keeps its own in the upper half.
+        - subnet: 10.77.0.0/24
+          ip_range: 10.77.0.0/25
+
+volumes:
+  data:
+  caddy-data:
+  caddy-config:

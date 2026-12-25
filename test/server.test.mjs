@@ -23,9 +23,9 @@ const free = () => new Promise((r) => { const s = http.createServer().listen(0, 
 
 // The settings, and the limits on one address.
 {
-  const bad = await Promise.all([{ PORT: 'x' }, { PUBLIC_URL: 'nonsense' }, { PUBLIC_URL: 'https://a.example/b' }, { GOOGLE_CLIENT_ID: 'x' }, { WORKERS: '0' }].map((env) => why(() => readConfig(env))));
-  const c = readConfig({ PUBLIC_URL: 'https://play.example.com', INVITE_CODES: 'a, b' });
-  check(bad.every(Boolean) && c.secure && c.site === 'https://play.example.com' && c.invites.length === 2, `settings: what makes no sense is refused with a word on what to set (${bad[0]})`);
+  const bad = await Promise.all([{ PORT: 'x' }, { PUBLIC_URL: 'nonsense' }, { PUBLIC_URL: 'https://a.example/b' }, { GOOGLE_CLIENT_ID: 'x' }, { WORKERS: '0' }, { BEHIND_PROXY: 'yes' }].map((env) => why(() => readConfig(env))));
+  const c = readConfig({ PUBLIC_URL: 'https://play.example.com', INVITE_CODES: 'a, b' }), near = readConfig({ BEHIND_PROXY: '1' }), apart = readConfig({ BEHIND_PROXY: '10.77.0.2, fd00::2' });
+  check(bad.every(Boolean) && c.secure && c.site === 'https://play.example.com' && c.invites.length === 2 && c.proxies.size === 0 && near.proxies.has('127.0.0.1') && near.proxies.has('::1') && apart.proxies.has('::ffff:10.77.0.2') && apart.proxies.has('fd00::2') && !apart.proxies.has('127.0.0.1'), `settings: what makes no sense is refused with a word on what to set (${bad[0]})`);
   let now = 0; const l = new Limits({ x: [3, 30] }, () => now), four = [1, 2, 3, 4].map(() => l.take('x', 'a')); now = 10000;
   const again = [l.take('x', 'a'), l.take('x', 'a'), l.take('x', 'b')]; now = 1e6; l.tidy();
   check(four.join() === 'true,true,true,false' && again.join() === 'true,false,true' && l.seen.size === 0 && place('::ffff:10.0.0.1') === '10.0.0.1' && place('2001:db8:1:2:3:4:5:6') === place('2001:db8:1:2::9') && place('2001:db8:1:2::9') !== place('2001:db8:1:3::9'), 'limits: three at once, then one every ten seconds; an IPv6 network counts as one address; nothing is kept for long');

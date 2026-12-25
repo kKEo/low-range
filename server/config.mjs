@@ -2,6 +2,7 @@
 // lists the ones that matter in public.
 import path from 'node:path';
 import os from 'node:os';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,12 +20,16 @@ export function readConfig(env = process.env) {
   let site;
   try { site = new URL(env.PUBLIC_URL || `http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`); } catch { stop(`PUBLIC_URL is "${env.PUBLIC_URL}". Set it to the full address players open, for example https://play.example.com`); }
   if (!/^https?:$/.test(site.protocol) || site.pathname !== '/') stop('PUBLIC_URL must be an address without a path, for example https://play.example.com');
+  // BEHIND_PROXY=1: the proxy is on this machine. Or the proxy's own addresses, separated by commas, when it runs in
+  // another container (deploy/compose.yaml). Only a proxy named here is believed when it says where a request comes from.
+  const proxy = (env.BEHIND_PROXY || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const proxies = new Set(proxy.flatMap((a) => (a === '1' ? ['127.0.0.1', '::1', '::ffff:127.0.0.1'] : net.isIPv4(a) ? [a, `::ffff:${a}`] : net.isIPv6(a) ? [a] : stop(`BEHIND_PROXY is "${env.BEHIND_PROXY}". Set it to 1 for a proxy on this machine, or to the proxy's addresses separated by commas, or leave it out.`))));
   const provider = (name) => { const id = env[`${name}_CLIENT_ID`], secret = env[`${name}_CLIENT_SECRET`]; if (!id !== !secret) stop(`${name}_CLIENT_ID and ${name}_CLIENT_SECRET must be set together.`); return id ? { id, secret } : null; };
   return {
     port, host, site: site.origin, secure: site.protocol === 'https:',
     data: path.resolve(env.DATA_DIR || path.join(ROOT, '.data')),
     slot: /^[a-z]$/.test(env.SLOT || '') ? env.SLOT : '',              // the folder this server answers at behind the proxy, see deploy/
-    proxied: env.BEHIND_PROXY === '1',                                 // take the client's address from the proxy on this machine
+    proxies,                                                           // addresses whose X-Forwarded-For is believed
     workers: number('WORKERS', Math.max(1, Math.min(8, os.availableParallelism() - 1)), 1, 64),
     driversPerWorker: number('DRIVERS_PER_WORKER', 32, 1, 200),
     games: number('MAX_GAMES', 60, 1, 1000),

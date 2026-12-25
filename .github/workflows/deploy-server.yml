@@ -1,10 +1,13 @@
 # Puts a version of the game server on the air. It runs only when somebody starts it: Actions, deploy-server, Run workflow.
-# Before the first time, follow "Deploying from GitHub" in deploy/README.md. Without that it says what is missing and stops.
+# It tests, builds the container image, puts it in GitHub's registry (ghcr.io, tagged with the commit and the branch), and
+# has the server fetch it. Before the first time, follow "Deploying from GitHub" in deploy/README.md. Without that it
+# says what is missing and stops after building the image.
 name: deploy-server
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  packages: write
 concurrency:
   group: deploy-server
   cancel-in-progress: false
@@ -18,6 +21,15 @@ jobs:
         with:
           node-version: 24
       - run: make test
+      - name: Build the image and put it in the registry
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          branch=$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._\n-' '-')
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image:$GITHUB_SHA" -t "$image:$branch" .
+          docker push --all-tags "$image"
       - name: Put it on the air
         env:
           HOST: ${{ vars.GAME_SERVER_HOST }}

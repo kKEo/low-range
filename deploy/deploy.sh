@@ -1,78 +1,96 @@
 #!/bin/bash
 # Puts a version of the game server on the air without ending anybody's game: it starts in the free slot, new visitors go
 # there once it answers, and the old one stops when its last game has ended. If the new one does not start, nothing changes.
-# Installed as /usr/local/bin/low-range-deploy. Run as root: low-range-deploy [commit, tag or branch]   (master when left out)
+# Installed as /usr/local/bin/low-range-deploy. Run as root: low-range-deploy [image tag]   (master when left out)
+# The tag is a commit the workflow deploy-server has built (its full hash), or master.
+#
+# Settings from the environment, for trying it out with Podman (make stack): LOW_RANGE_DIR (/opt/low-range),
+# ENGINE (docker), PULL (1; 0 to use an image that is already here).
 set -euo pipefail
+dir=${LOW_RANGE_DIR:-/opt/low-range}
+engine=${ENGINE:-docker}
 ref=${1:-master}
-[[ $ref =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]] || { echo "\"$ref\" is not a commit, tag or branch." >&2; exit 1; }
-exec 9>/run/low-range-deploy.lock
-flock -n 9 || { echo "Another version is being put on the air just now. Wait until that is done." >&2; exit 1; }
+[[ $ref =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || { echo "\"$ref\" is not an image tag. Give a commit's full hash, or master." >&2; exit 1; }
+[ -f "$dir/compose.yaml" ] || { echo "There is no $dir/compose.yaml. Run deploy/setup.sh first (deploy/README.md)." >&2; exit 1; }
+cd "$dir"
+mkdir .deploying 2>/dev/null || { echo "Another version is being put on the air just now. Wait until that is done (or, if none is, remove $dir/.deploying)." >&2; exit 1; }
+trap 'rmdir "$dir/.deploying"' EXIT
 
-repo=/opt/low-range/repo
-old=$(cat /etc/low-range/active 2>/dev/null || true)
+compose() { "$engine" compose "$@" 2> >(grep -v -e 'Executing external compose provider' -e 'podman-compose(1)' >&2); }
+setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
+running() { [ "$("$engine" inspect -f '{{.State.Running}}' "low-range-$1" 2>/dev/null || true)" = true ]; }
+# Stops a slot with a signal: SIGTERM lets its games end first, SIGINT ends them now. It is not started again by itself.
+retire() { "$engine" update --restart=no "low-range-$1" >/dev/null 2>&1 || true; "$engine" kill -s "$2" "low-range-$1" >/dev/null 2>&1 || true; }
+healthy() { "$engine" exec "low-range-$1" node -e "fetch('http://127.0.0.1:8400/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" >/dev/null 2>&1; }
+
+image=$(setting IMAGE); image=${image:-ghcr.io/kkeo/low-range}
+old=$(cat active 2>/dev/null || true)
 [ "$old" = a ] && new=b || new=a
-port() { [ "$1" = a ] && echo 8401 || echo 8402; }
 
-case $(systemctl is-active "low-range@$new" || true) in
-	active|deactivating)
-		if [ "${FORCE:-}" != 1 ]; then
-			echo "The version before this one still has games on it. Wait for them to end (curl -s localhost:$(port $new)/healthz)," >&2
-			echo "or end them now with: sudo FORCE=1 low-range-deploy $ref" >&2
-			exit 1
-		fi
-		systemctl kill --signal=SIGINT "low-range@$new"
-		for _ in $(seq 20); do [ "$(systemctl is-active "low-range@$new" || true)" = inactive ] && break; sleep 0.5; done
-		;;
-esac
+if running "$new"; then
+	if [ "${FORCE:-}" != 1 ]; then
+		echo "The version before this one still has games on it. Wait for them to end (low-range-status)," >&2
+		echo "or end them now with: sudo FORCE=1 low-range-deploy $ref" >&2
+		exit 1
+	fi
+	retire "$new" SIGINT
+	for _ in $(seq 20); do running "$new" || break; sleep 0.5; done
+fi
 
-git -C "$repo" fetch --quiet --prune --tags origin '+refs/heads/*:refs/remotes/origin/*'
-commit=$(git -C "$repo" rev-parse --verify --quiet "refs/remotes/origin/$ref^{commit}" || git -C "$repo" rev-parse --verify --quiet "$ref^{commit}") || { echo "There is no version called \"$ref\"." >&2; exit 1; }
-rm -rf "/opt/low-range/$new"
-install -d -m 755 "/opt/low-range/$new"
-git -C "$repo" archive "$commit" | tar -x -C "/opt/low-range/$new"
-echo "$commit" > "/opt/low-range/$new/VERSION"
+use="$image:$ref"
+if [ "${PULL:-1}" = 1 ]; then
+	if ! "$engine" pull -q "$use" >/dev/null; then
+		echo "Could not fetch the image $use. Check that the workflow deploy-server has built it, and that this machine" >&2
+		echo "may read it: make the package public on GitHub, or log in with: docker login ghcr.io (deploy/README.md)." >&2
+		exit 1
+	fi
+	# Pinned to what was fetched, so that the slot keeps this version even if the tag moves on.
+	digest=$("$engine" image inspect -f '{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}' "$use" 2>/dev/null || true)
+	[ -n "$digest" ] && use=$digest
+fi
+slot=$(echo "$new" | tr a-z A-Z)
+{ grep -v "^IMAGE_$slot=" .env || true; echo "IMAGE_$slot=$use"; } > .env.new && mv .env.new .env
 
-systemctl reset-failed "low-range@$new" 2>/dev/null || true
-systemctl start "low-range@$new"
+compose up -d --no-deps --force-recreate "server-$new" >/dev/null
 up=
 for _ in $(seq 60); do
-	if curl -fsS -o /dev/null --max-time 2 "http://127.0.0.1:$(port $new)/healthz" 2>/dev/null; then up=1; break; fi
+	if healthy "$new"; then up=1; break; fi
 	sleep 1
 done
 if [ -z "$up" ]; then
 	echo "The new version did not start, so the old one stays. What it said:" >&2
-	journalctl -u "low-range@$new" -n 30 --no-pager >&2
-	systemctl kill --signal=SIGINT "low-range@$new" || true
+	"$engine" logs --tail 30 "low-range-$new" >&2 || true
+	retire "$new" SIGINT
 	exit 1
 fi
 
-was=$(cat /etc/low-range/active.caddy 2>/dev/null || true)
-cat > /etc/low-range/active.caddy <<END
+was=$(cat caddy/active.caddy 2>/dev/null || true)
+cat > caddy/active.caddy.new <<END
 # Written by low-range-deploy.
 (active_server) {
-	reverse_proxy 127.0.0.1:$(port $new)
+	reverse_proxy server-$new:8400
 }
 (active_redirect) {
 	header Cache-Control no-store
 	redir * /$new/ 302
 }
 (old_slot_gone) {
-	@old path /$([ $new = a ] && echo b || echo a)/
+	@old path /$([ "$new" = a ] && echo b || echo a)/
 	redir @old / 302
 }
 END
-if ! systemctl reload-or-restart caddy; then
-	echo "The proxy did not take the change, so the old version stays." >&2
-	[ -n "$was" ] && printf '%s\n' "$was" > /etc/low-range/active.caddy
-	systemctl kill --signal=SIGINT "low-range@$new" || true
+mv caddy/active.caddy.new caddy/active.caddy
+if ! { compose up -d --no-deps caddy >/dev/null && "$engine" exec low-range-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; }; then
+	echo "The proxy did not take the change, so the old version stays. What it said:" >&2
+	"$engine" logs --tail 20 low-range-caddy >&2 || true
+	if [ -n "$was" ]; then printf '%s\n' "$was" > caddy/active.caddy; else rm -f caddy/active.caddy; fi
+	retire "$new" SIGINT
 	exit 1
 fi
-echo $new > /etc/low-range/active
-systemctl enable --quiet "low-range@$new"
-if [ -n "$old" ] && [ "$old" != "$new" ]; then
-	systemctl disable --quiet "low-range@$old"
-	systemctl stop --no-block "low-range@$old"
-	echo "Version ${commit:0:12} is on the air in slot $new. Slot $old stops when its last game has ended."
+echo "$new" > active
+if [ -n "$old" ] && [ "$old" != "$new" ] && running "$old"; then
+	retire "$old" SIGTERM
+	echo "Version $ref is on the air in slot $new. Slot $old stops when its last game has ended."
 else
-	echo "Version ${commit:0:12} is on the air in slot $new."
+	echo "Version $ref is on the air in slot $new."
 fi

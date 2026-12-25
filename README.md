@@ -306,6 +306,7 @@ make load DRIVERS=32                # in a second terminal: fills it with robots
 - **Without an account** you can do everything but publish. Your tracks then belong to your browser.
 - **Game mods** are picked when a game is made, and hold for everyone in it. **The editor** is closed in a game.
 
+It also runs in a container: `make stack` tries the whole setup here with Podman, as Docker Compose runs it on the server.
 How to put it on a Linode, bring new versions out without ending games, and look after it: [deploy/README.md](deploy/README.md).
 The messages are described in `src/online.js`, the settings in `deploy/low-range.env.example`.
 
@@ -695,7 +696,8 @@ models/                 glTF models (.glb): the stock truck and the post
 landing/                a page that presents the project, with screenshots (http://127.0.0.1:8377/landing/ while the server runs)
 server/                 the game server: server (its door), api, online (games and connections), worker and game (the driving), check
                         (is a track fit for others?), store (SQLite), signin, admin (the operator's tool), load (robots that measure it)
-deploy/                 what it takes to run the game server on a Linode, and a guide
+deploy/                 what it takes to run the game server in containers on a Linode, and a guide
+Dockerfile              the game server's container image
 tools/                  the build of the public site, dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),

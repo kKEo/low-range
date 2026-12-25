@@ -34,10 +34,10 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
   const api = new Api({ config, root, store, online, checker, signIn, limits, mods });
   const own = new Set([new URL(config.site).host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]);
 
-  /** The address a request comes from. Only the proxy on this machine is believed when it names another. */
+  /** The address a request comes from. Only the proxy named in BEHIND_PROXY is believed when it names another. */
   const from = (req) => {
     const near = req.socket.remoteAddress || '';
-    if (!config.proxied || !LOOPBACK.has(near)) return near;
+    if (!config.proxies.has(near)) return near;
     return String(req.headers['x-forwarded-for'] || near).split(',').pop().trim();
   };
   const cookie = (req, name) => { for (const c of String(req.headers.cookie || '').split(';')) { const i = c.indexOf('='); if (i > 0 && c.slice(0, i).trim() === name) return c.slice(i + 1).trim(); } return ''; };

@@ -1,6 +1,8 @@
 # A copy of the game server's file, taken while it runs. Goes to /etc/systemd/system/, started by the timer beside it.
 [Unit]
 Description=Back up the Low Range game server's data
+Requires=docker.service
+After=docker.service
 
 [Service]
 Type=oneshot

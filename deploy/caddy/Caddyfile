@@ -1,13 +1,14 @@
 # The proxy in front of the game server: encryption, compression and the change from one version to the next.
-# Goes to /etc/caddy/Caddyfile. DOMAIN is set in /etc/low-range/caddy.env. After a change: sudo systemctl reload caddy
+# Runs in the caddy container of compose.yaml, which sees this folder as /etc/caddy. DOMAIN is set in .env.
+# After a change: docker exec low-range-caddy caddy reload --config /etc/caddy/Caddyfile
 #
-# Two copies of the server can run at once, "a" and "b", each in a folder of its own. New visitors are sent to the
-# active one (/etc/low-range/active.caddy, written by low-range-deploy); games on the other one go on to their end.
+# Two copies of the server can run at once, the containers "server-a" and "server-b". New visitors are sent to the
+# active one (active.caddy beside this file, written by low-range-deploy); games on the other one go on to their end.
 
-import /etc/low-range/active.caddy
+import /etc/caddy/active.caddy
 
 (slot) {
-	reverse_proxy 127.0.0.1:{args[0]} {
+	reverse_proxy {args[0]}:8400 {
 		# Without this every reload of the proxy, so every new version, would cut the lines of everyone in a game.
 		stream_close_delay 3h
 		flush_interval -1
@@ -21,10 +22,10 @@ import /etc/low-range/active.caddy
 	}
 
 	handle_path /a/* {
-		import slot 8401
+		import slot server-a
 	}
 	handle_path /b/* {
-		import slot 8402
+		import slot server-b
 	}
 	handle /auth/* {
 		import active_server
