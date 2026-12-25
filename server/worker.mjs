@@ -66,11 +66,12 @@ parentPort.on('message', (m) => {
 function failed(code, e) { console.error(`The game ${code} failed:`, e); games.delete(code); happened.push({ code, type: 'failed', why: 'error' }); }
 
 // How well this core keeps up: the share of the time it was busy, and by how much rounds came late (99 of 100 came no later).
-let busy = 0, since = performance.now(), last = since, gaps = [];
+// The pause a core without games takes on purpose (50 ms) does not count as late.
+let busy = 0, since = performance.now(), last = since, idle = 0, gaps = [];
 
 function round() {
   const t0 = performance.now();
-  gaps.push(t0 - last); last = t0;
+  gaps.push(Math.max(0, t0 - last - idle)); last = t0;
   for (const [code, slot] of games) {
     if (!slot.game) continue;
     try {
@@ -91,7 +92,8 @@ function round() {
     parentPort.postMessage({ load: { games: games.size, drivers, busy: busy / (now - since), late: gaps[Math.floor(gaps.length * 0.99)] || 0, lost } });
     busy = 0; since = now; gaps = [];
   }
-  setTimeout(round, games.size ? Math.max(0, 8 - (now - t0)) : 50);
+  idle = games.size ? 0 : 50;
+  setTimeout(round, games.size ? Math.max(0, 8 - (now - t0)) : idle);
 }
 round();
 parentPort.postMessage({ ready: true });
