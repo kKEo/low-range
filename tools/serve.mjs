@@ -22,6 +22,13 @@ const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]']);
 const send = (res, code, body, type = 'text/plain; charset=utf-8') => { res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(body); };
 const json = (res, code, value) => send(res, code, JSON.stringify(value), 'application/json; charset=utf-8');
 const hostOf = (h) => String(h || '').toLowerCase().replace(/:\d+$/, '');
+const hostPort = (h) => { try { return new URL(`http://${h}`).host; } catch { return null; } };
+/** Whether a request comes from a page this server serves: the Origin must name the same host and port. Tools that send no Origin are let through; one that does not parse (such as "null") is refused. */
+const sameOrigin = (req) => {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  try { return new URL(origin).host === hostPort(req.headers.host); } catch { return false; }
+};
 
 function body(req) {
   return new Promise((resolve, reject) => {
@@ -42,8 +49,7 @@ export function createServer({ root = ROOT, host = '127.0.0.1', mods = null } = 
     const id = rest.slice(1);
     if (req.method !== 'PUT' || !/^\/[a-z0-9][a-z0-9-]{0,39}$/.test(rest)) return json(res, 404, { error: 'The dev server has nothing at this address. Labs are saved with PUT /api/labs/<id>.' });
     // Only this server's own pages may write: another site open in the browser must not be able to.
-    const origin = req.headers.origin;
-    if (origin && hostOf(origin.replace(/^https?:\/\//, '')) !== hostOf(req.headers.host)) return json(res, 403, { error: 'Labs can only be saved from the simulator page this server serves. Open the simulator at this server\'s address and save again.' });
+    if (!sameOrigin(req)) return json(res, 403, { error: 'Labs can only be saved from the simulator page this server serves. Open the simulator at this server\'s address and save again.' });
     if (!/^application\/json\b/.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'The lab must be sent as JSON. Reload the simulator page and save again.' });
     let raw;
     try { raw = JSON.parse(await body(req)); } catch (e) { return json(res, 400, { error: /too large/.test(e.message) ? e.message : 'The lab did not arrive whole. Save it again.' }); }
@@ -87,8 +93,7 @@ export function createServer({ root = ROOT, host = '127.0.0.1', mods = null } = 
   server.drive = drive;
   server.on('upgrade', (req, socket) => {
     socket.on('error', () => socket.destroy());
-    const origin = req.headers.origin;
-    if (!allowed.has(hostOf(req.headers.host)) || (origin && hostOf(origin.replace(/^https?:\/\//, '')) !== hostOf(req.headers.host))) return refuse(socket, 403, 'Only the simulator page this server serves may connect here.');
+    if (!allowed.has(hostOf(req.headers.host)) || !sameOrigin(req)) return refuse(socket, 403, 'Only the simulator page this server serves may connect here.');
     if (new URL(req.url, 'http://x').pathname !== '/api/drive') return refuse(socket, 404, 'The dev server has nothing at this address. Pages driving together connect at /api/drive.');
     const conn = upgrade(req, socket);
     if (conn) drive.attach(conn);
