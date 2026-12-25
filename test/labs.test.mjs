@@ -209,11 +209,11 @@ try {
     const fresh = newLab('made-here', 'Made here', { size: 96, cell: 0.5 }), saved = await put('made-here', fresh);
     const onDisk = await readLab(tmp, 'made-here');
     check(saved.code === 200 && saved.json.ok && saved.json.labs.some((l) => l.id === 'made-here') && onDisk.size === 96, `server: a saved lab lands in ${saved.json.file} and in the list`);
-    const foreign = await put('x1', newLab('x1', 'X'), { Origin: 'http://evil.example' }), wrongId = await put('x2', newLab('x3', 'X')), bad = await put('x4', { ...newLab('x4', 'X'), size: 70 });
+    const foreign = await put('x1', newLab('x1', 'X'), { Origin: 'http://evil.example' }), otherPort = await put('x6', newLab('x6', 'X'), { Origin: `http://127.0.0.1:${port + 1}` }), nullOrigin = await put('x7', newLab('x7', 'X'), { Origin: 'null' }), wrongId = await put('x2', newLab('x3', 'X')), bad = await put('x4', { ...newLab('x4', 'X'), size: 70 });
     const noJson = await ask('PUT', '/api/labs/x5', { headers: { 'Content-Type': 'text/plain' }, body: '{}' }), upper = await ask('PUT', '/api/labs/..%2Fescape', { headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const wrote = (await fs.readdir(path.join(tmp, 'labs'))).filter((f) => /^x\d|escape/.test(f)).length + (await fs.readdir(tmp)).filter((f) => /escape/.test(f)).length;
-    check(foreign.code === 403 && wrongId.code === 400 && bad.code === 400 && /Use a pad of/.test(bad.json.error) && noJson.code === 415 && upper.code === 404 && wrote === 0,
-      `server: refuses another site, a wrong address, a bad lab ("${bad.json.error.slice(0, 40)}…") and writes nothing`);
+    check(foreign.code === 403 && otherPort.code === 403 && nullOrigin.code === 403 && wrongId.code === 400 && bad.code === 400 && /Use a pad of/.test(bad.json.error) && noJson.code === 415 && upper.code === 404 && wrote === 0,
+      `server: refuses another site, another local port, an Origin of "null", a wrong address, a bad lab ("${bad.json.error.slice(0, 40)}…") and writes nothing`);
     const dot = await ask('GET', '/.secret'), up = await ask('GET', '/..%2F..%2Fetc%2Fpasswd'), host = await ask('GET', '/', { headers: { Host: 'evil.example' } }), post = await ask('POST', '/index.html');
     check(dot.code === 404 && up.code === 404 && host.code === 403 && post.code === 405, 'server: no hidden files, nothing outside the project, no other host name, no other methods');
   } finally { await new Promise((r) => server.close(r)); }

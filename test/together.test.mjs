@@ -106,9 +106,9 @@ try {
   const flood = b.inbox.filter((m) => m.t === 'pose').length; b.inbox.length = 0;
   b.ws.close(); const left = await a.got('left');
   check(flood > 0 && flood <= 30 && left && left.id === wb.id && server.drive.rooms.get('lab-steps').members.size === 1, `server: of 100 poses sent in one burst ${flood} are passed on (the limit here is 30 a second); when a driver goes, the others are told`);
-  const foreign = await page(at, { Origin: 'http://evil.example' }).then(() => 'let in', () => 'refused'), elsewhere = await page(`ws://127.0.0.1:${port}/api/other`).then(() => 'let in', () => 'refused');
+  const foreign = await page(at, { Origin: 'http://evil.example' }).then(() => 'let in', () => 'refused'), otherPort = await page(at, { Origin: `http://127.0.0.1:${port + 1}` }).then(() => 'let in', () => 'refused'), nullOrigin = await page(at, { Origin: 'null' }).then(() => 'let in', () => 'refused'), own = await page(at, { Origin: `http://127.0.0.1:${port}` }).then((p) => { p.ws.close(); return 'let in'; }, () => 'refused'), elsewhere = await page(`ws://127.0.0.1:${port}/api/other`).then(() => 'let in', () => 'refused');
   const plain = await fetch(`http://127.0.0.1:${port}/api/drive`).then((r) => r.status);
-  check(foreign === 'refused' && elsewhere === 'refused' && plain === 404, 'server: a page of another site, and another address, cannot connect');
+  check(foreign === 'refused' && otherPort === 'refused' && nullOrigin === 'refused' && own === 'let in' && elsewhere === 'refused' && plain === 404, 'server: a page of another site or another local port, an Origin of "null", and another address cannot connect; this server\'s own page can');
 
   // End to end: two pages on the steps lab. One drives; on the other, its truck is where the first one put it.
   for (const p of [a, c, d]) p.ws.close();
