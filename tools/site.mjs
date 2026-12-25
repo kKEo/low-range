@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ROOT } from './labs.mjs';
 
-const SIMULATOR = ['index.html', 'src', 'labs', 'vehicles', 'models', 'mods', 'vendor'];   // what the simulator needs to run
+const SIMULATOR = ['index.html', 'manifest.webmanifest', 'icons', 'src', 'labs', 'vehicles', 'models', 'mods', 'vendor'];   // what the simulator needs to run
 const LEAVE_OUT = new Set(['three.cdn.js', '.DS_Store']);
 const stop = (text) => { console.error(text); process.exit(1); };
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback; };

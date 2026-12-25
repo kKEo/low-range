@@ -50,11 +50,18 @@ and there is no driving together: both need `make dev`. Game mods that do withou
 | `R` | Recover: back on your wheels |
 | `K`, `N`, `P`, `H` | ABS, sound, pause, help |
 | `V` | Nature: trees only, bushes, undergrowth, realistic |
+| `X` | Full screen |
 | `L` | Terrain editor (on a lab track: the lab editor) |
 
 A gamepad works too: left stick steers, the triggers are the pedals.
 
-From the driver's seat the truck's own dashboard takes the place of the instruments on the page: speed, revs, gear,
+On a phone or tablet, held sideways, the controls are on the screen: a joystick comes to wherever the left thumb lands and
+steers, the right thumb works the throttle and brake (the higher on the pedal, the harder), and the truck's switches are
+above the pedals. Drag the picture to look round and pinch to zoom. Drive fills the screen; an iPhone cannot do that for a
+page, so there use Share, then Add to Home Screen, and open the game from its icon. The terrain editor still needs a mouse and a keyboard. To try it from your
+own phone, serve at your computer's address, for example `make dev HOST=192.168.1.20`, and open that on the phone.
+
+From the driver's seat the truck's own dashboard takes the place of the instruments on the page (on a phone they stay, since the dials are small there): speed, revs, gear,
 transfer case, tyre pressure and warning lamps before you, roll, pitch and the driveline in the middle. The steering
 wheel, levers and pedals move with what you do.
 
@@ -604,7 +611,10 @@ index.html              page, dashboard markup and styles
 src/main.js             the page: loads the ground, wires keys, camera, dash, sound and editor to one truck
 src/world.js            the world: ground, vehicles, rules, fixed-step clock (no drawing, runs under Node)
 src/commands.js         driver commands as data, and what a truck does with each
-src/input.js            keyboard and gamepad
+src/input.js            keyboard and gamepad, and the touch controls' axes
+src/touch.js            the controls on a touch screen
+src/fullscreen.js       filling the screen
+manifest.webmanifest    name, icon (icons/) and full screen for the game on a phone's home screen
 src/surfaces.js         the ground surfaces and fluids, and their ids in files
 src/vehicles.js         vehicle files: the format, its checker, building a vehicle from its base and changes
 src/upgrades.js         lifts, springs, tyres and other upgrades: the options, what fits, what they do to a spec (runs under Node)
