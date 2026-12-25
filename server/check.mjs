@@ -3,6 +3,7 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { checkLab, buildLab, unpack, SIZES, CELLS } from '../src/lab.js';
+import { clean } from '../src/online.js';
 import { World } from '../src/world.js';
 import { driveStart } from '../tools/bench.mjs';
 
@@ -13,6 +14,8 @@ const no = (text) => { throw Object.assign(new Error(text), { friendly: true });
 export async function checkTrack(raw) {
   const def = checkLab(raw), L = LIMITS;
   delete def.order;
+  def.name = clean(def.name, 60) || 'Track'; def.tip = clean(def.tip, 300);
+  for (const s of def.starts) { s.name = clean(s.name, 40) || 'Start'; s.tip = clean(s.tip, 200); }
   if (!SIZES.includes(def.size) || !CELLS.includes(def.cell)) no(`A shared track needs a pad of ${SIZES.join(', ')} m with a grid of ${CELLS.join(' or ')} m.`);
   const edits = def.data ? await unpack(def.data, def.name) : { tiles: [], trees: null, mudPits: null, roads: null };
   const trees = edits.trees ? edits.trees.length / 6 : 0, pits = edits.mudPits ? edits.mudPits.length : 0, roads = edits.roads || [];

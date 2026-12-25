@@ -34,18 +34,20 @@ export class Game {
       if (d.key !== key) continue;
       if (d.car !== car || d.kit !== kit) { this.leave(d.id); break; }   // back in another truck
       d.gone = 0; d.waiting.clear(); d.idle = 0;
-      if (d.name !== name) { d.name = name; this.say(0, { t: 'peer', id: d.id, name, car, kit }); }
+      if (d.name !== name) { d.name = name; this._others(d.id, { t: 'peer', id: d.id, name, car, kit }); }
       this._welcome(d);
       return d.id;
     }
     if (this.size >= this.limit) return null;
     const world = new World(this.terrain), vehicle = world.add(cfg);
     const d = { id, name, car, kit, key, world, vehicle, entry: this.contacts.add(vehicle.chassis, cfg, vehicle), waiting: new Map(), next: 1, axes: NEUTRAL, missed: 0, gone: 0, idle: 0, state: new Float64Array(vehicle.stateSize) };
-    this.say(0, { t: 'peer', id, name, car, kit });
+    this._others(id, { t: 'peer', id, name, car, kit });
     this.drivers.set(id, d);
     this._welcome(d);
     return id;
   }
+
+  _others(id, m) { for (const d of this.drivers.values()) if (d.id !== id) this.say(d.id, m); }
 
   _welcome(d) {
     this.say(d.id, { t: 'welcome', id: d.id, tick: d.next, peers: this.peers(d.id), results: [...this.results.values()], contact: this.contacts.on });

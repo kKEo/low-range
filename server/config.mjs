@@ -26,7 +26,7 @@ export function readConfig(env = process.env) {
     slot: /^[a-z]$/.test(env.SLOT || '') ? env.SLOT : '',              // the folder this server answers at behind the proxy, see deploy/
     proxied: env.BEHIND_PROXY === '1',                                 // take the client's address from the proxy on this machine
     workers: number('WORKERS', Math.max(1, Math.min(8, os.availableParallelism() - 1)), 1, 64),
-    driversPerWorker: number('DRIVERS_PER_WORKER', 24, 1, 200),
+    driversPerWorker: number('DRIVERS_PER_WORKER', 32, 1, 200),
     games: number('MAX_GAMES', 60, 1, 1000),
     drainMinutes: number('DRAIN_MINUTES', 90, 0, 1440),
     invites: (env.INVITE_CODES || '').split(',').map((s) => s.trim()).filter(Boolean),

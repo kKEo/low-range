@@ -97,13 +97,13 @@ export class Online {
     return this._pick() ? '' : 'busy';
   }
 
-  // The worker with the fewest places taken. A game counts with every place it has, since they may all be filled.
+  // The worker with the fewest drivers. A game counts for half its places at least, since more may come.
   _pick() {
     let best = null, least = this.config.driversPerWorker;
     for (const w of this.workers) {
       if (!w.up || w.slowUntil > Date.now()) continue;
       let n = 0;
-      for (const g of this.games.values()) if (g.worker === w) n += Math.max(g.drivers.size, g.emptySince ? 1 : g.limit / 2);
+      for (const g of this.games.values()) if (g.worker === w) n += Math.max(g.drivers.size, g.limit / 2);
       if (n < least) { least = n; best = w; }
     }
     return best;
