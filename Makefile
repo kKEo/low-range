@@ -24,7 +24,7 @@ dev: node ## Start the dev server, which also saves lab tracks (another port: ma
 	fi
 	@node tools/serve.mjs --port $(PORT) $(if $(MODS),--mods $(MODS),) --host $(HOST)
 
-test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop, nature, command, driving-together, game mod and baseline tests
+test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop, nature, command, touch, driving-together, game mod and baseline tests
 	node test/physics.test.mjs
 	node test/vehicles.test.mjs
 	node test/upgrades.test.mjs
@@ -38,6 +38,7 @@ test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop,
 	node test/props.test.mjs
 	node test/nature.test.mjs
 	node test/commands.test.mjs
+	node test/touch.test.mjs
 	node test/together.test.mjs
 	node test/mods.test.mjs
 	node tools/mods.mjs test

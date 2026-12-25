@@ -1,4 +1,4 @@
-// The driver's hands and feet: the keys held down and the first gamepad, read once per frame.
+// The driver's hands and feet: the keys held down, the first gamepad and the controls on a touch screen, read once per frame.
 // It knows nothing of the truck. main.js turns what it reads into commands.
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -10,6 +10,7 @@ export class Input {
   constructor() {
     this.keys = new Set();
     this.padPrev = [];
+    this.touch = null;   // the axes of the touch controls (see touch.js), once there are any
     this.axes = [0, 0, 0, 0];
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
@@ -33,6 +34,8 @@ export class Input {
       fwd = Math.max(fwd, b(7)); back = Math.max(back, b(6)); hand = Math.max(hand, b(0));
       for (const [i, code] of PAD_KEYS) { const on = b(i) > 0.5; if (on && !this.padPrev[i]) onKey(code); this.padPrev[i] = on; }
     }
+    const t = this.touch;
+    if (t) { fwd = Math.max(fwd, t[0]); back = Math.max(back, t[1]); steer = clamp(steer + t[2], -1, 1); hand = Math.max(hand, t[3]); }
     const a = this.axes;
     a[0] = fwd; a[1] = back; a[2] = steer; a[3] = hand;
     return a;

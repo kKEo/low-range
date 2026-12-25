@@ -9,7 +9,7 @@ import { checkMod, parseMods, ID } from './mods.js';
 import { askServer } from './editor/labs.js';
 
 const at = (p) => new URL(`../${p}`, import.meta.url).href;
-const KEYS_TAKEN = /^(Digit\d|Arrow.*|Shift.*|Control.*|Alt.*|Meta.*|Key[WASDLTFGMEQBKCRNPH]|Space|Escape|Enter|Tab)$/;
+const KEYS_TAKEN = /^(Digit\d|Arrow.*|Shift.*|Control.*|Alt.*|Meta.*|Key[WASDLTFGMEQBKCRNPHVX]|Space|Escape|Enter|Tab)$/;
 
 /** The mods a driver may switch on here: those the dev server allows, or, on a site without one, those that do without it. */
 export async function listMods() {
