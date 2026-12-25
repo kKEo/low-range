@@ -7,6 +7,7 @@ import { World } from './world.js';
 import { REFUSED } from './commands.js';
 import { Input } from './input.js';
 import { Touch } from './touch.js';
+import { canFill, isFull, installed, setFull, onFull } from './fullscreen.js';
 import { SURFACES } from './surfaces.js';
 import { TRANSFER } from './physics/drivetrain.js';
 import { TerrainView } from './render/terrainMesh.js';
@@ -377,9 +378,17 @@ async function boot() {
     KeyN() { hud.toast(sound.toggle() ? 'Sound off.' : 'Sound on.', 1.5); },
     KeyV() { setNature((nature.level + 1) % NATURE.length, nature.on); hud.toast(`Nature: ${NATURE[nature.level].name}. ${NATURE[nature.level].tip}`, 3); },
     KeyP() { paused = !paused; hud.toast(paused ? 'Paused. Press P to carry on.' : 'Running.', paused ? 1e6 : 1.5); },
+    KeyX() { fillScreen(!isFull()); },
     KeyH() { if (card.classList.contains('hidden')) { card.classList.remove('hidden'); go.textContent = 'Back to the truck'; driving = false; go.focus(); } else begin(); },
     Escape() { actions.KeyH(); },
   };
+  // Full screen. On a phone Drive goes there by itself, until the driver leaves it.
+  let wantFull = true;
+  const fillScreen = async (on) => { if (!await setFull(on)) hud.toast(canFill ? 'The browser did not allow full screen.' : 'This browser has no full screen for a page. On an iPhone, use Share, then Add to Home Screen.', 5); };
+  onFull((full) => { wantFull = full; for (const b of fills) b.setAttribute('aria-pressed', String(full)); });
+  go.addEventListener('click', () => { if (handheld.matches && wantFull && canFill && !installed()) setFull(true); });
+  $('full').addEventListener('click', () => fillScreen(!isFull()));
+
   /** Do what a key stands for. What a mod had to say about it has the last word. */
   const act = (code) => { world.said = ''; const { px, pz } = vehicle.chassis; actions[code](); if (world.said) hud.toast(world.said, 4); if (Math.hypot(vehicle.chassis.px - px, vehicle.chassis.pz - pz) > 1) rig.behind(vehicle.heading); };
   window.addEventListener('keydown', (e) => {
@@ -392,13 +401,14 @@ async function boot() {
     input.down(e.code);
     if (e.target === go && (e.code === 'Enter' || e.code === 'Space')) return;
     if (/^Digit\d$/.test(e.code) && driving) { const n = Number(e.code.slice(5)); jump(n === 0 ? 9 : n - 1); return; }
-    if (actions[e.code] && (driving || e.code === 'KeyH' || e.code === 'Escape')) act(e.code);
+    if (actions[e.code] && (driving || e.code === 'KeyH' || e.code === 'KeyX' || e.code === 'Escape')) act(e.code);
     else if (driving) mods.key(e.code);
   });
 
   // --- touch: controls on the screen, for a phone or a tablet, or from the first touch on any other screen ---
   const handheld = window.matchMedia('(pointer: coarse)'), upright = window.matchMedia('(pointer: coarse) and (orientation: portrait)');
   const touch = new Touch($('touch'), (code) => { if (code === 'Next') jump((at + 1) % terrain.zones.length); else act(code); });
+  const fills = [$('full'), touch.buttons.get('KeyX')];   // the full-screen buttons: on the start card and at the wheel
   input.touch = touch.axes;
   let touching = false;
   const useTouch = (on) => { touching = on; document.body.classList.toggle('touching', on); };
@@ -417,6 +427,8 @@ async function boot() {
     touch.mark('KeyG', { fitted: fit.lockers.includes('rear'), on: d.lockR });
     touch.mark('KeyB', { fitted: !!fit.airDown, on: vehicle.aired });
   };
+  for (const b of fills) b.hidden = !canFill || installed();
+  $('full-note').hidden = canFill || installed() || !handheld.matches;
   // Held upright there is no room to drive: the page asks to turn the phone (index.html), and everything waits.
   let turned = false;
   const waitUpright = () => { if (upright.matches !== turned) { turned = upright.matches; touch.release(); sound.quiet(turned || editor.active); } return turned; };

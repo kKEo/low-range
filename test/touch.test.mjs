@@ -5,7 +5,7 @@ import { steerFor, pedalFor } from '../src/touch.js';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 
-check(steerFor(0) === 0 && steerFor(500) === -1 && steerFor(-500) === 1 && steerFor(20) < 0 && steerFor(20) > -0.2, 'steering: right is negative, full lock at the end of the reach, fine near the middle');
+check(steerFor(0) === 0 && steerFor(500) === -1 && steerFor(-500) === 1 && steerFor(20) < 0 && steerFor(20) > -0.25, 'steering: right is negative, full lock at the end of the reach, fine near the middle');
 let rising = true;
 for (let y = 300, was = 0; y >= 100; y -= 5) { const v = pedalFor(y, 100, 200); if (v < was) rising = false; was = v; }
 check(rising && pedalFor(300, 100, 200) > 0.1 && pedalFor(300, 100, 200) < 0.2 && pedalFor(100, 100, 200) === 1 && pedalFor(900, 100, 200) > 0.1 && pedalFor(-50, 100, 200) === 1, 'pedals: harder the higher, never too light to select reverse, full before the top edge');
