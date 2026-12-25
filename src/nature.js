@@ -8,32 +8,37 @@ import { Undergrowth } from './render/flora.js';
 import { Animals } from './render/animals.js';
 import { LIFE } from './render/leaves.js';
 
-const KEPT = 'low-range-nature';
+// Kept apart for full and for light graphics, so that going light on a phone also lightens nature, until the driver asks for more.
+const kept = (light) => (light ? 'low-range-nature-light' : 'low-range-nature');
 
-/** What was picked last: { level, animals }. */
-export function pickedNature() {
+/** What was picked last: { level, animals }. light: with light graphics. */
+export function pickedNature(light = false) {
+  const usual = light ? LEVEL.OFF : DEFAULT_LEVEL;
   try {
-    const p = JSON.parse(localStorage.getItem(KEPT)), level = NATURE.findIndex((n) => n.id === p.level);
-    return { level: level < 0 ? DEFAULT_LEVEL : level, animals: p.animals !== false };
-  } catch { return { level: DEFAULT_LEVEL, animals: true }; }
+    const p = JSON.parse(localStorage.getItem(kept(light))), level = NATURE.findIndex((n) => n.id === p.level);
+    return { level: level < 0 ? usual : level, animals: p.animals !== false };
+  } catch { return { level: usual, animals: true }; }
 }
 
 export class Nature {
-  /** trees: from buildTrees (render/world.js). fx: the particles that splashes are made of. */
-  constructor(scene, terrain, trees, fx) {
+  /** trees: from buildTrees (render/world.js). fx: the particles that splashes are made of. light: with light graphics. */
+  constructor(scene, terrain, trees, fx, light = false) {
     this.terrain = terrain; this.trees = trees; this.fx = fx;
     this.habitat = new Habitat(terrain);
     this.undergrowth = new Undergrowth(scene, this.habitat); this.wildlife = new Wildlife(this.habitat, (Math.random() * 1e9) | 0); this.animals = new Animals(scene);
     this.stale = false; this.trucks = [];
-    const p = pickedNature(); this.level = -1; this.set(p.level, p.animals);
+    this.level = -1; this.setLight(light);
   }
+
+  /** Go over to what was picked for light graphics, or for full. */
+  setLight(light) { this.light = light; const p = pickedNature(light); this.set(p.level, p.animals); }
 
   /** Draw at this level, with or without animals. Takes effect at once. */
   set(level, animals = this.on) {
     this.on = animals;
     if (level !== this.level) { this.level = level; this.undergrowth.setLevel(level); this.trees.setReal(level === LEVEL.REALISTIC); this.animals.setFine(level === LEVEL.REALISTIC); }
     if (!animals) { this.wildlife.clear(); this.animals.clear(); }
-    try { localStorage.setItem(KEPT, JSON.stringify({ level: NATURE[level].id, animals })); } catch { /* no storage: the choice lasts for this visit */ }
+    try { localStorage.setItem(kept(this.light), JSON.stringify({ level: NATURE[level].id, animals })); } catch { /* no storage: the choice lasts for this visit */ }
   }
 
   /** Trees were planted or cleared, or the whole ground was changed. */

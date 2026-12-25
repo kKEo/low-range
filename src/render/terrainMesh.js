@@ -102,6 +102,7 @@ export class TerrainView {
     addOverlay(this.material, this.overlay);
     this.rutMud = rutMudMaterial(tex);
     this.group = new THREE.Group(); scene.add(this.group);
+    this.detail = 1;   // how far each level of detail reaches, times DIST: less with light graphics
     this.chunks = []; this.dirty = [];
     const nc = this.nc = terrain.n / CH;
     for (let cz = 0; cz < nc; cz++) for (let cx = 0; cx < nc; cx++) {
@@ -193,7 +194,7 @@ export class TerrainView {
 
   /**
    * Pick a level of detail for every chunk around the camera. Builds at most `budget` meshes per call.
-   * `near` is an optional second point that also gets full detail: the spot the editor is working on.
+   * `near` is an optional second point that also gets full detail: the spot the editor is working on, or the truck.
    */
   update(cam, budget = 6, near = null) {
     if (this.dirty.length) this._redraw(near || cam);
@@ -201,7 +202,7 @@ export class TerrainView {
     for (const ch of this.chunks) {
       let d = Math.hypot(cam.x - ch.wx, cam.z - ch.wz) - 23;
       if (near) d = Math.min(d, Math.hypot(near.x - ch.wx, near.z - ch.wz) - 23);
-      const lod = d < DIST[0] ? 0 : d < DIST[1] ? 1 : d < DIST[2] ? 2 : 3;
+      const f = d / this.detail, lod = f < DIST[0] ? 0 : f < DIST[1] ? 1 : f < DIST[2] ? 2 : 3;
       if (lod === ch.lod) continue;
       if (!ch.geos[lod]) {
         if (built >= budget && ch.lod >= 0) continue;

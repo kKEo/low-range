@@ -9,6 +9,7 @@ const rnd = (a) => (Math.random() - 0.5) * a;
 export class Effects {
   constructor(scene, terrain) {
     this.fx = new Particles(scene); this.terrain = terrain;
+    this.share = 1;         // how much of it all is thrown up: less with light graphics
     this.acc = new Map();   // per vehicle: the share of a particle each wheel has saved up
     this.slide = 0;         // after emit: how much the tyres of that vehicle slide, summed over its wheels
     this.rough = 0;         // and how rough the ground under them is, 0 .. 1 (both are for the sound)
@@ -29,7 +30,7 @@ export class Effects {
       else if (F && wet && w.thin > 0.5) { rate = (v * 0.5 + spin) * 6 * Math.min(1, 0.3 + w.mud * 6); kind = 4; }
       else if (F) { rate = spin * (wet ? 7 * Math.min(1, 0.2 + w.mud * 8) : 7); kind = 2; }
       else if (w.contact) { const S = SURFACES[w.surf]; rate = S.dust * (w.slide * 9 + v * 0.9); if (S.soft > 0.5 && w.slide > 1.2) { rate += w.slide * 5; kind = 3; } }
-      acc[i] = Math.min(acc[i] + rate * dt, 6);
+      acc[i] = Math.min(acc[i] + rate * this.share * dt, 6);
       while (acc[i] >= 1) {
         acc[i] -= 1;
         const back = -Math.sign(w.omega || 1) * Math.min(spin, 9);

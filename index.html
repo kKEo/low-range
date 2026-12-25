@@ -86,6 +86,9 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 #go:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
 #card.error #go, #card.error .load { display: none; }
 
+/* Light graphics: blurring what is behind a panel costs a phone a good part of every frame. */
+body.light :is(.panel, #toast, #card) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
 /* The workshop: the truck on the left, what can be fitted to it on the right. */
 #workshop { position: fixed; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); background: var(--soot); }
 .ws-show { position: relative; min-height: 0; display: flex; flex-direction: column; }
@@ -196,7 +199,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 #mods-note:empty, #mods-cards:empty, .mod-card:empty { display: none; }
 .mod-layer { position: fixed; inset: 0; pointer-events: none; }
 body.editing .mod-layer { display: none; }
-#kit-note, #nature-note { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
+#kit-note, #nature-note, #graphics-note { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
 #lab-note.warn { color: var(--bone); }
 .ed-lab { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); }
 .ed-lab b { font: 700 13px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
@@ -376,6 +379,11 @@ body.touching #card .ed-check input { width: 22px; height: 22px; }
       <label class="ed-check" id="animals-row"><input id="animals-pick" type="checkbox" checked>Animals</label>
     </div>
     <p id="nature-note"></p>
+    <div class="labs-row">
+      <label for="graphics-pick">Graphics</label>
+      <select id="graphics-pick" aria-describedby="graphics-note"></select>
+    </div>
+    <p id="graphics-note"></p>
     <div class="labs-row" id="mods-row" role="group" aria-labelledby="mods-name" hidden>
       <label id="mods-name">Game mods</label>
       <div id="mods-list"></div>
