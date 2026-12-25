@@ -24,8 +24,9 @@ chmod a+r /etc/apt/keyrings/docker.gpg
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
 apt-get update
 apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
-# Logs of the containers are kept small, and the containers keep running while Docker itself is updated.
-[ -f /etc/docker/daemon.json ] || { printf '{\n  "log-driver": "local",\n  "live-restore": true\n}\n' > /etc/docker/daemon.json; systemctl restart docker; }
+# Logs of the containers are kept small, the containers keep running while Docker itself is updated, and IPv6 visitors
+# reach the proxy with their own address (ip6tables, with enable_ipv6 in compose.yaml).
+[ -f /etc/docker/daemon.json ] || { printf '{\n  "log-driver": "local",\n  "live-restore": true,\n  "ip6tables": true\n}\n' > /etc/docker/daemon.json; systemctl restart docker; }
 systemctl enable --now docker
 
 install -d -m 755 "$dir" "$dir/caddy"

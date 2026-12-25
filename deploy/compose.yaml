@@ -10,7 +10,7 @@ x-server: &server
   restart: unless-stopped
   env_file: server.env
   # Each slot lists its environment in full, since a merged key is replaced, not added to. BEHIND_PROXY is the proxy's
-  # fixed address below: only the proxy is believed when it says where a request comes from.
+  # fixed addresses below: only the proxy is believed when it says where a request comes from.
   volumes:
     - data:/data
     - ${BACKUP_DIR:-./backups}:/backups
@@ -33,10 +33,10 @@ services:
     container_name: low-range-a
     environment:
       NODE_ENV: production
-      HOST: 0.0.0.0
+      HOST: '::'
       PORT: 8400
       DATA_DIR: /data
-      BEHIND_PROXY: 10.77.0.200
+      BEHIND_PROXY: 10.77.0.200,fd77::200
       SLOT: a
   server-b:
     <<: *server
@@ -44,10 +44,10 @@ services:
     container_name: low-range-b
     environment:
       NODE_ENV: production
-      HOST: 0.0.0.0
+      HOST: '::'
       PORT: 8400
       DATA_DIR: /data
-      BEHIND_PROXY: 10.77.0.200
+      BEHIND_PROXY: 10.77.0.200,fd77::200
       SLOT: b
 
   caddy:
@@ -68,14 +68,20 @@ services:
     networks:
       inside:
         ipv4_address: 10.77.0.200
+        ipv6_address: fd77::200
 
 networks:
   inside:
+    # With IPv6 here too, Docker hands IPv6 visitors to the proxy with their own address. Without it they would all
+    # come from the network's gateway, and share one address's limits.
+    enable_ipv6: true
     ipam:
       config:
         # Containers get addresses from the lower half; the proxy keeps its own in the upper half.
         - subnet: 10.77.0.0/24
           ip_range: 10.77.0.0/25
+        - subnet: fd77::/64
+          ip_range: fd77::/80
 
 volumes:
   data:
