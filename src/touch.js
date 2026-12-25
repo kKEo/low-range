@@ -1,10 +1,10 @@
-// Driving with the fingers: a steering area on the left, two pedals and the handbrake on the right, and buttons
-// for what the keys do. Like input.js it knows nothing of the truck: main.js reads the axes along with the keys,
+// Driving with the fingers: a joystick on the left that steers, two pedals and the handbrake on the right, and
+// buttons for what the keys do. Like input.js it knows nothing of the truck: main.js reads the axes along with the keys,
 // carries out the buttons, and says what each button should show.
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-const REACH = 84;          // how far a finger moves from where it landed for full lock, CSS pixels
+const REACH = 60;          // how far a finger moves from where it landed for full lock, CSS pixels
 const LEAST = 0.15;        // a pedal touched at its foot: enough to creep, and to select reverse
 const FULL = 0.88;         // how far up a pedal is all the way down
 
@@ -28,16 +28,20 @@ export class Touch {
     this.buttons = new Map();
     const at = (name) => root.querySelector(`[data-touch="${name}"]`), a = this.axes;
 
-    const area = at('steer'), wheel = at('wheel'), knob = at('knob');
-    let from = 0;
+    const area = at('steer'), stick = at('stick'), knob = at('knob');
+    let x0 = 0, y0 = 0;
+    // The joystick comes to where the thumb lands. It tips every way, as a joystick does; sideways is what steers.
     this._hold(area, {
       down(e) {
-        const r = area.getBoundingClientRect(), half = wheel.offsetWidth / 2;
-        from = e.clientX;
-        wheel.style.left = `${clamp(e.clientX - r.left, half, Math.max(half, r.width - half))}px`;
+        const r = area.getBoundingClientRect(), half = stick.offsetWidth / 2, inside = (v, size) => clamp(v, half, Math.max(half, size - half));
+        x0 = e.clientX; y0 = e.clientY;
+        stick.style.left = `${inside(x0 - r.left, r.width)}px`; stick.style.top = `${inside(y0 - r.top, r.height)}px`;
       },
-      move(e) { a[2] = steerFor(e.clientX - from); knob.style.transform = `translateX(${clamp((e.clientX - from) / REACH, -1, 1) * (wheel.offsetWidth - knob.offsetWidth) / 2}px)`; },
-      up() { a[2] = 0; knob.style.transform = ''; wheel.style.left = ''; },
+      move(e) {
+        const dx = e.clientX - x0, dy = e.clientY - y0, k = Math.min(1, REACH / (Math.hypot(dx, dy) || 1));
+        a[2] = steerFor(dx); knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      },
+      up() { a[2] = 0; knob.style.transform = stick.style.left = stick.style.top = ''; },
     });
     for (const [name, axis] of [['throttle', 0], ['brake', 1]]) {
       const pad = at(name);
@@ -49,7 +53,8 @@ export class Touch {
     for (const b of root.querySelectorAll('button[data-key]')) {
       this.buttons.set(b.dataset.key, b);
       // Not "click": a tap makes none while other fingers are on the pedals. A click without a pointer comes from a keyboard or a screen reader.
-      b.addEventListener('pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); onButton(b.dataset.key); } });
+      // data-lift: only when the finger lifts, for what a browser allows no sooner, such as full screen.
+      b.addEventListener('lift' in b.dataset ? 'pointerup' : 'pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); navigator.vibrate?.(8); onButton(b.dataset.key); } });
       b.addEventListener('click', (e) => { if (e.detail === 0) onButton(b.dataset.key); });
     }
     root.addEventListener('contextmenu', (e) => e.preventDefault());   // a long press is a held pedal
