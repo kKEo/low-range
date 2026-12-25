@@ -6,6 +6,7 @@ import { Terrain, pause } from './terrain.js';
 import { World } from './world.js';
 import { REFUSED } from './commands.js';
 import { Input } from './input.js';
+import { Touch } from './touch.js';
 import { SURFACES } from './surfaces.js';
 import { TRANSFER } from './physics/drivetrain.js';
 import { TerrainView } from './render/terrainMesh.js';
@@ -164,6 +165,7 @@ async function boot() {
     const n = terrain.zones.length;
     $('lede').textContent = `Lab track: ${lab.name}. ${lab.tip}`.trim();
     edit.textContent = 'Edit lab'; $('key-edit').textContent = 'edit lab'; $('key-jump').textContent = 'starts';
+    $('help-next').textContent = n > 1 ? 'Go to the next start. A run from a start to its green poles is timed.' : 'Back to the start';
     $('help-jump').textContent = n > 1 ? `Jump to one of the ${n} starts. A run from a start to its green poles is timed.` : 'Back to the start';
   }
 
@@ -174,7 +176,8 @@ async function boot() {
   rig.eye = truck.eye;
   const hasDials = truck.dials();
   /** Put the truck at start i of the ground. On a lab the world times the run from there. */
-  const jump = (i) => { const z = terrain.zones[i]; if (!z) return; if (send({ type: 'start', value: i }) !== null) { if (world.said) hud.toast(world.said, 4); return; } rig.behind(vehicle.heading); if (world.said) { hud.toast(world.said, 4); return; } hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
+  let at = 0;   // the start the truck was last put at
+  const jump = (i) => { const z = terrain.zones[i]; if (!z) return; at = i; if (send({ type: 'start', value: i }) !== null) { if (world.said) hud.toast(world.said, 4); return; } rig.behind(vehicle.heading); if (world.said) { hud.toast(world.said, 4); return; } hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
   const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.classList.add('hidden'); driving = true; paused = false; canvas.focus(); if (!started) { started = true; rig.yaw = 0; hud.toast(terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5); } };
   go.addEventListener('click', begin);
 
@@ -202,7 +205,7 @@ async function boot() {
       sound.quiet(false); begin();
       rejoin();   // the ground may have changed under the editor's hands
       hud.zone(terrain.placeName(c.px, c.pz));
-      hud.toast(x === null ? 'Back in the truck.' : 'Dropped in. Press L to go back to the editor.', 2.5);
+      hud.toast(x === null ? 'Back in the truck.' : touching ? 'Dropped in.' : 'Dropped in. Press L to go back to the editor.', 2.5);
     },
   });
   const noEditor = new Map();   // mod id -> why the editor is closed just now
@@ -393,12 +396,38 @@ async function boot() {
     else if (driving) mods.key(e.code);
   });
 
+  // --- touch: controls on the screen, for a phone or a tablet, or from the first touch on any other screen ---
+  const handheld = window.matchMedia('(pointer: coarse)'), upright = window.matchMedia('(pointer: coarse) and (orientation: portrait)');
+  const touch = new Touch($('touch'), (code) => { if (code === 'Next') jump((at + 1) % terrain.zones.length); else act(code); });
+  input.touch = touch.axes;
+  let touching = false;
+  const useTouch = (on) => { touching = on; document.body.classList.toggle('touching', on); };
+  useTouch(handheld.matches);
+  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !touching) useTouch(true); }, true);
+  window.addEventListener('keydown', () => { if (touching && !handheld.matches) useTouch(false); });   // back at the keyboard of a laptop with a touch screen
+  hud.wording = (text) => (touching ? text.replace(/\bPress R\b/g, 'Tap Recover') : text);
+  if (terrain.zones.length < 2) touch.mark('Next', { text: 'Start' });
+  const showTouch = () => {
+    const d = vehicle.drive, on = touching && driving && !editor.active;
+    document.body.classList.toggle('at-wheel', driving && !editor.active);
+    touch.show(on);
+    if (!on) return;
+    touch.mark('KeyT', { fitted: fit.transfer.length > 1, on: d.transfer === 2, text: TRANSFER[d.transfer] });
+    touch.mark('KeyF', { fitted: fit.lockers.includes('front'), on: d.lockF });
+    touch.mark('KeyG', { fitted: fit.lockers.includes('rear'), on: d.lockR });
+    touch.mark('KeyB', { fitted: !!fit.airDown, on: vehicle.aired });
+  };
+  // Held upright there is no room to drive: the page asks to turn the phone (index.html), and everything waits.
+  let turned = false;
+  const waitUpright = () => { if (upright.matches !== turned) { turned = upright.matches; touch.release(); sound.quiet(turned || editor.active); } return turned; };
+
   // --- frame loop --------------------------------------------------------------------------
   const IDLE = [0, 0, 0, 0], padKey = (code) => act(code);
   let last = performance.now(), zoneT = 0, roofT = 0;
   function frame(nowMs) {
     requestAnimationFrame(frame);
     const now = nowMs / 1000, dt = Math.min((nowMs - last) / 1000, 0.1); last = nowMs;
+    if (waitUpright()) return;
     if (canvas.width !== Math.round(canvas.clientWidth * renderer.getPixelRatio())) resize();
     if (editor.active) editor.update(dt, now);
     else if (!paused) {
@@ -408,7 +437,7 @@ async function boot() {
       for (const e of world.events) {   // what the rules did to this page's truck
         if (e.car !== me) continue;
         if (e.type === 'run') hud.toast(e.run.summary(e.outcome), 10);
-        else if (e.type === 'edge') { rig.behind(e.zone.heading); hud.toast(lab ? 'That was the edge of the lab pad. Back at the first start.' : 'That was the edge of the map. Back at base camp.', 4); }
+        else if (e.type === 'edge') { at = 0; rig.behind(e.zone.heading); hud.toast(lab ? 'That was the edge of the lab pad. Back at the first start.' : 'That was the edge of the map. Back at base camp.', 4); }
         mods.tell('event', e);
       }
       world.events.length = 0;
@@ -434,6 +463,7 @@ async function boot() {
     // From the driver's seat the truck's own dials stand in for those on the page.
     const seated = driving && !editor.active && rig.inCab;
     document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);
+    showTouch();
     hud.update(vehicle, dt);
     if (!workshop.open) renderer.render(scene, camera);
   }
