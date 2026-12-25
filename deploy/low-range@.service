@@ -1,0 +1,41 @@
+# One copy of the game server: low-range@a or low-range@b. Goes to /etc/systemd/system/.
+[Unit]
+Description=Low Range game server (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=low-range
+WorkingDirectory=/opt/low-range/%i
+EnvironmentFile=/etc/low-range/server.env
+EnvironmentFile=/etc/low-range/%i.env
+Environment=NODE_ENV=production BEHIND_PROXY=1 DATA_DIR=/var/lib/low-range SLOT=%i
+ExecStart=/usr/bin/node server/server.mjs
+# On "stop" the server takes no new games and ends with the last one, or after DRAIN_MINUTES (90 unless set).
+KillMode=mixed
+TimeoutStopSec=3h
+Restart=on-failure
+RestartSec=2
+
+StateDirectory=low-range
+StateDirectoryMode=0700
+LimitNOFILE=65536
+MemoryMax=80%
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

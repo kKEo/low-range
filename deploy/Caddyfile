@@ -1,0 +1,46 @@
+# The proxy in front of the game server: encryption, compression and the change from one version to the next.
+# Goes to /etc/caddy/Caddyfile. DOMAIN is set in /etc/low-range/caddy.env. After a change: sudo systemctl reload caddy
+#
+# Two copies of the server can run at once, "a" and "b", each in a folder of its own. New visitors are sent to the
+# active one (/etc/low-range/active.caddy, written by low-range-deploy); games on the other one go on to their end.
+
+import /etc/low-range/active.caddy
+
+(slot) {
+	reverse_proxy 127.0.0.1:{args[0]} {
+		# Without this every reload of the proxy, so every new version, would cut the lines of everyone in a game.
+		stream_close_delay 3h
+		flush_interval -1
+	}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 2MB
+	}
+
+	handle_path /a/* {
+		import slot 8401
+	}
+	handle_path /b/* {
+		import slot 8402
+	}
+	handle /auth/* {
+		import active_server
+	}
+	handle /healthz {
+		import active_server
+	}
+	handle / {
+		import active_redirect
+	}
+	handle {
+		respond "There is nothing at this address." 404
+	}
+
+	handle_errors {
+		import old_slot_gone
+		respond "The game server is not running just now. Try again in a minute." 502
+	}
+}

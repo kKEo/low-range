@@ -41,7 +41,11 @@ export class Store {
     this.now = now; this.kept = new Map();
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const db = this.db = new DatabaseSync(file, { timeout: 5000 });
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+    // Changing the journal does not wait for another server that does the same, as everything else here does.
+    for (let i = 0; db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete'; i++) {
+      try { db.exec('PRAGMA journal_mode = WAL'); } catch (e) { if (e.errcode !== 5 || i > 50) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
+    }
+    db.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
     this.all((d) => {
       const at = d.prepare('PRAGMA user_version').get().user_version;
       for (let v = at; v < VERSIONS.length; v++) d.exec(VERSIONS[v]);

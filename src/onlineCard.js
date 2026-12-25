@@ -42,6 +42,7 @@ export class OnlineCard {
     this.info = info; this.page = page; this.results = new Map();
     $('online').hidden = false; $('driver-row').hidden = false;
     $('online-notice').textContent = info.notice; $('online-notice').hidden = !info.notice;
+    $('online-legal').append(el('a', { href: './terms', textContent: 'Terms' }), ' · ', el('a', { href: './privacy', textContent: 'Privacy' }));   // pages of the game server's own
     if (page.game) this._inGame(); else this._outside();
   }
 
