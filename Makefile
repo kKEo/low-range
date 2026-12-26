@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline site mods mod gold node online load admin podman image container stack stack-status stack-down
+.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline site mods mod gold node online load admin podman image container stack stack-status stack-down deploy-access
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -119,3 +119,6 @@ stack-status: podman ## How the slots of the stack are, as low-range-status says
 
 stack-down: podman ## Stop the stack and remove its containers (its data stays, in Podman volumes)
 	@cd $(STACK) && podman compose down -t 5 2>/dev/null; rm -f $(STACK)/active $(STACK)/caddy/active.caddy
+
+deploy-access: ## Let the GitHub workflow deploy-server reach the server Terraform made: a key of its own, and the settings in GitHub
+	@bash deploy/github.sh

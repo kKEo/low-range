@@ -79,21 +79,19 @@ After a change to `compose.yaml` or the Caddyfile, run `setup.sh` again (it leav
 
 The workflow `deploy-server` does the same at the press of a button: it runs the tests, builds the image, puts it in the
 registry as `ghcr.io/kkeo/low-range:<commit>` (and `:<branch>`), and has the server put that commit on the air. It needs a key that can do nothing
-but this. On the Linode, as root:
+but this. One command on your own computer sets up both sides, once the server is there:
 
 ```sh
-adduser --disabled-password --gecos '' deploy
-echo 'deploy ALL=(root) NOPASSWD: /usr/local/bin/low-range-deploy' > /etc/sudoers.d/low-range && chmod 440 /etc/sudoers.d/low-range
-install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
-ssh-keygen -t ed25519 -N '' -C deploy -f /root/deploy-key
-echo "restrict,command=\"sudo /usr/local/bin/low-range-deploy \\\"\$SSH_ORIGINAL_COMMAND\\\"\" $(cat /root/deploy-key.pub)" > /home/deploy/.ssh/authorized_keys
-chown deploy:deploy /home/deploy/.ssh/authorized_keys && chmod 600 /home/deploy/.ssh/authorized_keys
+make deploy-access                          # the server Terraform made
+bash deploy/github.sh <address> <ssh key>   # another one, with the key that lets you in as root
 ```
 
-In the repository, under Settings, Environments, make `game-server`, and tick yourself as a required reviewer. Give it the
-secret `GAME_SERVER_SSH_KEY` (the content of `/root/deploy-key`, which you then delete) and the variables
-`GAME_SERVER_HOST` (the machine's own address) and `GAME_SERVER_KNOWN_HOST` (the line that `ssh-keyscan -t ed25519 <address>`
-prints). Not the domain: with a NodeBalancer in front (infra/) that leads to the balancer, which does not answer to SSH.
+It needs GitHub's `gh`, logged in. On the server it makes the account `deploy`, whose key can only run `low-range-deploy`. In
+the repository it fills the environment `game-server`: the secret `GAME_SERVER_SSH_KEY`, the variables `GAME_SERVER_HOST` (the
+machine's own address, since a NodeBalancer in front does not answer to SSH) and `GAME_SERVER_KNOWN_HOST`, you as the reviewer
+who says yes to each deployment, and `master` as the only branch. Run it again after the server was replaced, or to change the key.
+
+Then, for each new version: `gh workflow run deploy-server`, or Actions, deploy-server, Run workflow.
 
 ## Looking after it
 

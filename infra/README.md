@@ -43,6 +43,8 @@ try again at once: `docker restart low-range-caddy`.
 Linode's locks are a beta. If only `linode_lock.balancer` fails, everything else is there and works: take that block out of
 `main.tf` until your account has them. Terraform still refuses to destroy the balancer.
 
+Last, `make deploy-access` in the project's folder lets the workflow `deploy-server` put new versions on the machine.
+
 ## The balancer
 
 - **What it is for**: its address never changes, so the machine behind it can be replaced without touching the DNS records.
