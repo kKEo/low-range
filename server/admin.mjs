@@ -11,7 +11,7 @@ const HELP = `Tracks
   queue                      tracks waiting for the library
   show <track>               one track: its facts, its reports
   file <track> [to]          write the track's lab file, to look at in the editor (Import)
-  approve <track>            put the version you looked at into the library
+  approve <track> <version>  put the version you looked at into the library; show and file say its number
   decline <track> <reason>   its maker sees the reason
   hide <track> <reason>      take a track down everywhere; its games end within half a minute
   unhide <track>
@@ -44,10 +44,12 @@ export async function admin(store, [what, ...rest]) {
     }
     case 'file': { const t = track(), to = rest[1] || `${t.id}.json`; await fs.writeFile(to, store.version(t.id, t.version).def); return `Version ${t.version} is in ${to}. To look at it: L, then Import, in the simulator.`; }
     case 'approve': {
-      const t = track();
+      const t = track(), seen = Number(rest[1]);
+      if (!Number.isInteger(seen) || seen < 1) wrong(`Say which version you looked at, for example: approve ${t.id} 1. "show" and "file" tell its number.`);
       if (t.listing !== 'waiting' || t.hidden) wrong('This track is not waiting. If its maker changed it since, they have to send it in again.');
-      store.run("UPDATE tracks SET listing = 'approved', listed = version, note = '' WHERE id = ? AND version = ?", t.id, t.version);
-      return `Version ${t.version} of "${t.name}" is in the library.`;
+      // The maker may have changed it and sent it in again since it was looked at, even between the line above and this one.
+      if (!store.run("UPDATE tracks SET listing = 'approved', listed = version, note = '' WHERE id = ? AND version = ? AND listing = 'waiting' AND hidden = ''", t.id, seen).changes) wrong(`Version ${seen} is not the one that waits: its maker has sent in version ${store.track(t.id)?.version ?? 'none'}. Look at that one first.`);
+      return `Version ${seen} of "${t.name}" is in the library.`;
     }
     case 'decline': { const t = track(), why = reason(); if (t.listing !== 'waiting') wrong('This track is not waiting.'); store.run("UPDATE tracks SET listing = 'declined', note = ? WHERE id = ?", why, t.id); return `Declined "${t.name}".`; }
     case 'hide': { const t = track(), why = reason(); store.run('UPDATE tracks SET hidden = ? WHERE id = ?', why, t.id); return `"${t.name}" is taken down.`; }

@@ -97,8 +97,16 @@ export class Store {
     });
   }
 
-  /** The account with its tracks, sessions and reports about them: gone for good. */
-  forget(account) { this.run('DELETE FROM accounts WHERE id = ?', account); }
+  /**
+   * The account with its tracks, sessions and reports about them: gone for good. Of one that is kept out, the ban and the
+   * sign-ins it holds for stay, or signing in again would lift it. The privacy page says so.
+   */
+  forget(account) {
+    this.all(() => {
+      if (!this.run("UPDATE accounts SET name = '' WHERE id = ? AND banned = 1 AND EXISTS (SELECT 1 FROM identities WHERE account = accounts.id)", account).changes) { this.run('DELETE FROM accounts WHERE id = ?', account); return; }
+      this.run('DELETE FROM tracks WHERE account = ?', account); this.run('DELETE FROM sessions WHERE account = ?', account);
+    });
+  }
 
   // --- tracks
 

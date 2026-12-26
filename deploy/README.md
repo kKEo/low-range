@@ -101,7 +101,7 @@ prints). Not the domain: with a NodeBalancer in front (infra/) that leads to the
 low-range-admin                  # what there is to do
 low-range-admin queue            # tracks that wait for the library
 low-range-admin file <track>     # one track's file, to look at in the editor (Import)
-low-range-admin approve <track>  # or: decline <track> <reason>
+low-range-admin approve <track> <version>   # the one you looked at; or: decline <track> <reason>
 low-range-admin reports          # what players reported; hide <track> <reason> takes a track down
 low-range-admin switch games off # no new games; also: uploads, contact
 low-range-admin notice "Back at eight"

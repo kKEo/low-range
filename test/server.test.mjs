@@ -3,6 +3,7 @@
 // Run: node test/server.test.mjs
 import fs from 'node:fs/promises';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -93,6 +94,9 @@ const join = (game, more = {}) => { const r = new Robot(url, { game, ...more });
   const again = join(g.code, { name: 'Ann', key }), back = await again.hear((m) => m.t === 'welcome');
   const ok = await new Promise((r) => { const ws = new WebSocket(`ws://localhost:${port}/api/play`, { headers: { Origin: 'http://evil.example' } }); ws.addEventListener('open', () => r(false)); ws.addEventListener('error', () => r(true)); });
   check(back.id === wa.id && ok, 'games: a page that lost the line gets its truck back; a page of another site gets no line');
+  const line = (at) => new Promise((r) => { let t = ''; const x = net.connect(port, '127.0.0.1', () => x.write(`GET ${at} HTTP/1.1\r\nHost: localhost:${port}\r\nOrigin: http://localhost:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`)); x.on('data', (d) => { t += d; if (/^HTTP\/1.1 101/.test(t)) x.destroy(); }); x.on('error', () => {}); x.on('close', () => r(Number(t.split(' ')[1]) || 0)); });
+  const odd = [await line('//'), await line('http://['), await line('/elsewhere'), await line('/api/play')];
+  check(odd.join() === '400,400,404,101' && (await bob.ask('GET', '/healthz')).code === 200, `games: a line to an address that makes no sense is refused, and the server goes on (${odd.join(', ')})`);
   b.say({ t: 'mod', mod: 'horn', m: { honk: true } });
   for (const r of robots) r.close();
 }
@@ -150,7 +154,13 @@ const signIn = async (who, browser, change = (u) => u) => {
   const run = await r.hear((m) => m.t === 'run', 20000); await sleep(50);
   const sent = await ann.ask('POST', `/api/tracks/${id}`, { list: true });
   check(early.code === 409 && /drive one lane/.test(early.body.error) && run.outcome === 'cleared' && sent.body.listing === 'waiting' && sent.body.proof === run.time, `library: a track is taken once its maker has driven it to a finish here (${run.time} s)`);
-  const before = (await bob.ask('GET', '/api/library')).body.tracks.length, queue = await admin(s.store, ['queue']); await admin(s.store, ['approve', id]);
+  const before = (await bob.ask('GET', '/api/library')).body.tracks.length, queue = await admin(s.store, ['queue']), seen = s.store.track(id).version;
+  // Its maker swaps it for another while it is being looked at, and sends that in.
+  await ann.ask('POST', '/api/tracks', { def: await lab({ name: 'Swapped' }), author: 'Ann', id }); await ann.ask('POST', `/api/tracks/${id}`, { list: true });
+  const swapped = await why(() => admin(s.store, ['approve', id, String(seen)])), unsaid = await why(() => admin(s.store, ['approve', id])), kept = s.store.track(id).listed;
+  check(/sent in version/.test(swapped) && /which version/.test(unsaid) && kept === 0 && s.store.track(id).listing === 'waiting', 'library: only the version that was looked at can be let in');
+  await ann.ask('POST', '/api/tracks', { def: await lab(), author: 'Ann', id }); await ann.ask('POST', `/api/tracks/${id}`, { list: true });
+  await admin(s.store, ['approve', id, String(s.store.track(id).version)]);
   const listed = (await bob.ask('GET', '/api/library?q=STRIP')).body.tracks, wild = (await bob.ask('GET', '/api/library?q=%25')).body.tracks.length;
   await ann.ask('POST', '/api/tracks', { def: await lab({ name: 'Something rude' }), author: 'Ann', id });
   const now = (await bob.ask('GET', '/api/library')).body.tracks[0], file = (await bob.ask('GET', `/api/tracks/${id}/file`)).body;
@@ -164,6 +174,11 @@ const signIn = async (who, browser, change = (u) => u) => {
   check(off.code === 503 && there && /games/.test(await admin(s.store, ['numbers'])) && /no track/.test(await why(() => admin(s.store, ['show', 'nope']))), 'operator: new games can be switched off, the numbers read, and the file copied while the server runs');
   await ann.ask('DELETE', '/api/account');
   check(s.store.track(id) === null && s.store.get('SELECT count(*) AS n FROM identities').n === 0 && (await ann.ask('GET', '/api/tracks')).body.tracks.length === 0, 'account: deleting it takes its tracks and sign-ins with it at once');
+  const eve = new Browser(), save = async (b) => b.ask('POST', '/api/tracks', { def: await lab(), author: 'Eve' }), first = await save(eve); await signIn('player-9', eve);
+  await admin(s.store, ['ban', first.body.id]); await eve.ask('DELETE', '/api/account');
+  const wiped = s.store.track(first.body.id) === null && eve.jar.size === 0; await signIn('player-9', eve);
+  const barred = (await save(eve)).code, left = s.store.get('SELECT name, banned, (SELECT count(*) FROM sessions WHERE account = accounts.id) AS lines FROM accounts WHERE banned = 1');
+  check(wiped && barred === 403 && left.name === '' && left.lines === 1, 'account: who is kept out stays so after deleting the account and signing in again, though the tracks are gone');
 }
 
 // Closing down for a new version.

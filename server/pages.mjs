@@ -21,6 +21,6 @@ export function pages({ operator, contact }) {
 <h2>When you save a track</h2><p>The server makes an account for your browser and puts one cookie into it, <code>lr_session</code>, which keeps you signed in and is needed for that. It stores your tracks, the author's name you gave, and when they were saved. If you sign in with Google or Discord it also stores the number that service has for you, and your display name from Discord. It does not ask for your e-mail address and gets no password.</p>
 <h2>Counting</h2><p>The server counts games, drivers and tracks per day, without saying whose they were. There is no advertising and no tracking.</p>
 <h2>Fonts</h2><p>The page loads its fonts from Google Fonts, so Google gets your network address when it opens.</p>
-<h2>Deleting</h2><p>"Delete my account" under My tracks deletes the account, its tracks and its sign-ins at once. Backups are kept for 14 days. You also have the right to a copy of your data, to have it corrected, and to complain to a data protection authority. Write to ${at}.</p>`),
+<h2>Deleting</h2><p>"Delete my account" under My tracks deletes the account, its tracks and its sign-ins at once. Only if you were kept out for breaking the terms does the number your sign-in service has for you stay, so that you remain kept out. Backups are kept for 14 days. You also have the right to a copy of your data, to have it corrected, and to complain to a data protection authority. Write to ${at}.</p>`),
   };
 }

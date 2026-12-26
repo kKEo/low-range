@@ -84,12 +84,16 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
 
   server.on('upgrade', (req, socket) => {
     socket.on('error', () => socket.destroy());
-    const address = from(req);
-    if (!own.has(req.headers.host) || !sameOrigin(req)) return refuse(socket, 403, 'Only the game\'s own page may connect here.');
-    if (new URL(req.url, config.site).pathname !== '/api/play') return refuse(socket, 404, 'Pages in a game connect at /api/play.');
-    if (!limits.take('line', place(address))) return refuse(socket, 403, 'Too many connections. Wait a minute.');
-    const conn = upgrade(req, socket);
-    if (conn) online.attach(conn, address, store.who(cookie(req, 'lr_session'))?.id || 0);
+    // Nothing above this catches what goes wrong here: it would end the server, and with it everyone's game.
+    try {
+      const address = from(req);
+      if (!own.has(req.headers.host) || !sameOrigin(req)) return refuse(socket, 403, 'Only the game\'s own page may connect here.');
+      if (!limits.take('line', place(address))) return refuse(socket, 403, 'Too many connections. Wait a minute.');
+      let url; try { url = new URL(req.url, config.site); } catch { return refuse(socket, 400, 'That address is not valid.'); }
+      if (url.pathname !== '/api/play') return refuse(socket, 404, 'Pages in a game connect at /api/play.');
+      const account = store.who(cookie(req, 'lr_session'))?.id || 0, conn = upgrade(req, socket);
+      if (conn) online.attach(conn, address, account);
+    } catch (e) { say('A page could not be connected:', e); socket.destroy(); }
     return undefined;
   });
 
