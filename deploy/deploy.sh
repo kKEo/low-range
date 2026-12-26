@@ -80,9 +80,15 @@ cat > caddy/active.caddy.new <<END
 }
 END
 mv caddy/active.caddy.new caddy/active.caddy
-if ! { compose up -d --no-deps caddy >/dev/null && "$engine" exec low-range-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; }; then
+# A proxy that has only just started may not take orders yet, so this is tried for a while.
+taken=
+for _ in $(seq 10); do
+	if said=$({ compose up -d --no-deps caddy && "$engine" exec low-range-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; } 2>&1); then taken=1; break; fi
+	sleep 1
+done
+if [ -z "$taken" ]; then
 	echo "The proxy did not take the change, so the old version stays. What it said:" >&2
-	"$engine" logs --tail 20 low-range-caddy >&2 || true
+	printf '%s\n' "$said" | tail -n 20 >&2
 	if [ -n "$was" ]; then printf '%s\n' "$was" > caddy/active.caddy; else rm -f caddy/active.caddy; fi
 	retire "$new" SIGINT
 	exit 1
