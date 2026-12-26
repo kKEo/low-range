@@ -8,7 +8,7 @@ Everything runs in containers: the game server's image (`Dockerfile` at the top 
 (`compose.yaml`); here, Podman runs the same files.
 
 Tried so far: the image, the whole stack and the change from one version to the next, with Podman on a Mac (`make stack`).
-`setup.sh` itself has not been run on a Linode yet, so watch its first run.
+`setup.sh` ran in an Ubuntu 24.04 container with Docker of its own, but not on a Linode yet, so watch its first run.
 
 ## Trying it here with Podman
 
@@ -34,6 +34,8 @@ the proxy: `NODE_TLS_REJECT_UNAUTHORIZED=0 node server/load.mjs --url https://lo
 
 ## Setting it up
 
+Terraform can do steps 1 and 2: [infra/README.md](../infra/README.md). By hand:
+
 1. Create the Linode with your SSH key. In Cloud Manager, under Firewalls, let in only TCP 22, 80, 443 and UDP 443, and
    switch on Backups. Point the domain to it.
 2. Copy this folder over and run the setup as root:
@@ -47,7 +49,8 @@ the proxy: `NODE_TLS_REJECT_UNAUTHORIZED=0 node server/load.mjs --url https://lo
    `/opt/low-range`, sets the firewall and nightly backups, and puts the image `master` on the air. For another version:
    `VERSION=<commit hash> bash deploy/setup.sh ...`. Caddy fetches the certificate by itself.
 
-   The image has to be in the registry first: run the workflow `deploy-server` once (it builds the image even before the
+   The image has to be in the registry first: run the workflow `deploy-server` on `master` once. GitHub offers it only when
+   its file is on `master` (it builds the image even before the
    server is set up, and then stops with a word on what is missing). The registry keeps a new package private: under
    the repository's Packages, `low-range`, Package settings, make it public. Or keep it private and give `setup.sh` a
    token that may only read packages: `GHCR_TOKEN=<token> bash deploy/setup.sh ...`.

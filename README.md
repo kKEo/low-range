@@ -697,6 +697,7 @@ landing/                a page that presents the project, with screenshots (http
 server/                 the game server: server (its door), api, online (games and connections), worker and game (the driving), check
                         (is a track fit for others?), store (SQLite), signin, admin (the operator's tool), load (robots that measure it)
 deploy/                 what it takes to run the game server in containers on a Linode, and a guide
+infra/                  the Linode itself, its firewall and backups, with Terraform
 Dockerfile              the game server's container image
 tools/                  the build of the public site, dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
                         folder upkeep, the starter labs, the models, the bench, the baseline

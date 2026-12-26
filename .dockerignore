@@ -8,6 +8,7 @@ _site
 node_modules
 test
 deploy
+infra
 landing
 Dockerfile
 .dockerignore

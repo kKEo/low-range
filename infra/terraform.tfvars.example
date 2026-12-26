@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars, which git leaves out, and fill in. All settings: variables.tf
+domain              = "play.example.com"
+ssh_public_key_file = "~/.ssh/id_ed25519.pub"
+
+# region   = "eu-central"       # Frankfurt
+# type     = "g6-dedicated-2"   # 2 cores, 4 GB: up to 32 drivers. g6-dedicated-4 has 4 cores, for up to 96
+# backups  = true
+# ssh_from = ["203.0.113.7/32"] # also shuts out the workflow deploy-server

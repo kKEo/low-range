@@ -1,0 +1,17 @@
+#cloud-config
+# The first start of the machine: the files of deploy/, then deploy/setup.sh. Filled in by main.tf.
+# What it said is on the machine: /var/log/cloud-init-output.log
+disable_root: false
+ssh_pwauth: false
+write_files:
+%{ for f in files ~}
+  - path: /root/deploy/${f.name}
+    permissions: '${f.mode}'
+    encoding: gz+b64
+    content: ${f.content}
+%{ endfor ~}
+  - path: /etc/apt/apt.conf.d/90-wait
+    content: |
+      DPkg::Lock::Timeout "300";
+runcmd:
+  - [env, HOME=/root, bash, /root/deploy/setup.sh, "${domain}"]

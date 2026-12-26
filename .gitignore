@@ -16,3 +16,10 @@ _site/
 # The game server's data, when it runs from here, and the container stack tried here (make stack)
 .data/
 .stack/
+
+# Terraform (infra/): its state and one person's settings. The lock file .terraform.lock.hcl belongs in git
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfvars
