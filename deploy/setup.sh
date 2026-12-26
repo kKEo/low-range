@@ -7,6 +7,7 @@ set -euo pipefail
 domain=${1:-}
 [[ $domain =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || { echo "Give the domain players will open, for example: bash setup.sh play.example.com" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo "Run this as root." >&2; exit 1; }
+version=${VERSION:-master}       # before the next line, which sets a VERSION of its own: Ubuntu's
 . /etc/os-release
 [ "$ID" = ubuntu ] || echo "This was written for Ubuntu 24.04. On $PRETTY_NAME parts of it may not work." >&2
 here=$(cd "$(dirname "$0")" && pwd)
@@ -57,7 +58,7 @@ ufw --force enable
 systemctl daemon-reload
 systemctl enable --now low-range-backup.timer
 
-low-range-deploy "${VERSION:-master}"
+low-range-deploy "$version"
 echo
 echo "Done. Open https://$domain/ once the domain points to this machine."
 echo "Next: fill in OPERATOR and CONTACT in $dir/server.env, then run low-range-deploy."
