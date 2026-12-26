@@ -1,0 +1,300 @@
+// Checks the record of activity: what is written and what comes back, who is taken for whom, what is thrown away and what
+// is erased, two servers on one file, and the thread that keeps it: killed, locked out, or without a file it can use.
+// Run: node test/activity.test.mjs
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
+import { ActivityStore } from '../server/activityStore.mjs';
+import { Activity, fingerprint } from '../server/activity.mjs';
+import { readConfig } from '../server/config.mjs';
+import { Store } from '../server/store.mjs';
+
+const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
+const why = async (fn) => { try { await fn(); return ''; } catch (e) { return e.friendly ? e.message : `NOT FRIENDLY ${e.stack}`; } };
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const until = async (fn, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) { const r = await fn(); if (r) return r; } return null; };
+const MINUTE = 60e3, HOUR = 3600e3, DAY = 24 * HOUR, START = Date.UTC(2026, 5, 1, 12);
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-activity-'));
+
+let now = START;
+const open = (more = {}, name = 'server-a') => { const s = new ActivityStore(':memory:', { now: () => now, ...more }); if (name) s.begin({ id: name, slot: 'a', version: 'abc123' }); return s; };
+/** Write notes, each at the present moment unless it says otherwise. All of them have to make sense. */
+const put = (s, ...notes) => { const r = s.write(notes.map((n) => ({ at: now, ...n }))); if (r.bad) check(false, `a note was refused: ${r.why}`); return r; };
+const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, more) => ({ do: 'drive', id, visit: who, name: who, car: 'stock', kit: '', kind: 'lab', track: 'steps', version: 1, trackName: 'Steps', ...more });
+
+// The settings.
+{
+  const c = readConfig({}), set = readConfig({ ACTIVITY_DAYS: '0', ADMIN_TOKEN: 'x'.repeat(24), VERSION: 'abc' }), bad = await Promise.all([{ ACTIVITY_DAYS: '401' }, { ACTIVITY_DAYS: 'ever' }, { ADMIN_TOKEN: 'short' }, { ADMIN_TOKEN: 'long enough but it has spaces' }].map((env) => why(() => readConfig(env))));
+  check(c.activityDays === 90 && c.adminToken === '' && c.version === '' && set.activityDays === 0 && set.adminToken.length === 24 && set.version === 'abc' && bad.every((t) => t && !t.startsWith('NOT')) && bad[2].includes('openssl rand -hex 24'), `settings: 90 days and no dashboard unless told otherwise; a weak token is refused (${bad[2]})`);
+  const s = new Store(':memory:', () => 1234), { account, token } = s.guest('Ann'); s.forget(account.id); const next = s.guest('Bob').account;
+  check(account.who === `${account.id}.1234` && account.made === 1234 && token && next.id === account.id, 'accounts: one is named by its number and the time it was made, since the number alone is given out again'); s.close();
+  const f = fingerprint('tab', 'annsbrowser1');
+  check(/^[\w-]{22}$/.test(f) && f === fingerprint('tab', 'annsbrowser1') && f !== fingerprint('guest', 'annsbrowser1') && !f.includes('anns'), 'fingerprints: always the same for a key, another for each use, and nothing of the key in them');
+}
+
+// A game from its beginning to its end.
+{
+  const s = open();
+  put(s, { do: 'game', id: 'g1', code: 'ABCDEF', kind: 'lab', track: 'steps', version: 2, name: 'Steps', places: 4, contact: true, listed: false, mods: ['horn'], visit: 'ann' },
+    visit('ann', { device: 'desktop', browser: 'Chrome 140', fps: 60, loaded: 900 }), drive('d1', 'ann', { game: 'g1', kind: '', track: '', version: 0, trackName: '' }), drive('d2', 'bob', { game: 'g1' }), { do: 'size', game: 'g1', drivers: 2 });
+  now += 5000;
+  const live = s.ask('now');
+  put(s, visit('ann', { fps: 55, device: '', browser: undefined, delay: 40 }), { do: 'size', game: 'g1', drivers: 1 },
+    { do: 'tally', drive: 'd1', totals: { seconds: 5, moving: 4, metres: 20.5, top: 18, recoveries: 1, over: 0, edges: 0, starts: 1 }, route: [0, 10, 20, 100, 20, 30, 40, 180], events: [{ type: 'recovery', at: now - 1000, data: { x: 3, z: 4.5 } }] },
+    { do: 'tally', drive: 'd1', totals: { seconds: 3, metres: 30 }, route: [20, 50, 60, 170] }, { do: 'run', drive: 'd1', zone: 1, lane: 'Low steps', outcome: 'cleared', time: 12.5, recoveries: 0, roll: 9, pitch: 20, best: true },
+    { do: 'event', type: 'page error', visit: 'ann', drive: 'd1', data: { text: 'It broke' } });
+  now += 5000; put(s, { do: 'driveover', drive: 'd1', why: 'left' }); now += 1000; put(s, { do: 'gameover', game: 'g1', why: 'empty' });
+  const { game, drives, runs, events } = s.ask('game', { id: 'g1' }), [d1, d2] = drives, p = s.ask('player', { id: 'v:ann' }), [r] = s.ask('routes', { game: 'g1' });
+  check(live.games.length === 1 && live.games[0].drivers.length === 2 && live.servers[0].slot === 'a' && s.ask('now').games.length === 0 && game.most === 2 && game.why === 'empty' && game.ended === now && game.mods[0] === 'horn' && game.contact && !game.listed && game.player === 'v:ann' && game.drives === 2, 'game: it is there while it goes on, with its drivers, and afterwards with how it ended');
+  check(d1.seconds === 5 && d1.metres === 30 && d1.top === 18 && d1.recoveries === 1 && d1.why === 'left' && d2.why === 'empty' && d1.version === 2 && d1.trackName === 'Steps' && runs[0].lane === 'Low steps' && runs[0].best && runs[0].player === 'v:ann' && events.map((e) => e.type).join() === 'recovery,page error', 'drive: totals never go down, the track is that of the game, and runs and events come with it');
+  check(r.points.join() === '0,10,20,100,20,30,40,180,20,50,60,170' && r.marks.length === 1 && r.marks[0].x === 3 && r.marks[0].z === 4.5, 'route: its pieces make one line, with the recovery marked on it');
+  check(p.visits[0].fps === 55 && p.visits[0].device === 'desktop' && p.visits[0].delay === 40 && p.totals.drives === 1 && p.name === 'ann', 'visit: what a later note does not say leaves what was known');
+  // Long routes: in pieces, whole again, and thinned out when there are many.
+  put(s, drive('long', 'ann')); for (let i = 0; i < 90; i++) put(s, { do: 'tally', drive: 'long', route: Array.from({ length: 28 }, (_, k) => (k % 4 ? i * 7 + (k >> 2) : 20)) });
+  const [l] = s.ask('routes', { drive: 'long' }); put(s, { do: 'tally', drive: 'long', route: [99999, 1e9, -1e9, 5] });
+  check(l.points.length === 90 * 28 && l.points.every((x, i) => x === (i % 4 ? i >> 2 : 20)) && s.ask('routes', { drive: 'long' })[0].points.slice(-4).join() === '32767,32767,-32768,5' && s.ask('facts').rows.routes === 4, 'route: a long one is kept in pieces and comes back whole; what is off the map stays at its edge');
+  s.close();
+}
+
+// Bad notes, batches that come twice, and names that are not names.
+{
+  const s = open(), loop = {}; loop.loop = loop;
+  const r = s.write([visit('a'), null, { do: 'nonsense' }, { do: 'constructor' }, { do: 'drive', id: 'x' }, { do: 'event', type: 'x', data: loop }, { do: 'tally', drive: 'none' }, drive('d', 'a'), { do: 'tally', drive: 'd', totals: { seconds: 7 }, route: [1, 2, 'x', 4] }, { do: 'tally', drive: 'd', totals: { seconds: NaN, metres: 5 }, route: [1, 2, 3, 4] }, { do: 'event', type: 'big', visit: 'a', data: { a: Array(5000).fill('long') } }], 1);
+  const d = s.ask('player', { id: 'v:a' });
+  check(r.bad === 6 && r.why && d.drives[0].seconds === 0 && d.drives[0].metres === 5 && d.drives[0].points === 1 && d.events[0].data.tooLong, `writing: a note that makes no sense is left out whole, and the others are written (${r.why})`);
+  const batch = [{ do: 'tally', drive: 'd', route: [1, 2, 3, 4], at: now }, { do: 'event', type: 'horn', drive: 'd', at: now }]; s.write(batch, 2); s.write(batch, 2); s.write(batch, 1);
+  check(s.ask('routes', { drive: 'd' })[0].points.length === 8 && s.ask('events', { type: 'horn' }).rows.length === 1, 'writing: a batch that is sent again is not written again');
+  const asked = await Promise.all([['x'], ['constructor'], ['games', { from: 'soon' }], ['games', { from: 5, to: 5 }], ['games', { track: 'steps' }], ['events', { before: 'x' }], ['routes', {}]].map(([q, p]) => why(() => s.ask(q, p))));
+  check(asked.every((t) => t && !t.startsWith('NOT')) && s.ask('game', { id: 'x' }) === null && s.ask('player', { id: 'g:' }) === null && s.ask('player', {}) === null && s.ask('track', { kind: 'lab', id: "'" }) === null, `asking: what makes no sense is refused with a word on what to do (${asked[4]})`);
+  s.close();
+}
+
+// Lists come a page at a time, also when much happened in the same moment.
+{
+  const s = open();
+  put(s, visit('a'), visit('robot', { robot: true })); for (let i = 0; i < 25; i++) { if (i % 7 === 0) now += 1000; put(s, { do: 'game', id: `g${i}`, kind: 'world', visit: 'a' }, visit(`p${i}`), { do: 'event', type: i % 2 ? 'odd' : 'even', visit: 'a' }); }
+  const walk = (q, next, p = {}) => { const got = []; for (let r = s.ask(q, { limit: 4, ...p }), n = 0; n < 20; n++) { got.push(...r.rows.map((x) => x.id ?? x.player)); if (!r.more) break; r = s.ask(q, { limit: '4', ...p, [next]: r.next }); } return got; };
+  const all = [walk('games', 'before'), walk('events', 'before'), walk('players', 'offset'), walk('events', 'before', { type: 'odd' }), walk('events', 'before', { player: 'v:a', type: 'even,odd' })];
+  check(all.map((l) => l.length).join() === '25,25,26,12,25' && all.every((l) => new Set(l).size === l.length), 'lists: every row comes once, page after page');
+  s.close();
+}
+
+// Who is who.
+{
+  const s = open(), of = (id) => s.get('SELECT player FROM visits WHERE id = ?', id).player;
+  put(s, visit('v1', { guest: 'G' }), visit('v2', { guest: 'G' }), visit('v3'));
+  const before = of('v1'); put(s, visit('v2', { account: '1.5' }));
+  const joined = [of('v1'), of('v2'), of('v3')].join(); put(s, visit('v4', { guest: 'G' }));
+  check(before === 'g:G' && joined === 'a:1.5,a:1.5,v:v3' && of('v4') === 'a:1.5' && s.ask('player', { id: 'v:v1' }).player === 'a:1.5' && s.ask('player', { id: 'g:G' }).totals.visits === 3, 'players: a guest who signs in is the same player, in earlier visits and in later ones');
+  put(s, { do: 'event', type: 'track saved', account: '1.5' }, { do: 'event', type: 'track shared', account: '1.5' }, { do: 'event', type: 'signed in', guest: 'G' }, { do: 'moved', from: '1.5', to: '9.9' }, visit('v5', { account: '1.5' }));
+  const nine = s.ask('player', { id: 'a:9.9' });
+  check(of('v1') === 'a:9.9' && of('v5') === 'a:9.9' && nine.events.length === 3 && nine.totals.visits === 4 && s.ask('player', { id: 'a:1.5' }).player === 'a:9.9' && s.ask('events', { player: 'a:1.5' }).rows.length === 3, 'players: what a guest account did goes to the account it signed in to, also when a note of it comes late, and by its old name it is still found');
+  put(s, { do: 'unlink', guest: 'G' }, visit('v6', { guest: 'G' }));
+  check(of('v1') === 'v:v1' && of('v2') === 'a:9.9' && of('v4') === 'v:v4' && of('v6') === 'v:v6' && s.get("SELECT count(*) AS n FROM visits WHERE guest <> ''").n === 0, 'players: with the consent taken back, visits that were known by the cookie alone stand for themselves again');
+  s.close();
+}
+
+// Two people in one tab, and a cookie that two accounts share.
+{
+  now = START; const s = open(), at = (type) => s.ask('events', { type }).rows[0].player;
+  put(s, visit('tab', { account: '1.1', name: 'Ann', device: 'phone' }), { do: 'game', id: 'g', kind: 'world', visit: 'tab' }, drive('d1', 'tab', { name: 'Ann' }), { do: 'event', type: 'horn', visit: 'tab', data: { said: 'ann' } }); now += 1000;
+  put(s, visit('tab', { account: '2.2', name: 'Bob' }), drive('d2', 'tab', { name: 'Bob' }), { do: 'tally', drive: 'd1', events: [{ type: 'late' }] });
+  const ann = s.ask('player', { id: 'a:1.1' }), bob = s.ask('player', { id: 'a:2.2' }), late = at('late'), r = s.erase('a:1.1'), left = s.ask('player', { id: 'a:2.2' });
+  check(ann.drives.length === 1 && ann.name === 'Ann' && bob.drives.length === 1 && bob.drives[0].id === 'd2' && bob.first === now && bob.visits[0].device === 'phone' && late === 'a:1.1' && r.drives === 1 && left.drives.length === 1 && !s.list('SELECT name FROM visits UNION SELECT name FROM drives').some((x) => x.name === 'Ann') && s.ask('events').rows.length === 0, 'players: when somebody else signs in in the same tab, each keeps their own, and one can be erased without the other');
+  for (const account of ['3.3', '4.4']) { now += 1000; put(s, { do: 'event', type: 'saved', account, guest: 'G' }); } now += 1000; put(s, { do: 'event', type: 'cookie', guest: 'G' });
+  const shared = at('cookie'); put(s, { do: 'unlink', guest: 'G' }, { do: 'event', type: 'unlinked', guest: 'G' });
+  check(shared === 'a:4.4' && at('cookie').startsWith('v:') && at('saved') === 'a:4.4' && s.ask('events', { type: 'unlinked' }).rows.length === 0, 'players: what is known by the cookie alone goes to the account last used with it, and is let go of with the consent');
+  s.close();
+}
+
+// Robots are left out of everything, unless asked for.
+{
+  const s = open();
+  put(s, { do: 'game', id: 'g', kind: 'lab', track: 'steps' }, visit('r', { robot: true }), drive('dr', 'r', { game: 'g' }), { do: 'run', drive: 'dr', outcome: 'cleared', time: 3 }, { do: 'event', type: 'horn', drive: 'dr' });
+  const none = s.ask('games').rows.length + s.ask('players').rows.length + s.ask('tracks').rows.length + s.ask('events').rows.length + s.ask('now').games.length + s.ask('overview').totals.runs, some = s.ask('games', { robots: '1' }).rows.length + s.ask('players', { robots: true }).rows.length + s.ask('tracks', { robots: true }).rows[0].cleared + s.ask('events', { robots: true }).rows.length;
+  put(s, visit('p'), drive('dp', 'p', { game: 'g' })); const mixed = s.ask('games').rows.length; put(s, visit('p', { robot: true }));
+  check(none === 0 && some === 4 && mixed === 1 && s.ask('games').rows.length === 0, 'robots: they and the games they have to themselves show only when asked for');
+  put(s, { do: 'game', id: 'made', kind: 'lab', visit: 'r' }, { do: 'game', id: 'both', kind: 'lab', track: 'mud' }, visit('q', { account: '5.5' }), visit('r2', { account: '5.5', robot: true }), drive('dq', 'q', { game: 'both', track: 'mud' }), drive('dr2', 'r2', { game: 'both', track: 'mud', version: 9, trackName: 'Robots' }), { do: 'tally', drive: 'dq', totals: { seconds: 10 } }, { do: 'tally', drive: 'dr2', totals: { seconds: 1000 } });
+  const [g] = s.ask('games').rows, [l] = s.ask('now').games, [p] = s.ask('players', { q: '5.5' }).rows, t = s.ask('track', { kind: 'lab', id: 'mud' }), all = s.ask('games', { robots: true }).rows;
+  check(s.ask('games').rows.length === 1 && g.drives === 1 && g.seconds === 10 && l.drives === l.drivers.length && p.visits === 1 && p.drives === 1 && p.seconds === 10 && t.version === 1 && t.name === 'Steps' && t.versions.length === 1 && all.length === 3 && all.find((x) => x.id === 'both').seconds === 1010, 'robots: nor do they count in the figures of a game, a player or a track they share with people');
+  s.close();
+}
+
+// Tracks, days, pages.
+{
+  now = START; const s = open();
+  put(s, visit('old', { guest: 'O' })); now += 3 * DAY;
+  put(s, visit('old2', { guest: 'O', device: 'phone', browser: 'Safari 26', fps: 30, loaded: 3000 }), visit('new', { device: 'phone', browser: 'Safari 26', fps: 50 }), drive('d1', 'old2', { page: 1 }), drive('d2', 'new', { page: 1, version: 2 }), { do: 'tally', drive: 'd1', totals: { seconds: 60, metres: 100 } });
+  for (const [t, o] of [[10, 'cleared'], [30, 'cleared'], [20, 'cleared'], [40, 'cleared'], [5, 'stopped']]) put(s, { do: 'run', drive: 'd1', zone: 2, lane: 'High', outcome: o, time: t, recoveries: 1 });
+  put(s, { do: 'event', type: 'page error', visit: 'new', data: { text: 'A' } }, { do: 'event', type: 'page error', visit: 'old2', data: { text: 'A' } }, { do: 'event', type: 'page error', visit: 'new', data: { text: 'B' } }); now += HOUR;
+  const { rows: [t] } = s.ask('tracks'), one = s.ask('track', { kind: 'lab', id: 'steps' }), [lane] = one.lanes, o = s.ask('overview', { from: now - 7 * DAY }), h = s.ask('overview', { from: now - DAY }), g = s.ask('pages');
+  check(t.key === 'lab:steps' && t.drives === 2 && t.drivers === 2 && t.alone === 2 && t.runs === 5 && t.cleared === 4 && lane.attempts === 5 && lane.cleared === 4 && lane.best === 10 && lane.median === 25 && lane.recoveries === 5 && one.versions.length === 2 && s.ask('track', { kind: 'lab', id: 'steps', version: 2 }).lanes.length === 0, 'tracks: drives, drivers and runs, and for each lane the share cleared, the best and the middle time');
+  check(o.step === DAY && o.totals.players === 2 && o.totals.drives === 2 && o.totals.seconds === 60 && h.step === HOUR && h.series.length >= 24 && h.totals.fresh === 1 && h.totals.returning === 1 && h.series.reduce((n, b) => n + b.drives, 0) === 2, 'overview: totals and a row for every day, or hour, with new players and those who came back');
+  check(g.rows.length === 1 && g.rows[0].visits === 2 && g.rows[0].fps.low === 30 && g.rows[0].fps.high === 50 && g.rows[0].loaded.n === 1 && g.rows[0].delay === null && g.errors[0].text === 'A' && g.errors[0].count === 2 && g.errors[0].players === 2, 'pages: how fast they are by device and browser, and their errors by what they say');
+  s.close();
+}
+
+// Figures over a time that begins in the middle of things.
+{
+  now = START; const s = open(), sum = (o, k) => o.series.reduce((n, b) => n + b[k], 0);
+  put(s, visit('new')); now += 58 * MINUTE; put(s, drive('d', 'new', { track: 'mud' })); now += 5 * MINUTE; put(s, drive('d2', 'new', { track: 'mud' }));
+  const o = s.ask('overview', { from: START - 5 * HOUR }); check(o.totals.fresh === 1 && sum(o, 'fresh') === 1 && sum(o, 'returning') === 1 && o.series.find((b) => b.fresh).drives === 1, 'overview: a new player is new once, in the hour of the first drive');
+  now += 2 * HOUR; put(s, { do: 'run', drive: 'd', zone: 1, outcome: 'cleared', time: 5 }); now += 1000; const { rows } = s.ask('tracks', { from: now - HOUR }), long = s.ask('overview', { from: 0 });
+  check(rows.length === 1 && rows[0].key === 'lab:mud' && rows[0].cleared === 1 && rows[0].drives === 0 && rows[0].seconds === 0 && rows[0].name === 'Steps' && long.series.every((b) => b.at % DAY === 0) && long.totals.drives === 2, 'tracks: one with runs in that time is there, though the drive began before it; and days begin at midnight however far back they go');
+  put(s, ...[10, 20, 30, 60].map((fps, i) => visit(`f${i}`, { device: 'phone', fps }))); const { fps } = s.ask('pages').all; check(fps.low === 10 && fps.mid === 25 && fps.high === 60, 'pages: the middle of an even number of values lies between two');
+  const no = await Promise.all([['events', { player: {} }], ['games', { player: [] }], ['events', { player: ' ' }], ['events', { type: ',' }], ['events', { type: {} }]].map(([q, p]) => why(() => s.ask(q, p)))); check(no.every((t) => t && !t.startsWith('NOT')), `asking: a filter that says nothing is refused, instead of showing everybody (${no[0]})`);
+  for (let i = 0; i < 30; i++) put(s, { do: 'event', type: ['a', 'b', 'error', 'page error'][i % 4], visit: i % 3 ? 'new' : 'f1', at: now - 30 + i });
+  const ids = (p) => s.ask('events', p).rows.map((e) => e.id).join(), want = (fn) => s.list("SELECT id, type, visit FROM events ORDER BY at DESC, id DESC").filter(fn).map((e) => e.id).join();
+  check(ids({ type: 'a, b,a' }) === want((e) => 'ab'.includes(e.type)) && ids({ type: 'a,b', player: 'v:f1' }) === want((e) => 'ab'.includes(e.type) && e.visit === 'f1') && s.ask('now').errors.map((e) => e.id).join() === want((e) => e.type.endsWith('error')), 'events: several types at once, newest first, of all or of one player');
+  s.close();
+}
+
+// Measurements: minutes, summed up to hours once, and once only.
+{
+  now = START; const s = open({}, 'one');
+  for (let i = 0; i < 180; i++) { put(s, { do: 'sample', data: { g: { cpu: [i % 60, i % 60 + 1], odd: 'x' }, c: { requests: 2 } } }); now += MINUTE; }
+  now += 1000; s.tidy(); const hours = () => JSON.stringify(s.list('SELECT at, server, n, data FROM samples WHERE step = 3600000 ORDER BY at')), was = hours(); s.tidy();
+  const day = s.ask('metrics', { from: START, to: START + 3 * HOUR }), week = s.ask('metrics', { from: now - 6 * DAY }), first = JSON.parse(s.get('SELECT data FROM samples WHERE step = 3600000 ORDER BY at').data);
+  check(hours() === was && s.get('SELECT count(*) AS n FROM samples WHERE step = 3600000').n === 3 && first.g.cpu.join() === '29.5,60' && first.c.requests === 120 && !first.g.odd, 'measurements: an hour is the average, the highest and the sum of its minutes, however often it is tidied up');
+  s.write([{ do: 'sample', at: START + 30 * MINUTE + 5, data: { g: { cpu: [30, 90] }, c: { requests: 1 } } }]);
+  check(day.step === MINUTE && day.rows.length === 180 && day.servers[0].version === 'abc123' && week.step === HOUR && week.rows.length === 3 && s.get('SELECT count(*) AS n FROM samples WHERE step = 60000').n === 180, 'measurements: minutes for a short time, hours for a long one; two in a minute make one');
+  put(s, { do: 'sample', data: { g: {}, c: { requests: 7 } } }); const last = s.ask('metrics', { from: now - 6 * DAY }).rows.at(-1); now += 31 * DAY; s.tidy(); s.tidy();
+  check(last.c.requests === 7 && last.minutes === 1 && s.get('SELECT count(*) AS n FROM samples WHERE step = 60000').n === 0 && s.ask('metrics', { from: START, to: START + DAY }).rows.length === 4, 'measurements: the hour that still runs is there too, and after 30 days only the hours are left');
+  now += 400 * DAY; s.tidy(); check(s.ask('facts').rows.samples === 0, 'measurements: after 400 days those go as well'); s.close();
+  now = START; const m = open(); for (let i = 0; i < 240; i++) { put(m, { do: 'sample', data: { g: { cpu: [1, 1], ...(i === 0 ? { wait: [100, 100] } : i < 60 ? {} : { wait: [1, 1] }) } } }); now += MINUTE; } now += 1000; m.tidy();
+  const three = m.ask('metrics', { from: START - 60 * DAY, to: now }).rows[0]; check(three.minutes === 180 && three.g.wait.join() === '1.8182,100' && three.g.cpu.join() === '1,1', 'measurements: what was measured in one minute of an hour counts for one minute, not for the hour'); m.close();
+}
+
+// What is too old goes, and what is too much.
+{
+  now = START; const s = open({ days: 10 });
+  const day = (i) => put(s, { do: 'game', id: `g${i}`, kind: 'lab', track: 'steps', visit: `v${i}` }, drive(`d${i}`, `v${i}`, { game: `g${i}` }), { do: 'tally', drive: `d${i}`, route: Array(400).fill(5), events: Array.from({ length: 20 }, () => ({ type: 'horn', data: { said: 'x'.repeat(500) } })) }, { do: 'run', drive: `d${i}` }, { do: 'gameover', game: `g${i}`, why: 'empty' });
+  for (let i = 0; i < 20; i++) { day(i); now += DAY; } s.tidy();
+  const { rows, oldest } = s.ask('facts');
+  check(rows.games === 10 && rows.drives === 10 && rows.visits === 10 && rows.runs === 10 && rows.events === 200 && rows.routes === 10 && oldest >= now - 10 * DAY, 'too old: games, drives, visits, routes and events go together after the days they are kept');
+  s.days = 400; for (let i = 20; i < 220; i++) { day(i); now += HOUR; } const big = s.size; s.most = Math.round(big / 2); s.tidy(); const left = s.ask('facts');
+  check(s.size <= s.most && s.size > s.most / 2 && left.rows.drives < 210 && left.rows.events === left.rows.drives * 20 && s.ask('games').rows[0].id === 'g219' && !s.ask('game', { id: 'g10' }), `too much: the oldest goes until the file is small enough (${(big / 1e6).toFixed(1)} to ${(s.size / 1e6).toFixed(1)} MB), the newest stays`);
+  s.most = 1; s.tidy(); check(s.ask('game', { id: 'g219' }), 'too much: the last hour is never taken away'); s.close();
+  now = START; const m = open({ most: 1.5e6 }); m.write(Array.from({ length: 3000 }, (_, i) => ({ do: 'sample', at: now - (i + 1) * MINUTE, data: { g: Object.fromEntries(Array.from({ length: 40 }, (_, k) => [`metric${k}`, [1.234, k]])) } })));
+  m.write(Array.from({ length: 50 }, (_, i) => drive(`d${i}`, 'v', { at: now - 3 * HOUR }))); const was = m.size; m.tidy(); const f = m.ask('facts').rows, hours = m.get('SELECT count(*) AS n FROM samples WHERE step = 3600000').n; m.close();
+  const v = open({ most: 4e5 }); for (let i = 0; i < 8000; i++) v.write([visit(`visit${i}`, { at: now - 5 * DAY + i * MINUTE, device: 'desktop', browser: 'Chrome 140' })]); v.tidy();
+  check(was > 1.5e6 && f.drives === 50 && f.samples < 2000 && hours === 50 && v.size <= 4e5 && v.ask('facts').rows.visits > 500, 'too much: old minutes and old visits go too, not only drives'); v.close();
+}
+
+// Two servers on one file: one is lost and comes back, the other has the file for a while.
+{
+  now = START; const file = path.join(dir, 'two.db'), a = new ActivityStore(file, { now: () => now }), b = new ActivityStore(file, { now: () => now });
+  a.begin({ id: 'a1', slot: 'a' }); b.begin({ id: 'b1', slot: 'b' });
+  put(a, { do: 'game', id: 'ga', kind: 'world' }, drive('da', 'v1', { game: 'ga' }), drive('over', 'v1', { game: 'ga' }), { do: 'driveover', drive: 'over', why: 'left' }); put(b, { do: 'game', id: 'gb', kind: 'world' }, drive('solo', 'v2', { page: 1 }));
+  const both = b.ask('now'); now += 4 * MINUTE; put(b, { do: 'tally', drive: 'solo' }); b.tidy();
+  const lost = b.ask('game', { id: 'ga' }), alone = b.ask('now'); put(a, { do: 'tally', drive: 'da', totals: { seconds: 9 } }); const back = b.ask('game', { id: 'ga' });
+  check(both.games.length === 2 && both.solo.length === 1 && lost.game.why === 'server lost' && lost.game.ended === START && lost.drives.find((d) => d.id === 'da').why === 'server lost' && alone.servers.length === 1 && alone.games.length === 1, 'two servers: both are seen, and the games of one that stopped without a word are closed');
+  check(back.game.ended === null && back.drives.find((d) => d.id === 'da').ended === null && back.drives.find((d) => d.id === 'over').why === 'left' && b.ask('now').games.length === 2, 'two servers: one that was only held up gets its games back');
+  now += 11 * MINUTE; b.beat(); b.tidy(); const gone = b.ask('player', { id: 'v:v2' }).drives[0]; put(b, { do: 'tally', drive: 'solo' }); const again = b.ask('player', { id: 'v:v2' }).drives[0];
+  check(gone.why === 'page gone' && gone.ended === START + 4 * MINUTE && again.ended === null, 'alone: a page that says nothing for ten minutes is gone, until it says something');
+  put(a, drive('mine', 'v3', { page: 1 }), { do: 'drive', id: 'theirs', visit: 'v3', at: now }); a.end(); now += 30e3; put(b, { do: 'tally', drive: 'mine', totals: { seconds: 30 } }); const { solo } = b.ask('now');
+  check(solo.some((d) => d.id === 'mine' && d.seconds === 30) && !solo.some((d) => d.id === 'theirs'), 'alone: a page drives on when its server closes, and tells the next one'); a.begin({ id: 'a1' });
+  a.db.exec('PRAGMA busy_timeout = 50; BEGIN IMMEDIATE'); b.db.exec('PRAGMA busy_timeout = 50'); let code = 0; const horn = [{ do: 'event', type: 'horn', visit: 'v2', at: now }];
+  try { b.write(horn, 1); } catch (e) { code = e.errcode; } const seen = b.ask('events', { type: 'horn' }).rows.length; a.db.exec('ROLLBACK'); b.write(horn, 1); b.write(horn, 1);
+  check(code === 5 && seen === 0 && a.ask('events', { type: 'horn' }).rows.length === 1, 'two servers: a batch that meets a locked file is refused whole, and written once when it is tried again');
+  b.end(); b.close(); a.close();
+}
+
+// Erasing: nothing of the player is left in the file, not even in its unused corners; others are not touched.
+{
+  now = START; const file = path.join(dir, 'erase.db'), s = new ActivityStore(file, { now: () => now }); s.begin({ id: 'server-a' });
+  const lots = Array.from({ length: 300 }, (_, i) => ({ type: 'horn', data: { said: `SECRETWORD${i}` } }));
+  put(s, { do: 'game', id: 'g', kind: 'lab', track: 'steps', visit: 'ERASEDVISIT' }, visit('ERASEDVISIT', { account: '7.7', guest: 'ERASEDGUEST', name: 'ERASEDNAME' }), visit('ERASEDTOO', { guest: 'ERASEDGUEST' }), drive('DRIVEGONE', 'ERASEDVISIT', { game: 'g', name: 'ERASEDNAME' }), drive('stays', 'bob', { game: 'g' }), { do: 'tally', drive: 'DRIVEGONE', route: Array(4000).fill(5), events: lots }, { do: 'tally', drive: 'stays', route: [1, 2, 3, 4], events: [{ type: 'horn' }] }, { do: 'run', drive: 'DRIVEGONE' }, { do: 'event', type: 'track saved', account: '7.7', data: { said: 'SECRETWORD' } });
+  const r = s.erase('a:7.7'); put(s, { do: 'tally', drive: 'DRIVEGONE', route: [1, 2, 3, 4], events: [{ type: 'horn' }] }, { do: 'run', drive: 'DRIVEGONE' }, { do: 'driveover', drive: 'DRIVEGONE', why: 'left' }, { do: 'event', type: 'horn', visit: 'ERASEDVISIT', drive: 'DRIVEGONE' }, { do: 'event', type: 'track saved', account: '7.7' });
+  const { game, drives, events } = s.ask('game', { id: 'g' }), f = s.ask('facts').rows, bytes = async () => (await Promise.all(['', '-wal'].map((x) => fs.readFile(file + x).catch(() => Buffer.alloc(0))))).map((b) => b.toString('latin1')).join(''), raw = await bytes();
+  check(r.visits === 3 && r.drives === 1 && game.player === '' && drives.length === 1 && events.length === 1 && f.runs === 0 && f.routes === 1 && f.visits === 1 && s.ask('player', { id: 'a:7.7' }) === null && s.erase('v:nobody').visits === 0, 'erased: visits, drives, runs, routes and events are gone, the game and the others in it stay, and late notes bring nothing back');
+  check(raw.includes('stays') && !/ERASEDNAME|SECRETWORD/.test(raw), 'erased: nor is the name or what was said left in the bytes of the file');
+  // Late notes: of an account, of a tab and of a cookie. What a tab or a cookie does afterwards is new.
+  const before = s.ask('facts').rows, person = { name: 'ERASEDNAME', device: 'phone' }; put(s, visit('ERASEDVISIT', { account: '7.7', ...person }), visit('elsewhere', { account: '7.7', ...person }), { do: 'event', type: 'track saved', account: '7.7', data: { said: 'SECRETWORD' } }, visit('t', { guest: 'G', name: 'Gus' })); const at = now; now += 1000; const g = s.erase('g:G'); now += 1000;
+  put(s, { ...visit('t', { guest: 'G', name: 'Gus' }), at }, { ...visit('t2', { guest: 'G', name: 'Gus' }), at }, { ...drive('dt', 't', { name: 'Gus' }), at }, { do: 'event', type: 'x', guest: 'G', at }); const after = s.ask('facts').rows; put(s, visit('t', { guest: 'G' }));
+  check(g.visits === 1 && ['visits', 'drives', 'events'].every((k) => after[k] === before[k]) && s.ask('player', { id: 'g:G' }).totals.visits === 1, 'erased: a late note brings back neither the visit nor a name, and what comes from there later is new');
+  put(s, visit('was', { name: 'Vic' }), visit('was', { guest: 'H' }), visit('was', { account: '5.5' })); const by = s.erase('v:was'); put(s, visit('w1', { account: '1.1' }), { do: 'moved', from: '1.1', to: '2.2' }); const moved = s.erase('a:1.1'); put(s, visit('w2', { account: '3.3' }), { do: 'moved', from: '3.3', to: '2.2' });
+  check(by.player === 'a:5.5' && by.visits === 1 && moved.player === 'a:2.2' && moved.visits === 1 && s.ask('player', { id: 'v:w2' }) === null, 'erased: by an older name of the same player too, and it is said who that turned out to be'); s.close();
+  const two = path.join(dir, 'erase2.db'), a = new ActivityStore(two, { now: () => now }), b = new ActivityStore(two, { now: () => now }), left = async () => (await Promise.all(['', '-wal'].map((x) => fs.readFile(two + x)))).some((x) => x.includes('ERASEDNAME')); a.begin({ id: 'a' }); b.begin({ id: 'b' }); a.tidy(); b.tidy();
+  const once = () => { put(a, visit('x', { account: '8.8', name: 'ERASEDNAME' })); a.db.exec('PRAGMA wal_checkpoint'); put(a, { do: 'erase', player: 'a:8.8' }); }; once(); const had = await left(); a.end(); const ended = await left(); a.close();
+  const c = new ActivityStore(two, { now: () => now }); c.begin({ id: 'c' }); c.write([visit('y', { account: '9.9', name: 'ERASEDNAME' }), { do: 'erase', player: 'a:9.9' }]); c.close(); now += 4 * MINUTE; b.beat(); b.tidy();
+  check(had && !ended && !await left(), 'erased: the bytes go as well when the server that erased closes, or is lost, before it came to that'); b.close();
+}
+
+// The thread: notes go through it, it is killed in the middle, and nothing is lost or written twice.
+{
+  const file = path.join(dir, 'new folder', 'activity.db'), said = [], a = new Activity({ file, slot: 'b', version: 'v9', say: (t) => said.push(t) });
+  a.note('visit', { id: 'v' }); a.note('drive', drive('d', 'v')); a.note('nonsense'); a.note('visit', { id: () => {} }); a.note(null, null);
+  const got = await until(async () => { const r = await a.ask('player', { id: 'v:v' }); return r?.drives.length && r; }), wrong = await why(() => a.ask('games', { track: 'x' }));
+  check(got && a.on && a.trouble === '' && (await a.ask('now')).servers[0].id === a.id && wrong.includes('lab:steps'), 'thread: what is noted can be asked for soon after, and a question asked wrongly is answered with a word on why');
+  for (let i = 0; i < 3000; i++) { a.note('event', { type: 'horn', drive: 'd', data: { i } }); if (i % 600 === 599) { a.thread?.terminate(); await sleep(1); } }
+  await until(() => !a.thread); const down = await why(() => a.ask('now')); a.note('event', { type: 'later', drive: 'd' });
+  const later = await until(async () => { try { return (await a.ask('events', { type: 'later' })).rows.length; } catch { return 0; } }, 20000);
+  a.note('event', { type: 'last', drive: 'd' }); const t0 = Date.now(), closing = a.close(); a.note('event', { type: 'too late', drive: 'd' }); await closing; const took = Date.now() - t0;
+  const db = new DatabaseSync(file, { readOnly: true }), n = (sql) => db.prepare(sql).get().n;
+  check(down.includes('started again') && later === 1 && said.length > 0 && a.dropped === 1, `thread: killed, it is started again by itself, and until then says so (${down.slice(0, 60)}...)`);
+  check(n("SELECT count(*) AS n FROM events WHERE type = 'horn'") === 3000 && n("SELECT count(DISTINCT json_extract(data, '$.i')) AS n FROM events WHERE type = 'horn'") === 3000 && n("SELECT count(*) AS n FROM events WHERE type = 'last'") === 1 && n("SELECT count(*) AS n FROM events WHERE type = 'too late'") === 0 && n("SELECT count(*) AS n FROM drives WHERE why = 'server closed'") === 1 && n('SELECT count(*) AS n FROM servers') === 1 && took < 3000, `thread: every note is in the file once, the last ones too when the server closes (${took} ms)`);
+  check(await why(() => a.ask('now')) !== '' && a.close() === closing, 'thread: closed, it is asked in vain, and closing twice is no harm'); db.close();
+}
+
+// The other server has the file: the thread waits and goes on.
+{
+  const file = path.join(dir, 'busy.db'), a = new Activity({ file, say: () => {} }); await until(() => a.up);
+  const { thread } = a, other = new DatabaseSync(file); other.exec('BEGIN IMMEDIATE'); a.note('visit', { id: 'v' }); a._send(); await sleep(1700); const out = a.sent !== null && a.trouble === ''; other.exec('COMMIT'); other.close();
+  await until(() => !a.sent); check(out && a.thread === thread && (await a.ask('players')).rows.length === 1, 'locked: a batch waits until the other server is done with the file'); await a.close();
+}
+
+// What must not be lost: it waits with a full queue, and outlives the server that could not do it.
+{
+  const file = path.join(dir, 'owed.db'), said = [], quiet = { file, say: (t) => said.push(t) }; let a = new Activity(quiet); await until(() => a.up);
+  const slips = async () => (await fs.readdir(dir)).filter((f) => f.startsWith('owed.db-owed-')).length, hold = () => { const db = new DatabaseSync(file); db.exec('BEGIN IMMEDIATE'); return () => { db.exec('COMMIT'); db.close(); }; };
+  a.note('visit', { id: 'v1', account: '7.7', name: 'Ann' }); a.note('visit', { id: 'v2', guest: 'G' }); a.note('visit', { id: 'v3', account: '8.8' }); a.note('game', { id: 'g', kind: 'world' }); a.note('drive', drive('d', 'v3', { game: 'g' })); a._send(); await until(() => !a.sent && !a.waiting.length);
+  let go = hold(); for (let i = 0; i < 21000; i++) a.note('event', { type: 'horn' }); a.note('gameover', { game: 'g', why: 'empty' }); a.note('erase', { player: 'a:7.7' }); a.note('unlink', { guest: 'G' }); const { dropped } = a, slip = await slips(); go();
+  await until(() => { a._send(); return !a.sent && !a.waiting.length; }); const n = await a.ask('now'), gone = await a.ask('player', { id: 'a:7.7' }), g = await a.ask('player', { id: 'v:v2' });
+  check(dropped === 500 && slip === 1 && gone === null && g.known === 'visit' && !n.games.length && await slips() === 0 && said.length === 1 && said[0].includes('left out'), `owed: with too many notes waiting, ends of games and erasures are not among those left out, and it is said that some are (${dropped})`);
+  go = hold(); a.note('erase', { player: 'a:8.8' }); await a.close(); go(); const kept = await slips(), text = said.at(-1); a = new Activity(quiet); const done = await until(async () => { try { return await a.ask('player', { id: 'a:8.8' }) === null; } catch { return false; } });
+  check(kept === 1 && done && await until(async () => await slips() === 0) && text.includes('next server'), `owed: what a closing server could not erase the next one does (${text.slice(0, 70)}...)`);
+  // Killed three times with the same batch: that is given up, but not what is owed.
+  a.note('visit', { id: 'v4', account: '6.6' }); a._send(); await until(() => !a.sent); go = hold(); a.note('event', { type: 'poison' }); a.note('erase', { player: 'a:6.6' }); a._send(); const was = a.dropped; for (let i = 0; i < 3; i++) { a.sent.posted = true; clearInterval(a.timer); a.up = false; const { thread } = a; a.thread = null; a._down({ thread: true, text: 'test' }); a.thread = thread; a.up = true; }
+  check(a.dropped === was + 1 && a.sent.notes.length === 1 && a.sent.notes[0].do === 'erase', 'owed: a batch that ends one thread after another is given up without it'); go(); await a.close();
+}
+
+// Trouble that lasts, and a file that is moved away as advised.
+{
+  const file = path.join(dir, 'held.db'), said = [], a = new Activity({ file, say: (t) => said.push(t) }); await until(() => a.up); const db = new DatabaseSync(file); db.exec('BEGIN IMMEDIATE');
+  a.note('visit', { id: 'v' }); a._send(); await until(() => a.sent.since); a.sent.since -= 31e3; const held = await until(() => a.trouble); db.exec('COMMIT'); db.close(); await until(() => !a.sent);
+  check(/held by another program\. Close/.test(held) && said.length === 1 && a.trouble === '', `held: when the file stays locked it is said what to do, and that it is over (${held?.slice(0, 80)}...)`); await a.close();
+  const s = new ActivityStore(file); s.write(Array.from({ length: 3000 }, (_, i) => visit(`visit${i}`, { name: `name${i}` }))); const { rootpage } = s.get("SELECT rootpage FROM sqlite_master WHERE name = 'visits'"), { page_size: size } = s.get('PRAGMA page_size'); s.close();
+  const f = await fs.open(file, 'r+'); await f.write(Buffer.alloc(100, 0xff), 0, 100, (rootpage - 1) * size); await f.close();
+  said.length = 0; const b = new Activity({ file, say: (t) => said.push(t) }); let falls = 0; const feed = setInterval(() => { b.note('sample', { data: { g: {}, c: {} } }); b._send(); }, 50); await until(() => b.trouble); let up = false; await until(() => { if (up && !b.up) falls++; up = b.up; return falls >= 1; }, 15000);
+  check(said.length === 1 && /is damaged\. Move it away/.test(b.trouble) && b.pause === 4000, 'damaged: a page that only the tidying meets is said once, and the pauses get longer although notes are written in between'); clearInterval(feed); await b.close();
+  const moved = path.join(dir, 'moved.db'), c = new Activity({ file: moved, say: (t) => said.push(t) }); await until(() => c.up); for (const x of ['', '-wal', '-shm']) await fs.rename(moved + x, `${moved}.away${x}`).catch(() => {});
+  c.note('visit', { id: 'v' }); c._send(); check(await until(() => fs.stat(moved).catch(() => null)) && said.at(-1).includes('a new one is begun') && await until(async () => { try { return (await c.ask('players')).rows.length; } catch { return 0; } }), 'moved: when the file is moved away while it is in use, a new one is begun, and nothing noted since is lost'); await c.close();
+}
+
+// A file that cannot be used: the game is not to notice, and it is said what to do.
+{
+  await fs.writeFile(path.join(dir, 'wall'), ''); const say = []; const a = new Activity({ file: path.join(dir, 'wall', 'activity.db'), say: (t) => say.push(t) });
+  await until(() => a.trouble); for (let i = 0; i < 20100; i++) a.note('event', { type: 'x' });
+  const none = await why(() => a.ask('now')), t0 = Date.now(); await a.close();
+  check(/cannot be used\. See that its folder/.test(a.trouble) && none === a.trouble && a.dropped === 20100 && say.length === 1 && Date.now() - t0 < 3500, `no file: it is said what to do, notes wait up to a limit, and closing does not hang (${a.trouble.slice(0, 200)})`);
+  const file = path.join(dir, 'damaged.db'); await fs.writeFile(file, 'This is not a database. '.repeat(500));
+  const b = new Activity({ file, say: () => {} }); b.note('visit', { id: 'v' }); await until(() => b.trouble); const { trouble } = b; await fs.rm(file);
+  const well = await until(async () => { try { return (await b.ask('players')).rows.length; } catch { return 0; } }, 20000);
+  check(/is damaged\. Move it away/.test(trouble) && well === 1 && b.trouble === '' && b.dropped === 0, 'damaged: once the file is moved away a new one is begun, with what was noted meanwhile'); await b.close();
+}
+
+// Recording switched off, and a process that has nothing else to do.
+{
+  const file = path.join(dir, 'none', 'activity.db'), a = new Activity({ file, days: 0 }); a.note('visit', { id: 'v' }); const off = await why(() => a.ask('now')); await a.close();
+  check(!a.on && !a.thread && off.includes('ACTIVITY_DAYS') && !a.waiting.length && !await fs.stat(path.dirname(file)).catch(() => null), `off: no thread and no file (${off})`);
+  const old = path.join(dir, 'old.db'), was = new Activity({ file: old }), said = []; was.note('visit', { id: 'v', name: 'Ann' }); await was.close(); await fs.writeFile(`${old}-backup`, 'mine'); const b = new Activity({ file: old, days: 0, say: (t) => said.push(t) }); await b.close();
+  check((await fs.readdir(dir)).filter((f) => f.startsWith('old.db')).join() === 'old.db-backup' && said.length === 1, `off: a record that is still there is deleted (${said[0]})`);
+  const script = path.join(dir, 'idle.mjs');
+  await fs.writeFile(script, `import { Activity } from ${JSON.stringify(new URL('../server/activity.mjs', import.meta.url).href)}; const a = new Activity({ file: ${JSON.stringify(path.join(dir, 'idle.db'))} }); a.note('visit', { id: 'v' }); console.log((await a.ask('now')).servers.length);`);
+  const r = spawnSync(process.execPath, ['--no-warnings', script], { timeout: 10000, encoding: 'utf8' });
+  check(r.status === 0 && r.stdout.trim() === '1', `idle: a process that has nothing else to do ends (${r.stderr.trim().slice(0, 200) || 'without a word'})`);
+}
+await fs.rm(dir, { recursive: true, force: true });

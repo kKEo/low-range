@@ -25,6 +25,9 @@ export function readConfig(env = process.env) {
   const proxy = (env.BEHIND_PROXY || '').split(',').map((s) => s.trim()).filter(Boolean);
   const proxies = new Set(proxy.flatMap((a) => (a === '1' ? ['127.0.0.1', '::1', '::ffff:127.0.0.1'] : net.isIPv4(a) ? [a, `::ffff:${a}`] : net.isIPv6(a) ? [a] : stop(`BEHIND_PROXY is "${env.BEHIND_PROXY}". Set it to 1 for a proxy on this machine, or to the proxy's addresses separated by commas, or leave it out.`))));
   const provider = (name) => { const id = env[`${name}_CLIENT_ID`], secret = env[`${name}_CLIENT_SECRET`]; if (!id !== !secret) stop(`${name}_CLIENT_ID and ${name}_CLIENT_SECRET must be set together.`); return id ? { id, secret } : null; };
+  // Opens the dashboard at /admin/. Without it there is none.
+  const adminToken = env.ADMIN_TOKEN || '';
+  if (adminToken && (adminToken.length < 24 || /\s/.test(adminToken))) stop('ADMIN_TOKEN is too short or has spaces in it. It has to be 24 characters or more, without spaces. Make one with: openssl rand -hex 24');
   return {
     port, host, site: site.origin, secure: site.protocol === 'https:',
     data: path.resolve(env.DATA_DIR || path.join(ROOT, '.data')),
@@ -35,6 +38,8 @@ export function readConfig(env = process.env) {
     games: number('MAX_GAMES', 60, 1, 1000),
     drainMinutes: number('DRAIN_MINUTES', 90, 0, 1440),
     invites: (env.INVITE_CODES || '').split(',').map((s) => s.trim()).filter(Boolean),
+    activityDays: number('ACTIVITY_DAYS', 90, 0, 400),                 // how long the record of games and drives is kept; 0: there is none, and an old one is deleted
+    adminToken, version: env.VERSION || '',                            // version: which one this is, for the record
     operator: env.OPERATOR || '', contact: env.CONTACT || '',
     signIn: { google: provider('GOOGLE'), discord: provider('DISCORD') },
     endpoints: {},                                                     // the tests put a sign-in service of their own here

@@ -35,22 +35,25 @@ const VERSIONS = [`
   CREATE TABLE numbers (day TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, what)) WITHOUT ROWID;
 `];
 
-export class Store {
-  /** file: where, or ':memory:'. */
-  constructor(file, now = () => Date.now()) {
-    this.now = now; this.kept = new Map();
+/** An SQLite file that two servers may have open at once, brought up to date when it is opened. activityStore.mjs has one too. */
+export class DataFile {
+  /** file: where, or ':memory:'. versions: a list like the one above. timeout: ms to wait for the other server's lock. */
+  constructor(file, versions, timeout = 5000) {
+    this.kept = new Map();
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const db = this.db = new DatabaseSync(file, { timeout: 5000 });
+    const db = this.db = new DatabaseSync(file, { timeout });
     // Changing the journal does not wait for another server that does the same, as everything else here does.
-    for (let i = 0; db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete'; i++) {
-      try { db.exec('PRAGMA journal_mode = WAL'); } catch (e) { if (e.errcode !== 5 || i > 50) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
-    }
-    db.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
-    this.all((d) => {
-      const at = d.prepare('PRAGMA user_version').get().user_version;
-      for (let v = at; v < VERSIONS.length; v++) d.exec(VERSIONS[v]);
-      if (at < VERSIONS.length) d.exec(`PRAGMA user_version = ${VERSIONS.length}`);
-    });
+    try {
+      for (let i = 0; db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete'; i++) {
+        try { db.exec('PRAGMA journal_mode = WAL'); } catch (e) { if (e.errcode !== 5 || i > 50) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
+      }
+      db.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+      this.all((d) => {
+        const at = d.prepare('PRAGMA user_version').get().user_version;
+        for (let v = at; v < versions.length; v++) d.exec(versions[v]);
+        if (at < versions.length) d.exec(`PRAGMA user_version = ${versions.length}`);
+      });
+    } catch (e) { db.close(); throw e; }
   }
 
   _do(sql) { let s = this.kept.get(sql); if (!s) this.kept.set(sql, s = this.db.prepare(sql)); return s; }
@@ -58,8 +61,12 @@ export class Store {
   run(sql, ...a) { return this._do(sql).run(...a); }
   list(sql, ...a) { return this._do(sql).all(...a); }
   /** Do all of fn, or none of it. */
-  all(fn) { this.db.exec('BEGIN IMMEDIATE'); try { const r = fn(this.db); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; } }
+  all(fn) { this.db.exec('BEGIN IMMEDIATE'); try { const r = fn(this.db); this.db.exec('COMMIT'); return r; } catch (e) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw e; } }
   close() { this.db.close(); }
+}
+
+export class Store extends DataFile {
+  constructor(file, now = () => Date.now()) { super(file, VERSIONS); this.now = now; }
 
   // --- accounts and sessions. Of a session only a fingerprint is kept, so that a copy of the file lets nobody in.
 
@@ -68,9 +75,10 @@ export class Store {
   session(account) { const token = secret(); this.run('INSERT INTO sessions (token, account, seen) VALUES (?, ?, ?)', hash(token), account, this.now()); return token; }
   endSession(token) { this.run('DELETE FROM sessions WHERE token = ?', hash(token)); }
 
+  /** who: its name in the record of activity. The number alone will not do, for SQLite may give that of a deleted account to a new one. */
   account(id) {
-    const a = this.get('SELECT id, name, banned FROM accounts WHERE id = ?', id);
-    return a ? { ...a, signedIn: !!this.get('SELECT 1 FROM identities WHERE account = ? LIMIT 1', id) } : null;
+    const a = this.get('SELECT id, name, made, banned FROM accounts WHERE id = ?', id);
+    return a ? { ...a, who: `${a.id}.${a.made}`, signedIn: !!this.get('SELECT 1 FROM identities WHERE account = ? LIMIT 1', id) } : null;
   }
 
   /** The account behind a cookie, or null. */
