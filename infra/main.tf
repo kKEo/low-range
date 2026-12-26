@@ -1,4 +1,5 @@
-# The Linode the game server runs on, its firewall and its backups. Guide: README.md beside this file.
+# The Linode the game server runs on, its firewall and backups, and the NodeBalancer in front of it, whose address is the
+# one players know. Guide: README.md beside this file.
 # What happens on the machine is not told here: on its first start it runs deploy/setup.sh, and new versions of the game
 # come with low-range-deploy or the workflow deploy-server.
 terraform {
@@ -13,6 +14,12 @@ terraform {
 
 # The token comes from the environment: LINODE_TOKEN.
 provider "linode" {}
+
+# Linode offers locks only in the beta of its API.
+provider "linode" {
+  alias       = "beta"
+  api_version = "v4beta"
+}
 
 locals {
   deploy = "${path.module}/../deploy"
@@ -34,12 +41,12 @@ locals {
     files  = [for name, mode in local.files : { name = name, mode = mode, content = base64gzip(file("${local.deploy}/${name}")) }]
   })
   everyone = ["0.0.0.0/0", "::/0"]
-  # Each rule's sources, IPv4 and IPv6 apart, as the firewall wants them.
+  balancer = ["192.168.255.0/24"] # where NodeBalancers call from; also in deploy/caddy/Caddyfile
+  # Players come in by the balancer only.
   rules = {
     ssh   = { protocol = "TCP", ports = "22", from = var.ssh_from }
-    http  = { protocol = "TCP", ports = "80", from = local.everyone }
-    https = { protocol = "TCP", ports = "443", from = local.everyone }
-    http3 = { protocol = "UDP", ports = "443", from = local.everyone }
+    http  = { protocol = "TCP", ports = "80", from = local.balancer }
+    https = { protocol = "TCP", ports = "443", from = local.balancer }
     icmp  = { protocol = "ICMP", ports = null, from = local.everyone } # IPv6 does not work well without it
   }
 }
@@ -71,6 +78,7 @@ resource "linode_instance" "game" {
   backups_enabled      = var.backups
   firewall_id          = linode_firewall.game.id # from the first second on
   interface_generation = "legacy_config"         # whatever the account's own default is
+  private_ip           = true                    # the balancer reaches it here
 
   metadata {
     user_data = base64encode(local.user_data)
@@ -86,4 +94,48 @@ resource "linode_instance" "game" {
       error_message = "The files for the first start are larger than the 16 KB Linode takes. Make the ones in deploy/ smaller, or copy them over with scp and run setup.sh by hand (deploy/README.md)."
     }
   }
+}
+
+# The way in. Its address stays the same for good, so the DNS records are entered once, whatever becomes of the machine
+# behind it. Two things keep it: Terraform refuses to destroy it, and Linode refuses too, in Cloud Manager as well.
+resource "linode_nodebalancer" "game" {
+  label  = var.label
+  region = var.region
+  type   = "common"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "linode_lock" "balancer" {
+  provider    = linode.beta
+  entity_type = "nodebalancer"
+  entity_id   = linode_nodebalancer.game.id
+  lock_type   = "cannot_delete" # what is behind it may still be changed
+}
+
+# It hands the lines through as they are: the encryption is Caddy's, on the machine. On 443 it says first who is calling
+# (PROXY protocol), since every player would otherwise have the balancer's address and share one address's limits. On 80
+# Caddy only sends visitors on to https and answers for the certificate, whoever they are.
+resource "linode_nodebalancer_config" "game" {
+  for_each        = { "80" = "none", "443" = "v2" }
+  nodebalancer_id = linode_nodebalancer.game.id
+  port            = tonumber(each.key)
+  protocol        = "tcp"
+  proxy_protocol  = each.value
+  algorithm       = "roundrobin"
+  stickiness      = "none"
+  check           = "connection"
+  check_interval  = 5
+  check_timeout   = 3
+  check_attempts  = 2
+}
+
+resource "linode_nodebalancer_node" "game" {
+  for_each        = linode_nodebalancer_config.game
+  nodebalancer_id = linode_nodebalancer.game.id
+  config_id       = each.value.id
+  label           = var.label
+  address         = "${linode_instance.game.private_ip_address}:${each.key}"
 }

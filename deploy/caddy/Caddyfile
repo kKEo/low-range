@@ -5,6 +5,22 @@
 # Two copies of the server can run at once, the containers "server-a" and "server-b". New visitors are sent to the
 # active one (active.caddy beside this file, written by low-range-deploy); games on the other one go on to their end.
 
+{
+	servers {
+		# No HTTP/3: a balancer cannot say who is calling over UDP.
+		protocols h1 h2
+		# Behind a Linode NodeBalancer (infra/), it says first whom it calls for. Only NodeBalancers are believed, by the
+		# addresses they call from. Without one in front, lines are taken as they come.
+		listener_wrappers {
+			proxy_protocol {
+				allow 192.168.255.0/24
+				fallback_policy skip
+			}
+			tls
+		}
+	}
+}
+
 import /etc/caddy/active.caddy
 
 (slot) {

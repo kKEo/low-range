@@ -36,7 +36,7 @@ the proxy: `NODE_TLS_REJECT_UNAUTHORIZED=0 node server/load.mjs --url https://lo
 
 Terraform can do steps 1 and 2: [infra/README.md](../infra/README.md). By hand:
 
-1. Create the Linode with your SSH key. In Cloud Manager, under Firewalls, let in only TCP 22, 80, 443 and UDP 443, and
+1. Create the Linode with your SSH key. In Cloud Manager, under Firewalls, let in only TCP 22, 80 and 443, and
    switch on Backups. Point the domain to it.
 2. Copy this folder over and run the setup as root:
 
@@ -92,7 +92,8 @@ chown deploy:deploy /home/deploy/.ssh/authorized_keys && chmod 600 /home/deploy/
 
 In the repository, under Settings, Environments, make `game-server`, and tick yourself as a required reviewer. Give it the
 secret `GAME_SERVER_SSH_KEY` (the content of `/root/deploy-key`, which you then delete) and the variables
-`GAME_SERVER_HOST` (the domain) and `GAME_SERVER_KNOWN_HOST` (the line that `ssh-keyscan -t ed25519 <domain>` prints).
+`GAME_SERVER_HOST` (the machine's own address) and `GAME_SERVER_KNOWN_HOST` (the line that `ssh-keyscan -t ed25519 <address>`
+prints). Not the domain: with a NodeBalancer in front (infra/) that leads to the balancer, which does not answer to SSH.
 
 ## Looking after it
 

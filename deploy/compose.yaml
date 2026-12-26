@@ -59,7 +59,6 @@ services:
     ports:
       - ${HTTP_PORT:-80}:80
       - ${HTTPS_PORT:-443}:443
-      - ${HTTPS_PORT:-443}:443/udp
     volumes:
       # Caddyfile, and active.caddy that low-range-deploy writes.
       - ./caddy:/etc/caddy:ro

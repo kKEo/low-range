@@ -53,7 +53,7 @@ fi
 # Docker opens the ports it publishes (80 and 443) by itself; the firewall keeps everything else out.
 ufw allow OpenSSH
 ufw allow 80/tcp
-ufw allow 443
+ufw allow 443/tcp
 ufw --force enable
 systemctl daemon-reload
 systemctl enable --now low-range-backup.timer
