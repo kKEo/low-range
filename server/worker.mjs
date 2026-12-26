@@ -1,9 +1,10 @@
 // A core's share of the games. The main thread has the connections; it passes on what the pages send, and sends on
 // what comes back from here. Everything that happened in one round goes over in one message.
 //
-//   in    { open, track, contact, drivers, poses }   track: a lab's def, or null for the open world
-//         { join, id, hello }, { lose, id }, { leave, id }, { input, id, l }, { contact, on }, { close }   each names its game by its code
-//   out   { ready }, { out: [[code, id, text or bytes], ...], happened: [{ code, ... }] }, { load: { games, drivers, busy, late, lost } }
+//   in    { open, track, contact, drivers, poses, record }   track: a lab's def, or null for the open world
+//         { join, id, hello }, { lose, id, line }, { leave, id }, { input, id, l }, { contact, on }, { close }   each names its game by its code
+//   out   { ready }, { out: [[code, id, text or bytes], ...], happened: [{ code, type, ... }] }, { load: { games, drivers, busy, late, lost } }
+// What happened: joined, refused, left, run, tally, poses, failed, and closed, the answer to { close }, after which nothing more comes of a game.
 import { parentPort, workerData } from 'node:worker_threads';
 import { Game } from './game.mjs';
 import { Vehicles } from './vehicles.mjs';
@@ -28,7 +29,7 @@ async function open(m) {
     const terrain = m.track ? (await buildLab(m.track)).terrain : world;
     if (games.get(code) !== slot) return;
     slot.game = new Game({
-      code, terrain, contact: m.contact, drivers: m.drivers,
+      code, terrain, contact: m.contact, drivers: m.drivers, record: m.record,
       say: (id, message) => out.push([code, id, JSON.stringify(message)]),
       sendBytes: (id, bytes) => out.push([code, id, bytes]),
       happened: (e) => happened.push({ code, ...e }),
@@ -48,7 +49,7 @@ async function take(slot, m) {
     const id = game.join(m.id, { ...hello, cfg });
     happened.push(id === null ? { code, type: 'refused', id: m.id, why: 'full' } : { code, type: 'joined', id: m.id, as: id });
   } else if (m.input) game.input(m.id, m.l);
-  else if (m.lose) game.lose(m.id);
+  else if (m.lose) game.lose(m.id, m.line);
   else if (m.leave) game.leave(m.id);
   else if (m.contact) game.setContact(m.on);
 }
@@ -56,14 +57,14 @@ async function take(slot, m) {
 parentPort.on('message', (m) => {
   if (m.open) { open(m).then(flush); return; }
   const code = m.join || m.input || m.lose || m.leave || m.contact || m.close, slot = games.get(code);
+  if (m.close) { slot?.game?.tell(true); games.delete(code); happened.push({ code, type: 'closed' }); flush(); return; }
   if (!slot) { if (m.join) { happened.push({ code, type: 'refused', id: m.id, why: 'gone' }); flush(); } return; }
-  if (m.close) { games.delete(code); return; }
   if (slot.waiting) { if (slot.waiting.length < 1000) slot.waiting.push(m); return; }
   take(slot, m).then(m.input ? undefined : flush).catch((e) => failed(code, e));
 });
 
 /** A game that goes wrong ends, and the others go on. */
-function failed(code, e) { console.error(`The game ${code} failed:`, e); games.delete(code); happened.push({ code, type: 'failed', why: 'error' }); }
+function failed(code, e) { console.error(`The game ${code} failed:`, e); games.get(code)?.game?.tell(true); games.delete(code); happened.push({ code, type: 'failed', why: String(e?.message ?? e) }); }
 
 // How well this core keeps up: the share of the time it was busy, and by how much rounds came late (99 of 100 came no later).
 // The pause a core without games takes on purpose (50 ms) does not count as late.
@@ -88,7 +89,8 @@ function round() {
   if (now - since > 5000) {
     gaps.sort((a, b) => a - b);
     let drivers = 0, lost = 0;
-    for (const { game } of games.values()) if (game) { drivers += game.size; lost += game.lost; game.lost = 0; }
+    for (const { game } of games.values()) if (game) { drivers += game.size; lost += game.lost; game.lost = 0; game.tell(); }
+    flush();
     parentPort.postMessage({ load: { games: games.size, drivers, busy: busy / (now - since), late: gaps[Math.floor(gaps.length * 0.99)] || 0, lost } });
     busy = 0; since = now; gaps = [];
   }

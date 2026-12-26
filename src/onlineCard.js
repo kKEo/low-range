@@ -2,7 +2,7 @@
 // The page is served by the game server then (server/); anywhere else none of this is shown.
 
 import { hosted, askServer, listLabs } from './editor/labs.js';
-import { MAX_DRIVERS, CODE } from './online.js';
+import { MAX_DRIVERS, CODE, pageKey } from './online.js';
 
 const at = (p) => new URL(`../${p}`, import.meta.url).href;
 const $ = (id) => document.getElementById(id);
@@ -11,10 +11,13 @@ const button = (text, fn, title = '') => { const b = el('button', { type: 'butto
 const option = (value, text) => el('option', { value, textContent: text });
 const seconds = (t) => `${t.toFixed(1)} s`;
 
+/** Which tab asks, so that the server can tell what one player did from what another did. */
+const from = () => ({ 'X-Low-Range-Tab': pageKey() });
+
 /** Ask the game server. Throws an Error that can be shown as it is, with the answer in `answer`. */
 export async function ask(method, path, body) {
   let r, answer = null;
-  try { r = await fetch(at(`api/${path}`), { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) }); answer = await r.json().catch(() => null); } catch { throw new Error('The game server does not answer. Check your connection, then try again.'); }
+  try { r = await fetch(at(`api/${path}`), { method, cache: 'no-store', headers: { ...from(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); answer = await r.json().catch(() => null); } catch { throw new Error('The game server does not answer. Check your connection, then try again.'); }
   if (!r.ok || !answer) throw Object.assign(new Error((answer && answer.error) || 'The game server could not do that. Try again in a minute.'), { answer: answer || {}, code: r.status });
   return answer;
 }
@@ -22,7 +25,7 @@ export async function ask(method, path, body) {
 /** What the game server says about itself, or null when the page is served by something else. */
 export async function askOnline() {
   if (hosted || await askServer()) return null;
-  try { const r = await fetch(at('api/online'), { cache: 'no-store' }), j = r.ok ? await r.json() : null; return j && j.online ? j : null; } catch { return null; }
+  try { const r = await fetch(at('api/online'), { cache: 'no-store', headers: from() }), j = r.ok ? await r.json() : null; return j && j.online ? j : null; } catch { return null; }
 }
 
 /** The address of a game or a shared track, to hand on. It names no copy of the server, since a newer one may have taken over by then. */

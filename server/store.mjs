@@ -90,18 +90,18 @@ export class Store extends DataFile {
     return this.account(s.account);
   }
 
-  /** Someone signed in with a provider. What the browser's guest account had comes along. Returns the account's id. */
+  /** Someone signed in with a provider. What the browser's guest account had comes along. Returns { account, merged }: its id, and who the guest account was if it is gone now, or ''. */
   signIn(provider, subject, name, guest) {
     return this.all(() => {
       const known = this.get('SELECT account FROM identities WHERE provider = ? AND subject = ?', provider, subject);
-      const take = guest && !guest.signedIn && !guest.banned ? guest.id : 0;
+      const now = guest && this.account(guest.id), take = now && now.who === guest.who && !now.signedIn && !now.banned ? now.id : 0;   // it may have been deleted since
       if (known) {
-        if (take && take !== known.account) { this.run('UPDATE tracks SET account = ? WHERE account = ?', known.account, take); this.run('DELETE FROM accounts WHERE id = ?', take); }
-        return known.account;
+        if (take) { this.run('UPDATE tracks SET account = ? WHERE account = ?', known.account, take); this.run('DELETE FROM accounts WHERE id = ?', take); }
+        return { account: known.account, merged: take ? now.who : '' };
       }
       const id = take || Number(this.run('INSERT INTO accounts (name, made) VALUES (?, ?)', name, this.now()).lastInsertRowid);
       this.run('INSERT INTO identities (provider, subject, account) VALUES (?, ?, ?)', provider, subject, id);
-      return id;
+      return { account: id, merged: '' };
     });
   }
 

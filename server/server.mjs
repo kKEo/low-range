@@ -13,25 +13,27 @@ import { Limits, place } from './limits.mjs';
 import { readFiles, policy } from './files.mjs';
 import { pages } from './pages.mjs';
 import { Api, Answer } from './api.mjs';
+import { Activity, fingerprint } from './activity.mjs';
 import { upgrade, refuse } from '../tools/ws.mjs';
 import { rebuildIndex as readMods } from '../tools/mods.mjs';
 
-const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60] };
+const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200] };
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 export async function start(config, { root = ROOT, say = console.error } = {}) {
   const store = new Store(path.join(config.data, 'low-range.db'));
   const mods = (await readMods(root, false)).mods, limits = new Limits(LIMITS);
   const files = await readFiles(root), rules = policy(files.get('/index.html').body.toString('utf8'), config.site), texts = pages(config);
+  const activity = new Activity({ file: path.join(config.data, 'activity.db'), days: config.activityDays, slot: config.slot, version: config.version, say: (text) => say(text) });
   const online = new Online({
-    config, root, mods: mods.map((m) => m.id), say,
+    config, root, mods: mods.map((m) => m.id), say, activity,
     count: (what, n) => { try { store.count(what, n); } catch (e) { say('Not counted:', e.message); } },
     // A track may be offered to everyone once its maker has driven it to a finish here.
     ran({ game, driver, run }) { if (run.outcome === 'cleared' && game.track.kind === 'shared' && driver.account && store.track(game.track.id)?.account === driver.account) store.prove(game.track.id, game.track.version, run.time, driver.car); },
     may: (g) => { if (g.track.kind !== 'shared') return true; const t = store.track(g.track.id); return !!t && !t.hidden; },
   });
   const checker = new Checker(), signIn = new SignIn({ config, store });
-  const api = new Api({ config, root, store, online, checker, signIn, limits, mods });
+  const api = new Api({ config, root, store, online, checker, signIn, limits, mods, activity });
   const own = new Set([new URL(config.site).host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]);
 
   /** The address a request comes from. Only the proxy named in BEHIND_PROXY is believed when it names another. */
@@ -41,6 +43,12 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
     return String(req.headers['x-forwarded-for'] || near).split(',').pop().trim();
   };
   const cookie = (req, name) => { for (const c of String(req.headers.cookie || '').split(';')) { const i = c.indexOf('='); if (i > 0 && c.slice(0, i).trim() === name) return c.slice(i + 1).trim(); } return ''; };
+  /** A browser that agreed to be recognised, as the record of activity knows it, or ''. */
+  const guest = (req) => { const g = cookie(req, 'lr_guest'); return /^[\w-]{16,100}$/.test(g) ? fingerprint('guest', g) : ''; };
+  /** From this very computer, and not through a proxy on it. */
+  const near = (req) => LOOPBACK.has(req.socket.remoteAddress) && !req.headers['x-forwarded-for'];
+  /** Whoever runs the server, who is believed when robots drive (load.mjs): from here, or from afar with the admin token. */
+  const ours = (req) => near(req) || (config.adminToken !== '' && fingerprint('token', String(req.headers.authorization || '')) === fingerprint('token', `Bearer ${config.adminToken}`));
   const sameOrigin = (req) => { try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; } };
 
   const headers = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', ...(config.secure ? { 'Strict-Transport-Security': 'max-age=15552000' } : {}) };
@@ -58,13 +66,13 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
       let url; try { url = new URL(req.url, config.site); } catch { return answer(req, res, 400, 'That address is not valid.', 'text/plain; charset=utf-8'); }
       const p = url.pathname;
       if (p === '/healthz') {
-        const well = online.workers.every((w) => w.up), near = LOOPBACK.has(req.socket.remoteAddress) && !req.headers['x-forwarded-for'];
-        return json(req, res, well ? 200 : 503, { ok: well, ...(near ? { draining: online.draining, games: online.games.size, drivers: online.drivers, workers: online.workers.map((w) => w.load), memory: Math.round(process.memoryUsage.rss() / 1e6) } : {}) });
+        const well = online.workers.every((w) => w.up);
+        return json(req, res, well ? 200 : 503, { ok: well, ...(near(req) ? { draining: online.draining, games: online.games.size, drivers: online.drivers, workers: online.workers.map((w) => w.load), memory: Math.round(process.memoryUsage.rss() / 1e6) } : {}) });
       }
       if (!limits.take('request', who)) return json(req, res, 429, { error: 'Too many requests. Wait a minute, then try again.' }, { 'Retry-After': '30' });
       if (p.startsWith('/api/') || p.startsWith('/auth/')) {
         if (req.method !== 'GET' && !(sameOrigin(req) && (req.method === 'DELETE' || /^application\/json\b/.test(req.headers['content-type'] || '')))) throw new Answer(403, { error: 'This can only be done from the game\'s own page.' });
-        const r = await api.handle(req, url, { who, token: cookie(req, 'lr_session'), browser: cookie(req, 'lr_signin') });
+        const r = await api.handle(req, url, { who, token: cookie(req, 'lr_session'), browser: cookie(req, 'lr_signin'), guest: guest(req), ours: ours(req) });
         if (r.to) { res.writeHead(303, { ...headers, Location: r.to, 'Cache-Control': 'no-store', ...(r.cookies ? { 'Set-Cookie': r.cookies } : {}) }); return res.end(); }
         return json(req, res, r.code || 200, r.body, r.cookies ? { 'Set-Cookie': r.cookies } : {});
       }
@@ -91,24 +99,27 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
       if (!limits.take('line', place(address))) return refuse(socket, 403, 'Too many connections. Wait a minute.');
       let url; try { url = new URL(req.url, config.site); } catch { return refuse(socket, 400, 'That address is not valid.'); }
       if (url.pathname !== '/api/play') return refuse(socket, 404, 'Pages in a game connect at /api/play.');
-      const account = store.who(cookie(req, 'lr_session'))?.id || 0, conn = upgrade(req, socket);
-      if (conn) online.attach(conn, address, account);
+      const account = store.who(cookie(req, 'lr_session')), conn = upgrade(req, socket);
+      if (conn) online.attach(conn, address, account?.id || 0, { who: account?.who, guest: guest(req), ours: ours(req) });
     } catch (e) { say('A page could not be connected:', e); socket.destroy(); }
     return undefined;
   });
 
   const switches = () => online.setContact(store.setting('contact', SWITCHES.contact) === 'on');
   const minute = setInterval(() => { try { limits.tidy(); switches(); } catch (e) { say(e); } }, 20e3), hour = setInterval(() => { try { store.tidy(); } catch (e) { say(e); } }, 3600e3);
-  try { await online.ready; } catch (e) { await online.close(); store.close(); throw e; }
+  try { await online.ready; } catch (e) { await online.close(); await activity.close(); store.close(); throw e; }
   switches(); store.tidy();
   await new Promise((ok, not) => { server.once('error', not); server.listen(config.port, config.host, ok); });
+  activity.note('event', { type: 'started', data: { slot: config.slot, version: config.version, workers: config.workers } });
 
   let closing = null;
   const close = () => closing || (closing = (async () => {
     clearInterval(minute); clearInterval(hour);
+    activity.note('event', { type: 'closing', data: { games: online.games.size, drivers: online.drivers } });
     await online.close();
     server.closeAllConnections();
     await new Promise((done) => { server.close(done); });
+    await activity.close();   // after the games, whose ends are to be in it
     store.close();
   })());
   /** Take no new games, and close when the last one has ended, or when the time is up. */
@@ -118,7 +129,7 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
     while (!closing && online.games.size && Date.now() < until) await new Promise((r) => { setTimeout(r, 1000); });
     return close();
   };
-  return { server, store, online, close, drain, config, port: server.address().port };
+  return { server, store, online, activity, close, drain, config, port: server.address().port };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

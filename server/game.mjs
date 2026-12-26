@@ -3,6 +3,7 @@
 // sendBytes(id, bytes) take what is for driver `id` (or for everyone, with id 0).
 import { World } from '../src/world.js';
 import { TruckContacts } from '../src/physics/contact.js';
+import { Tally } from '../src/tally.js';
 import { TICK, TICK_STEPS, TICKS_PER_SNAPSHOT, NEUTRAL, checkInput, packTruck, packSnapshot } from '../src/online.js';
 
 const HOLD = 12;              // ticks for which the last input goes on when none comes
@@ -12,8 +13,12 @@ export const LINGER = 30;     // seconds a truck stays when its page is gone
 export const IDLE = 15 * 60;  // seconds without touching anything after which a driver is sent home
 
 export class Game {
-  constructor({ code, terrain, contact = true, drivers = 8, say, sendBytes, happened = () => {} }) {
-    Object.assign(this, { code, terrain, limit: drivers, say, sendBytes, happened });
+  /**
+   * happened(e), for whoever keeps count: { type: 'run', id, ..., lane, car, kit }, { type: 'left', id, why }, and, unless record is
+   * false, what a driver did since the last time (see tally.js): { type: 'tally', id, totals, route, events }.
+   */
+  constructor({ code, terrain, contact = true, drivers = 8, record = true, say, sendBytes, happened = () => {} }) {
+    Object.assign(this, { code, terrain, limit: drivers, record, say, sendBytes, happened });
     this.contacts = new TruckContacts(); this.contacts.on = contact;
     this.drivers = new Map();      // id -> what is kept of a driver
     this.tick = 0; this.clock = null; this.lost = 0;
@@ -28,19 +33,21 @@ export class Game {
   /**
    * A driver comes, or comes back: with the key of one who is here, the page takes that truck over.
    * Returns the id the driver goes by, or null when there is no room. `id` is a fresh one, for a new driver.
+   * other: somebody else is at that page now, who gets the truck all the same; for the record it is another drive.
    */
-  join(id, { name, car, kit, key, cfg }) {
+  join(id, { name, car, kit, key, cfg, other = false }) {
     for (const d of this.drivers.values()) {
       if (d.key !== key) continue;
-      if (d.car !== car || d.kit !== kit) { this.leave(d.id); break; }   // back in another truck
-      d.gone = 0; d.waiting.clear(); d.idle = 0;
+      if (d.car !== car || d.kit !== kit) { this.leave(d.id, 'other vehicle'); break; }   // back in another truck
+      if (other) { this._tell(d, true); this.happened({ type: 'left', id: d.id, why: 'other account' }); d.tally = this._tally(d.vehicle); }
+      d.gone = 0; d.line = id; d.waiting.clear(); d.idle = 0;
       if (d.name !== name) { d.name = name; this._others(d.id, { t: 'peer', id: d.id, name, car, kit }); }
       this._welcome(d);
       return d.id;
     }
     if (this.size >= this.limit) return null;
     const world = new World(this.terrain), vehicle = world.add(cfg);
-    const d = { id, name, car, kit, key, world, vehicle, entry: this.contacts.add(vehicle.chassis, cfg, vehicle), waiting: new Map(), next: 1, axes: NEUTRAL, missed: 0, gone: 0, idle: 0, state: new Float64Array(vehicle.stateSize) };
+    const d = { id, line: id, name, car, kit, key, world, vehicle, tally: this._tally(vehicle), entry: this.contacts.add(vehicle.chassis, cfg, vehicle), waiting: new Map(), next: 1, axes: NEUTRAL, missed: 0, gone: 0, idle: 0, state: new Float64Array(vehicle.stateSize) };
     this._others(id, { t: 'peer', id, name, car, kit });
     this.drivers.set(id, d);
     this._welcome(d);
@@ -54,15 +61,27 @@ export class Game {
     this._snapshot([d]);
   }
 
-  /** The page is gone. Its truck waits a while for it to come back. */
-  lose(id) { const d = this.drivers.get(id); if (d) { d.gone = this.tick + 1; d.waiting.clear(); } }
+  /** The page is gone. Its truck waits a while for it to come back. line: the id its page came with; when another one has taken over since, nothing is lost. */
+  lose(id, line) { const d = this.drivers.get(id); if (d && (line === undefined || d.line === line)) { d.gone = this.tick + 1; d.waiting.clear(); } }
 
-  leave(id) {
+  leave(id, why = 'left') {
     const d = this.drivers.get(id);
     if (!d) return;
     this.drivers.delete(id); this.contacts.remove(d.entry);
+    this._tell(d, true);
     this.say(0, { t: 'left', id });
-    this.happened({ type: 'left', id });
+    this.happened({ type: 'left', id, why });
+  }
+
+  /** Tell what each driver did since the last time. last: the game is over. */
+  tell(last = false) { for (const d of this.drivers.values()) this._tell(d, last); }
+  _tell(d, last) { const t = this._look(d, 'take', last); if (t) this.happened({ type: 'tally', id: d.id, ...t }); }
+
+  _tally(vehicle) { return this.record ? new Tally(vehicle, this.terrain.zones) : null; }
+  /** The record only looks on. Should it stumble, the game goes on without it. */
+  _look(d, what, a, b) {
+    if (!d.tally) return null;
+    try { return d.tally[what](a, b); } catch (e) { d.tally = null; console.error('What a driver does is not recorded any further. The game goes on.', e); return null; }
   }
 
   /** Inputs from a page: a list as it came over the wire. */
@@ -79,7 +98,7 @@ export class Game {
 
   setContact(on) { if (this.contacts.on !== on) { this.contacts.on = on; this.say(0, { t: 'contact', on }); } }
 
-  _command(d, c) { d.idle = 0; d.world.send({ ...c }); }
+  _command(d, c) { d.idle = 0; const result = d.world.send({ ...c }); this._look(d, 'command', c, result); }
 
   /** Bring the game up to `now`, seconds. Returns the ticks run. */
   advance(now) {
@@ -111,20 +130,21 @@ export class Game {
     for (const d of all) {
       for (const e of d.world.events) this._event(d, e);
       d.world.events.length = 0;
-      if (d.gone && (this.tick - d.gone) * TICK > LINGER) this.leave(d.id);
-      else if (d.idle * TICK > IDLE) { this.say(d.id, { t: 'bye', why: 'idle' }); this.leave(d.id); }
+      this._look(d, 'step', TICK, !d.gone);   // a truck that waits for its page is not being driven
+      if (d.gone && (this.tick - d.gone) * TICK > LINGER) this.leave(d.id, 'line lost');
+      else if (d.idle * TICK > IDLE) { this.say(d.id, { t: 'bye', why: 'idle' }); this.leave(d.id, 'idle'); }
     }
     if (this.tick % TICKS_PER_SNAPSHOT === 0) this._snapshot([...this.drivers.values()]);
   }
 
   _event(d, e) {
-    if (e.type === 'edge') { this.say(0, { t: 'edge', id: d.id }); return; }
+    if (e.type === 'edge') { this._look(d, 'event', e); this.say(0, { t: 'edge', id: d.id }); return; }
     const zone = this.terrain.zones.indexOf(e.run.zone), round = (x) => Math.round(x * 1000) / 1000, key = `${d.key} ${zone}`, had = this.results.get(key);
     const run = { id: d.id, name: d.name, zone, outcome: e.outcome, time: round(e.run.time), roll: round(e.run.roll), pitch: round(e.run.pitch), recoveries: e.run.recoveries };
     run.best = e.outcome === 'cleared' && (!had || run.time < had.time);
     if (run.best) this.results.set(key, { id: d.id, name: d.name, zone, time: run.time });
     this.say(0, { t: 'run', ...run });
-    this.happened({ type: 'run', ...run, car: d.car, kit: d.kit });
+    this.happened({ type: 'run', ...run, lane: e.run.zone.name, car: d.car, kit: d.kit });
   }
 
   _snapshot(to) {

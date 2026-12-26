@@ -33,13 +33,24 @@ export const MAX_DRIVERS = 8;
 /** Letters and digits that are not mistaken for each other when read out. */
 export const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
+/** The key of a tab, in a hello and in the header X-Low-Range-Tab of what the page asks the server for. */
+export const KEY = /^[a-z0-9]{8,40}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+let tab = '';
+/** The key of the tab this page is in. It stays the same over a reload, by which the server knows the driver again. */
+export function pageKey() {
+  if (tab) return tab;
+  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, '0')).join('');
+  try { tab = sessionStorage.getItem('low-range-tab') || fresh(); sessionStorage.setItem('low-range-tab', tab); } catch { tab ||= fresh(); }   // no storage: then for as long as the page is open
+  return tab;
+}
 
 export const clean = (s, max) => (typeof s === 'string' ? s.replace(/[\u{0}-\u{1f}\u{7f}\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2060}-\u{2069}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 /** A hello, checked: { game, name, car, kit, key } or null. */
 export function checkHello(m) {
-  if (!m || typeof m.game !== 'string' || !CODE.test(m.game) || typeof m.key !== 'string' || !/^[a-z0-9]{8,40}$/.test(m.key)) return null;
+  if (!m || typeof m.game !== 'string' || !CODE.test(m.game) || typeof m.key !== 'string' || !KEY.test(m.key)) return null;
   return { game: m.game, name: clean(m.name, 24) || 'Driver', car: typeof m.car === 'string' && ID.test(m.car) ? m.car : 'stock', kit: kitText(parseKit(m.kit)), key: m.key };
 }
 

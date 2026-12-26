@@ -1,5 +1,5 @@
 // Checks online games without a network: what is said over the line, trucks that push each other, a game as the server
-// runs it, and a page that drives ahead of it over a slow line.
+// runs it, what is told of each drive, and a page that drives ahead of it over a slow line.
 // Run: node test/online.test.mjs
 import { World } from '../src/world.js';
 import { VEHICLE } from '../src/physics/config.js';
@@ -11,6 +11,7 @@ import { TICK, TICK_STEPS, checkHello, checkInput, packTruck, packSnapshot, read
 import { poseSize, checkPose } from '../src/together.js';
 import { Predictor } from '../src/predict.js';
 import { Game, LINGER, IDLE } from '../server/game.mjs';
+import { Tally } from '../src/tally.js';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const flat = (await buildLab(newLab('flat', 'Flat', { size: 256 }))).terrain;
@@ -104,6 +105,74 @@ const surfaces = (await buildLab(await readLab(ROOT, 'surfaces'))).terrain;
   check(kept && g.size === 1 && said.some(([, m]) => m.t === 'left' && m.id === 1), `a game: who lost the line and comes back within ${LINGER} s gets the truck back; after that it is gone`);
   g.drivers.get(2).idle = Math.floor(IDLE / TICK); g.step(); g.step();
   check(g.size === 0 && said.some(([id, m]) => id === 2 && m.t === 'bye') && g.advance(5) === 0, 'a game: a driver who does nothing for a quarter of an hour is sent home, and an empty game does nothing');
+}
+
+// What is told of a drive (tally.js).
+{
+  const bare = new World(surfaces), world = new World(surfaces), v = bare.add(); world.add();
+  const t = new Tally(world.vehicles[0], surfaces.zones, { now: () => 1234.4 }); let way = 0, top = 0, points = [];
+  const steps = (seconds, axes) => {
+    for (let i = 0; i < seconds / TICK; i++) {
+      for (const w of [bare, world]) w.send(drive(...axes));
+      for (let k = 0; k < TICK_STEPS; k++) { bare.tick(); world.tick(); const s = Math.hypot(v.chassis.vx, v.chassis.vz); way += s * 0.001; top = Math.max(top, s * 3.6); }
+      t.step(TICK);
+      if (i % 300 === 299) points.push(...t.take().route);
+    }
+  };
+  const both = (c) => { bare.send({ ...c }); t.command(c, world.send({ ...c })); };
+  steps(3, [0, 0, 0, 0]); steps(9, [0.7, 0, 0.1, 0]); steps(4, [0, 0.6, 0, 0]);
+  const { totals, route } = t.take(true), far = Math.abs(totals.metres - way) / way; points.push(...route); const still = points.length;
+  steps(6, [0, 0, 0, 1]); const parked = t.take(), a = v.getState(), b = world.vehicles[0].getState();
+  let at = 0, apart = 0; for (let i = 4; i < points.length; i += 4) { at += points[i]; apart = Math.max(apart, Math.abs(Math.hypot(points[i + 1] - points[i - 3], points[i + 2] - points[i - 2]) / points[i] * 3.6 - points[i + 3] / 10)); }
+  check(far < 0.01 && Math.abs(totals.top - top) < 0.2 && totals.seconds === 16 && totals.moving > 8 && totals.moving < 14 && a.every((x, i) => x === b[i]), `a drive: ${totals.metres} m and ${totals.top} km/h at most, as the integral of the speed has it (${way.toFixed(1)} m); the truck drives to the last bit as without`);
+  check(points[0] === 0 && points[3] === -1 && still >= 28 && points.every(Number.isInteger) && apart < 25 && parked.route.length === 0 && parked.totals.metres - totals.metres < 0.5, `a drive: its way has ${still / 4} points, the first one where the truck was put, and none while it stands`);
+
+  // Put elsewhere: that is no way driven.
+  t.take(); const was = t.take().totals.metres, from = v.chassis.pz;
+  both({ type: 'start', value: 3 }); steps(0.1, [0, 0, 0, 0]); const put = t.take(), z = surfaces.zones[3], last = put.route.slice(-4);
+  v.chassis.px = world.vehicles[0].chassis.px += 30; v.axles.forEach((x, i) => { x.body.px += 30; world.vehicles[0].axles[i].body.px += 30; }); steps(1.2, [0, 0, 0, 0]); const unsaid = t.take();
+  check(put.totals.metres - was < 0.3 && Math.abs(from - z.z) > 5 && last[3] === -1 && Math.abs(last[1] - z.x * 10) <= 1 && Math.abs(last[2] - z.z * 10) <= 1 && put.events.length === 1 && JSON.stringify(put.events[0]) === JSON.stringify({ type: 'start', at: 1234, data: { zone: 3, lane: z.name, x: Math.round(z.x * 10) / 10, z: Math.round(z.z * 10) / 10 } }) && put.totals.starts === 1
+    && unsaid.route.length === 4 && unsaid.route[3] === -1 && unsaid.totals.metres - was < 0.6, 'a drive: a truck that is put at a start, or anywhere without a word, has not driven there, and its line begins anew');
+
+  // A page that sends whatever it can, for a long time.
+  const n = 20000; for (let i = 0; i < n; i++) { for (const c of [{ type: 'transfer', value: i % 2 ? '2H' : '4H' }, { type: 'recover' }, { type: 'start', value: i % 3 }, { type: 'shift', value: 1 }]) t.command(c, null); t.step(TICK); }
+  const flood = t.take();
+  check(flood.totals.recoveries === n && flood.totals.starts === n + 1 && flood.events.length < 150 && flood.route.length / 4 <= n * TICK * 2 + 2, `a drive: of ${4 * n} commands in ${Math.round(n * TICK)} s, ${flood.events.length} are told as events and ${flood.route.length / 4} as points; the totals count them all`);
+  const g = new Tally(world.vehicles[0], surfaces.zones); for (const [c, r] of [[{ type: 'transfer', value: '4L' }, 'too-fast'], [{ type: 'transfer', value: 'junk' }, 'unknown'], [{ type: 'lock', axle: 'rear', value: false }, null], [{ type: 'lock', axle: 'rear', value: true }, null], [{ type: 'lock', axle: 'rear', value: true }, null], [{ type: 'air', value: true }, null], [{ type: 'gearbox', value: 'manual' }, null], [{ type: 'recover' }, undefined]]) g.command(c, r);
+  check(g.take().events.map((e) => `${e.type} ${JSON.stringify(e.data)}`).join() === 'transfer {"value":"4L","refused":"too-fast"},lock {"axle":"rear","value":true},tyres {"down":true},gearbox {"value":"manual"}', 'a drive: switches are told when they change, and low range when it was refused');
+}
+{
+  // A truck made of numbers, to roll over and to be thrown about.
+  const c = { px: 0, py: 0, pz: 0, vx: 0, vz: 0, r11: 1 }, v = { chassis: c, drive: { transfer: 1, lockF: false, lockR: false, manual: false }, aired: false, abs: true, get upsideDown() { return c.r11 < 0.15; } }, t = new Tally(v);
+  const go = (seconds, vx = 0) => { c.vx = vx; for (let i = 0; i < seconds / TICK; i++) { c.px += vx * TICK; t.step(TICK); } };
+  c.r11 = -1; go(0.5); const soon = t.over; go(3); c.r11 = 0.3; go(0.5); c.r11 = -1; go(3); const once = t.over; t.command({ type: 'recover' }, null); c.r11 = 1; go(1); c.r11 = 0; go(0.4); t.command({ type: 'recover' }, null); c.r11 = 1;
+  const { totals, events } = t.take();
+  check(soon === 0 && once === 1 && totals.over === 2 && totals.recoveries === 2 && events.map((e) => e.type).join() === 'rolled over,recovered,rolled over,recovered', 'a drive: a truck on its roof has rolled over once, however long it lies there, and also when its driver is quick to put it right');
+  for (let s = 0; s <= 20; s++) go(0.2, s); go(2, 20); const fair = t.take().totals; go(0.3, 65); go(0.1, 400); go(0.1, NaN); c.px = 3000; go(1, 0); const { totals: after, route } = t.take(true);
+  check(Math.abs(fair.top - 72) < 0.1 && Math.abs(fair.metres - 82) < 2 && after.top < 90 && after.metres - fair.metres < 2 && Number.isFinite(after.metres) && route.every(Number.isInteger), `a drive: a truck thrown away at 230 km/h counts for ${(after.metres - fair.metres).toFixed(1)} m more, and for ${after.top} km/h`);
+  c.vx = 0; go(1); t.seconds += 7000; go(2.1, 1); const long = t.take().route; let sum = 0; for (let i = 0; i < long.length; i += 4) sum += long[i];
+  check(long.length >= 12 && long[0] <= 32767 && Math.abs(sum - 70000) < 60, 'a drive: a truck that stood for two hours has a time that fits the record');
+}
+{
+  // The same through a game, with everything that may end a drive.
+  const news = [], g = new Game({ code: 'AAAAAA', terrain: surfaces, say() {}, sendBytes() {}, happened: (e) => news.push(e) }), who = (n, more = {}) => ({ name: `D${n}`, car: 'stock', kit: '', key: `key${n}aaaaaa`, cfg: VEHICLE, ...more }), play = (s) => { for (let i = 0; i < s / TICK; i++) g.step(); };
+  g.join(1, who(1)); g.join(2, who(2)); g.join(3, who(3)); g.join(4, who(4));
+  g.input(1, [[1, 1, 0, 0, 0, [{ type: 'start', value: 1 }, { type: 'recover' }]]]); play(0.5); g.tell();
+  const first = news.splice(0); g.join(5, who(1)); g.lose(1, 1); const kept = g.drivers.get(1).gone === 0; g.lose(1, 5); const lost = g.drivers.get(1).gone > 0; g.lose(2); g.drivers.get(4).idle = 1e6;
+  play(1); const seconds = g.drivers.get(2).tally.seconds; g.join(6, who(3, { kit: 'lift-5' })); play(LINGER); g.leave(6);
+  const ends = news.filter((e) => e.type === 'left').map((e) => `${e.id} ${e.why}`).sort().join(), told = [1, 2, 3, 4, 6].every((id) => { const l = news.filter((e) => e.id === id); return l.at(-1).type === 'left' && l.at(-2).type === 'tally'; });
+  check(first.length === 4 && first[0].type === 'tally' && first[0].events.map((e) => e.type).join() === 'start,recovered' && kept && lost && Math.abs(seconds - 0.5) < 0.02 && ends === '1 line lost,2 line lost,3 other vehicle,4 idle,6 left' && told && g.size === 0, `a game: it tells what each driver did, last of all when they leave, and why they left (${ends}); the line of a page that was taken over is no loss`);
+  {
+    // The line drops for a moment, three times, at speed: the truck rolls on, and what is driven before and after counts in full.
+    const told = [], h = new Game({ code: 'AAAAAA', terrain: flat, say() {}, sendBytes() {}, happened: (e) => told.push(e) }); let way = 0, top = 0, here = 0; h.join(1, who(1)); const d = h.drivers.get(1), c = d.vehicle.chassis, ends = () => told.filter((e) => e.type !== 'run').map((e) => e.why || e.totals.seconds);
+    for (let i = 0; i < 10 / TICK; i++) { const t = i % 125; if (i > 240 && i < 600) { if (t === 0) h.lose(1); if (t === 8) h.join(9 + i, who(1)); } if (!d.gone) { h.input(1, [[d.next, 1, 0, 0, 0]]); here++; } h.step(); if (!d.gone) { const s = Math.hypot(c.vx, c.vz); way += s * TICK; top = Math.max(top, s * 3.6); } }
+    h.join(5000, who(1, { other: true })); const mine = ends(), speed = Math.hypot(c.vx, c.vz) * 3.6; h.step(); h.leave(1); const [a, , b] = told, { totals } = a;
+    check(top > 60 && Math.abs(totals.metres - way) / way < 0.02 && Math.abs(totals.top - top) < 0.2 && Math.abs(totals.seconds - here * TICK) < 0.11 && a.route.filter((x, i) => i % 4 === 3 && x === -1).length === 4, `a game: a line that drops at ${top.toFixed(0)} km/h costs the drive nothing but the time away (${totals.metres} m of ${way.toFixed(1)})`);
+    check(mine.length === 2 && mine[1] === 'other account' && b.totals.seconds < 0.1 && b.totals.metres < 2 && Math.abs(b.totals.top - speed) < 2 && told.at(-1).why === 'left', 'a game: somebody else at the same page gets the truck, and a drive of their own');
+  }
+  const quiet = new Game({ code: 'AAAAAA', terrain: surfaces, record: false, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); news.length = 0; quiet.join(1, who(1)); quiet.step(); quiet.tell();
+  const cry = console.error; console.error = () => {}; const odd = new Game({ code: 'AAAAAA', terrain: surfaces, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); odd.join(1, who(1)); odd.drivers.get(1).tally.step = () => { throw new Error('broken'); }; odd.step(); odd.step(); odd.tell(); console.error = cry;
+  check(news.length === 0 && odd.tick === 2 && odd.size === 1, 'a game: with nothing to be recorded nothing is told, and a tally that breaks does not end the game');
 }
 
 /** Pages on a line that takes `lag` seconds each way, and up to `jitter` more. */

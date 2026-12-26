@@ -36,17 +36,12 @@ import { Mods } from './modHost.js';
 import { modsText } from './mods.js';
 import { Predictor } from './predict.js';
 import { GameLine } from './gameLine.js';
+import { pageKey } from './online.js';
 import { OnlineCard, askOnline, loadOnline } from './onlineCard.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const canvas = $('view'), card = $('card'), go = $('go'), edit = $('edit'), bar = $('bar'), status = $('status');
-
-/** A key of this tab, so that a mod's part on the server knows the driver again after a reload. */
-function pageKey() {
-  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, '0')).join('');
-  try { let k = sessionStorage.getItem('low-range-tab'); if (!k) sessionStorage.setItem('low-range-tab', k = fresh()); return k; } catch { return fresh(); }
-}
 
 function fail(what, err) {
   console.error(err);
