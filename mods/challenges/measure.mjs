@@ -11,13 +11,14 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { World } from '../../src/world.js';
+import { steer } from '../../src/driver.js';
 import { buildLab } from '../../src/lab.js';
 import { groundHash } from '../../src/together.js';
 import { ENV } from '../../src/physics/config.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { readBaseline } from '../../tools/baseline.mjs';
 import { Rules } from './rules.js';
-import { PACES, paceOf, steerAt } from './pace.js';
+import { PACES, paceOf } from './pace.js';
 
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gold.js'), DT = ENV.substep;
 
@@ -28,7 +29,7 @@ export function attempt(terrain, zone, pace) {
   for (const axle of ['front', 'rear']) world.send({ type: 'lock', axle, value: how.locks });
   world.send({ type: 'air', value: how.aired });
   for (let i = 0, n = how.seconds / DT; i < n; i++) {
-    if (i % 16 === 0) world.send({ ...steerAt(v, zone, how, i * DT), dt: 0.016 });
+    if (i % 16 === 0) world.send({ ...steer(v, zone, how, i * DT), dt: 0.016 });
     world.tick(); world.events.length = 0;
     const end = rules.news.find((e) => e.type === 'end');
     if (end) return end;

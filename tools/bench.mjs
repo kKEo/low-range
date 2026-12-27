@@ -6,6 +6,7 @@
 //      --expect   write what it did into the labs, as what the tests expect of that vehicle from now on
 import { pathToFileURL } from 'node:url';
 import { World } from '../src/world.js';
+import { steer } from '../src/driver.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
 import { TRANSFER } from '../src/physics/drivetrain.js';
 import { buildLab } from '../src/lab.js';
@@ -17,21 +18,17 @@ import { digest } from './digest.mjs';
 const DT = ENV.substep, DEG = 180 / Math.PI;
 export const RUN_DEFAULTS = { mode: '4L', locks: true, aired: false, throttle: 0.5, cap: 8, seconds: 30 };
 
-/** Drive from `zone` to its goal: hold the throttle up to a speed cap and steer at the finish. The driver only sends commands. setUp(world) may add to the world before it starts. */
+/** Drive from `zone` to its goal as the bench driver steers (src/driver.js): hold the throttle up to a speed cap and steer at the finish. The driver only sends commands. setUp(world) may add to the world before it starts. */
 export function driveStart(terrain, zone, cfg = VEHICLE, setUp = null) {
   const r = { ...RUN_DEFAULTS, ...zone.run }, world = new World(terrain), v = world.add(cfg, zone), run = world.runs[0], g = zone.goal, t0 = performance.now();
   if (setUp) setUp(world);
   world.send({ type: 'transfer', value: r.mode });
   world.send({ type: 'lock', axle: 'front', value: r.locks }); world.send({ type: 'lock', axle: 'rear', value: r.locks });
   world.send({ type: 'air', value: r.aired });
-  let outcome = null, steer = 0;
+  let outcome = null;
   const n = Math.round(r.seconds / DT);
   for (let i = 0; i < n && !outcome; i++) {
-    if (i % 16 === 0) {
-      const c = v.chassis, err = Math.atan2(g[0] - c.px, g[1] - c.pz) - v.heading;
-      steer = Math.max(-1, Math.min(1, 2.5 * Math.atan2(Math.sin(err), Math.cos(err))));
-      world.send({ type: 'drive', fwd: i * DT < 1 || v.kmh > r.cap ? 0 : r.throttle, back: 0, steer, hand: 0, dt: 0.016 });
-    }
+    if (i % 16 === 0) world.send({ ...steer(v, zone, r, i * DT), dt: 0.016 });
     world.tick();
     for (const e of world.events) if (e.type === 'run') outcome = e.outcome; else if (e.type === 'edge') outcome = 'left the pad';
     world.events.length = 0;

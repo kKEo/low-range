@@ -670,7 +670,8 @@ These five need Node.js 24.
 `test/mods.test.mjs` checks the game mods: their descriptions, what their rules may do, that one that throws ends alone,
 the server's part, and that none of them changes how the trucks drive. `node tools/mods.mjs test` runs the mods' own tests.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
-replay, and the world's rules.
+replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, and that the bench, the gold
+times and the robots steer by it and hold no law of their own.
 `test/baseline.test.mjs` is the safety net for changes that are meant to leave the driving alone: it drives
 every lab start to its finish, checks that the same inputs give the same truck twice, that the step leaves no
 memory behind, that a saved state restores exactly, and that all of it still matches `test/baseline.json` to
@@ -690,6 +691,7 @@ index.html              page, dashboard markup and styles
 src/main.js             the page: loads the ground, wires keys, camera, dash, sound and editor to one truck
 src/world.js            the world: ground, vehicles, rules, fixed-step clock (no drawing, runs under Node)
 src/commands.js         driver commands as data, and what a truck does with each
+src/driver.js           the bench driver, not the one in the cab: steers a truck to a finish for the bench, the gold times and the robots in a match (no drawing, runs under Node)
 src/input.js            keyboard and gamepad, and the touch controls' axes
 src/touch.js            the controls on a touch screen
 src/fullscreen.js       filling the screen

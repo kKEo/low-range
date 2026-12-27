@@ -1,8 +1,9 @@
 // A robot in a match: it joins every one that is opened on its track, takes the lane slowly at first, and then at
 // about the pace that was measured to be best, so that it can be beaten.
 import { Rules } from './rules.js';
-import { paceOf, steerAt } from './pace.js';
+import { paceOf } from './pace.js';
 import gold from './gold.js';
+import { steer } from '../../src/driver.js';
 
 export default (bot) => {
   const { world, truck, terrain } = bot, rules = world.use('challenges', new Rules(world)), measured = terrain.lab ? gold[terrain.lab.id]?.lanes || {} : {};
@@ -40,7 +41,7 @@ export default (bot) => {
       if (end) { report(end); rest = 1.5; }
       if (rest > 0) { world.send({ type: 'drive', fwd: 0, back: 0, steer: 0, hand: 1, dt }); if ((rest -= dt) <= 0) set(); return true; }
       if (t > how.seconds || (t > 12 && Math.abs(truck.speed) < 0.05)) rules.close(0);   // stuck: what it got counts, and it tries again
-      world.send({ ...steerAt(truck, zone, how, t), dt });
+      world.send({ ...steer(truck, zone, how, t), dt });
       return true;
     },
   };
