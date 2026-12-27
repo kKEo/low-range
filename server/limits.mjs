@@ -26,5 +26,13 @@ export class Limits {
     return true;
   }
 
+  /** The seconds until `who` may do `what` again, or 0 when they may now. It does not count; when they have to wait, it is told as a hit. */
+  wait(what, who) {
+    const [most, seconds] = this.rules[what], b = this.seen.get(`${what} ${who}`), rate = most / seconds, left = b ? b.left + (this.now() - b.at) / 1000 * rate : most;
+    if (left >= 1) return 0;
+    this.hit(what);
+    return Math.ceil((1 - left) / rate);
+  }
+
   tidy() { const now = this.now(); for (const [key, b] of this.seen) { const [, seconds] = this.rules[key.split(' ')[0]]; if (now - b.at > seconds * 1000) this.seen.delete(key); } }
 }

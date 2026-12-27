@@ -16,10 +16,11 @@ import { Api, Answer } from './api.mjs';
 import { Activity, fingerprint } from './activity.mjs';
 import { Meters, groupOf } from './meters.mjs';
 import { Errors } from './errors.mjs';
+import { Dashboard } from './dashboard.mjs';
 import { upgrade, refuse } from '../tools/ws.mjs';
 import { rebuildIndex as readMods } from '../tools/mods.mjs';
 
-const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200], visit: [40, 120], told: [600, 1200], follow: [30, 600] };
+const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200], visit: [40, 120], told: [600, 1200], follow: [30, 600], admin: [10, 600] };
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** say: where the server prints what goes wrong. It goes on record as well. */
@@ -41,6 +42,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   });
   const checker = new Checker({ say, took: (ms) => meters.gauge('check ms', ms) }), signIn = new SignIn({ config, store });
   const api = new Api({ config, root, store, online, checker, signIn, limits, mods, activity, say });
+  const dashboard = config.adminToken ? await Dashboard.open({ root, config, store, activity, limits, files }) : null;   // none is as good as an address that is not there
   const own = new Set([new URL(config.site).host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]);
 
   /** The address a request comes from. Only the proxy named in BEHIND_PROXY is believed when it names another. */
@@ -60,11 +62,20 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   const ours = (req) => near(req) || (config.adminToken !== '' && fingerprint('token', String(req.headers.authorization || '')) === fingerprint('token', `Bearer ${config.adminToken}`));
   const sameOrigin = (req) => { try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; } };
 
+  /** A request that changes something, sent by a page of ours. */
+  const fromPage = (req) => sameOrigin(req) && (req.method === 'DELETE' || /^application\/json\b/.test(req.headers['content-type'] || ''));
+
   const headers = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cross-Origin-Opener-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', ...(config.secure ? { 'Strict-Transport-Security': 'max-age=15552000' } : {}) };
   const answer = (req, res, code, body, type, more = {}) => {
     if (res.headersSent) return;
     res.writeHead(code, { ...headers, 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', ...more });
     res.end(req.method === 'HEAD' ? undefined : body);
+  };
+  /** One of the files read at the start, or word that the browser has it already. */
+  const hand = (req, res, f, more = {}) => {
+    const all = { ...more, 'Cache-Control': 'no-cache', ETag: f.etag };
+    if (String(req.headers['if-none-match'] || '').replace(/W\/|-(gzip|zstd|br)/g, '') === f.etag) { res.writeHead(304, { ...headers, ...all }); return res.end(); }
+    return answer(req, res, 200, f.body, f.type, all);
   };
   const json = (req, res, code, value, more) => answer(req, res, code, JSON.stringify(value), 'application/json; charset=utf-8', more);
 
@@ -82,18 +93,20 @@ export async function start(config, { root = ROOT, say: print = console.error } 
       }
       if (!limits.take('request', who)) return json(req, res, 429, { error: 'Too many requests. Wait a minute, then try again.' }, { 'Retry-After': '30' });
       if (p.startsWith('/api/') || p.startsWith('/auth/')) {
-        if (req.method !== 'GET' && !(sameOrigin(req) && (req.method === 'DELETE' || /^application\/json\b/.test(req.headers['content-type'] || '')))) throw new Answer(403, { error: 'This can only be done from the game\'s own page.' });
+        if (req.method !== 'GET' && !fromPage(req)) throw new Answer(403, { error: 'This can only be done from the game\'s own page.' });
         const r = await api.handle(req, url, { who, token: cookie(req, 'lr_session'), browser: cookie(req, 'lr_signin'), guest: guest(req), gpc: gpc(req), ours: ours(req) });
         if (r.to) { res.writeHead(303, { ...headers, Location: r.to, 'Cache-Control': 'no-store', ...(r.cookies ? { 'Set-Cookie': r.cookies } : {}) }); return res.end(); }
         return json(req, res, r.code || 200, r.body, r.cookies?.length ? { 'Set-Cookie': r.cookies } : {});
+      }
+      if (dashboard && /^\/admin(\/|$)/.test(p)) {
+        const r = await dashboard.handle(req, { url, who, session: cookie(req, 'lr_admin'), fromPage: fromPage(req) });
+        if (r) return r.file ? hand(req, res, r.file, r.headers) : answer(req, res, r.code, r.body, r.type, r.headers);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return answer(req, res, 405, 'This address can only be read.', 'text/plain; charset=utf-8', { Allow: 'GET, HEAD' });
       if (texts[p]) return answer(req, res, 200, texts[p], 'text/html; charset=utf-8', { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" });
       const f = files.get(p);
       if (!f) return answer(req, res, 404, 'There is nothing at this address.', 'text/plain; charset=utf-8');
-      const more = { 'Cache-Control': 'no-cache', ETag: f.etag, ...(f.type.startsWith('text/html') ? { 'Content-Security-Policy': rules } : {}) };
-      if (String(req.headers['if-none-match'] || '').replace(/W\/|-(gzip|zstd|br)/g, '') === f.etag) { res.writeHead(304, { ...headers, ...more }); return res.end(); }
-      return answer(req, res, 200, f.body, f.type, more);
+      return hand(req, res, f, f.type.startsWith('text/html') ? { 'Content-Security-Policy': rules } : {});
     } catch (e) {
       if (e instanceof Answer) return json(req, res, e.code, e.body);
       say('A request failed:', e);

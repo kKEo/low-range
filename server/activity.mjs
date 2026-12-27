@@ -86,7 +86,7 @@ export class Activity {
     try { for (const f of files) fs.rmSync(f, { force: true }); this.say(`ACTIVITY_DAYS is 0, so no activity is kept. The record there was, ${this.file}, has been deleted.`); } catch (e) { this._complain(`ACTIVITY_DAYS is 0, but the record of activity there was could not be deleted. Delete ${files.join(', ')} yourself. (${e.message})`); }
   }
 
-  /** Ask one of the questions of activityStore.mjs. Rejects with an Error that can be shown as it is. */
+  /** Ask one of the questions of activityStore.mjs. Rejects with an Error that can be shown as it is; `wrong` is set on one about a question that makes no sense, which would get the same answer again. */
   ask(name, params = {}) {
     if (!this.on) return Promise.reject(sorry('This server keeps no record of activity. To have one, set ACTIVITY_DAYS to the days it is to be kept, for example 90, and start the server again.'));
     if (this.closing) return Promise.reject(sorry('The server is closing. Try again in a minute.'));
@@ -99,13 +99,13 @@ export class Activity {
     });
   }
 
-  _answer({ answer, value, error, friendly }) {
+  _answer({ answer, value, error, friendly, wrong = false }) {
     const q = this.asked.get(answer);
     if (!q) return;
     this.asked.delete(answer); clearTimeout(q.timer);
     if (error === undefined) { q.resolve(value); return; }
     if (!friendly) this._complain(`The record of activity could not answer: ${error}`);
-    q.reject(sorry(friendly ? error : `The record of activity could not answer that. Try again; if it stays so, look into the server's log. (${error})`));
+    q.reject(Object.assign(sorry(friendly ? error : `The record of activity could not answer that. Try again; if it stays so, look into the server's log. (${error})`), { wrong }));
   }
 
   _tell(text) { try { this.say(text); } catch { /* then nobody hears it */ } }
@@ -128,7 +128,7 @@ export class Activity {
     let said = null, over = false;
     thread.on('message', (m) => {
       if (over) return;
-      if (m.ready) { this.up = true; if (!this.fell) this.trouble = ''; this._send(); } else if (m.answer) this._answer(m);
+      if (m.ready) { this.up = true; if (!this.fell) this.trouble = ''; this._send(); } else if (m.answer) this._answer({ ...m, wrong: m.friendly });
       // Only a thread that has been through the whole file shows that the one before it fell over nothing lasting.
       else if (m.tidied) { this.fell = false; this.trouble = ''; this.pause = 1000; }
       else if (m.wrote) {

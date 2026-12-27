@@ -5,10 +5,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 const PAGE = ['index.html', 'manifest.webmanifest', 'icons', 'src', 'labs', 'vehicles', 'models', 'mods', 'vendor'];   // as in tools/site.mjs
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.glb': 'model/gltf-binary' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.glb': 'model/gltf-binary' };
 const LEFT_OUT = (p) => p === 'vendor/three.cdn.js' || path.basename(p).startsWith('.') || /^mods\/[^/]+\/(server\.js|robot\.js|.*\.mjs)$/.test(p) || !TYPES[path.extname(p)];
 
-export async function readFiles(root) {
+/** pages: the files and folders in `root` to read. The dashboard has a folder of its own (dashboard.mjs). */
+export async function readFiles(root, pages = PAGE) {
   const files = new Map();
   const take = async (p) => {
     if ((await fs.stat(path.join(root, p))).isDirectory()) { for (const name of (await fs.readdir(path.join(root, p))).sort()) await take(`${p}/${name}`); return; }
@@ -16,7 +17,7 @@ export async function readFiles(root) {
     const body = await fs.readFile(path.join(root, p));
     files.set(`/${p}`, { body, type: TYPES[path.extname(p)], etag: `"${crypto.createHash('sha256').update(body).digest('base64url').slice(0, 22)}"` });
   };
-  for (const p of PAGE) await take(p);
+  for (const p of pages) await take(p);
   files.set('/', files.get('/index.html'));
   return files;
 }

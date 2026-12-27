@@ -62,6 +62,31 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
   s.close();
 }
 
+// Routes that are too long for one answer are thinned out, and where a truck was put its line still begins there. Here x says the how-manieth
+// line a point belongs to, so a line drawn to where nobody drove would join two of them.
+{
+  const s = open(), N = 30000; put(s, visit('ann'));
+  const make = (id, every) => { put(s, drive(id, 'ann', { track: id })); for (let from = 0; from < N; from += 10000) put(s, { do: 'tally', drive: id, route: Array.from({ length: 40000 }, (_, k) => { const i = from + (k >> 2), line = Math.floor(i / every); return [20, line, i % 30000, i % every ? 100 : -1][k % 4]; }) }); };
+  const seen = (track) => { for (let i = 1; i < 3; i++) make(track + i, track === 'few' ? 101 : 2); s.db.exec(`UPDATE drives SET track = '${track}' WHERE track LIKE '${track}_'`); return s.ask('routes', { kind: 'lab', id: track }); };
+  make('few', 101); make('all', 2);
+  for (const [track, every] of [['few', 101], ['all', 2]]) {
+    const list = seen(track), fours = list.map((r) => Array.from({ length: r.points.length / 4 }, (_, i) => r.points.slice(4 * i, 4 * i + 4)));
+    const wrong = fours.flatMap((l) => l.filter((q, i) => (i ? q[3] >= 0 && q[1] !== l[i - 1][1] : q[3] >= 0))).length, puts = fours.map((l) => l.filter((q) => q[3] < 0).length), time = fours.map((l) => l.reduce((n, q) => n + q[0], 0));
+    check(list.length === 3 && fours.every((l) => l.length > 5000 && l.length <= 20002) && !wrong && time.every((t) => t === 20 * N) && (track === 'all' || puts.every((n) => n === Math.ceil(N / every))), `route: thinned out, no line goes to where a truck was put${track === 'all' ? ', however often that was' : ', and every such point is there'} (${fours[0].length} of ${N} points)`);
+  }
+  s.close();
+}
+
+// Where it stood: before a long gap, or at the end. Not where it was put.
+{
+  const s = open(); put(s, visit('ann'), drive('d', 'ann'), { do: 'tally', drive: 'd', totals: { seconds: 6646 }, route: [0, 0, 0, -1, 320, 10, 10, 30, 20, 50, 50, 40, 420, 60, 50, 10, 60, 0, 0, -1, 20, 100, 0, 50, 32767, 100, 0, 0, 32767, 100, 0, 0, 86, 110, 0, 20] });
+  check(JSON.stringify(s.ask('routes', { drive: 'd' })[0].stood) === '[[10,0,6560],[5,5,40]]', `stood: how long and where, longest first; neither where it was put nor for less than five seconds (${JSON.stringify(s.ask('routes', { drive: 'd' })[0].stood)})`);
+  put(s, drive('e', 'ann', { version: 0 }), { do: 'tally', drive: 'e', totals: { seconds: 34 }, route: [0, 0, 0, -1, 40, 70, 80, 9] });
+  check(JSON.stringify(s.ask('routes', { drive: 'e' })[0].stood) === '[[7,8,30]]', 'stood: also at the end, by the seconds of the drive');
+  check(s.ask('routes', { kind: 'lab', id: 'steps', version: 0 }).map((r) => r.drive).join() === 'e' && s.ask('track', { kind: 'lab', id: 'steps', version: '0' }).totals.drives === 1 && s.ask('track', { kind: 'lab', id: 'steps' }).totals.drives === 2, 'version: 0 is one too, and without it all of them are meant');
+  s.close();
+}
+
 // Bad notes, batches that come twice, and names that are not names.
 {
   const s = open(), loop = {}; loop.loop = loop;
@@ -80,7 +105,7 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
   const s = open();
   put(s, visit('a'), visit('robot', { robot: true })); for (let i = 0; i < 25; i++) { if (i % 7 === 0) now += 1000; put(s, { do: 'game', id: `g${i}`, kind: 'world', visit: 'a' }, visit(`p${i}`), { do: 'event', type: i % 2 ? 'odd' : 'even', visit: 'a' }); }
   const walk = (q, next, p = {}) => { const got = []; for (let r = s.ask(q, { limit: 4, ...p }), n = 0; n < 20; n++) { got.push(...r.rows.map((x) => x.id ?? x.player)); if (!r.more) break; r = s.ask(q, { limit: '4', ...p, [next]: r.next }); } return got; };
-  const all = [walk('games', 'before'), walk('events', 'before'), walk('players', 'offset'), walk('events', 'before', { type: 'odd' }), walk('events', 'before', { player: 'v:a', type: 'even,odd' })];
+  const all = [walk('games', 'before'), walk('events', 'before'), walk('players', 'before'), walk('events', 'before', { type: 'odd' }), walk('events', 'before', { player: 'v:a', type: 'even,odd' })];
   check(all.map((l) => l.length).join() === '25,25,26,12,25' && all.every((l) => new Set(l).size === l.length), 'lists: every row comes once, page after page');
   s.close();
 }
@@ -147,6 +172,12 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
   const o = s.ask('overview', { from: START - 5 * HOUR }); check(o.totals.fresh === 1 && sum(o, 'fresh') === 1 && sum(o, 'returning') === 1 && o.series.find((b) => b.fresh).drives === 1, 'overview: a new player is new once, in the hour of the first drive');
   now += 2 * HOUR; put(s, { do: 'run', drive: 'd', zone: 1, outcome: 'cleared', time: 5 }); now += 1000; const { rows } = s.ask('tracks', { from: now - HOUR }), long = s.ask('overview', { from: 0 });
   check(rows.length === 1 && rows[0].key === 'lab:mud' && rows[0].cleared === 1 && rows[0].drives === 0 && rows[0].seconds === 0 && rows[0].name === 'Steps' && long.series.every((b) => b.at % DAY === 0) && long.totals.drives === 2, 'tracks: one with runs in that time is there, though the drive began before it; and days begin at midnight however far back they go');
+  // Only what was asked for counts, also in the hour or day that it begins in the middle of; and days begin when they do for whoever looks.
+  now += 6 * DAY; for (const [i, m] of [-70, -50, -10].entries()) s.write([{ ...drive(`e${i}`, 'new'), at: now + m * MINUTE }, { ...visit(`o${i}`), at: now - 80 * MINUTE }]);
+  const hour = s.ask('overview', { from: now - HOUR, to: now }), wide = (zone) => s.ask('overview', { from: now - 300 * DAY, zone }), dates = (zone) => { const f = new Intl.DateTimeFormat('en-CA', { timeZone: zone, dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' }), { series } = wide(zone); return { n: series.length, whole: series.every((b, i) => f.format(b.at - 1).slice(0, 10) < f.format(b.at).slice(0, 10) && (!i || f.format(series[i - 1].at).slice(0, 10) === f.format(b.at - 1).slice(0, 10))), drives: sum({ series }, 'drives') }; };
+  const zones = ['UTC', 'Europe/Warsaw', 'Asia/Kolkata', 'America/Los_Angeles', 'Australia/Sydney', 'Africa/Cairo', 'America/Santiago'].map((z) => [z, dates(z)]);
+  check(hour.totals.drives === 2 && sum(hour, 'drives') === 2 && hour.from === now - HOUR && hour.series[0].at <= hour.from && hour.series[0].at % HOUR === 0 && hour.totals.returning === 1, `overview: an hour is an hour, and not from the full one before it (${hour.totals.drives} drives)`);
+  check(zones.every(([, z]) => z.whole && z.drives === 5 && z.n >= 301) && s.ask('overview', { from: now - HOUR, zone: 'Asia/Kolkata' }).series[0].at % HOUR === HOUR / 2 && /time zone/.test(await why(() => wide('Mars/Base'))), `overview: days begin at midnight where the operator is, also where the clocks change (${zones.filter(([, z]) => !z.whole || z.drives !== 5).map(([z]) => z).join(', ') || `${zones.length} time zones`})`);
   put(s, ...[10, 20, 30, 60].map((fps, i) => visit(`f${i}`, { device: 'phone', fps }))); const { fps } = s.ask('pages').all; check(fps.low === 10 && fps.mid === 25 && fps.high === 60, 'pages: the middle of an even number of values lies between two');
   const no = await Promise.all([['events', { player: {} }], ['games', { player: [] }], ['events', { player: ' ' }], ['events', { type: ',' }], ['events', { type: {} }]].map(([q, p]) => why(() => s.ask(q, p)))); check(no.every((t) => t && !t.startsWith('NOT')), `asking: a filter that says nothing is refused, instead of showing everybody (${no[0]})`);
   for (let i = 0; i < 30; i++) put(s, { do: 'event', type: ['a', 'b', 'error', 'page error'][i % 4], visit: i % 3 ? 'new' : 'f1', at: now - 30 + i });
@@ -155,20 +186,52 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
   s.close();
 }
 
+// A list by who was seen last, while people go on being seen.
+{
+  const s = open(); for (let i = 0; i < 10; i++) { put(s, visit(`p${i}`)); now += 1000; }
+  const opened = now, one = s.ask('players', { to: opened, limit: 4 }); put(s, visit('p9'), visit('p3'), visit('p0')); now += 1000;
+  const ids = (r) => r.rows.map((x) => x.player.slice(2)).join(), two = s.ask('players', { to: opened, since: opened, limit: 4, before: one.next }), all = new Set([one, two].flatMap((r) => r.rows.map((x) => x.player)));
+  check(ids(one) === 'p9,p8,p7,p6' && ids(two) === 'p5,p4,p2,p1,p9,p3,p0' && !two.more && all.size === 10, `players: whoever is seen again while the list is read is not lost from it (${ids(two)})`);
+  s.close();
+}
+
+// Two servers at once, one that crashed, and what robots do to a game's figures.
+{
+  now = START; const s = open({}, 'one'), sample = (at, n) => ({ do: 'sample', at, data: { g: { drivers: [n, n] }, c: {} } });
+  const other = (store, id, slot) => { const had = [store.id, store.server]; store.begin({ id, slot, version: 'x' }); return () => { [store.id, store.server] = had; }; };
+  s.write([sample(START - 5 * DAY, 0)]); for (let m = 0; m < 60; m++) s.write([sample(START + m * MINUTE, m === 2 ? 8 : m === 30 ? 5 : 0)]);
+  const back = other(s, 'two', 'b'); for (let m = 0; m < 60; m++) s.write([sample(START + m * MINUTE, m === 50 ? 8 : m === 30 ? 4 : 0)]); back();
+  now += 61 * MINUTE; s.beat(); s.tidy(); const m = s.ask('metrics', { from: START - 5 * DAY }), t = m.together.find((x) => x.at === START); check(m.step === HOUR && t.g.drivers === 9, `measurements: the most two servers had together is what they had at one time, not the most of each added up (${t.g.drivers})`);
+  s.close();
+}
+{
+  now = START; const s = open({}, 'old'); put(s, visit('ann'), { do: 'game', id: 'g', code: 'AB', kind: 'lab', track: 'steps', visit: 'ann' }, drive('d', 'ann', { game: 'g' }), visit('robot', { robot: true }), drive('r', 'robot', { game: 'g' }), { do: 'size', game: 'g', drivers: 2 });
+  const [g] = s.ask('games').rows; check(g.maker === 'ann' && g.mixed && g.drives === 1 && g.most === 2 && !s.ask('games', { robots: true }).rows[0].robot, 'games: who made it by name, and whether robots were among the most there were at once');
+  s.begin({ id: 'beside', slot: 'b', version: '1' }); now += 25e3; s.tidy(); const both = s.ask('now').servers.length; s.begin({ id: 'new', slot: 'a', version: '1' }); s.tidy(); const n = s.ask('now'), [lost] = s.ask('games').rows;
+  check(both === 2 && n.servers.map((x) => x.id).join() === 'beside,new' && n.games.length === 0 && lost.why === 'server lost' && lost.ended === START, 'lost: a server is given up as soon as another one begins in its slot; the one in the other slot is not');
+  for (let i = 0; i < 230; i++) put(s, { ...drive(`x${i}`, 'ann', { game: 'g2', name: `n${i}` }), at: now + i }, { do: 'tally', drive: `x${i}`, route: Array.from({ length: i ? 40 : 4 * 9000 }, (_, k) => (k % 4 ? 0 : 20)).slice(0, 36000) });
+  now += 1000; const w = s.ask('routes', { game: 'g2', limit: 200 }), long = s.ask('routes', { kind: 'lab', id: 'steps', limit: 200 }); check(w.length === 200 && w[0].name === 'n30' && w[0].trackName === 'Steps' && w.at(-1).name === 'n229' && w.every((r) => !r.rough && r.points.length === 40), `routes: of a game with very many drives the latest, in the order they began (${w[0].name} to ${w.at(-1).name})`);
+  put(s, ...Array.from({ length: 20 }, (_, i) => [drive(`y${i}`, 'ann', { track: 'far' }), { do: 'tally', drive: `y${i}`, route: Array.from({ length: i < 15 ? 40 : 4 * 9000 }, (_, k) => (k % 4 ? 0 : 20)) }, { do: 'tally', drive: `y${i}`, route: i < 15 ? [] : Array.from({ length: 4 * 9000 }, (_, k) => (k % 4 ? 0 : 20)) }]).flat());
+  const far = s.ask('routes', { kind: 'lab', id: 'far' }); check(long.length === 200 && far.length === 20 && far.filter((r) => r.rough).length === 5 && far.filter((r) => r.rough).every((r) => r.points.length / 4 >= 9000) && far.reduce((n, r) => n + r.points.length / 4, 0) <= 60100, `routes: short ones leave their room to the long ones, and one that is drawn more roughly says so (${far.map((r) => r.points.length / 4).join()})`);
+  s.close();
+}
+
 // Measurements: minutes, summed up to hours once, and once only.
 {
   now = START; const s = open({}, 'one');
   for (let i = 0; i < 180; i++) { put(s, { do: 'sample', data: { g: { cpu: [i % 60, i % 60 + 1], odd: 'x' }, c: { requests: 2 } } }); now += MINUTE; }
   now += 1000; s.tidy(); const hours = () => JSON.stringify(s.list('SELECT at, server, n, data FROM samples WHERE step = 3600000 ORDER BY at')), was = hours(); s.tidy();
-  const day = s.ask('metrics', { from: START, to: START + 3 * HOUR }), week = s.ask('metrics', { from: now - 6 * DAY }), first = JSON.parse(s.get('SELECT data FROM samples WHERE step = 3600000 ORDER BY at').data);
+  const young = s.ask('metrics', { from: now - 300 * DAY }); s.write([{ do: 'sample', at: START - 5 * DAY, data: { g: {}, c: {} } }]);   // hours are for a record that goes back further
+  const day = s.ask('metrics', { from: START, to: START + 3 * HOUR }), week = s.ask('metrics', { from: now - 6 * DAY }); s.run('DELETE FROM samples WHERE at < ?', START); const first = JSON.parse(s.get('SELECT data FROM samples WHERE step = 3600000 ORDER BY at').data);
   check(hours() === was && s.get('SELECT count(*) AS n FROM samples WHERE step = 3600000').n === 3 && first.g.cpu.join() === '29.5,60' && first.c.requests === 120 && !first.g.odd, 'measurements: an hour is the average, the highest and the sum of its minutes, however often it is tidied up');
+  check(young.step === MINUTE && young.rows.length === 180, 'measurements: a young record is shown as finely as there is time in it, however long a time is asked for');
   s.write([{ do: 'sample', at: START + 30 * MINUTE + 5, data: { g: { cpu: [30, 90] }, c: { requests: 1 } } }]);
   check(day.step === MINUTE && day.rows.length === 180 && day.servers[0].version === 'abc123' && week.step === HOUR && week.rows.length === 3 && s.get('SELECT count(*) AS n FROM samples WHERE step = 60000').n === 180, 'measurements: minutes for a short time, hours for a long one; two in a minute make one');
   put(s, { do: 'sample', data: { g: {}, c: { requests: 7 } } }); const last = s.ask('metrics', { from: now - 6 * DAY }).rows.at(-1); now += 31 * DAY; s.tidy(); s.tidy();
   check(last.c.requests === 7 && last.minutes === 1 && s.get('SELECT count(*) AS n FROM samples WHERE step = 60000').n === 0 && s.ask('metrics', { from: START, to: START + DAY }).rows.length === 4, 'measurements: the hour that still runs is there too, and after 30 days only the hours are left');
   now += 400 * DAY; s.tidy(); check(s.ask('facts').rows.samples === 0, 'measurements: after 400 days those go as well'); s.close();
-  now = START; const m = open(); for (let i = 0; i < 240; i++) { put(m, { do: 'sample', data: { g: { cpu: [1, 1], ...(i === 0 ? { wait: [100, 100] } : i < 60 ? {} : { wait: [1, 1] }) } } }); now += MINUTE; } now += 1000; m.tidy();
-  const three = m.ask('metrics', { from: START - 60 * DAY, to: now }).rows[0]; check(three.minutes === 180 && three.g.wait.join() === '1.8182,100' && three.g.cpu.join() === '1,1', 'measurements: what was measured in one minute of an hour counts for one minute, not for the hour'); m.close();
+  now = START; const m = open(); m.write([{ do: 'sample', at: START - 60 * DAY, data: { g: {}, c: {} } }]); for (let i = 0; i < 240; i++) { put(m, { do: 'sample', data: { g: { cpu: [1, 1], ...(i === 0 ? { wait: [100, 100] } : i < 60 ? {} : { wait: [1, 1] }) } } }); now += MINUTE; } now += 1000; m.tidy();
+  const three = m.ask('metrics', { from: START - 60 * DAY, to: now }).rows.find((r) => r.g.cpu); check(three.minutes === 180 && three.g.wait.join() === '1.8182,100' && three.g.cpu.join() === '1,1', 'measurements: what was measured in one minute of an hour counts for one minute, not for the hour'); m.close();
 }
 
 // What is too old goes, and what is too much.

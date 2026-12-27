@@ -22,6 +22,7 @@ const PART = 2048;                   // bytes in a piece of a route: 256 points,
 const MOST_POINTS = 45000;           // points kept of one drive: a day
 const POINTS = 720;                  // points of a chart, at most, and
 const ROUTE_POINTS = 60000;          // of all the routes in one answer
+const STOOD = 5;                     // seconds from which a truck stood somewhere, and did not only go slowly
 const ERRORS = ['error', 'page error'];
 const LOST_WHY = 'server lost', SILENT_WHY = 'page gone';   // ends that were only guessed: a sign of life takes them back
 const GUESSED = `('${LOST_WHY}', '${SILENT_WHY}')`;
@@ -388,7 +389,8 @@ export class ActivityStore extends DataFile {
   * slices() {
     const now = this._time(this.now());
     this.all(() => {
-      for (const s of this.list('SELECT id, beat FROM servers WHERE ended IS NULL AND beat < ? AND id <> ?', now - LOST, this.id)) { this._endAll(s.id, s.beat, LOST_WHY, 'last'); this.run('UPDATE servers SET ended = beat WHERE id = ?', s.id); this.wipe = true; }
+      // Lost is a server that has been silent for long, or since whose last sign of life another one has begun in its slot, where there is room for one only.
+      for (const s of this.list("SELECT id, beat FROM servers s WHERE ended IS NULL AND id <> ? AND (beat < ? OR (slot <> '' AND EXISTS (SELECT 1 FROM servers WHERE slot = s.slot AND started > s.beat)))", this.id, now - LOST)) { this._endAll(s.id, s.beat, LOST_WHY, 'last'); this.run('UPDATE servers SET ended = beat WHERE id = ?', s.id); this.wipe = true; }
       this.run('UPDATE drives SET ended = last, why = ? WHERE page = 1 AND ended IS NULL AND last < ?', SILENT_WHY, now - SILENT);
       this.run('DELETE FROM gone WHERE at < ?', now - GONE_KEPT);
       this.run('DELETE FROM servers WHERE ended < ?', now - HOURS_KEPT);
@@ -453,17 +455,19 @@ const RUN = `r.id, r.at, r.drive, coalesce(d.game, '') AS game, coalesce(v.playe
   FROM runs r JOIN drives d ON d.id = r.drive LEFT JOIN visits v ON v.id = d.visit`;
 const EVENT = `e.id, e.at, e.type, coalesce(v.player, '') AS player, coalesce(nullif(d.name, ''), v.name, '') AS name, coalesce(e.visit, '') AS visit, coalesce(e.game, '') AS game, coalesce(e.drive, '') AS drive, e.data
   FROM events e LEFT JOIN visits v ON v.id = e.visit LEFT JOIN drives d ON d.id = e.drive`;
-// What robots drove counts for a game when it is a robots' game, or when robots are asked for.
+// What robots drove counts for a game when it is a robots' game, or when robots are asked for. mixed: robots drove in it beside
+// players. They took places too, so they are among the `most` there were at once, whether they are asked for or not.
 const GAME = (all) => {
   const of = `FROM drives WHERE game = g.id${all ? '' : ' AND robot <= g.robot'}`;
-  return `g.id, g.server, g.code, g.kind, g.track, g.version, g.name, g.places, g.contact, g.listed, g.mods, coalesce(v.player, '') AS player, g.robot, g.most, g.started, g.ended, g.why,
+  return `g.id, g.server, g.code, g.kind, g.track, g.version, g.name, g.places, g.contact, g.listed, g.mods, coalesce(v.player, '') AS player, coalesce(v.name, '') AS maker, g.robot, g.most, g.started, g.ended, g.why,
+  EXISTS (SELECT 1 FROM drives WHERE game = g.id AND robot > g.robot) AS mixed,
   (SELECT count(*) ${of}) AS drives, (SELECT coalesce(sum(seconds), 0) ${of}) AS seconds, (SELECT coalesce(sum(metres), 0) ${of}) AS metres
   FROM games g LEFT JOIN visits v ON v.id = g.visit`;
 };
 const SUMS = 'count(*) AS drives, coalesce(sum(d.game IS NOT NULL), 0) AS online, coalesce(sum(d.game IS NULL), 0) AS alone, coalesce(sum(d.seconds), 0) AS seconds, coalesce(sum(d.metres), 0) AS metres, coalesce(sum(d.recoveries), 0) AS recoveries, coalesce(sum(d.over), 0) AS over';
 const driveOf = (d) => ({ ...d, page: !!d.page, robot: !!d.robot });
 const eventOf = (e) => ({ ...e, data: JSON.parse(e.data) });
-const gameOf = (g) => ({ ...g, contact: !!g.contact, listed: !!g.listed, robot: !!g.robot, mods: JSON.parse(g.mods) });
+const gameOf = (g) => ({ ...g, contact: !!g.contact, listed: !!g.listed, robot: !!g.robot, mixed: !!g.mixed, mods: JSON.parse(g.mods) });
 
 /** A whole number out of a question; it may come as text, straight from an address. */
 function int(p, name, otherwise, lo, hi) {
@@ -493,11 +497,11 @@ function trackOf(p) {
   return { kind: t.slice(0, i), id: t.slice(i + 1) };
 }
 /** Where the next page of a list begins: the time and the id of the last row of the one before. A time alone will do. */
-function cursor(p, col) {
+function cursor(p, col, id) {
   const b = text(p.before, 100);
   if (!b) return ['', []];
   const [, at, , last] = /^(\d{1,14})(\.(.+))?$/.exec(b) || no('"before" has to be the "next" of the page before, or a time.');
-  return last === undefined ? [` AND ${col} < ?`, [Number(at)]] : [` AND (${col}, ${col.split('.')[0]}.id) < (?, ?)`, [Number(at), col === 'e.at' ? Number(last) : last]];
+  return last === undefined ? [` AND ${col} < ?`, [Number(at)]] : [` AND (${col}, ${id}) < (?, ?)`, [Number(at), id === 'e.id' ? Number(last) : last]];
 }
 const page = (rows, limit, next) => { const more = rows.length > limit; if (more) rows.length = limit; return { rows, more, next: more ? String(next(rows.at(-1))) : '' }; };
 /** Who goes by this name now: a visit may have turned out to be a guest's or an account's since, and a guest's account may have become another. */
@@ -510,12 +514,52 @@ function spread(list) {
   const v = list.filter((x) => x !== null).sort((a, b) => a - b), at = (q) => v[Math.ceil(q * v.length) - 1];
   return v.length ? { n: v.length, low: at(0.1), mid: middle(v), high: at(0.9) } : null;
 }
+/** (time) => how many ms the clocks of a time zone are ahead of UTC then. */
+function clocks(zone) {
+  let f; try { f = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }); } catch { no('"zone" has to be the name of a time zone, for example Europe/Warsaw. Leave it out for UTC.'); }
+  return (t) => { const [, sign, h, m] = /GMT([+-])(\d\d):(\d\d)/.exec(f.format(t)) || []; return sign ? (sign === '-' ? -1 : 1) * (h * HOUR + m * MINUTE) : 0; };
+}
+/** When each hour or day of a time zone begins, from the one that `from` is in up to `to`. Days are not all of the same length, and where the clocks change at midnight a day may begin at one. */
+function beginnings(zone, step, from, to) {
+  const ahead = clocks(zone), out = [], here = ahead(from); let wall = Math.floor((from + here) / step) * step, at = wall - here;
+  if (step === HOUR) { for (; at < to; at += HOUR) out.push(at); return out; }
+  for (at = from; ; wall += DAY) {
+    const as = wall - ahead(at), then = wall - ahead(as); at = ahead(then) === ahead(as) ? then : as;
+    if (at >= to) return out;
+    out.push(at);
+  }
+}
 const middle = (v) => (v.length ? (v[(v.length - 1) >> 1] + v[v.length >> 1]) / 2 : null);
-/** Of a route, every so many points, so that no more than `most` are left. The time between them adds up. */
+/**
+ * Of a route, every so many points, so that about `most` are left. The time between them adds up. Where the truck was put (speed -1) a line begins,
+ * so those points stay; and if there are too many even of them, the next one that stays takes over the -1: a line may lose its beginning, but none is drawn to where nobody drove.
+ */
 function thin(list, most) {
-  const n = list.length / 4, every = Math.ceil(n / most), out = [];
-  for (let i = 0, wait = 0; i < n; i++) { wait += list[4 * i]; if (i % every && i !== n - 1) continue; out.push(wait, list[4 * i + 1], list[4 * i + 2], list[4 * i + 3]); wait = 0; }
+  const n = list.length / 4, out = []; let puts = 0, cut = false;
+  if (n <= most) return Array.from(list);
+  for (let i = 0; i < n; i++) if (list[4 * i + 3] < 0) puts++;
+  const all = 2 * puts <= most, every = Math.ceil(n / (all ? most - puts : most));
+  for (let i = 0, wait = 0; i < n; i++) {
+    const speed = list[4 * i + 3]; wait += list[4 * i];
+    if (i % every && i !== n - 1 && !(all && speed < 0)) { cut ||= speed < 0; continue; }
+    out.push(wait, list[4 * i + 1], list[4 * i + 2], cut ? -1 : speed); wait = 0; cut = false;
+  }
   return out;
+}
+/**
+ * Where the truck stood for STOOD seconds or more, as [x, z, seconds] in metres, the longest first. There is no point while it stands, so it stood where it
+ * was before a long gap, or at the end, by the seconds of the whole drive. How long it waited where it was put does not count: it was not stuck there.
+ */
+function stood(list, seconds) {
+  const n = list.length / 4, out = []; let sum = 0, wait = 0, at = 0;
+  const add = (tenths) => { const s = tenths / 10; if (s >= STOOD && list[4 * at + 3] >= 0) out.push([list[4 * at + 1] / 10, list[4 * at + 2] / 10, Math.round(s)]); };
+  for (let i = 1; i < n; i++) {
+    sum += list[4 * i]; wait += list[4 * i];
+    if (list[4 * i] === 32767 && list[4 * i + 3] === 0) continue;   // it went on standing for longer than one point can say
+    add(wait - 20); wait = 0; at = i;                                // two seconds is what there always is between two points
+  }
+  if (n) add(seconds * 10 - list[0] - sum + wait);
+  return out.sort((a, b) => b[2] - a[2]).slice(0, 100);
 }
 
 const QUESTIONS = {
@@ -536,7 +580,7 @@ const QUESTIONS = {
   },
 
   games(s, p) {
-    const { from, to } = span(s, p, 0), limit = int(p, 'limit', 50, 1, 200), [after, at] = cursor(p, 'g.started'), who = playerNow(s, word(p, 'player', 80)), t = p.track ? trackOf(p) : null;
+    const { from, to } = span(s, p, 0), limit = int(p, 'limit', 50, 1, 200), [after, at] = cursor(p, 'g.started', 'g.id'), who = playerNow(s, word(p, 'player', 80)), t = p.track ? trackOf(p) : null;
     const rows = s.list(`SELECT ${GAME(withRobots(p))} WHERE g.started >= ? AND g.started < ?${after}${robots(p, 'g.robot')}${t ? ' AND g.kind = ? AND g.track = ?' : ''}${who ? ` AND g.id IN (
       SELECT game FROM drives WHERE game IS NOT NULL AND visit IN (SELECT id FROM visits WHERE player = ?) UNION SELECT id FROM games WHERE visit IN (SELECT id FROM visits WHERE player = ?))` : ''} ORDER BY g.started DESC, g.id DESC LIMIT ?`,
     from, to, ...at, ...(t ? [t.kind, t.id] : []), ...(who ? [who, who] : []), limit + 1);
@@ -550,12 +594,17 @@ const QUESTIONS = {
     return { game: gameOf(g), drives: s._drives('d.game = ? ORDER BY d.started LIMIT 500', g.id), runs: s._runs('d.game = ? ORDER BY r.at LIMIT 1000', g.id), events: events.slice(0, 1000), more };
   },
 
+  /**
+   * Whoever was seen last comes first, and that changes while somebody reads the list. since: the time its first page was asked for. The pages after it then bring
+   * whoever was seen again since as well, for they have gone to the front, where nobody asks any more. Some of them were on a page before.
+   */
   players(s, p) {
-    const { from, to } = span(s, p, 0), limit = int(p, 'limit', 50, 1, 200), offset = int(p, 'offset', 0, 0, 1e6), q = text(p.q, 80).trim();
-    const rows = s.list(`SELECT player, sum(bare = 0) AS visits, max(last) AS last, min(robot) AS robot FROM visits WHERE last >= ? AND first < ?${robots(p, 'robot')}${q ? ` AND player IN (
-      SELECT player FROM visits WHERE name ${LIKE} OR player ${LIKE} UNION SELECT v.player FROM drives d JOIN visits v ON v.id = d.visit WHERE d.name ${LIKE})` : ''} GROUP BY player ORDER BY max(last) DESC, player LIMIT ? OFFSET ?`,
-    from, to, ...(q ? [like(q), like(q), like(q)] : []), limit + 1, offset);
-    const out = page(rows, limit, () => offset + limit);
+    const { from, to } = span(s, p, 0), limit = int(p, 'limit', 50, 1, 200), since = int(p, 'since', 0, 0, 1e14), [after, at] = cursor(p, 'max(last)', 'player'), q = text(p.q, 80).trim();
+    const found = (having, args, most) => s.list(`SELECT player, sum(bare = 0) AS visits, max(last) AS last, min(robot) AS robot FROM visits WHERE last >= ? AND first < ?${robots(p, 'robot')}${q ? ` AND player IN (
+      SELECT player FROM visits WHERE name ${LIKE} OR player ${LIKE} UNION SELECT v.player FROM drives d JOIN visits v ON v.id = d.visit WHERE d.name ${LIKE})` : ''} GROUP BY player HAVING 1${having} ORDER BY max(last) DESC, player DESC LIMIT ?`,
+    from, to, ...(q ? [like(q), like(q), like(q)] : []), ...args, most);
+    const out = page(found(after, at, limit + 1), limit, (r) => `${r.last}.${r.player}`);
+    if (after && since) out.rows.push(...found(' AND max(last) >= ?', [since], 200).filter((r) => !out.rows.some((x) => x.player === r.player)));
     out.rows = out.rows.map((r) => ({
       player: r.player, name: s.get(`SELECT name FROM visits WHERE player = ? AND name <> ''${robots(p, 'robot')} ORDER BY last DESC LIMIT 1`, r.player)?.name ?? '', robot: !!r.robot, visits: r.visits,
       first: s.get(`SELECT min(first) AS at FROM visits WHERE player = ?${robots(p, 'robot')}`, r.player).at, last: r.last,
@@ -591,7 +640,7 @@ const QUESTIONS = {
   },
   /** null when nobody ever drove there, as far as is known. */
   track(s, p) {
-    const { from, to } = span(s, p), kind = text(p.kind, 20), track = text(p.id, 64), version = int(p, 'version', 0, 0, 1e9), of = version ? ' AND d.version = ?' : '', args = version ? [version] : [];
+    const { from, to } = span(s, p), kind = text(p.kind, 20), track = text(p.id, 64), version = int(p, 'version', -1, 0, 1e9), of = version >= 0 ? ' AND d.version = ?' : '', args = version >= 0 ? [version] : [];   // 0 is a version too: the open world as it was made
     const last = s.get(`SELECT trackname AS name, version FROM drives WHERE kind = ? AND track = ?${robots(p, 'robot')} ORDER BY started DESC LIMIT 1`, kind, track);
     if (!last) return null;
     const lanes = new Map();
@@ -611,24 +660,25 @@ const QUESTIONS = {
   },
 
   routes(s, p) {
-    const limit = int(p, 'limit', 50, 1, 200), version = int(p, 'version', 0, 0, 1e9);
+    const limit = int(p, 'limit', 50, 1, 200), version = int(p, 'version', -1, 0, 1e9);
     let drives;
     if (p.drive) drives = s._drives('d.id = ? AND d.points > 0', text(p.drive, 64));
-    else if (p.game) drives = s._drives('d.game = ? AND d.points > 0 ORDER BY d.started LIMIT ?', text(p.game, 64), limit);
-    else if (p.kind) { const { from, to } = span(s, p, 0); drives = s._drives(`d.kind = ? AND d.track = ? AND d.started >= ? AND d.started < ? AND d.points > 0${version ? ' AND d.version = ?' : ''}${robots(p, 'd.robot')} ORDER BY d.started DESC LIMIT ?`, text(p.kind, 20), text(p.id, 64), from, to, ...(version ? [version] : []), limit); }
+    else if (p.game) drives = s._drives('d.game = ? AND d.points > 0 ORDER BY d.started DESC LIMIT ?', text(p.game, 64), limit).reverse();   // the latest of them, in the order they began
+    else if (p.kind) { const { from, to } = span(s, p, 0); drives = s._drives(`d.kind = ? AND d.track = ? AND d.started >= ? AND d.started < ? AND d.points > 0${version >= 0 ? ' AND d.version = ?' : ''}${robots(p, 'd.robot')} ORDER BY d.started DESC LIMIT ?`, text(p.kind, 20), text(p.id, 64), from, to, ...(version >= 0 ? [version] : []), limit); }
     else no('Say whose routes: name a drive, a game, or a track with its kind and id.');
-    const most = Math.floor(ROUTE_POINTS / Math.max(1, drives.length));
+    // As many points for each as there can be, where those with fewer leave the rest to the longer ones.
+    let most = 0, left = ROUTE_POINTS; drives.map((d) => d.points).sort((a, b) => a - b).forEach((n, i) => { most = Math.floor(left / (drives.length - i)); left -= Math.min(n, most); });
     return drives.map((d) => {
       const all = Buffer.concat(s.list('SELECT points FROM routes WHERE drive = ? ORDER BY part', d.id).map((r) => r.points)), list = new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + all.length));
       return {
-        drive: d.id, game: d.game, player: d.player, name: d.name, car: d.car, kit: d.kit, kind: d.kind, track: d.track, version: d.version, started: d.started, points: thin(list, most),
+        drive: d.id, game: d.game, player: d.player, name: d.name, car: d.car, kit: d.kit, kind: d.kind, track: d.track, version: d.version, trackName: d.trackName, started: d.started, points: thin(list, most), rough: list.length > 4 * most, stood: stood(list, d.seconds),
         marks: s.list("SELECT at, type, json_extract(data, '$.x') AS x, json_extract(data, '$.z') AS z FROM events WHERE drive = ? AND json_type(data, '$.x') IN ('integer', 'real') AND json_type(data, '$.z') IN ('integer', 'real') ORDER BY at LIMIT 200", d.id),
       };
     });
   },
 
   events(s, p) {
-    const { from, to } = span(s, p, 0), limit = int(p, 'limit', 100, 1, 500), [after, at] = cursor(p, 'e.at'), who = playerNow(s, word(p, 'player', 80)), types = word(p, 'type', 400).split(',').map((x) => x.trim()).filter((x, i, l) => x && l.indexOf(x) === i).slice(0, 20);
+    const { from, to } = span(s, p, 0), limit = int(p, 'limit', 100, 1, 500), [after, at] = cursor(p, 'e.at', 'e.id'), who = playerNow(s, word(p, 'player', 80)), types = word(p, 'type', 400).split(',').map((x) => x.trim()).filter((x, i, l) => x && l.indexOf(x) === i).slice(0, 20);
     if (p.type && !types.length) no('"type" has to name types of events, with commas between them. Leave it out to see all.');
     const where = `e.at >= ? AND e.at < ?${after}${robots(p, 'e.robot')}`, args = [from, to, ...at];
     // The plus keeps SQLite from going through everybody's events in search of one player's.
@@ -637,16 +687,26 @@ const QUESTIONS = {
     return page(rows, limit, (e) => `${e.at}.${e.id}`);
   },
 
-  /** Minutes for up to two days of the last month, or else hours. Several of them are made one when there are too many for a chart. */
+  /** Minutes for up to two days of the last month, or else hours. Several of them are made one when there are too many for a chart. together: where several servers ran, the most they had of each gauge at one time. */
   metrics(s, p) {
-    const { from, to } = span(s, p, DAY), now = s._time(s.now()), fine = to - from <= 2 * DAY + HOUR && from >= now - MINUTES_KEPT + HOUR, unit = fine ? MINUTE : HOUR, step = unit * Math.max(1, Math.ceil((Math.min(to, now) - from) / unit / POINTS));
+    // From the first measurement on, if that came later: the steps go by the time there is, and not by all that was asked for.
+    const asked = span(s, p, DAY), { to } = asked, now = s._time(s.now()), oldest = s.get('SELECT min(at) AS at FROM (SELECT min(at) AS at FROM samples WHERE step = 60000 UNION ALL SELECT min(at) FROM samples WHERE step = 3600000)').at ?? 0, from = Math.min(Math.max(asked.from, oldest), to - 1), fine = to - from <= 2 * DAY + HOUR && from >= now - MINUTES_KEPT + HOUR, unit = fine ? MINUTE : HOUR, step = unit * Math.max(1, Math.ceil((Math.min(to, now) - from) / unit / POINTS));
     const rows = new Map(), first = Math.floor(from / step) * step;
     const add = (r) => { const at = Math.floor(r.at / step) * step, key = `${r.server} ${at}`; let row = rows.get(key); if (!row) rows.set(key, row = { at, server: r.server, m: new Merged() }); row.m.add(JSON.parse(r.data), r.n); };
     for (const r of s.db.prepare('SELECT at, server, n, data FROM samples WHERE step = ? AND at >= ? AND at < ? ORDER BY at LIMIT 50000').iterate(unit, first, to)) add(r);
     // The hour that is not over yet is there by the minute only.
     if (!fine) for (const r of s.list('SELECT at, server, n, data FROM samples m WHERE step = 60000 AND at >= ? AND at < ? AND NOT EXISTS (SELECT 1 FROM samples WHERE step = 3600000 AND server = m.server AND at = m.at / 3600000 * 3600000)', Math.max(first, now - 3 * HOUR), to)) add(r);
+    // The most that two servers had together is not what each of them had at most, for that may have been at different times. Minute by minute it can be added up, while the minutes are kept.
+    const at = new Map(), together = []; for (const r of rows.values()) at.set(r.at, (at.get(r.at) || 0) + 1);
+    for (const [t, n] of at) {
+      if (n < 2 || t < now - MINUTES_KEPT) continue;
+      const minutes = new Map(), g = {};
+      for (const r of s.list('SELECT at, data FROM samples WHERE step = ? AND at >= ? AND at < ?', MINUTE, t, t + step)) { const sum = minutes.get(r.at) || {}; minutes.set(r.at, sum); for (const [k, [, high]] of Object.entries(JSON.parse(r.data).g)) sum[k] = (sum[k] || 0) + high; }
+      for (const m of minutes.values()) for (const k in m) g[k] = Math.max(g[k] ?? 0, round(m[k]));
+      together.push({ at: t, g });
+    }
     const names = [...new Set([...rows.values()].map((r) => r.server))];
-    return { step, servers: names.map((name) => s.get('SELECT id, slot, version, started, ended FROM servers WHERE id = ?', name) || { id: name, slot: '', version: '', started: 0, ended: null }), rows: [...rows.values()].sort((a, b) => a.at - b.at).map((r) => ({ at: r.at, server: r.server, minutes: r.m.n, ...r.m.data })) };
+    return { step, together, servers: names.map((name) => s.get('SELECT id, slot, version, started, ended FROM servers WHERE id = ?', name) || { id: name, slot: '', version: '', started: 0, ended: null }), rows: [...rows.values()].sort((a, b) => a.at - b.at).map((r) => ({ at: r.at, server: r.server, minutes: r.m.n, ...r.m.data })) };
   },
 
   pages(s, p) {
@@ -663,14 +723,15 @@ const QUESTIONS = {
     };
   },
 
-  /** Players are those who drove. New ones were never seen before the time asked for, as far back as is kept; they are new in the hour or day of their first drive in it, and come back in the later ones. */
+  /** By the hour or by the day, which begin when they do in the time zone that is asked for (`zone`: Europe/Warsaw), or in UTC. Players are those who drove. New ones were never seen before the time asked for, as far back as is kept; they are new in the hour or day of their first drive in it, and come back in the later ones. */
   overview(s, p) {
-    const span0 = span(s, p), step = span0.to - span0.from <= 3 * DAY + HOUR ? HOUR : DAY, to = span0.to, from = Math.floor(Math.max(span0.from, to - 400 * DAY) / step) * step;
-    const blank = () => ({ games: 0, drives: 0, online: 0, alone: 0, players: 0, fresh: 0, returning: 0, seconds: 0, metres: 0, runs: 0, cleared: 0 });
-    const series = Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => ({ at: from + i * step, ...blank() })), totals = blank(), seen = new Set(), bucket = (col) => `CAST((${col} - ?) / ? AS INTEGER)`;
-    for (const r of s.list(`SELECT ${bucket('started')} AS i, count(*) AS n FROM games WHERE started >= ? AND started < ?${robots(p, 'robot')} GROUP BY 1`, from, step, from, to)) { series[r.i].games = r.n; totals.games += r.n; }
-    for (const r of s.list(`SELECT ${bucket('at')} AS i, count(*) AS n, sum(outcome = 'cleared') AS cleared FROM runs WHERE at >= ? AND at < ?${robots(p, 'robot')} GROUP BY 1`, from, step, from, to)) { series[r.i].runs = r.n; series[r.i].cleared = r.cleared; totals.runs += r.n; totals.cleared += r.cleared; }
-    for (const r of s.list(`SELECT ${bucket('d.started')} AS i, v.player, ${SUMS} FROM drives d JOIN visits v ON v.id = d.visit WHERE d.started >= ? AND d.started < ?${robots(p, 'd.robot')} GROUP BY 1, 2 ORDER BY 1`, from, step, from, to)) {
+    const span0 = span(s, p), step = span0.to - span0.from <= 3 * DAY + HOUR ? HOUR : DAY, to = span0.to, from = Math.max(span0.from, to - 400 * DAY), begins = beginnings(word(p, 'zone', 60) || 'UTC', step, from, to);
+    const blank = () => ({ games: 0, drives: 0, online: 0, alone: 0, players: 0, fresh: 0, returning: 0, seconds: 0, metres: 0, runs: 0, cleared: 0 }), series = begins.map((at) => ({ at, ...blank() })), totals = blank(), seen = new Set();
+    // The first hour or day is there as a whole, but what counts in it is only what was asked for.
+    const bucket = (what) => `WITH b AS (SELECT key AS i, value AS a, lead(value, 1, ?) OVER (ORDER BY key) AS z FROM json_each(?)) SELECT i, ${what} FROM b CROSS JOIN`, args = [to, JSON.stringify([from, ...begins.slice(1)])], within = (col) => `ON ${col} >= a AND ${col} < z`;
+    for (const r of s.list(`${bucket('count(*) AS n')} games ${within('started')}${robots(p, 'robot')} GROUP BY i`, ...args)) { series[r.i].games = r.n; totals.games += r.n; }
+    for (const r of s.list(`${bucket("count(*) AS n, sum(outcome = 'cleared') AS cleared")} runs ${within('at')}${robots(p, 'robot')} GROUP BY i`, ...args)) { series[r.i].runs = r.n; series[r.i].cleared = r.cleared; totals.runs += r.n; totals.cleared += r.cleared; }
+    for (const r of s.list(`${bucket(`v.player, ${SUMS}`)} drives d ${within('d.started')} JOIN visits v ON v.id = d.visit WHERE 1${robots(p, 'd.robot')} GROUP BY i, v.player ORDER BY i`, ...args)) {
       const b = series[r.i], again = seen.has(r.player), as = !again && s.get('SELECT min(first) AS first FROM visits WHERE player = ?', r.player).first >= from ? 'fresh' : 'returning';
       if (!again) { seen.add(r.player); totals.players++; totals[as]++; }
       b.players++; b[as]++;
@@ -688,6 +749,9 @@ const QUESTIONS = {
     };
   },
 };
+
+/** The names of all there is to ask. */
+export const ASKED = Object.keys(QUESTIONS);
 
 // --- the thread. It writes and answers what activity.mjs sends, one thing after another, and keeps nothing in memory: a
 // batch counts as written only once that has been said. When the file gives trouble the thread says so and ends, and a new

@@ -21,7 +21,8 @@ const NO_TRACK = 'There is no such track, or it is no longer shared.';
 const WHY = { copied: 'It is somebody else\'s work', offensive: 'Its name or text is offensive', broken: 'It cannot be driven', illegal: 'It breaks the law', other: 'Something else' };
 
 const tooLarge = (most) => `That is too large. The limit is ${most < 1e6 ? `${Math.round(most / 1e3)} kB` : `${most / 1e6} MB`}.`;
-function body(req, most) {
+/** The JSON a request brings, of `most` bytes at most. */
+export function body(req, most) {
   return new Promise((resolve, reject) => {
     const parts = []; let size = 0;
     const stop = (code, text) => { reject(new Answer(code, { error: text })); req.removeAllListeners('data'); req.resume(); };
