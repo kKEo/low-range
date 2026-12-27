@@ -21,7 +21,7 @@ export async function listMods() {
 }
 
 export class Mods {
-  constructor() { this.on = []; this.notes = []; this.offered = []; this.game = null; }
+  constructor() { this.on = []; this.notes = []; this.offered = []; this.game = null; this.failed = () => {}; }   // failed(error): told when a mod stopped with one
 
   get ids() { return this.on.map((m) => m.id); }
 
@@ -34,7 +34,7 @@ export class Mods {
         const def = checkMod((await import(at(`mods/${id}/mod.js`))).default, id), mod = { id, def, make: {}, page: null, rules: null, keys: new Map() };
         for (const part of ['rules', 'page']) if (def.parts.includes(part)) mod.make[part] = (await import(at(`mods/${id}/${part}.js`))).default;
         this.on.push(mod);
-      } catch (e) { console.warn(`Mod ${id} not loaded:`, e); this.notes.push(`The game mod "${id}" could not be loaded, so it is off. Check the files in mods/${id}, then reload the page.`); }
+      } catch (e) { console.warn(`Mod ${id} not loaded:`, e); this.notes.push(`The game mod "${id}" could not be loaded, so it is off. Check the files in mods/${id}, then reload the page.`); this.failed(e); }
     }
   }
 
@@ -106,7 +106,7 @@ export class Mods {
 
   _fail(mod, e) {
     if (!this.on.includes(mod)) return;
-    console.error(`Mod ${mod.id} stopped:`, e);
+    console.error(`Mod ${mod.id} stopped:`, e); this.failed(e);
     this.on = this.on.filter((m) => m !== mod);
     if (this.world) this.world.drop(mod.id);
     const { page } = mod; mod.page = null;

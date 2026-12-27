@@ -198,6 +198,10 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 #online p { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
 #online p.warn, #online-notice { color: var(--bone); }
 #game-in, #game-out, #game-form, #report-form { display: flex; flex-direction: column; gap: 10px; }
+#follow { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-left: 3px solid var(--khaki); background: rgba(236, 229, 208, 0.06); }
+#online #follow-ask { color: var(--bone); font-size: 15px; }
+#follow button { flex: 0 1 110px; }
+#follow-text { flex: 1; }
 #game-code { font: 700 22px/1 var(--mono); letter-spacing: 0.12em; color: var(--amber); }
 #join-code { width: 9ch; text-transform: uppercase; }
 #online a { color: var(--khaki); }
@@ -412,6 +416,12 @@ body.touching #card .ed-check input { width: 22px; height: 22px; }
       <details id="mine-more"><summary>My tracks</summary><ul id="mine-list"></ul><div id="mine-account"></div></details>
     </div>
     <p id="online-note" role="status"></p>
+    <div id="follow" role="group" aria-labelledby="follow-ask" aria-describedby="follow-why" hidden>
+      <p id="follow-ask">May this server recognise this browser when you come back?</p>
+      <p id="follow-why">Whoever runs it would like to see whether players come back: a cookie marks this browser for up to 180 days, and what is noted of its visits is deleted after <span id="follow-days"></span> (<a id="follow-more" target="_blank" rel="noopener">Privacy</a>).</p>
+      <div class="labs-row"><button id="follow-yes" type="button" class="ghost">Yes</button><button id="follow-no" type="button" class="ghost">No</button></div>
+    </div>
+    <div id="follow-state" class="labs-row" hidden><p id="follow-text" tabindex="-1"></p><button id="follow-change" type="button" class="ghost small" aria-describedby="follow-text"></button></div>
     <p id="online-legal"></p>
   </div>
   <div class="labs" id="labs" hidden>

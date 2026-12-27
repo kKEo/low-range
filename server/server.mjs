@@ -19,7 +19,7 @@ import { Errors } from './errors.mjs';
 import { upgrade, refuse } from '../tools/ws.mjs';
 import { rebuildIndex as readMods } from '../tools/mods.mjs';
 
-const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200] };
+const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200], visit: [40, 120], told: [600, 1200], follow: [30, 600] };
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** say: where the server prints what goes wrong. It goes on record as well. */
@@ -50,6 +50,8 @@ export async function start(config, { root = ROOT, say: print = console.error } 
     return String(req.headers['x-forwarded-for'] || near).split(',').pop().trim();
   };
   const cookie = (req, name) => { for (const c of String(req.headers.cookie || '').split(';')) { const i = c.indexOf('='); if (i > 0 && c.slice(0, i).trim() === name) return c.slice(i + 1).trim(); } return ''; };
+  /** A browser that asks sites not to follow it (Global Privacy Control). */
+  const gpc = (req) => req.headers['sec-gpc'] === '1';
   /** A browser that agreed to be recognised, as the record of activity knows it, or ''. */
   const guest = (req) => { const g = cookie(req, 'lr_guest'); return /^[\w-]{16,100}$/.test(g) ? fingerprint('guest', g) : ''; };
   /** From this very computer, and not through a proxy on it. */
@@ -81,9 +83,9 @@ export async function start(config, { root = ROOT, say: print = console.error } 
       if (!limits.take('request', who)) return json(req, res, 429, { error: 'Too many requests. Wait a minute, then try again.' }, { 'Retry-After': '30' });
       if (p.startsWith('/api/') || p.startsWith('/auth/')) {
         if (req.method !== 'GET' && !(sameOrigin(req) && (req.method === 'DELETE' || /^application\/json\b/.test(req.headers['content-type'] || '')))) throw new Answer(403, { error: 'This can only be done from the game\'s own page.' });
-        const r = await api.handle(req, url, { who, token: cookie(req, 'lr_session'), browser: cookie(req, 'lr_signin'), guest: guest(req), ours: ours(req) });
+        const r = await api.handle(req, url, { who, token: cookie(req, 'lr_session'), browser: cookie(req, 'lr_signin'), guest: guest(req), gpc: gpc(req), ours: ours(req) });
         if (r.to) { res.writeHead(303, { ...headers, Location: r.to, 'Cache-Control': 'no-store', ...(r.cookies ? { 'Set-Cookie': r.cookies } : {}) }); return res.end(); }
-        return json(req, res, r.code || 200, r.body, r.cookies ? { 'Set-Cookie': r.cookies } : {});
+        return json(req, res, r.code || 200, r.body, r.cookies?.length ? { 'Set-Cookie': r.cookies } : {});
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return answer(req, res, 405, 'This address can only be read.', 'text/plain; charset=utf-8', { Allow: 'GET, HEAD' });
       if (texts[p]) return answer(req, res, 200, texts[p], 'text/html; charset=utf-8', { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'" });
@@ -110,7 +112,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
       let url; try { url = new URL(req.url, config.site); } catch { return no(400, 'That address is not valid.'); }
       if (url.pathname !== '/api/play') return no(404, 'Pages in a game connect at /api/play.');
       const account = store.who(cookie(req, 'lr_session')), conn = upgrade(req, socket);
-      if (conn) online.attach(conn, address, account?.id || 0, { who: account?.who, guest: guest(req), ours: ours(req) }); else meters.count('lines refused');
+      if (conn) online.attach(conn, address, account?.id || 0, { who: account?.who, guest: gpc(req) ? '' : guest(req), ours: ours(req) }); else meters.count('lines refused');
     } catch (e) { say('A page could not be connected:', e); socket.destroy(); }
     return undefined;
   });

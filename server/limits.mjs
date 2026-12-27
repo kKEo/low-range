@@ -15,14 +15,14 @@ export class Limits {
   /** rules: { what: [how many, in how many seconds] } */
   constructor(rules, now = () => Date.now()) { this.rules = rules; this.now = now; this.seen = new Map(); this.hit = () => {}; }   // hit(what): told each time somebody may not
 
-  /** May `who` do `what` once more? It counts when they may. */
-  take(what, who) {
+  /** May `who` do `what` once more, or n times? It counts when they may. */
+  take(what, who, n = 1) {
     const [most, seconds] = this.rules[what], key = `${what} ${who}`, now = this.now(), rate = most / (seconds * 1000);
     const b = this.seen.get(key) || { left: most, at: now };
     b.left = Math.min(most, b.left + (now - b.at) * rate); b.at = now;
     this.seen.set(key, b);
-    if (b.left < 1) { this.hit(what); return false; }
-    b.left--;
+    if (b.left < n) { this.hit(what); return false; }
+    b.left -= n;
     return true;
   }
 

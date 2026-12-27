@@ -32,12 +32,12 @@ const PUT = 1;                   // seconds between two points where the truck w
 const MOST_POINTS = 45000;       // of one drive: a day
 const STRIDE = 0.25;             // metres. Shorter ways are not added up, or a truck that rocks in place would get far
 const CREEP = 0.2;               // m/s from which it counts as moving
-const FASTEST = 70;              // m/s. No truck does that, and
+export const FASTEST = 70;       // m/s. No truck does that, and
 const GAIN = 12;                 // m/s in a second, about what tyres and a slope can give at most
 const THROWN = 5;                // m/s beyond that, from which it is no longer driving
 const OVER = 1;                  // seconds on its roof or side after which it has rolled over
-const BURST = 40, REFILL = 0.2;  // events told at once, and how many more in a second after that. A page can send hundreds
-const MOST_EVENTS = 2000;        // of one drive
+export const BURST = 40, REFILL = 0.2;  // events told at once, and how many more in a second after that. A page can send hundreds
+export const MOST_EVENTS = 2000;        // of one drive
 
 const r1 = (x) => Math.round(x * 10) / 10;
 

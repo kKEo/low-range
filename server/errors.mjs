@@ -11,7 +11,7 @@ const LINES = 6;                 // of a stack
 const RATE = [30, 3600];         // errors that go on record: thirty at once, then thirty an hour
 
 /** Take out what must not be written down: addresses, and what looks like a token. Node quotes what it could not read, which may be anything. */
-const clean = (text) => text
+export const cleanError = (text) => text
   .replace(/(\.{3})?"[^]*"(\.{3})? is not valid JSON/g, 'what came is not valid JSON')
   .replace(/\b(https?|wss?):\/\/[^\s"'<>]*/gi, '(address)')
   .replace(/(?<![\w.:])(?=[0-9a-f:]*::|(?:[0-9a-f]+:){7})[0-9a-f]*:[0-9a-f:]*(\d{1,3}(\.\d{1,3}){3})?(?!\w|\.\d)/gi, '(address)')
@@ -27,7 +27,7 @@ export function readError(what, root = '') {
     return `${w.name}: ${w.message}${typeof w.cause?.code === 'string' ? ` (${w.cause.code})` : ''}\n${String(w.stack ?? '').split('\n').filter((l) => /^\s*at /.test(l)).join('\n')}`;
   }).join(' ').slice(0, 10000);
   const lines = (root ? all.replaceAll(`${pathToFileURL(root).href}/`, '').replaceAll(`${root}/`, '') : all).split('\n').map((l) => l.trim()).filter(Boolean), at = (l) => l.startsWith('at ');
-  return { text: clean(lines.filter((l) => !at(l)).join(' ')).slice(0, 500) || 'Something went wrong, without a word.', stack: lines.filter(at).slice(0, LINES).map((l) => clean(l).slice(0, 200)).join('\n') };
+  return { text: cleanError(lines.filter((l) => !at(l)).join(' ')).slice(0, 500) || 'Something went wrong, without a word.', stack: lines.filter(at).slice(0, LINES).map((l) => cleanError(l).slice(0, 200)).join('\n') };
 }
 
 /** The first place in the server's own code. Two errors may well say the same, but not from the same place. */

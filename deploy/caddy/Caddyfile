@@ -46,6 +46,10 @@ import /etc/caddy/active.caddy
 	handle /auth/* {
 		import active_server
 	}
+	# What pages tell for the record of activity (src/report.js), also those that came from a slot that is gone by now.
+	handle /api/visit {
+		import active_server
+	}
 	handle /healthz {
 		import active_server
 	}

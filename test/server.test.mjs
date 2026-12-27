@@ -1,5 +1,6 @@
 // Checks the game server through its door: what it hands out and what not, games over real connections, players' tracks
-// from saving to the library, signing in with a stand-in for Google, the operator's tool, what goes on record,
+// from saving to the library, signing in with a stand-in for Google, the operator's tool, what goes on record, what pages
+// tell for it and who is recognised,
 // what the server measures, and closing down.
 // Run: node test/server.test.mjs
 import fs from 'node:fs/promises';
@@ -263,6 +264,52 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   Object.assign(SECONDS, was); a.close(); b.close();
 }
 
+// What a page tells of itself and of a drive the server did not see (its side of it: test/report.test.mjs).
+{
+  const hal = new Browser(), tab = { 'X-Low-Range-Tab': 'halstabhalstab', 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' }, visit = fingerprint('tab', 'halstabhalstab'), number = 4711;
+  const tell = (more = {}, own = {}, headers = {}) => hal.ask('POST', '/api/visit', { page: 5, graphics: 'light', fps: 41.5, delay: 33, loaded: 4100, errors: [], ...own, ...(more ? { drive: { number, age: 40, name: 'Hal', car: 'swb', kit: 'lift-5', track: { kind: 'lab', id: 'steps' }, totals: { seconds: 31, moving: 20, metres: 90, top: 22, recoveries: 0, over: 0, edges: 0, starts: 1 }, pieces: [{ n: 1, route: [0, 10, 10, -1, 20, 90, 10, 150], events: [{ type: 'start', ago: 20, data: { zone: 0, lane: 'Low', x: 1, z: 1 } }], runs: [{ ago: 5, zone: 0, lane: 'Low', outcome: 'cleared', time: 15, recoveries: 0, roll: 4, pitch: 9, best: true }] }], ...more } } : {}) }, { ...tab, ...headers });
+  const first = await tell({}, { errors: [{ text: 'TypeError: x', where: 'src/hud.js:3' }] }), again = await tell({ totals: { seconds: 38, moving: 25, metres: 120, top: 23, recoveries: 0, over: 0, edges: 0, starts: 1 } }, { errors: [{ text: 'TypeError: x', where: 'src/hud.js:3' }] }), next = await tell({ left: true, pieces: [{ n: 2, route: [20, 170, 10, 150], events: [], runs: [] }] });
+  const h = await recorded('player', { id: `v:${visit}` }, (x) => x?.drives[0]?.ended), d = h.drives[0], ways = await recorded('routes', { drive: d.id }), v = h.visits[0];
+  check([first, again, next].every((r) => r.code === 200 && !r.headers.get('set-cookie')) && h.drives.length === 1 && d.page && d.id === fingerprint('drive', `halstabhalstab ${number}`) && d.why === 'left' && d.metres === 120 && d.seconds === 38 && d.car === 'swb' && d.kit === 'lift-5' && d.track === 'steps' && d.trackName === (await readLab(ROOT, 'steps')).name && d.points === 3 && ways[0].points.length === 12 && h.runs.length === 1 && h.events.map((e) => e.type).sort().join() === 'page error,start' && v.device === 'phone' && v.browser === 'Chrome 143' && v.fps === 41.5 && v.loaded === 4100 && v.graphics === 'light' && !h.robot,
+    'reports: a drive alone is on record as the page\'s word, each thing in it once, though it was told twice; no cookie for it');
+  const codes = [await tell({ number: 0 }), await tell(null, { page: 'x' }), await tell(null, {}, { 'X-Low-Range-Tab': 'no' }), await tell(null, { errors: [], x: 'x'.repeat(17000) }), await tell(null, {}, { Origin: 'http://evil.example' })].map((r) => r.code);
+  check(codes.join() === '400,400,400,413,403', `reports: what makes no sense, is too large or comes from another site is refused (${codes.join(', ')})`);
+  const t = s.store.saveTrack(guestOf(new Browser(), 'Ivy').id, 'Ivy', checkLab(await lab({ name: 'Ivy\'s lab' })), { lanes: 1 }).id, on = (id, n, version = 1, left = false) => tell({ number: n, left, track: { kind: 'shared', id, version, name: 'A lie' } });
+  await on(t, 21); s.store.run("UPDATE tracks SET sharing = 'link' WHERE id = ?", t); await on(t, 22, 2); await on(t, 23); const shown = (await hal.ask('GET', `/api/tracks/${t}`)).body;
+  const theirs = (await recorded('player', { id: `v:${visit}` }, (x) => x.drives.length === 2)).drives.filter((x) => x.kind === 'shared'); await admin(s.store, ['hide', t, 'Rude']); await on(t, 23, 1, true); s.store.forget(s.store.track(t).account);
+  check(shown.version === 1 && theirs.length === 1 && theirs[0].track === t && theirs[0].version === 1 && theirs[0].trackName === 'Ivy\'s lab', 'reports: a shared track goes by the name it has here, and one that is private or in no such version is not driven on');
+}
+
+// May the server recognise a browser that comes back?
+{
+  const own = (browser, key) => (method, at, body, headers = {}) => browser.ask(method, at, body, { 'X-Low-Range-Tab': key, ...headers }), hears = (key) => `v:${fingerprint('tab', key)}`;
+  const kim = new Browser(), k1 = own(kim, 'kimsfirsttab'), before = await k1('GET', '/api/online'), report = await k1('POST', '/api/visit', { page: 1, errors: [] }), clean = kim.jar.size === 0;
+  const no = await k1('POST', '/api/follow', { follow: false }), odd = await k1('POST', '/api/follow', { follow: 'yes' }), none = kim.jar.size === 0;
+  const yes = await k1('POST', '/api/follow', { follow: true }), cookie = yes.headers.get('set-cookie'), value = kim.jar.get('lr_guest'), guest = `g:${fingerprint('guest', value)}`, now = await k1('GET', '/api/online');
+  check(before.body.activity.days === 90 && before.body.activity.follow === false && before.body.activity.gpc === false && report.code === 200 && clean && no.body.follow === false && !no.headers.get('set-cookie') && odd.code === 400 && none && yes.body.follow === true && /^lr_guest=[\w-]{32}; Path=\/; Max-Age=15552000; HttpOnly; SameSite=Lax$/.test(cookie) && now.body.activity.follow === true, `consent: no cookie before a yes, and none after a no (${cookie.replace(value, '...')})`);
+  const k2 = own(kim, 'kimssecondtab'); await k2('POST', '/api/visit', { page: 2, errors: [] }); const both = await recorded('player', { id: guest }, (x) => x?.visits.length === 2 && x.events.length === 2);
+  check(both.known === 'guest' && both.events.map((e) => e.type).sort().join() === 'follow no,follow yes' && JSON.stringify(both.events.map((e) => e.data)) === '[{},{}]', 'consent: after a yes, two visits are one player');
+  const back = await k2('POST', '/api/follow', { follow: false }), stray = new Browser(); stray.jar.set('lr_guest', value); await own(stray, 'kimsthirdtab')('POST', '/api/visit', { page: 3, errors: [] });
+  const apart = [await recorded('player', { id: hears('kimsfirsttab') }, (x) => x.known === 'visit'), await recorded('player', { id: hears('kimssecondtab') }), await recorded('player', { id: hears('kimsthirdtab') }, (x) => x)];
+  check(back.body.follow === false && /lr_guest=; .*Max-Age=0/.test(back.headers.get('set-cookie')) && !kim.jar.has('lr_guest') && apart.every((x) => x.known === 'visit' && x.visits.length === 1) && await recorded('player', { id: guest }) === null, 'consent: taking it back deletes the cookie and parts the visits; its value is worth nothing any more');
+  await k1('POST', '/api/follow', { follow: true }); const fresh = kim.jar.get('lr_guest'); await k1('POST', '/api/follow', { follow: true }); const third = kim.jar.get('lr_guest');
+  check(new Set([value, fresh, third]).size === 3 && !!await recorded('player', { id: `g:${fingerprint('guest', third)}` }, (x) => x) && await recorded('player', { id: `g:${fingerprint('guest', fresh)}` }, (x) => x === null) === null, 'consent: every yes gets a value of its own, and recognises again');
+  // A browser that says no to every site.
+  const gpc = { 'Sec-GPC': '1' }, held = await k1('GET', '/api/online', null, gpc), lee = new Browser(), l1 = own(lee, 'leesfirsttab'), refused = await l1('POST', '/api/follow', { follow: true }, gpc);
+  check(held.body.activity.gpc && !held.body.activity.follow && /Max-Age=0/.test(held.headers.get('set-cookie')) && refused.body.follow === false && !refused.headers.get('set-cookie') && lee.jar.size === 0 && await recorded('player', { id: `g:${fingerprint('guest', third)}` }, (x) => x === null) === null, 'consent: Global Privacy Control is a no, whatever is posted, and takes an earlier yes back');
+  // Signing out keeps the cookie, which is about the browser; deleting the account takes it back.
+  await l1('POST', '/api/follow', { follow: true }); const his = guestOf(lee, 'Lee'); await l1('POST', '/api/visit', { page: 1, errors: [] }); await l1('POST', '/api/leave', {}); const still = lee.jar.has('lr_guest'), l2 = own(lee, 'leessecondtab'); await l2('POST', '/api/visit', { page: 2, errors: [] });
+  const same = await recorded('player', { id: `a:${his.who}` }, (x) => x?.visits.length === 2); lee.jar.set('lr_session', s.store.session(his.id)); const g = lee.jar.get('lr_guest'), gone = await l2('DELETE', '/api/account');
+  await l2('POST', '/api/visit', { page: 2, errors: [] }); const left = await recorded('player', { id: hears('leessecondtab') }, (x) => x);
+  check(still && same.known === 'account' && gone.headers.getSetCookie().length === 2 && lee.jar.size === 0 && await recorded('player', { id: `a:${his.who}` }, (x) => x === null) === null && await recorded('player', { id: `g:${fingerprint('guest', g)}` }) === null && left.known === 'visit' && !left.name && !left.events.length, 'consent: it outlives signing out, and goes with the account when that is deleted');
+}
+
+{
+  const tell = () => new Browser().ask('POST', '/api/visit', { page: 1, errors: [] }, { 'X-Low-Range-Tab': 'manytabsmany' }); const hal = new Browser();
+  let n = 0; for (; n < 60 && (await tell()).code === 200;) n++; const said = await tell(); await sleep(3100);
+  check(n >= 5 && n < 45 && said.code === 429 && (await hal.ask('GET', '/api/games')).code === 200 && (await tell()).code === 200, `reports: one address may send only so many, and nothing else suffers from it (${n} more)`);
+}
+
 // How the server is doing, and what went wrong.
 {
   const open = (def) => s.online.open({ track: { kind: 'lab', id: 'steps', name: 'Steps' }, def, drivers: 2, contact: true, listed: false, mods: [], by: '' }), since = Date.now();
@@ -310,7 +357,9 @@ let ending;
   check(rows.at(-1).at === Math.floor(rows.at(-1).at / 60e3) * 60e3 && rows.at(-1).c['requests api 5xx'] >= 1 && !s.meters.on, 'closing: the last measurements are on record too');
   check(end.game.why === 'closing' && end.drives.length === 2 && end.drives.every((d) => d.why === 'closing') && end.drives.some((d) => d.seconds >= 1 && d.points > 0) && still2 === 0 && log.join() === 'closing,started', 'closing: the ends of the last games are on record, up to where the trucks were');
   // The same server when it is to keep no record.
-  const o = await start({ ...config, activityDays: 0 }, { say: () => {} }), well = (await bob.ask('GET', '/healthz')).code, g0 = await newGame(url, { kind: 'lab', id: 'steps' }), r0 = join(g0.code), in0 = await r0.hear((m) => m.t === 'welcome'); await o.close();
+  const o = await start({ ...config, activityDays: 0 }, { say: () => {} }), well = (await bob.ask('GET', '/healthz')).code, g0 = await newGame(url, { kind: 'lab', id: 'steps' }), r0 = join(g0.code), in0 = await r0.hear((m) => m.t === 'welcome');
+  const max = new Browser(); max.jar.set('lr_guest', 'maxsguestcookie0123456789'); const tab0 = { 'X-Low-Range-Tab': 'maxstabmaxstab' }, info = await max.ask('GET', '/api/online', null, tab0), kept0 = max.jar.size, codes0 = [await max.ask('POST', '/api/visit', { page: 1, errors: [] }, tab0), await max.ask('POST', '/api/follow', { follow: true }, tab0)]; await o.close();
+  check(info.body.activity === null && kept0 === 0 && codes0[0].code === 404 && codes0[1].body.follow === false && max.jar.size === 0, 'off: pages are told that nothing is recorded, their reports find nobody, and no cookie is set; an old one goes');
   check(well === 200 && in0.id && !o.meters.on && !o.meters.timer && !o.meters.delay && !Object.keys(o.meters.c).length && !(await fs.readdir(data)).some((f) => f.startsWith('activity.db')), 'off: without a record the server runs as ever, and measures nothing');
 }
 provider.close();

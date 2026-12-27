@@ -1,27 +1,32 @@
 // What the page can ask the game server for, besides driving. Every answer is JSON; one that says no has an `error` that
 // can be shown to the player as it is.
-import { SWITCHES } from './store.mjs';
+import { SWITCHES, secret } from './store.mjs';
 import { Online, tabOf } from './online.mjs';
 import { readLab, rebuildIndex } from '../tools/labs.mjs';
 import { MAX_DRIVERS, KEY, clean } from '../src/online.js';
 import { LIMITS } from './check.mjs';
+import { fingerprint } from './activity.mjs';
+import { readReport, weigh, deviceOf } from './visit.mjs';
 import { checkLab } from '../src/lab.js';
 
 export class Answer extends Error { constructor(code, body) { super(body.error || String(code)); this.code = code; this.body = body; } }
+const TOO_MUCH = 'This page tells the server too much. It goes on later.';
 const no = (code, error, more = {}) => { throw new Answer(code, { error, ...more }); };
 
 const TRACKS = 20;                       // per account
+const REPORT = 16000;                    // bytes a page may tell of itself at once
 const ID = /^[A-HJ-NP-Z2-9]{10}$/;
 const YEAR = 180 * 86400;
 const NO_TRACK = 'There is no such track, or it is no longer shared.';
 const WHY = { copied: 'It is somebody else\'s work', offensive: 'Its name or text is offensive', broken: 'It cannot be driven', illegal: 'It breaks the law', other: 'Something else' };
 
+const tooLarge = (most) => `That is too large. The limit is ${most < 1e6 ? `${Math.round(most / 1e3)} kB` : `${most / 1e6} MB`}.`;
 function body(req, most) {
   return new Promise((resolve, reject) => {
     const parts = []; let size = 0;
     const stop = (code, text) => { reject(new Answer(code, { error: text })); req.removeAllListeners('data'); req.resume(); };
-    if (Number(req.headers['content-length']) > most) { stop(413, `That is too large. The limit is ${most / 1e6} MB.`); return; }
-    req.on('data', (c) => { size += c.length; if (size > most) stop(413, `That is too large. The limit is ${most / 1e6} MB.`); else parts.push(c); });
+    if (Number(req.headers['content-length']) > most) { stop(413, tooLarge(most)); return; }
+    req.on('data', (c) => { size += c.length; if (size > most) stop(413, tooLarge(most)); else parts.push(c); });
     req.on('end', () => { try { const v = JSON.parse(Buffer.concat(parts).toString('utf8')); if (v && typeof v === 'object') resolve(v); else throw new Error(); } catch { reject(new Answer(400, { error: 'The request did not arrive whole. Try again.' })); } });
     req.on('error', () => reject(new Answer(400, { error: 'The request did not arrive whole. Try again.' })));   // whoever sent it is gone, so nobody reads this
   });
@@ -41,22 +46,26 @@ export class Api {
 
   /**
    * Put on record what somebody did here. ask: who asked, from handle(); more: the account when it is another one by now, or the
-   * game it is about. One address gets only so much on record: what costs a player nothing must not push out what others did.
+   * game it is about; once: it may be told again, and is to be there once. One address gets only so much on record: what costs a
+   * player nothing must not push out what others did.
    */
-  _did({ who, key, me, guest, ours }, type, data = {}, { account = me, game } = {}) {
+  _did({ who, key, me, guest, ours }, type, data = {}, { account = me, game, once } = {}) {
     if (!this.limits.take('note', who)) return;
     const { visit, robot } = key ? tabOf(key, ours) : {};
     if (robot) this.activity.note('visit', { id: visit, robot });
-    this.activity.note('event', { type, visit, account: account?.who, guest, game, data });
+    this.activity.note('event', { type, visit, account: account?.who, guest, game, data, once });
   }
 
-  /** guest: the browser as the record knows it, or ''. ours: see tabOf. The page says in a header which of its tabs asks. */
-  async handle(req, url, { who, token, browser, guest = '', ours = false }) {
-    const p = url.pathname.split('/').slice(2), m = req.method, me = this.store.who(token), tab = String(req.headers['x-low-range-tab'] || ''), ask = { req, url, who, token, browser, me, guest, ours, key: KEY.test(tab) ? tab : '' };
+  /**
+   * guest: the browser as the record knows it by the cookie it sent, or ''. gpc: it asks sites not to follow it (Global Privacy
+   * Control), which counts as a no whatever else was said, so then the cookie is not used. ours: see tabOf. The page says in a header which of its tabs asks.
+   */
+  async handle(req, url, { who, token, browser, guest: cookie = '', gpc = false, ours = false }) {
+    const p = url.pathname.split('/').slice(2), m = req.method, me = this.store.who(token), tab = String(req.headers['x-low-range-tab'] || ''), ask = { req, url, who, token, browser, me, guest: gpc ? '' : cookie, cookie, gpc, ours, key: KEY.test(tab) ? tab : '' };
     if (url.pathname.startsWith('/auth/')) return m === 'GET' ? this._auth(p, ask) : no(405, 'This address can only be opened.');
     const at = `${m} ${p[0]}${p.length > 1 ? '/:' : ''}${p[2] ? `/${p[2]}` : ''}`;
     if (p.length <= 3) switch (at) {
-      case 'GET online': return this._online(me);
+      case 'GET online': return this._online(ask);
       case 'GET labs': return { body: { writable: false } };   // the page asks this to find a dev server, which this is not
       case 'GET games': return { body: { games: this.online.list() } };
       case 'POST games': return this._newGame(await body(req, 4096), ask);
@@ -65,21 +74,27 @@ export class Api {
       case 'GET library': return this._library(url.searchParams);
       case 'GET tracks': return { body: { tracks: me ? this.store.tracksOf(me.id).map((t) => this._mine(t)) : [] } };
       case 'POST tracks': return this._save(await body(req, LIMITS.bytes), ask);
-      case 'GET tracks/:': { const t = this._track(p[1], me); return { body: this._seen(t, this._version(t, me)) }; }
+      case 'GET tracks/:': { const t = this._track(p[1], me); const v = this._version(t, me); return { body: { ...this._seen(t, v), version: v } }; }
       case 'GET tracks/:/file': { const t = this._track(p[1], me); return { body: JSON.parse(this.store.version(t.id, this._version(t, me)).def) }; }
       case 'POST tracks/:': return this._change(p[1], await body(req, 4096), ask);
       case 'DELETE tracks/:': { const t = this._own(p[1], ask); this.store.run('DELETE FROM tracks WHERE id = ?', t.id); this._did(ask, 'track deleted', { track: t.id, name: t.name }); this.online.sweep(); return { body: { ok: true } }; }
       case 'POST tracks/:/report': return this._report(p[1], await body(req, 4096), ask);
       case 'POST leave': if (token) this.store.endSession(token); if (me) this._did(ask, 'signed out'); return { body: { ok: true }, cookies: [this._cookie('lr_session', '', 0)] };
-      case 'DELETE account': if (me) this._forget(ask); this.online.sweep(); return { body: { ok: true }, cookies: [this._cookie('lr_session', '', 0)] };
+      case 'DELETE account': {   // the cookie goes in any case; but who has no account does not write to the record without a limit
+        if (me) this._forget(ask); this.online.sweep();
+        return { body: { ok: true }, cookies: [this._cookie('lr_session', '', 0), ...(me || this.limits.take('follow', who) ? this._unfollow(ask) : [this._cookie('lr_guest', '', 0)])] };
+      }
+      case 'POST visit': this._limit('visit', who, TOO_MUCH); return this._visit(await body(req, REPORT), ask);
+      case 'POST follow': return this._follow(await body(req, 4096), ask);
       default:
     }
     return no(404, 'The server has nothing at this address.');
   }
 
-  _online(me) {
-    const { config } = this;
-    return { body: { online: true, draining: this.online.draining, games: this._switch('games') === 'on', uploads: this._switch('uploads') === 'on', contact: this.online.contact, notice: this._switch('notice'), invite: config.invites.length > 0, mods: this.mods, signIn: this.signIn.offered, reasons: WHY, me: me ? { name: me.name, signedIn: me.signedIn } : null } };
+  /** activity: what the page needs to know about the record: how many days it is kept, and whether this browser is recognised when it comes back. null when there is none. */
+  _online(ask) {
+    const { config, activity } = this, { who, me, guest, gpc, cookie } = ask, useless = cookie && (gpc || !activity.on);
+    return { cookies: useless && this.limits.take('follow', who) ? this._unfollow(ask) : undefined, body: { activity: activity.on ? { days: config.activityDays, follow: guest !== '', gpc } : null, online: true, draining: this.online.draining, games: this._switch('games') === 'on', uploads: this._switch('uploads') === 'on', contact: this.online.contact, notice: this._switch('notice'), invite: config.invites.length > 0, mods: this.mods, signIn: this.signIn.offered, reasons: WHY, me: me ? { name: me.name, signedIn: me.signedIn } : null } };
   }
 
   /** What was done in this tab before signing in is theirs too, and goes with the account. */
@@ -87,6 +102,68 @@ export class Api {
     this.store.forget(me.id);
     if (key) this.activity.note('visit', { id: tabOf(key).visit, account: me.who, guest });
     this.activity.note('erase', { player: `a:${me.who}` });
+  }
+
+  // --- the record of activity: what pages tell for it, and who may be recognised in it
+
+  /**
+   * What a page tells of itself and, when somebody drives alone in it, of the drive: src/report.js. It says so again until it has
+   * an answer, and nothing is kept here about what came already, for the next report may go to another server: the record sorts it out.
+   * One address gets only so much of what adds up, however many tabs and drives it claims to have, or it would push out what others did.
+   */
+  async _visit(b, ask) {
+    const { activity } = this, { who, me, key, guest, ours, req } = ask;
+    if (!activity.on) no(404, 'This server keeps no record of activity.');
+    const r = key ? readReport(b) : null;
+    if (!r) no(400, 'The server can make nothing of this report. Load the page again.');
+    if (!this.limits.take('told', who, weigh(r.drive))) no(429, TOO_MUCH);
+    const { visit, robot } = tabOf(key, ours), now = Date.now(), d = r.drive;
+    activity.note('visit', { id: visit, account: me?.who, guest, robot, ...deviceOf(req.headers['user-agent']), graphics: r.graphics, fps: r.fps, delay: r.delay, loaded: r.loaded, name: d?.name });
+    for (const e of r.errors) this._did(ask, 'page error', { ...e, page: r.page }, { once: true });
+    if (!d) return { body: { ok: true } };
+    // Its name in the record comes from the key of the tab, which only the tab knows: so nobody can write into the drive of another.
+    const id = fingerprint('drive', `${key} ${d.number}`), track = await this._driven(d.track, me), when = ({ ago, ...x }) => ({ at: Math.round(now - ago * 1000), ...x });
+    if (track) activity.note('drive', { id, visit, name: d.name, car: d.car, kit: d.kit, ...track, page: true, began: Math.round(now - d.age * 1000) });
+    for (const p of d.pieces.length ? d.pieces : [{}]) activity.note('tally', { drive: id, totals: d.totals, ...p, events: p.events?.map(when), runs: p.runs?.map(when) });
+    if (d.left) activity.note('driveover', { drive: id, why: 'left' });
+    return { body: { ok: true } };
+  }
+
+  /**
+   * The track somebody drives alone on, as the record names it. Of the open world, version 1 is one that was changed in that
+   * browser. null for a shared track that is not to be had: a drive that is known goes on without it, a new one is not begun.
+   */
+  async _driven({ kind, id, version, name }, me) {
+    const labs = await this.labs;
+    if (kind === 'world') return { kind, track: '', version: Math.min(1, version), trackName: 'Open world' };
+    if (kind === 'lab' && labs.has(id)) return { kind, track: id, version: 0, trackName: labs.get(id).name };
+    if (kind !== 'shared') return { kind: 'own', track: '', version: 0, trackName: name || 'A lab of their own' };
+    const t = this._find(id, me);
+    if (!t || !this.store.get('SELECT 1 FROM versions WHERE track = ? AND version = ?', id, version)) return null;
+    return { kind, track: id, version, trackName: version === t.version ? t.name : JSON.parse(this.store.version(id, version).def).name };
+  }
+
+  /**
+   * May this browser be recognised when it comes back? Only a yes sets the cookie, with a new value each time: one that was
+   * taken back is never recognised again. A no leaves nothing here but that somebody said it.
+   */
+  _follow(b, ask) {
+    const { who, me, key, gpc, ours } = ask;
+    if (typeof b.follow !== 'boolean') no(400, 'The request does not say yes or no. Load the page again.');
+    this._limit('follow', who, 'This was changed many times in a short time. Wait a few minutes, then try again.');
+    const yes = b.follow && !gpc && this.activity.on, cleared = this._unfollow(ask);
+    if (!yes) { this._did({ ...ask, me: null, guest: '' }, 'follow no'); return { body: { follow: false }, cookies: cleared }; }
+    const token = secret(), guest = fingerprint('guest', token);
+    if (key) this.activity.note('visit', { id: tabOf(key, ours).visit, account: me?.who, guest });
+    this._did({ ...ask, guest }, 'follow yes');
+    return { body: { follow: true }, cookies: [this._cookie('lr_guest', token, YEAR)] };
+  }
+
+  /** Recognise this browser no longer, nor what it did before. Returns the cookies to send for that: none when it has none. */
+  _unfollow({ cookie }) {
+    if (!cookie) return [];
+    this.activity.note('unlink', { guest: cookie });
+    return [this._cookie('lr_guest', '', 0)];
   }
 
   // --- games

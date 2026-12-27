@@ -9,9 +9,11 @@ import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { DataFile } from './store.mjs';
+import { FASTEST, BURST, REFILL, MOST_EVENTS } from '../src/tally.js';
 
 const MINUTE = 60e3, HOUR = 3600e3, DAY = 24 * HOUR;
 const LOST = 3 * MINUTE;             // a server silent for this long is gone
+const BELIEVED = HOUR;                // for so long at most a page may say it drove before it was first heard of
 const SILENT = 10 * MINUTE;          // and so is a page that drives alone and says nothing more
 const MINUTES_KEPT = 30 * DAY, HOURS_KEPT = 400 * DAY;
 const GONE_KEPT = 7 * DAY;           // for so long late notes of who was erased are recognised; nobody's connection is older
@@ -71,6 +73,9 @@ const VERSIONS = [`
   -- Accounts, guests and visits that are no more ('a:...', 'g:...', 'v:...'), and the account they became, if any. A note from
   -- before "until" comes too late. at: when it was put here.
   CREATE TABLE gone (id TEXT PRIMARY KEY, now TEXT NOT NULL, until INTEGER NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID;
+`, `
+  -- told: the number of the last piece of a drive that its page told (src/report.js), by which one that comes again is known.
+  ALTER TABLE drives ADD COLUMN told INTEGER NOT NULL DEFAULT 0;
 `];
 
 const no = (text) => { throw Object.assign(new Error(text), { friendly: true }); };
@@ -137,39 +142,52 @@ const NOTES = {
     s.run('UPDATE drives SET ended = max(started, ?), why = ? WHERE game = ? AND ended IS NULL', at, why, n.game);
   },
 
+  /** began: when the page says it was, for a drive the server did not see from its beginning. */
   drive(s, n, at) {
+    const began = n.began === undefined ? at : Math.min(at, s._time(n.began));
+    if (s._until(`v:${text(n.visit, 64)}`) >= began) return;   // all of that was erased, and its sums must not come back with what was driven since
     const visit = id(n.visit), name = text(n.name, 40), game = orNull(n.game), g = game && s.get('SELECT kind, track, version, name FROM games WHERE id = ?', game);
     const seen = s._see({ id: visit, name }, at);
     if (!seen) return;
     // The same drive once more: its page is back.
     s.run(`INSERT INTO drives (id, server, game, visit, name, car, kit, kind, track, version, trackname, page, robot, started, last) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET name = CASE excluded.name WHEN '' THEN name ELSE excluded.name END, last = max(last, excluded.last), ended = CASE WHEN why IN ${GUESSED} THEN NULL ELSE ended END, why = CASE WHEN why IN ${GUESSED} THEN '' ELSE why END`,
-    id(n.id), s.id, game, visit, name, text(n.car, 40), text(n.kit, 200), text(n.kind, 20) || g?.kind || '', text(n.track, 64) || g?.track || '', whole(n.version) || g?.version || 0, text(n.trackName, 80) || g?.name || '', flag(n.page), seen.robot, at, at);
+    id(n.id), s.id, game, visit, name, text(n.car, 40), text(n.kit, 200), text(n.kind, 20) || g?.kind || '', text(n.track, 64) || g?.track || '', whole(n.version) || g?.version || 0, text(n.trackName, 80) || g?.name || '', flag(n.page), seen.robot, Math.max(began, at - BELIEVED), at);
     if (game) s._robotGame(game);
   },
   driveover(s, n, at) {
     const d = s.get(`UPDATE drives SET ended = max(started, ?), last = max(last, ?), why = ? WHERE id = ? AND (ended IS NULL OR why IN ${GUESSED}) RETURNING visit`, at, at, text(n.why, 80), id(n.drive));
     if (d) s._seen(d.visit, at);
   },
+  /** n: the number of the piece the page told it in. One that is here already adds nothing but its sums, which are for the whole drive. */
   tally(s, n, at) {
-    const t = n.totals || {}, d = s.get('SELECT visit, points, why FROM drives WHERE id = ?', id(n.drive));
+    const t = n.totals || {}, d = s.get('SELECT visit, points, why, page, started, told FROM drives WHERE id = ?', id(n.drive));
     if (!d) return;
+    // What only the page saw cannot have taken longer than the drive has been known, give or take a minute. In that time a truck
+    // gets only so far, and keys can be pressed only so often.
+    const long = d.page ? (Math.max(0, at - d.started) + MINUTE) / 1000 : 1e7, far = d.page ? long * FASTEST : 1e8, often = d.page ? 5 * long : 1e9;
     s.run('UPDATE drives SET last = max(last, ?), seconds = max(seconds, ?), moving = max(moving, ?), metres = max(metres, ?), top = max(top, ?), recoveries = max(recoveries, ?), over = max(over, ?), edges = max(edges, ?), starts = max(starts, ?) WHERE id = ?',
-      at, number(t.seconds, 0, 1e7, 0), number(t.moving, 0, 1e7, 0), number(t.metres, 0, 1e8, 0), number(t.top, 0, 1e4, 0), whole(t.recoveries), whole(t.over), whole(t.edges), whole(t.starts), n.drive);
+      at, number(t.seconds, 0, long, 0), number(t.moving, 0, long, 0), number(t.metres, 0, far, 0), number(t.top, 0, 1e4, 0), whole(t.recoveries, often), whole(t.over, often), whole(t.edges, often), whole(t.starts, often), n.drive);
     if (d.why === SILENT_WHY) s.run("UPDATE drives SET ended = NULL, why = '' WHERE id = ?", n.drive);
     s._seen(d.visit, at);
-    if (n.route?.length) s._route(n.drive, d.points, n.route);
-    for (const e of (Array.isArray(n.events) ? n.events : []).slice(0, 500)) if (e && typeof e === 'object') NOTES.event(s, { type: e.type, data: e.data, drive: n.drive }, s._time(e.at ?? at));
+    if (n.n !== undefined) { if (whole(n.n, Number.MAX_SAFE_INTEGER) <= d.told) return; s.run('UPDATE drives SET told = ? WHERE id = ?', whole(n.n, Number.MAX_SAFE_INTEGER), n.drive); }
+    // Nor is there more to tell of it than a Tally tells (tally.js): two points a second, and after the first few events one every five seconds. The same goes for timed runs.
+    const some = (list, table, most) => (Array.isArray(list) ? list.slice(0, d.page ? Math.max(0, Math.floor(Math.min(MOST_EVENTS, BURST + long * REFILL)) - s.get(`SELECT count(*) AS n FROM ${table} WHERE drive = ?`, n.drive).n) : most) : []);
+    if (n.route?.length) s._route(n.drive, d.points, n.route, d.page ? Math.min(MOST_POINTS, Math.floor(2 * long)) : MOST_POINTS);
+    for (const e of some(n.events, 'events', 500)) if (e && typeof e === 'object') NOTES.event(s, { type: e.type, data: e.data, drive: n.drive }, s._time(e.at ?? at));
+    for (const r of some(n.runs, 'runs', 100)) if (r && typeof r === 'object') NOTES.run(s, { ...r, drive: n.drive }, s._time(r.at ?? at));
   },
   run(s, n, at) {
     s.run('INSERT INTO runs (at, drive, kind, track, version, robot, zone, lane, outcome, time, recoveries, roll, pitch, best) SELECT ?, id, kind, track, version, robot, ?, ?, ?, ?, ?, ?, ?, ? FROM drives WHERE id = ?',
       at, whole(n.zone), text(n.lane, 60), text(n.outcome, 30), number(n.time, 0, 1e7, 0), whole(n.recoveries), number(n.roll, -360, 360, 0), number(n.pitch, -360, 360, 0), flag(n.best), id(n.drive));
   },
+  /** once: the visit has this very event only once, however often it is told. */
   event(s, n, at) {
     const drive = orNull(n.drive), d = drive && s.get('SELECT game, visit, robot FROM drives WHERE id = ?', drive);
     if (drive && !d) return;
     const visit = d ? d.visit : s._whose(n, at), game = orNull(n.game) || d?.game || null;
     if (!visit && (n.visit || n.account || n.guest)) return;   // of somebody who was erased, or is not to be recognised any more
+    if (n.once && s.get('SELECT 1 FROM events WHERE visit = ? AND type = ? AND data = ? LIMIT 1', visit, id(n.type), json(n.data))) return;
     if (d && n.visit) s._seen(visit, at);
     const robot = d?.robot ?? (visit ? s.get('SELECT robot FROM visits WHERE id = ?', visit)?.robot : game && s.get('SELECT robot FROM games WHERE id = ?', game)?.robot) ?? 0;
     s.run('INSERT INTO events (at, type, visit, game, drive, robot, data) VALUES (?, ?, ?, ?, ?, ?, ?)', at, id(n.type), visit, game, drive, robot, json(n.data));
@@ -319,10 +337,10 @@ export class ActivityStore extends DataFile {
   /** A game in which only robots drove is a robots' game. So is one that a robot made and nobody has driven in. */
   _robotGame(game) { this.run('UPDATE games SET robot = CASE WHEN EXISTS (SELECT 1 FROM drives WHERE game = games.id) THEN NOT EXISTS (SELECT 1 FROM drives WHERE game = games.id AND robot = 0) ELSE coalesce((SELECT robot FROM visits WHERE id = games.visit), 0) END WHERE id = ?', game); }
 
-  /** The next points of a drive's route. They go into pieces, so that a long drive is not written anew each time. */
-  _route(drive, had, route) {
+  /** The next points of a drive's route, of which it may have `most`. They go into pieces, so that a long drive is not written anew each time. */
+  _route(drive, had, route, most) {
     if (route.length % 4 || route.length > 40000) throw new Error('A route does not come in fours, or is too long.');
-    const list = Int16Array.from(route, (x) => { if (!Number.isFinite(x)) throw new Error('A route has something in it that is not a number.'); return Math.max(-32768, Math.min(32767, Math.round(x))); }).subarray(0, 4 * Math.max(0, MOST_POINTS - had));
+    const list = Int16Array.from(route, (x) => { if (!Number.isFinite(x)) throw new Error('A route has something in it that is not a number.'); return Math.max(-32768, Math.min(32767, Math.round(x))); }).subarray(0, 4 * Math.max(0, most - had));
     if (!list.length) return;
     const bytes = new Uint8Array(list.buffer, 0, list.byteLength), last = this.get('SELECT id, part, points FROM routes WHERE drive = ? ORDER BY part DESC LIMIT 1', drive);
     let part = last ? last.part : -1, from = 0;

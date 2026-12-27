@@ -344,6 +344,9 @@ export class Editor {
     this.atSaved = false; this._touch();
   }
 
+  /** Is the ground another one than everybody gets: changed here, or a lab that is only in this browser? */
+  get own() { return this.state !== (this.lab ? 'project' : 'none'); }
+
   /** Something changed: save it a moment from now. */
   _touch() { this.saveAt = performance.now() / 1000 + 1.2; this._saved('pending'); }
 
@@ -377,6 +380,7 @@ export class Editor {
   }
 
   _saved(state) {
+    this.state = state;
     const label = $('ed-saved');
     label.textContent = (this.lab
       ? { none: 'Not in the project yet', pending: 'Saving…', saved: 'Draft kept in this browser', failed: 'Not saved: use Export', project: 'Saved in the project' }
