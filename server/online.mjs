@@ -33,9 +33,10 @@ export class Online {
   /**
    * config: from config.mjs. mods: ids of the game mods a game may have. ran({ game, driver, run }): a timed run ended.
    * may(game): false for a game that has to end, for example since its track was taken down. activity: where it is all put on record. meters: how it goes, see meters.mjs.
+   * limits: how much of it one address may have there (limits.mjs, 'come' and 'did'); left out, there is no limit.
    */
-  constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY, meters = NO_METERS }) {
-    Object.assign(this, { config, root, count, ran, may, say, activity, meters, offered: mods });
+  constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY, meters = NO_METERS, limits = null }) {
+    Object.assign(this, { config, root, count, ran, may, say, activity, meters, limits, offered: mods });
     this.games = new Map(); this.lines = new Set(); this.nextId = 1; this.draining = false; this.closed = false;
     this.contact = true;
     this.ending = new Map(); this.ended = null;   // games that are over, but whose worker has yet to say how the drives in them ended
@@ -106,7 +107,7 @@ export class Online {
 
   _happened(e) {
     const g = this.games.get(e.code);
-    if (e.type === 'tally') { const drive = (g || this.ending.get(e.code))?.drives.get(e.id); if (drive) this.activity.note('tally', { drive, totals: e.totals, route: e.route, events: e.events }); return; }
+    if (e.type === 'tally') { const d = (g || this.ending.get(e.code))?.drives.get(e.id); if (d?.drive) this.activity.note('tally', { drive: d.drive, totals: e.totals, route: e.route, events: e.events.filter(() => this._may('did', d.from)) }); return; }
     if (e.type === 'closed') { const over = this.ending.get(e.code); if (over) this._over(over); return; }
     if (e.type === 'failed') this.say('A game ended, for something in it failed:', e.stack);   // also when it is over by now. Without its code, which lets people in; 'game failed' tells which it was
     if (e.type === 'trouble') { this.say(e.why, e.stack); return; }
@@ -123,13 +124,14 @@ export class Online {
       if (g.mods.length) this.mods.join(me, g.code, 'online', g.mods);
     } else if (e.type === 'refused') { const me = g.coming.get(e.id); g.coming.delete(e.id); if (me) this._refuse(me, e.why, g); }
     else if (e.type === 'left') {
-      const drive = g.drives.get(e.id), me = g.drivers.get(e.id); if (me) { this._unmod(me); g.drivers.delete(e.id); me.game = null; me.conn.close(1000, 'left'); this._empty(g); }
-      if (drive) { g.drives.delete(e.id); this._event('left', { drive, data: { why: e.why } }); this.activity.note('driveover', { drive, why: e.why }); }
+      const d = g.drives.get(e.id), me = g.drivers.get(e.id); if (me) { this._unmod(me); g.drivers.delete(e.id); me.game = null; me.conn.close(1000, 'left'); this._empty(g); }
+      g.drives.delete(e.id);
+      if (d?.drive) { this._event('left', { drive: d.drive, data: { why: e.why } }); this.activity.note('driveover', { drive: d.drive, why: e.why }); }
     }
     else if (e.type === 'poses') { for (const [id, p] of e.list) { const me = g.drivers.get(id); if (me) me.pose = p; } }
     else if (e.type === 'run') {
-      this.count(`run ${e.outcome}`); const me = g.drivers.get(e.id), drive = g.drives.get(e.id);
-      if (drive) this.activity.note('run', { drive, zone: e.zone, lane: e.lane, outcome: e.outcome, time: e.time, recoveries: e.recoveries, roll: Math.round(e.roll * DEG * 10) / 10, pitch: Math.round(e.pitch * DEG * 10) / 10, best: e.best });
+      this.count(`run ${e.outcome}`); const me = g.drivers.get(e.id), d = g.drives.get(e.id);
+      if (d?.drive && this._may('did', d.from)) this.activity.note('run', { drive: d.drive, zone: e.zone, lane: e.lane, outcome: e.outcome, time: e.time, recoveries: e.recoveries, roll: Math.round(e.roll * DEG * 10) / 10, pitch: Math.round(e.pitch * DEG * 10) / 10, best: e.best });
       if (me) this.ran({ game: g, driver: me, run: e });
     }
     else if (e.type === 'failed') { this.count('game failed'); this._event('game failed', { game: g.id, data: { text: e.why } }); this.end(g, 'failed'); }
@@ -137,15 +139,20 @@ export class Online {
 
   // --- on record. A drive is one driver in one truck in one game: it goes on when the page was reloaded or lost the line for
   // a moment, and ends when the truck goes. The worker's 'left' is what ends it, whatever became of the line meanwhile.
+  // One address gets only so much on record, however many lines and drives it begins, or it would push out what others did: so
+  // many drives, and so much that happens in them. Beyond that the game goes on as ever, and a drive keeps its sums and its way.
 
   _event(type, fields) { this.activity.note('event', { type, ...fields }); }
+  _may(what, from) { return !this.limits || !from || this.limits.take(what, from); }
+  /** Something a page can bring about as often as it likes. */
+  _did(from, type, fields) { if (this._may('did', from)) this._event(type, fields); }
 
   /** A page got a truck: a new one, or the one it had. Who hung up before that was never here, and is not told of. */
   _arrived(g, me) {
-    let drive = g.drives.get(me.id);
-    if (drive) this._event('came back', { drive });
-    else {
-      g.drives.set(me.id, drive = newId());
+    const had = g.drives.get(me.id)?.drive, drive = had || (me.known ? newId() : '');
+    g.drives.set(me.id, { drive, from: me.from });
+    if (had) this._did(me.from, 'came back', { drive });
+    else if (drive) {
       this.activity.note('drive', { id: drive, game: g.id, visit: me.visit, name: me.name, car: me.car, kit: me.kit, kind: g.track.kind, track: g.track.id, version: g.track.version, trackName: g.track.name });
       this._event('joined', { drive, data: { car: me.car, kit: me.kit } });
     }
@@ -159,7 +166,7 @@ export class Online {
   /** A mod has something for the record (room.note in modRooms.mjs). Its table names drivers by their keys, which are not written down. */
   _noted(code, what, data) {
     const g = this.games.get(code);
-    if (!g || g.noted++ >= NOTED) return;
+    if (!g || g.noted++ >= NOTED || !this._may('did', g.drivers.values().next().value?.from)) return;   // whoever is in it for longest stands for all
     this._event(what, { game: g.id, data: Array.isArray(data?.table) ? { ...data, table: data.table.map(({ key, ...row }) => ({ drive: g.keys.get(key)?.drive || '', ...row })) } : data });
   }
 
@@ -191,14 +198,14 @@ export class Online {
    * Make a game. track: { kind: 'world' | 'lab' | 'shared', id, version, name }; def: its lab, or null for the open world.
    * maker: { visit, account, guest }, who made it, for the record. Returns the game, or null when there is no room for one.
    */
-  open({ track, def, drivers, contact, listed, mods, by, maker = {} }) {
+  open({ track, def, drivers, contact, listed, mods, maker = {} }) {
     const worker = this.full() ? null : this._pick();
     if (!worker) return null;
     let code; do code = newCode(6); while (this.games.has(code) || this.ending.has(code));
     const g = {
-      code, track, def, worker, limit: Math.max(1, Math.min(MAX_DRIVERS, drivers)), contact: contact && this.contact, wanted: contact, listed, by,
+      code, track, def, worker, limit: Math.max(1, Math.min(MAX_DRIVERS, drivers)), contact: contact && this.contact, wanted: contact, listed,
       mods: mods.filter((id) => this.offered.includes(id)), drivers: new Map(), coming: new Map(), made: Date.now(), emptySince: Date.now(), seen: 0,
-      id: newId(), drives: new Map(), keys: new Map(), most: 0, noted: 0,   // for the record: its name there, the drives by driver, and by the key of the tab with the account
+      id: newId(), drives: new Map(), keys: new Map(), most: 0, noted: 0,   // for the record: its name there, the drives by driver, each with the address it comes from ('' for one that is not on record), and by the key of the tab with the account
     };
     this.games.set(code, g);
     worker.thread.postMessage({ open: code, track: def, contact: g.contact, drivers: g.limit, poses: g.mods.length > 0, record: this.activity.on });
@@ -228,7 +235,7 @@ export class Online {
 
   _empty(g) { if (!g.drivers.size) g.emptySince = Date.now(); }
   _refuse(me, why, g = null) {
-    this._event('refused', { visit: me.visit, account: me.who, guest: me.guest, game: g?.id, data: { why, code: g?.code || me.wanted } });
+    if (me.known) this._did(me.from, 'refused', { visit: me.visit, account: me.who, guest: me.guest, game: g?.id, data: { why, code: g?.code || me.wanted } });
     me.conn.send(JSON.stringify({ t: 'refused', why })); me.game = null; me.conn.close(1000, why);
   }
 
@@ -238,8 +245,8 @@ export class Online {
     const from = place(address);
     let same = 0;
     for (const l of this.lines) if (l.from === from) same++;
-    if (same >= 24 || this.lines.size >= this.config.workers * this.config.driversPerWorker * 2) { this._event('refused', { account: who, guest, data: { why: 'busy' } }); this.meters.count('lines refused'); conn.send(JSON.stringify({ t: 'refused', why: 'busy' })); conn.close(1013, 'busy'); return; }
-    const me = { conn, from, account, who, guest, ours, visit: '', wanted: '', line: 0, leaving: false, id: 0, game: null, name: '', car: '', kit: '', key: '', pose: null, modded: null, driver: null, gone: false, second: 0, sent: 0, read: conn.socket.bytesRead, written: conn.socket.bytesWritten };   // the connection may have brought files before
+    if (same >= 24 || this.lines.size >= this.config.workers * this.config.driversPerWorker * 2) { this._did(from, 'refused', { account: who, guest, data: { why: 'busy' } }); this.meters.count('lines refused'); conn.send(JSON.stringify({ t: 'refused', why: 'busy' })); conn.close(1013, 'busy'); return; }
+    const me = { conn, from, account, who, guest, ours, known: true, visit: '', wanted: '', line: 0, leaving: false, id: 0, game: null, name: '', car: '', kit: '', key: '', pose: null, modded: null, driver: null, gone: false, second: 0, sent: 0, read: conn.socket.bytesRead, written: conn.socket.bytesWritten };   // the connection may have brought files before
     this.lines.add(me);
     const waiting = setTimeout(() => { if (!me.game && !me.gone) this._hangUp(me, 1008, 'no hello'); }, HELLO); waiting.unref();
     conn.on('message', (text) => {
@@ -260,7 +267,7 @@ export class Online {
       me.game = null; this._unmod(me);
       if (g.drivers.get(me.id) === me) {
         g.drivers.delete(me.id); if (this.games.has(g.code)) g.worker.thread.postMessage({ lose: g.code, id: me.id, line: me.line });
-        const drive = g.drives.get(me.id); if (drive && !me.leaving) this._event('line lost', { drive });
+        const d = g.drives.get(me.id); if (d?.drive && !me.leaving) this._did(d.from, 'line lost', { drive: d.drive });
         this._empty(g);
       }
     });
@@ -276,8 +283,8 @@ export class Online {
       const h = checkHello(m), game = h && this.games.get(h.game);
       if (!h) { this._refuse(me, 'malformed'); return; }
       const { visit, robot } = tabOf(h.key, me.ours), had = game?.keys.get(h.key)?.who;
-      me.visit = visit; me.wanted = h.game;
-      this.activity.note('visit', { id: visit, account: me.who, guest: me.guest, name: h.name, robot });
+      me.visit = visit; me.wanted = h.game; me.known = this._may('come', me.from);   // one that comes too often is let in, but not put on record
+      if (me.known) this.activity.note('visit', { id: visit, account: me.who, guest: me.guest, name: h.name, robot });
       if (!game) { this._refuse(me, 'gone'); return; }
       if (game.coming.size > 16) { this._refuse(me, 'busy', game); return; }
       Object.assign(me, { game, name: h.name, car: h.car, kit: h.kit, key: h.key });

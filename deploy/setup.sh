@@ -61,4 +61,4 @@ systemctl enable --now low-range-backup.timer
 low-range-deploy "$version"
 echo
 echo "Done. Open https://$domain/ once the domain points to this machine."
-echo "Next: fill in OPERATOR and CONTACT in $dir/server.env, then run low-range-deploy."
+echo "Next: fill in OPERATOR and CONTACT in $dir/server.env, and ADMIN_TOKEN for the dashboard, then run low-range-deploy."

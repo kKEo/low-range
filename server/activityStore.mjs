@@ -8,7 +8,7 @@
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { DataFile } from './store.mjs';
+import { DataFile, busy } from './store.mjs';
 import { FASTEST, BURST, REFILL, MOST_EVENTS } from '../src/tally.js';
 
 const MINUTE = 60e3, HOUR = 3600e3, DAY = 24 * HOUR;
@@ -77,6 +77,12 @@ const VERSIONS = [`
 `, `
   -- told: the number of the last piece of a drive that its page told (src/report.js), by which one that comes again is known.
   ALTER TABLE drives ADD COLUMN told INTEGER NOT NULL DEFAULT 0;
+`, `
+  -- A page may send the same cookie for as many tabs as it likes. Whatever is looked up for each note must not get slower by that.
+  DROP INDEX visits_guest;
+  CREATE INDEX visits_guest ON visits(guest, account);
+  CREATE INDEX visits_known ON visits(guest, via, last DESC) WHERE account <> '';
+  CREATE INDEX visits_bare ON visits(player, via, guest) WHERE bare = 1;
 `];
 
 const no = (text) => { throw Object.assign(new Error(text), { friendly: true }); };
@@ -100,7 +106,6 @@ function json(data) {
 
 /** Trouble with the file, not with what was to be written: busy, locked, no memory, read only, disk error, damaged, full, not to be opened, not a database. */
 const troubled = (e) => [5, 6, 7, 8, 10, 11, 13, 14, 26].includes((e?.errcode ?? 0) & 255);
-const busy = (e) => [5, 6].includes((e?.errcode ?? 0) & 255);
 
 // --- measurements: averages with their highest, and sums. Several rows can be made into one.
 
@@ -203,9 +208,9 @@ const NOTES = {
   },
 
   moved(s, n, at) {
-    const from = id(n.from), to = s._account(id(n.to));
+    const from = id(n.from), to = s._account(id(n.to), at);
     if (from === to) return;
-    if (!to) { s._erase(`a:${from}`, at); return; }   // it went to an account that has been erased since
+    if (!to) { s._erase(`a:${from}`, at, ALWAYS); return; }   // it went to an account that has been deleted since
     s._gone(`a:${from}`, to);
     s.run('UPDATE visits SET account = ? WHERE player = ?', to, `a:${from}`);
   },
@@ -214,15 +219,15 @@ const NOTES = {
     s._gone(`g:${guest}`, '');
     s.run("UPDATE visits SET guest = '', account = CASE via WHEN 1 THEN '' ELSE account END, via = 0 WHERE guest = ?", guest); s.wipe = true;
   },
-  erase(s, n, at) { s._erase(id(n.player), at); },
+  /** Somebody deleted their account: whatever still names it comes too late. */
+  erase(s, n, at) { s._erase(id(n.player), at, ALWAYS); },
 };
 
 export class ActivityStore extends DataFile {
   /** file: where, or ':memory:'. days: how long activity is kept. most: bytes it may take up. */
   constructor(file, { now = () => Date.now(), days = 90, most = 1e9 } = {}) {
     super(file, VERSIONS, 1000);
-    this.db.exec('PRAGMA secure_delete = ON');   // what is deleted is overwritten, for much of it was deleted because somebody asked
-    Object.assign(this, { file, now, days, most, id: '', server: null, wipe: true });   // wipe: the one before may have ended before it came to that
+    Object.assign(this, { file, now, days, most, id: '', server: null });
   }
 
   // --- the server that writes, and its signs of life
@@ -279,18 +284,24 @@ export class ActivityStore extends DataFile {
 
   _time(at) { const now = Math.round(this.now()), t = number(at, 0, 1e14); return t === null || t > now + HOUR ? now : Math.round(t); }
 
-  _account(name) { const g = name && this.get('SELECT now FROM gone WHERE id = ?', `a:${name}`); return g ? g.now : name; }
+  /** The account that this one is by now, or '' when what is noted of it at that time is not to be kept: it was deleted, or erased since. */
+  _account(name, at) {
+    const g = name && this.get('SELECT now, until FROM gone WHERE id = ?', `a:${name}`);
+    if (!g) return name;
+    if (g.until === ALWAYS) return g.now && this._account(g.now, at);
+    return g.until >= at ? '' : name;
+  }
   _until(name) { return this.get('SELECT until FROM gone WHERE id = ?', name)?.until ?? -1; }
   _gone(name, now, until = ALWAYS) {
     this.run('INSERT INTO gone (id, now, until, at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET now = excluded.now, until = max(until, excluded.until), at = excluded.at', name, now, until, this._time(this.now()));
-    if (name.startsWith('a:')) this.run('UPDATE gone SET now = ? WHERE now = ?', now, name.slice(2));
+    if (name.startsWith('a:') && until === ALWAYS) this.run('UPDATE gone SET now = ? WHERE now = ?', now, name.slice(2));
   }
 
   _seen(visit, at) { this.run('UPDATE visits SET last = ? WHERE id = ? AND last < ?', at, visit, at); }
 
   /** A visit, or something new about one. What is empty or missing leaves what was there. Returns { robot }, or null for one that was erased. */
   _see(n, at) {
-    const given = text(n.account, 64), account = this._account(given), cookie = text(n.guest, 64), until = cookie ? this._until(`g:${cookie}`) : -1;
+    const given = text(n.account, 64), account = this._account(given, at), cookie = text(n.guest, 64), until = cookie ? this._until(`g:${cookie}`) : -1;
     if ((given && !account) || this._until(`v:${n.id}`) >= at || (until >= at && until < ALWAYS)) return null;
     const guest = until === ALWAYS ? '' : cookie, had = this.get('SELECT account, via, robot FROM visits WHERE id = ?', n.id);
     if (account && had?.account && !had.via && had.account !== account) this._part(n.id, at);
@@ -330,7 +341,8 @@ export class ActivityStore extends DataFile {
     const a = text(account, 64), g = text(guest, 64);
     if (!a && (!g || this._until(`g:${g}`) === ALWAYS)) return null;
     // One for the account, and one for what is known by the cookie alone, for that may be taken back.
-    const of = a ? this.get('SELECT id FROM visits WHERE player = ? AND bare = 1 AND via = 0', `a:${this._account(a)}`) : this.get("SELECT id FROM visits WHERE guest = ? AND bare = 1 AND account = ? AND (via = 1 OR account = '')", g, this._known(g));
+    const known = a ? '' : this._known(g), bare = 'SELECT id FROM visits WHERE bare = 1 AND player = ? AND via = ?';
+    const of = a ? this.get(bare, `a:${this._account(a, at)}`, 0) : this.get(`${bare} AND guest = ?`, known ? `a:${known}` : `g:${g}`, known ? 1 : 0, g);
     const name = of?.id || newId();
     return this._see({ id: name, account: a, guest: g, bare: true }, at) && name;
   }
@@ -358,12 +370,12 @@ export class ActivityStore extends DataFile {
    * The fingerprints themselves are remembered for a week (gone), so that late notes are known for what they are.
    * The games stay, without who made them. Returns { player, visits, drives }; player is who they turned out to be, as in ask('player').
    */
-  erase(player) { const r = this.all(() => this._erase(text(player, 80), this._time(this.now()))); this._wipe(); return r; }
+  erase(player) { const r = this.all(() => { const at = this._time(this.now()); return this._erase(text(player, 80), at, at); }); this._wipe(); return r; }
 
-  _erase(name, at) {
+  /** until: up to when what is noted of an account comes too late: ALWAYS when it was deleted. One that lives on may be here again, as a tab or a cookie may; what it does from now on is new. */
+  _erase(name, at, until) {
     const player = playerNow(this, name), visits = this.list('SELECT id, guest FROM visits WHERE player = ?', player); let drives = 0;
-    // An account does not come back. A tab or a cookie may: what it does from now on is new.
-    this._gone(player, '', player.startsWith('a:') ? ALWAYS : at);
+    this._gone(player, '', player.startsWith('a:') ? until : at);
     for (const { id: visit, guest } of visits) {
       this._gone(`v:${visit}`, '', at); if (guest) this._gone(`g:${guest}`, '', at);
       for (const d of this.list('SELECT id FROM drives WHERE visit = ?', visit)) { this._drop(d.id); drives++; }
@@ -375,9 +387,6 @@ export class ActivityStore extends DataFile {
     return { player, visits: visits.length, drives };
   }
   _drop(drive) { for (const t of ['routes', 'runs', 'events']) this.run(`DELETE FROM ${t} WHERE drive = ?`, drive); this.run('DELETE FROM drives WHERE id = ?', drive); }
-
-  /** What was erased is still in the journal beside the file, until that begins afresh. The other server may hold that up: then later. */
-  _wipe() { if (this.wipe) { try { this.wipe = this.get('PRAGMA wal_checkpoint(TRUNCATE)').busy !== 0; } catch (e) { if (!busy(e)) throw e; } } }
 
   /** Bytes in use. Pages given up are used again, though the file itself does not get smaller. */
   get size() { return (this.get('PRAGMA page_count').page_count - this.get('PRAGMA freelist_count').freelist_count) * this.get('PRAGMA page_size').page_size; }
@@ -507,7 +516,7 @@ const page = (rows, limit, next) => { const more = rows.length > limit; if (more
 /** Who goes by this name now: a visit may have turned out to be a guest's or an account's since, and a guest's account may have become another. */
 function playerNow(s, name) {
   const player = text(name, 80), known = player.startsWith('v:') ? s.get('SELECT player FROM visits WHERE id = ?', player.slice(2)) : player.startsWith('g:') ? s.get('SELECT player FROM visits WHERE guest = ? ORDER BY last DESC LIMIT 1', player.slice(2) || '-') : null;
-  return known?.player || (player.startsWith('a:') && `a:${s._account(player.slice(2)) || player.slice(2)}`) || player;
+  return known?.player || (player.startsWith('a:') && `a:${s._account(player.slice(2), ALWAYS) || player.slice(2)}`) || player;
 }
 /** How a list of numbers is spread, or null when there are none. */
 function spread(list) {

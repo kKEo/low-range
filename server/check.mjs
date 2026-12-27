@@ -8,6 +8,8 @@ import { World } from '../src/world.js';
 import { driveStart } from '../tools/bench.mjs';
 
 export const LIMITS = { bytes: 1e6, trees: 4000, pits: 64, roads: 100, roadPoints: 20000, height: 200, seconds: 10, slow: 60 };
+/** ms this thread has been computing. By the clock on the wall, a track would cost more the more games run beside the check. */
+const computed = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
 const no = (text) => { throw Object.assign(new Error(text), { friendly: true }); };
 
 /** Check a track. Returns { def, facts }; throws an Error that tells its maker what to change. Costs as much as the track makes it. */
@@ -37,12 +39,13 @@ export async function checkTrack(raw) {
   // Drive every lane for a while: the truck must stay in one piece, and the ground must not cost much more than any other.
   let ms = 0, seconds = 0, lanes = 0, cleared = 0;
   for (const zone of terrain.zones) {
-    let sure, s;
-    if (zone.goal) { lanes++; const r = driveStart(terrain, { ...zone, run: { ...zone.run, seconds: Math.min(L.seconds, zone.run?.seconds ?? L.seconds) } }); sure = r.finite; ms += r.ms; s = Math.max(r.time, 0.5); if (r.cleared) cleared++; } else {
-      const w = new World(terrain), v = w.add(undefined, zone), t0 = performance.now();
+    const t0 = computed(); let sure, s;
+    if (zone.goal) { lanes++; const r = driveStart(terrain, { ...zone, run: { ...zone.run, seconds: Math.min(L.seconds, zone.run?.seconds ?? L.seconds) } }); sure = r.finite; s = Math.max(r.time, 0.5); if (r.cleared) cleared++; } else {
+      const w = new World(terrain), v = w.add(undefined, zone);
       for (let i = 0; i < 1500; i++) w.tick();
-      ms += performance.now() - t0; s = 1.5; sure = Number.isFinite(v.chassis.px + v.chassis.py + v.chassis.pz);
+      s = 1.5; sure = Number.isFinite(v.chassis.px + v.chassis.py + v.chassis.pz);
     }
+    ms += computed() - t0;
     if (!sure) no(`The truck does not stay whole at the start "${zone.name}". Smooth the ground there, or move the start.`);
     seconds += s;
   }

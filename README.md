@@ -31,7 +31,8 @@ python3 -m http.server 8401 --bind 127.0.0.1 --directory _site    # then open ht
 `.github/workflows/pages.yml` tests, builds and publishes it on every push to `master`, at
 <https://kkeo.github.io/low-range/>. It needs one setting, once: on GitHub, **Settings → Pages → Build and
 deployment → Source: GitHub Actions**. On the public site, terrain and labs are kept in the visitor's browser,
-and there is no driving together: both need `make dev`. Game mods that do without a server work there too.
+and there is no driving together: both need `make dev`. Game mods that do without a server work there too. Nothing about
+visitors is recorded there, nor by `make dev`: only the game server keeps a record (see Online games).
 
 ## Controls
 
@@ -293,6 +294,15 @@ make online                         # needs Node.js 24; then open http://127.0.0
 make load DRIVERS=32                # in a second terminal: fills it with robots and says how it keeps up
 ```
 
+To see what goes on there, start it with a token of your own (24 characters or more, for example from `openssl rand -hex 24`), and
+open <http://127.0.0.1:8400/admin/>:
+
+```sh
+make online ADMIN_TOKEN=<token>
+```
+
+The robots of `make load` are left out there until you switch on *Robots too*.
+
 - **The server drives every truck.** Pages send what their drivers do, 62 times a second; the server runs the physics and
   says 21 times a second where everyone is. Your own truck answers at once all the same, because the page drives it too, a
   little ahead of the server, and corrects itself when the server disagrees (`src/predict.js`). So a page
@@ -305,6 +315,16 @@ make load DRIVERS=32                # in a second terminal: fills it with robots
   whoever runs the server looks at it first. A later change is not shown there until it has been looked at too.
 - **Without an account** you can do everything but publish. Your tracks then belong to your browser.
 - **Game mods** are picked when a game is made, and hold for everyone in it. **The editor** is closed in a game.
+- **A record of activity.** The server writes down who played what: games, drives with their sums, timed runs and the way over
+  the ground (a point every two seconds), what drivers and players did, how the page ran on their device, and its own
+  measurements and errors. What somebody drives alone, the page tells it (`src/report.js`). Players are known by the name they
+  type, by their account if they have one, and by a fingerprint of a key that their tab makes up; a browser is recognised when
+  it comes back only after a yes on the start card. Network addresses are never written down. It is kept for 90 days in a file
+  of its own, `activity.db`; `ACTIVITY_DAYS` sets another number, and 0 switches it off and deletes what was there. The server's
+  privacy page (`server/pages.mjs`) tells players all this: whoever changes what is recorded changes that page too.
+- **The dashboard** at `/admin/` shows it: now, games, players, tracks with the ways on a map, all events, and how the server
+  does. It is there only when `ADMIN_TOKEN` is set, and opens only with that token. It changes nothing; to take a player off the
+  record there is `make admin DO="erase <player>"`.
 
 It also runs in a container: `make stack` tries the whole setup here with Podman, as Docker Compose runs it on the server.
 How to put it on a Linode, bring new versions out without ending games, and look after it: [deploy/README.md](deploy/README.md).
@@ -364,6 +384,9 @@ none. The numbers are in `mods/challenges/score.js`. The results to beat are in 
   a store in the browser (`src/modHost.js`, and `mods.start` in `src/main.js`).
 - `server.js` passes messages between the drivers who have the mod on: `export default (room) => ({ join(driver),
   leave(driver), message(driver, m), close() })` (`tools/modRooms.mjs`).
+  With `room.note(what, data)` a mod puts something on the game server's record of activity, for example that a match
+  is over; the dashboard shows it among the events of the game. A list `table` in the data may name drivers by their `key`, and
+  the record gets the drive of each in its place, so give no names. On the dev server it does nothing.
 - `robot.js` is what the robot driver does with the mod (`tools/robot.mjs`).
 
 Every function may be left out. A mod may bring its own tests in `test.mjs`; `make test` runs them. After adding or
@@ -635,7 +658,13 @@ poses, the ground's fingerprint, and two pages' worth of it through a real serve
 `test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
 runs it, and a page that drives ahead of it over a slow line.
 `test/server.test.mjs` checks the game server through its door: files, games, players' tracks from saving to the library,
-signing in, the operator's tool and closing down. Both need Node.js 24.
+signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
+`test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one
+file, and that whatever happens to it the server goes on.
+`test/report.test.mjs` checks what the page tells the server about itself and about driving alone, that nothing is told twice or
+lost, and what the server makes of reports that cannot be true.
+`test/dashboard.test.mjs` checks the dashboard: who may in, what is handed out, its questions, its words, and the map.
+These five need Node.js 24.
 `test/mods.test.mjs` checks the game mods: their descriptions, what their rules may do, that one that throws ends alone,
 the server's part, and that none of them changes how the trucks drive. `node tools/mods.mjs test` runs the mods' own tests.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
@@ -673,7 +702,9 @@ src/net.js              the page's line to the dev server
 src/online.js           online games: the messages between page and game server, the ticks, the snapshots (runs under Node)
 src/predict.js          drives this page's truck ahead of the game server and corrects it (no drawing, runs under Node)
 src/gameLine.js         the page's line to the game server
-src/onlineCard.js       online games and shared tracks on the start card
+src/onlineCard.js       online games and shared tracks on the start card, and the question whether the server may recognise the browser
+src/tally.js            what one truck did, for the record of activity: sums, events, the way it drove (runs under Node)
+src/report.js           what the page tells the game server's record: how it runs, and driving alone (loaded only where there is one)
 src/mods.js             game mods: what a mod's description holds (runs under Node)
 src/modHost.js          game mods in the page: loading them, what they may use, and taking out one that fails
 src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
@@ -694,8 +725,15 @@ vehicles/               the vehicles besides the stock truck, one module each, a
 mods/                   the game mods, one folder each, and their list
 models/                 glTF models (.glb): the stock truck and the post
 landing/                a page that presents the project, with screenshots (http://127.0.0.1:8377/landing/ while the server runs)
-server/                 the game server: server (its door), api, online (games and connections), worker and game (the driving), check
-                        (is a track fit for others?), store (SQLite), signin, admin (the operator's tool), load (robots that measure it)
+server/                 the game server: server (its door), config (its settings), api, online (games and connections), worker and
+                        game (the driving), check (is a track fit for others?), store (accounts and tracks, in SQLite), signin,
+                        limits (how much one address may ask), files (what is handed out), pages (terms and privacy), admin (the
+                        operator's tool), load (robots that measure it); for the record of activity: activity (the main thread's
+                        side), activityStore (the file, in a thread of its own), visit (reads what pages tell), meters (measures
+                        the server), errors (what goes wrong), dashboard (who may in, and the questions)
+server/dashboard/       the dashboard's page: index.html, style.css, app (the shell), kit (elements and words), charts, rows (what
+                        its pages share), faults (lists of errors), map, ground (makes the ground for the map, in a thread of its
+                        own), and pages/ with now, games, players, tracks, activity and server
 deploy/                 what it takes to run the game server in containers on a Linode, and a guide
 infra/                  the Linode itself, its firewall and backups, and the balancer in front, with Terraform
 Dockerfile              the game server's container image

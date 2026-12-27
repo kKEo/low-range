@@ -4,6 +4,8 @@
 #
 # Two copies of the server can run at once, the containers "server-a" and "server-b". New visitors are sent to the
 # active one (active.caddy beside this file, written by low-range-deploy); games on the other one go on to their end.
+# Pages live in the folder of their copy, /a/ or /b/. What must not depend on it is at the root: signing in, what pages
+# tell for the record of activity, and the dashboard.
 
 {
 	servers {
@@ -17,6 +19,16 @@
 				fallback_policy skip
 			}
 			tls
+		}
+	}
+	# When a line breaks, Caddy writes down whose it was. Not here: the privacy page (server/pages.mjs) promises that.
+	log {
+		format filter {
+			wrap json
+			fields {
+				request delete
+				error regexp "->[^ ]+" "->(address)"
+			}
 		}
 	}
 }
@@ -43,14 +55,9 @@ import /etc/caddy/active.caddy
 	handle_path /b/* {
 		import slot server-b
 	}
-	handle /auth/* {
-		import active_server
-	}
-	# What pages tell for the record of activity (src/report.js), also those that came from a slot that is gone by now.
-	handle /api/visit {
-		import active_server
-	}
-	handle /healthz {
+	# Also from pages whose own copy is gone by now.
+	@active path /auth/* /api/visit /admin /admin/* /healthz
+	handle @active {
 		import active_server
 	}
 	handle / {

@@ -1,10 +1,12 @@
-// For whoever runs the game server: look tracks over, take them down, turn switches. It works on the server's file while
-// the server runs. Run: node server/admin.mjs [command], with the server's DATA_DIR; without a command it says what there is.
+// For whoever runs the game server: look tracks over, take them down, turn switches, take a player off the record. It works on
+// the server's files while the server runs. Run: node server/admin.mjs [command], with the server's DATA_DIR; without a command
+// it says what there is.
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
 import { Store, SWITCHES } from './store.mjs';
+import { ActivityStore } from './activityStore.mjs';
 import { clean } from '../src/online.js';
 
 const HELP = `Tracks
@@ -18,6 +20,9 @@ const HELP = `Tracks
   reports                    open reports
   done <report>              a report is dealt with
   ban <track>                its maker may make nothing more here; their tracks are taken down
+Players
+  erase <player>             take a player off the record of activity, for good. The dashboard has the whole line to type
+                             on the player's page. Their account and tracks stay
 Server
   switch                     how the switches stand
   switch <name> <on|off>     games, uploads or contact
@@ -28,8 +33,51 @@ Server
 const day = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
 class Wrong extends Error {}
 
-/** One command. Returns the text to print. */
-export async function admin(store, [what, ...rest]) {
+const PATIENCE = 15e3;           // ms to try while the server is writing. It never writes for long
+const KNOWN = { a: 'known by an account', g: 'a browser that agreed to be recognised', v: 'one browser tab' };
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * Take a player off the record of activity while the server goes on writing to it. store: for the account they may have.
+ * file, days: where the record is and how long things stay in it.
+ */
+async function erase(store, id, { file, days, patience = PATIENCE }) {
+  if (!/^[agv]:[\w.-]{1,70}$/.test(id)) throw new Wrong('Say whom: erase <player>. The dashboard has the whole line to type on the player\'s page; look there for the name or the time they played.');
+  if (!await fs.stat(file).catch(() => null)) throw new Wrong(days ? `There is no record of activity at ${file}. Set DATA_DIR to the server's data folder, if that is another one. Otherwise nothing has been recorded yet, and there is nothing to erase.` : 'This server keeps no record of activity (ACTIVITY_DAYS is 0), so there is nothing to erase.');
+  let record = null, was, gone;
+  try {
+    for (const end = Date.now() + patience; !gone;) try {
+      record ??= new ActivityStore(file, { days, now: store.now });
+      was = record.ask('player', { id });
+      if (!was) throw new Wrong(`Nobody on record has the id ${id}. They were erased already, or were here more than ${many(days, 'day')} ago, or the id is not whole: copy it from the player's page in the dashboard.`);
+      gone = record.erase(id);
+    } catch (e) {
+      if (![5, 6].includes((e.errcode ?? 0) & 255)) throw e;   // busy, locked
+      if (Date.now() > end) throw new Wrong(`The record of activity, ${file}, is held by another program, so nothing was erased. Close whatever else has it open (only the server may), then try again.`);
+      await sleep(100);
+    }
+    // What was erased stays in the journal beside the file until nobody reads from that any more.
+    for (let i = 0; record.wipe && i < 30; i++) { await sleep(100); try { record._wipe(); } catch { break; } }
+  } catch (e) {
+    if (e instanceof Wrong || e.errcode === undefined) throw e;
+    throw new Wrong(`The record of activity, ${file}, could not be changed, so nothing was erased. See that it is not damaged, that the disk is not full and that you may write to it, then try again. (${e.message})`);
+  } finally { record?.close(); }
+  const { player, visits, drives } = gone, account = player.startsWith('a:') && store.account(Number(player.slice(2).split('.')[0])), day2 = (ms) => day(ms).slice(0, 10);
+  return [
+    `Erased ${was.name ? `"${was.name}"` : 'a player without a name'}, ${KNOWN[player[0]]}, first seen ${day2(was.first)}, last seen ${day2(was.last)}${player === id ? '' : `. The id is ${player} by now`}.`,
+    was.names.length > 1 && `Names they used: ${was.names.map((n) => n.name).join(', ')}.`,
+    `Gone: ${many(visits, 'visit')} with ${many(drives, 'drive')}, and the timed runs, ways and events in them.`,
+    'Still there: the games they made, without who made them, what others did in them, and their points in the tables of matches, without their name.',
+    account && account.who === player.slice(2) && `Also their account, with ${many(store.tracksOf(account.id).length, 'track')}. The player deletes it in the game: My tracks, Delete my account. "ban <track>" keeps them out and takes their tracks down, but deletes nothing.`,
+    player[0] === 'v' && 'Other visits of the same person cannot be found by this one. Look in the dashboard for the name they used.',
+    'If they play here again, that goes on record again.',
+    record.wipe && `What was erased may still be found in ${file}-wal for a while, for the server is reading. It is overwritten by itself, at the latest when a new version is put on the air.`,
+  ].filter(Boolean).join('\n');
+}
+
+/** One command. Returns the text to print. record: { file, days }, the record of activity; only "erase" needs it. */
+export async function admin(store, [what, ...rest], record = {}) {
   const wrong = (text) => { throw new Wrong(text); };
   const track = () => store.track(String(rest[0] || '').toUpperCase()) || wrong(`There is no track "${rest[0] || ''}".`);
   const reason = () => clean(rest.slice(1).join(' '), 300) || wrong('Give a reason: the track\'s maker sees it.');
@@ -57,6 +105,7 @@ export async function admin(store, [what, ...rest]) {
     case 'reports': return store.list('SELECT r.*, t.name FROM reports r JOIN tracks t ON t.id = r.track WHERE done = 0 ORDER BY made').map((r) => `${r.id}  ${day(r.made)}  ${r.track}  ${r.name}: ${r.why}. ${r.said}`).join('\n') || 'No open reports.';
     case 'done': return store.run('UPDATE reports SET done = 1 WHERE id = ?', Number(rest[0]) || 0).changes ? 'Done.' : wrong('There is no such report.');
     case 'ban': { const t = track(); store.all(() => { store.run('UPDATE accounts SET banned = 1 WHERE id = ?', t.account); store.run("UPDATE tracks SET hidden = 'Account closed' WHERE account = ? AND hidden = ''", t.account); }); return `The maker of "${t.name}" is kept out.`; }
+    case 'erase': return erase(store, rest[0] || '', record);
     case 'switch': {
       const names = Object.keys(SWITCHES).filter((n) => n !== 'notice');
       if (!rest.length) return names.map((n) => `${n.padEnd(8)} ${store.setting(n, SWITCHES[n])}`).join('\n');
@@ -78,10 +127,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const args = process.argv.slice(2);
     if (!args.length) console.log(HELP); else {
-      const file = path.join(readConfig().data, 'low-range.db');
+      const { data, activityDays: days } = readConfig(), file = path.join(data, 'low-range.db');
       if (!await fs.stat(file).catch(() => null)) throw new Wrong(`There is no server file at ${file}. Set DATA_DIR to the server's data folder.`);
       const store = new Store(file);
-      try { console.log(await admin(store, args)); } finally { store.close(); }
+      try { console.log(await admin(store, args, { file: path.join(data, 'activity.db'), days })); } finally { store.close(); }
     }
   } catch (e) { console.error(e instanceof Wrong || e.friendly ? e.message : e); process.exitCode = 1; }
 }

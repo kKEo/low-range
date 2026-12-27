@@ -28,7 +28,7 @@ function advice(file, { code, text, thread }) {
   if (code === 'moved') return `The record of activity, ${file}, was moved away or replaced. The games go on, and a new one is begun. Nothing needs to be done.`;
   if (thread) return `The part of the server that records activity stopped. The games go on, and it is started again by itself. If this comes back, look into the server's log and start the server again. (${text})`;
   const what = code === 13 ? 'The disk is full, so activity is not recorded. Free some space.'
-    : code === 11 || code === 26 ? `The record of activity, ${file}, is damaged. Move it away, together with the files beside it that end in -wal and -shm; a new one is then begun.`
+    : code === 11 || code === 26 ? `The record of activity, ${file}, is damaged. Move it away, together with the files beside it that end in -wal and -shm; a new one is then begun. deploy/README.md has the command for a server in containers. Delete the old one when you no longer need it: it still holds what players did, and nobody is erased from it any more.`
       : code === 5 || code === 6 ? `The record of activity, ${file}, is held by another program. Close whatever else has it open; only the server's own two slots may.`
         : code === 8 ? `The record of activity, ${file}, can only be read. Let the server's user write to it and to its folder.`
           : `The record of activity, ${file}, cannot be used. See that its folder is there and that the server's user may write to it.`;

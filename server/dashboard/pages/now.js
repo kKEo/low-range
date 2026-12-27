@@ -71,7 +71,7 @@ function playing(ctx, { at, games, solo, servers }, up) {
   return [
     section('In games', { note: many ? FAIR : '', side: up.length > 0 && el('span.note', `${count(many, 'driver')} in ${count(up.length, 'game')}`) }, games.length
       ? drivers('Drivers in games', [...columns, told], games.map((g) => ({ key: g.id, head: head(g), rows: g.drivers, none: 'Nobody is in it at the moment. A game nobody comes back to ends after five minutes.' })))
-      : empty('No game is open.', 'As soon as somebody makes one it shows up here.')),
+      : empty('No game is open.', `As soon as somebody makes one it shows up here.${ctx.robots ? '' : ' Robots are not shown: switch on "Robots too" above to see them.'}`)),
     section('Driving alone', { note: solo.length ? 'Counted by the players\' own pages, which tell the server every half minute and only while something moves.' : '', side: solo.length > 0 && el('span.note', count(solo.length, 'driver')) }, solo.length
       ? drivers('Drivers who are alone', [driver, { head: 'Where', wide: true, cell: (d) => track(ctx, d) }, ...columns.slice(1), { ...told, cell: (d) => ['their page, ', time(d.last)] }], [{ key: 'solo', head: null, rows: solo }])
       : empty('Nobody drives alone on this server at the moment.', 'Whoever does shows up within half a minute. Those who play on another address, such as GitHub Pages, are not told here.')),

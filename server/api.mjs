@@ -78,7 +78,7 @@ export class Api {
       case 'GET tracks/:': { const t = this._track(p[1], me); const v = this._version(t, me); return { body: { ...this._seen(t, v), version: v } }; }
       case 'GET tracks/:/file': { const t = this._track(p[1], me); return { body: JSON.parse(this.store.version(t.id, this._version(t, me)).def) }; }
       case 'POST tracks/:': return this._change(p[1], await body(req, 4096), ask);
-      case 'DELETE tracks/:': { const t = this._own(p[1], ask); this.store.run('DELETE FROM tracks WHERE id = ?', t.id); this._did(ask, 'track deleted', { track: t.id, name: t.name }); this.online.sweep(); return { body: { ok: true } }; }
+      case 'DELETE tracks/:': { const t = this._own(p[1], ask); this.store.deleteTrack(t.id); this._did(ask, 'track deleted', { track: t.id, name: t.name }); this.online.sweep(); return { body: { ok: true } }; }
       case 'POST tracks/:/report': return this._report(p[1], await body(req, 4096), ask);
       case 'POST leave': if (token) this.store.endSession(token); if (me) this._did(ask, 'signed out'); return { body: { ok: true }, cookies: [this._cookie('lr_session', '', 0)] };
       case 'DELETE account': {   // the cookie goes in any case; but who has no account does not write to the record without a limit
@@ -189,7 +189,7 @@ export class Api {
       def = checkLab(JSON.parse(this.store.version(t.id, version).def)); track = { kind, id: t.id, version, name: def.name, author: t.author };
     } else no('no track', 400, 'Pick a track for the game.');
     const drivers = Number.isInteger(b.drivers) ? Math.max(1, Math.min(MAX_DRIVERS, b.drivers)) : MAX_DRIVERS;
-    const g = this.online.open({ track, def, drivers, contact: b.contact !== false, listed: b.listed === true, mods: Array.isArray(b.mods) ? b.mods.filter((x) => typeof x === 'string').slice(0, 8) : [], by: who, maker: { visit: key ? tabOf(key).visit : '', account: me?.who, guest } });
+    const g = this.online.open({ track, def, drivers, contact: b.contact !== false, listed: b.listed === true, mods: Array.isArray(b.mods) ? b.mods.filter((x) => typeof x === 'string').slice(0, 8) : [], maker: { visit: key ? tabOf(key).visit : '', account: me?.who, guest } });
     if (!g) { this.store.count('games refused'); no('busy', 503, 'The server is full just now. Try again in a few minutes, or join a game.'); }
     if (kind === 'shared') this.store.run('UPDATE tracks SET plays = plays + 1 WHERE id = ?', id);
     this._did(ask, 'game made', {}, { game: g.id });

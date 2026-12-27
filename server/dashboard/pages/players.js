@@ -41,16 +41,19 @@ function all(root, ctx) {
 
 // --- one of them
 
+/** The line that erases a player. Only a server in containers has a slot, and with it the command that setup.sh installs. */
+export const eraseLine = (player, slot) => (slot ? `low-range-admin erase ${player}` : `make admin DO="erase ${player}"`);
+
 /** What the operator types to have a player erased. */
-function erase(p) {
-  const command = `low-range-admin erase ${p.player}`, code = el('code.command', command), said = el('span.note', { role: 'status' });
+function erase(p, slot) {
+  const command = eraseLine(p.player, slot), code = el('code.command', command), said = el('span.note', { role: 'status' });
   const copy = async () => {
     try { await navigator.clipboard.writeText(command); said.textContent = 'Copied.'; } catch {
       getSelection().selectAllChildren(code); said.textContent = 'The browser does not let this page copy. The line is marked: copy it with Ctrl+C or Cmd+C.';
     }
   };
-  return section('Erase this player', {}, el('p', 'If they ask for it, type this on the server:'), el('div.copy', code, el('button', { type: 'button', onclick: copy }, 'Copy'), said),
-    el('p.note', `It cannot be undone. Their visits, drives, runs, ways and events go; games they made stay, without who made them.${p.known === 'account' ? ' It is about this record only: their account and their tracks stay until they delete them in the game.' : p.known === 'visit' ? ' It is about this one tab only. Other visits of the same person cannot be found, for nothing ties them together.' : ''}`));
+  return section('Erase this player', {}, el('p', `If they ask for it, type this on the server${slot ? '' : ', in the folder of the game'}:`), el('div.copy', code, el('button', { type: 'button', onclick: copy }, 'Copy'), said),
+    el('p.note', `It cannot be undone. Their visits, drives, runs, ways and events go; games they made and tables of matches stay, without who it was.${p.known === 'account' ? ' It is about this record only: their account and their tracks stay until they delete them in the game.' : p.known === 'visit' ? ' It is about this one tab only. Other visits of the same person cannot be found, for nothing ties them together.' : ''}`));
 }
 
 function one(root, ctx) {
@@ -78,7 +81,7 @@ function one(root, ctx) {
       ]), p.player !== id && el('p.note', 'The link had an older id: this player has been recognised as somebody who was here before.')),
       grid(
         section('Names used', {}, table([{ head: 'Name', cell: (n) => n.name }, { head: 'Drives', num: true, cell: (n) => number(n.drives) }, { head: 'Last used', cell: (n) => time(n.last) }], p.names, { caption: 'Names used', empty: 'They never gave a name.' })),
-        erase(p),
+        erase(p, ctx.status?.slot),
       ),
       section('Visits', { note: [latest(p.visits, t.visits, 'visits'), 'Frame rate, load time and delay are what the page measured itself.'].filter(Boolean).join(' ') }, list('visits', [
         { head: 'Began', cell: (v) => time(v.first, 'moment') },

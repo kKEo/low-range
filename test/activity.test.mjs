@@ -269,6 +269,14 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
   b.end(); b.close(); a.close();
 }
 
+// One cookie may come with any number of tabs. Whatever is asked for each note must find its row by an index, without going through them all.
+{
+  const s = open(), seen = new Set(), run = s._do.bind(s); put(s, visit('v1', { guest: 'G' }), visit('v2', { guest: 'G', account: '1.1' }), visit('v3', { guest: 'G' })); s._do = (sql) => { seen.add(sql); return run(sql); };
+  put(s, visit('v4', { guest: 'G' }), visit('v5', { guest: 'G', account: '1.1' }), { do: 'event', type: 'horn', guest: 'G' }, { do: 'event', type: 'horn', account: '1.1' }, { do: 'event', type: 'horn', guest: 'H' }); s._do = run;
+  const plans = [...seen].filter((sql) => /visits/.test(sql) && !/^INSERT/.test(sql)).map((sql) => [sql, s.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.split('?').length - 1).fill('x')).map((p) => p.detail).join('; ')]), slow = plans.filter(([, p]) => /SCAN|TEMP B-TREE|visits_guest \(guest=\?\)|visits_player/.test(p));
+  check(plans.length >= 5 && !slow.length && s.ask('player', { id: 'g:G' }).player === 'a:1.1' && s.ask('player', { id: 'g:H' }).known === 'guest', `guests: many tabs with one cookie do not make a note slower (${slow.map((x) => x.join(' -> ')).join(' | ') || `${plans.length} questions looked at`})`); s.close();
+}
+
 // Erasing: nothing of the player is left in the file, not even in its unused corners; others are not touched.
 {
   now = START; const file = path.join(dir, 'erase.db'), s = new ActivityStore(file, { now: () => now }); s.begin({ id: 'server-a' });
@@ -278,7 +286,11 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
   const { game, drives, events } = s.ask('game', { id: 'g' }), f = s.ask('facts').rows, bytes = async () => (await Promise.all(['', '-wal'].map((x) => fs.readFile(file + x).catch(() => Buffer.alloc(0))))).map((b) => b.toString('latin1')).join(''), raw = await bytes();
   check(r.visits === 3 && r.drives === 1 && game.player === '' && drives.length === 1 && events.length === 1 && f.runs === 0 && f.routes === 1 && f.visits === 1 && s.ask('player', { id: 'a:7.7' }) === null && s.erase('v:nobody').visits === 0, 'erased: visits, drives, runs, routes and events are gone, the game and the others in it stay, and late notes bring nothing back');
   check(raw.includes('stays') && !/ERASEDNAME|SECRETWORD/.test(raw), 'erased: nor is the name or what was said left in the bytes of the file');
-  // Late notes: of an account, of a tab and of a cookie. What a tab or a cookie does afterwards is new.
+  // The operator erased them, and the account lives on: what it does from now on is new, under its name, and goes when the account is deleted.
+  const early = now; now += 1000; put(s, { ...visit('later', { account: '7.7' }), at: early }); const none = s.ask('player', { id: 'a:7.7' }); put(s, visit('phone', { account: '6.6', name: 'Carl' }), drive('dp', 'phone', { name: 'Carl' }), visit('later', { account: '7.7', name: 'Carl' }), drive('dl', 'later', { name: 'Carl' }), { do: 'event', type: 'horn', account: '7.7' }); now += 1000;
+  put(s, { do: 'moved', from: '6.6', to: '7.7' }); const lives = s.ask('player', { id: 'a:7.7' }), old = s.ask('player', { id: 'a:6.6' }); now += 1000; put(s, { do: 'erase', player: 'a:7.7' }); now += 1000; put(s, visit('later', { account: '7.7', name: 'Carl' }), visit('phone', { account: '6.6', name: 'Carl' }));
+  check(none === null && lives.known === 'account' && lives.drives.length === 2 && lives.events.length === 1 && old.player === 'a:7.7' && !s.list("SELECT id FROM visits WHERE name = 'Carl' UNION SELECT id FROM drives WHERE name = 'Carl'").length, 'erased: an account that was only taken off the record goes on it again, with what another one brings along; deleting it leaves nothing');
+  // Late notes: of an account that is gone, of a tab and of a cookie. What a tab or a cookie does afterwards is new.
   const before = s.ask('facts').rows, person = { name: 'ERASEDNAME', device: 'phone' }; put(s, visit('ERASEDVISIT', { account: '7.7', ...person }), visit('elsewhere', { account: '7.7', ...person }), { do: 'event', type: 'track saved', account: '7.7', data: { said: 'SECRETWORD' } }, visit('t', { guest: 'G', name: 'Gus' })); const at = now; now += 1000; const g = s.erase('g:G'); now += 1000;
   put(s, { ...visit('t', { guest: 'G', name: 'Gus' }), at }, { ...visit('t2', { guest: 'G', name: 'Gus' }), at }, { ...drive('dt', 't', { name: 'Gus' }), at }, { do: 'event', type: 'x', guest: 'G', at }); const after = s.ask('facts').rows; put(s, visit('t', { guest: 'G' }));
   check(g.visits === 1 && ['visits', 'drives', 'events'].every((k) => after[k] === before[k]) && s.ask('player', { id: 'g:G' }).totals.visits === 1, 'erased: a late note brings back neither the visit nor a name, and what comes from there later is new');

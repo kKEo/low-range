@@ -12,7 +12,7 @@ const KINDS = 10;                // kinds of browsers in one chart
 const GROUPS = [['page', 'Page and its files'], ['api', 'API'], ['auth', 'Sign-in'], ['admin', 'This dashboard']];   // those of server/meters.mjs without 'health', which the container asks itself all day long
 const LIMITED = {
   request: 'Requests of any kind', game: 'Games made', upload: 'Tracks saved', report: 'Tracks reported', sign: 'Sign-ins', line: 'Connections to games', note: 'Entries for the record (nobody is turned away)',
-  visit: 'Reports from pages', told: 'What the reports from pages hold', follow: 'Answers to being recognised', admin: 'Wrong admin tokens',
+  visit: 'Reports from pages', told: 'What the reports from pages hold', come: 'Drivers in games, for the record (nobody is turned away)', did: 'What they did there, for the record (nobody is turned away)', follow: 'Answers to being recognised', admin: 'Wrong admin tokens',
 };
 const FILES = { servers: 'Servers', visits: 'Visits', games: 'Games', drives: 'Drives', runs: 'Timed runs', events: 'Events', routes: 'Pieces of routes', samples: 'Measurements' };
 
@@ -83,7 +83,7 @@ function measured(ctx, m, asked) {
     ], asks.map(({ id, name }) => { const n = (x) => total(m, `requests ${id} ${x}`); return { name, n: ['2xx', '3xx', '4xx', '5xx'].reduce((k, x) => k + n(x), 0), down: n('4xx'), failed: n('5xx'), slowest: peak(g(`request ms ${id}`, { high: true })) }; }), { caption: 'Requests by kind' })),
     section('Refusals and limits', { note: 'Each address may do only so much in a given time. A few refusals are robots of the net; many of one kind may mean that a limit is too tight for players who share an address, as in a school.' }, grid(
       bars({ title: 'Limits that were hit', note: 'times, in all of this time', rows: limited.map((c) => ({ name: LIMITED[c.slice(8)] || c.slice(8), value: total(m, c) })).filter((r) => r.value).sort((x, y) => y.value - x.value), empty: 'Nobody ran into a limit in this time.' }),
-      often('Refused', [['Over a limit', limited.filter((c) => c !== 'limited line' && c !== 'limited note')], ['Connections to games turned down', 'lines refused']], { note: `in every ${one}`, empty: 'Nobody was refused in this time.' }))),
+      often('Refused', [['Over a limit', limited.filter((c) => !['line', 'note', 'come', 'did'].includes(c.slice(8)))], ['Connections to games turned down', 'lines refused']], { note: `in every ${one}`, empty: 'Nobody was refused in this time.' }))),
     section('Pages that could not keep up', {}, grid(
       often('Snapshots skipped', [['Skipped', 'snapshots skipped']], { note: `in every ${one}. A page whose line is slow is sent fewer of the messages that say where the trucks are`, empty: 'None: every page took what it was sent.' }),
       often('Pages hung up on', [['Hung up on', 'pages hung up on']], { note: `in every ${one}. Too slow, silent, or not speaking as the game does`, empty: 'None in this time.' }))),

@@ -9,13 +9,15 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { start } from '../server/server.mjs';
+import { spawn } from 'node:child_process';
+import { start, whereToLook } from '../server/server.mjs';
 import { readConfig, ROOT } from '../server/config.mjs';
 import { Store } from '../server/store.mjs';
 import { Limits, place } from '../server/limits.mjs';
 import { Checker, LIMITS } from '../server/check.mjs';
 import { Robot, newGame } from '../server/load.mjs';
 import { admin } from '../server/admin.mjs';
+import { pages } from '../server/pages.mjs';
 import { readLab } from '../tools/labs.mjs';
 import { newLab, pack, checkLab } from '../src/lab.js';
 import { fingerprint } from '../server/activity.mjs';
@@ -34,6 +36,11 @@ const free = () => new Promise((r) => { const s = http.createServer().listen(0, 
   const c = readConfig({ PUBLIC_URL: 'https://play.example.com', INVITE_CODES: 'a, b' }), near = readConfig({ BEHIND_PROXY: '1' }), apart = readConfig({ BEHIND_PROXY: '10.77.0.2, fd00::2' });
   check(bad.every(Boolean) && c.secure && c.site === 'https://play.example.com' && c.invites.length === 2 && c.proxies.size === 0 && near.proxies.has('127.0.0.1') && near.proxies.has('::1') && apart.proxies.has('::ffff:10.77.0.2') && apart.proxies.has('fd00::2') && !apart.proxies.has('127.0.0.1'), `settings: what makes no sense is refused with a word on what to set (${bad[0]})`);
   let now = 0; const l = new Limits({ x: [3, 30] }, () => now), four = [1, 2, 3, 4].map(() => l.take('x', 'a')); now = 10000;
+  const days = ['', '0', '1', '400'].map((d) => readConfig({ ACTIVITY_DAYS: d }).activityDays), odd = await Promise.all([{ ACTIVITY_DAYS: '401' }, { ACTIVITY_DAYS: '-1' }, { ACTIVITY_DAYS: 'none' }, { ADMIN_TOKEN: 'too-short' }, { ADMIN_TOKEN: `${'k'.repeat(30)} x` }].map((env) => why(() => readConfig(env))));
+  check(days.join() === '90,0,1,400' && readConfig({}).activityDays === 90 && readConfig({ ADMIN_TOKEN: '' }).adminToken === '' && odd.slice(0, 3).every((t) => /ACTIVITY_DAYS.*0 to 400/.test(t)) && odd.slice(3).every((t) => /openssl rand -hex 24/.test(t) && !t.includes('kkk')), `settings: how long the record is kept, and the token of the dashboard (${odd[3]})`);
+  // The example of the settings names those there are, and is itself one the server can start with.
+  const example = Object.fromEntries((await fs.readFile(path.join(ROOT, 'deploy', 'low-range.env.example'), 'utf8')).split('\n').filter((l) => /^\w/.test(l)).map((l) => l.split(/=(.*)/).slice(0, 2))), known = await fs.readFile(path.join(ROOT, 'server', 'config.mjs'), 'utf8'), c1 = readConfig(example);
+  check(Object.keys(example).every((k) => known.includes(k.replace(/^(GOOGLE|DISCORD)/, ''))) && 'ADMIN_TOKEN' in example && c1.activityDays === 90 && c1.adminToken === '' && c1.signIn.google === null, 'settings: the example for a server names only settings there are, and holds as it is');
   const again = [l.take('x', 'a'), l.take('x', 'a'), l.take('x', 'b')]; now = 1e6; l.tidy();
   check(four.join() === 'true,true,true,false' && again.join() === 'true,false,true' && l.seen.size === 0 && place('::ffff:10.0.0.1') === '10.0.0.1' && place('2001:db8:1:2:3:4:5:6') === place('2001:db8:1:2::9') && place('2001:db8:1:2::9') !== place('2001:db8:1:3::9'), 'limits: three at once, then one every ten seconds; an IPv6 network counts as one address; nothing is kept for long');
 }
@@ -57,6 +64,8 @@ const service = `http://127.0.0.1:${provider.address().port}`;
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-test-')), port = await free();
 const config = { ...readConfig({ PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, DATA_DIR: data, WORKERS: '1', CONTACT: 'help@example.com', OPERATOR: 'A <b>Tester</b>', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'hush' }), endpoints: { google: { token: `${service}/token`, who: `${service}/who` } } };
 const printed = [], s = await start(config, { say: (...what) => printed.push(what) }), url = `http://localhost:${port}/`;
+// A worker that comes late gets no new games for a while. That is right for players, but here only the machine is busy with something else.
+for (const w of s.online.workers) Object.defineProperty(w, 'slowUntil', { get: () => 0, set() {} });
 
 /** A browser: it keeps its cookies. */
 class Browser {
@@ -70,6 +79,36 @@ class Browser {
   }
 }
 const ann = new Browser(), bob = new Browser();
+
+// What the server says first, and what the privacy page promises, as far as it can be checked here. What the page says of yes, no,
+// Global Privacy Control and deleting the account is checked further down, where it is done ("consent", "record", "erase").
+{
+  const token = 'k'.repeat(24), look = [{}, { ADMIN_TOKEN: token }, { ADMIN_TOKEN: token, ACTIVITY_DAYS: '0' }].map((env) => whereToLook(readConfig({ PORT: '8470', ...env })));
+  check(/no dashboard/.test(look[0]) && /openssl rand -hex 24/.test(look[0]) && look[1].includes('http://127.0.0.1:8470/admin/') && /ACTIVITY_DAYS is 0/.test(look[2]) && !/ACTIVITY_DAYS/.test(look[1]) && !look.join().includes(token), 'settings: the server says where the dashboard is or how to get one, and never the token');
+
+  const page = (await bob.ask('GET', '/privacy')).text, text = page.replace(/<[^>]+>/g, ''), off = pages({ ...config, activityDays: 0 })['/privacy'], [one, few] = [1, 30].map((activityDays) => pages({ ...config, activityDays })['/privacy']), read = (f) => fs.readFile(path.join(ROOT, f), 'utf8');
+  check(page.includes('A &lt;b&gt;Tester&lt;/b&gt;') && page.split('help@example.com').length === 4 && (page.match(/90 days/g) || []).length === 2 && few.includes('deleted when it is 30 days old') && !/90 days/.test(few) && one.includes('when it is one day old'), 'privacy: it names who runs the server, and the days that are set');
+  // Everything the record has room for is on the page, in words of its own. A new column has no words here: write them there first.
+  const words = {
+    visits: { account: 'knows your visits by it', guest: 'lr_guest', name: "the driver's name", device: 'a phone or a computer', browser: 'which browser with its main version', graphics: 'the level of graphics', fps: 'frames a second', delay: 'the delay to the server', loaded: 'how long loading took', first: 'when you came', last: 'and left', id: 'a fingerprint of the key' },
+    drives: { name: "the driver's name", car: 'your vehicle', kit: 'with its upgrades', track: 'and the track', kind: 'and the track', version: 'and the track', trackname: 'the server gets the name, not the lab', started: 'drove and left', last: 'drove and left', ended: 'drove and left', why: 'drove and left', seconds: 'how long and how far you drove', moving: 'how long and how far you drove', metres: 'how long and how far you drove', top: 'your top speed', recoveries: 'how often you recovered', over: 'rolled over', edges: 'over the edge of the map', starts: 'starts', points: 'a point every two seconds' },
+    runs: { lane: 'your timed runs', zone: 'your timed runs', outcome: 'with their results', time: 'with their results', recoveries: 'with their results', roll: 'with their results', pitch: 'with their results', best: 'with their results' },
+  }, inner = new Set(['id', 'via', 'bare', 'robot', 'player', 'server', 'game', 'visit', 'page', 'told', 'at', 'drive', 'kind', 'track', 'version']);   // how it hangs together, and nothing more about anybody
+  const record = new ActivityStore(':memory:'), bare = Object.entries(words).flatMap(([t, w]) => record.list(`PRAGMA table_xinfo(${t})`).map((c) => c.name).filter((c) => (w[c] ? !text.includes(w[c]) : !inner.has(c))).map((c) => `${t}.${c}`)), tables = record.list("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").map((t) => t.name).join(); record.close();
+  check(!bare.length && tables === 'drives,events,games,gone,routes,runs,samples,servers,visits', `privacy: what is on record of a player is on the page (${bare.join(', ') || 'all of it'})`);
+  // Cookies and what the browser keeps: those on the page are those there are.
+  const code = (await Promise.all(['server/api.mjs', 'server/server.mjs', 'src/online.js', 'src/onlineCard.js'].map(read))).join('\n'), cookies = new Set([...code.matchAll(/_cookie\('(\w+)'/g)].map((m) => m[1])), named = new Set([...page.matchAll(/<code>([\w-]+)<\/code>/g)].map((m) => m[1]));
+  check([...cookies].sort().join() === 'lr_guest,lr_session,lr_signin' && [...cookies].every((c) => named.has(c)) && named.size === 5 && code.includes("'low-range-tab'") && code.includes('`low-range-${k}`') && code.includes("store.set('follow'"), `privacy: the cookies and keys on the page are those there are (${[...named].join(', ')})`);
+  const s1 = await bob.ask('GET', '/auth/google'), signin = s1.headers.get('set-cookie'); bob.jar.clear();
+  check(/^lr_signin=.*Max-Age=600;/.test(signin) && text.includes('holds for ten minutes'), 'privacy: the cookie for signing in holds for ten minutes');
+  // What is kept longer, and the copies.
+  let now = 1.8e12; const long = new Store(':memory:', () => now); long.count('games'); const n = () => long.get('SELECT count(*) AS n FROM numbers').n; now += 399 * 86400e3; long.tidy(); const early = n(); now += 2 * 86400e3; long.tidy(); const late = n(), acc = long.guest('').account.id, t = long.saveTrack(acc, 'Ann', { name: '0', tip: '' }, {}).id; long.run('UPDATE tracks SET listed = 1'); for (let i = 1; i < 20; i++) long.saveTrack(acc, 'Ann', { name: String(i), tip: '' }, {}, t); const before = long.get('SELECT count(*) AS n FROM versions').n - 1; long.close();
+  check(before === 10 && [text, off].every((p) => p.includes('up to ten earlier versions of each')), 'privacy: ten versions of a track before the newest are kept, the one in the library among them');
+  check(early === 1 && late === 0 && text.includes('up to 400 days') && /-mtime \+14 -delete/.test(await read('deploy/backup.sh')) && !/activity/.test(await read('deploy/backup.sh')) && text.includes('about two weeks'), 'privacy: the counts of a day go after 400 days, and copies after two weeks; the record is in none');
+  const proxy = await read('deploy/caddy/Caddyfile');
+  check(/^\tlog \{\n\t\tformat filter \{[^}]*\brequest delete\n/m.test(proxy) && !/^\t+log\b/m.test(proxy.slice(proxy.indexOf('{$DOMAIN}'))) && /@active path .*\/api\/visit \/admin \/admin\/\* /.test(proxy), 'privacy: the proxy is told not to write down who visits; and it knows the way to the dashboard');
+  check(!/record|lr_guest|low-range|recognis|GDPR/.test(off) && /and not stored/.test(off) && /no tracking/.test(off) && /lr_session/.test(off) && !/no tracking|not stored/.test(text), 'privacy: where nothing is recorded, the page speaks of no record');
+}
 
 // Files.
 {
@@ -124,6 +163,7 @@ let id;
 {
   const big = await ann.ask('POST', '/api/tracks', { def: 'x'.repeat(1.1e6) }), sneaky = await lab({ name: '<img src=x onerror=alert(1)>\u202e', starts: (await lab()).starts.slice(0, 1) });
   const saved = await ann.ask('POST', '/api/tracks', { def: await lab(), author: 'Ann' }), cookie = saved.headers.get('set-cookie');
+  if (saved.code !== 201) throw new Error(`The first track was not saved, and nothing after this can be checked without it: ${saved.code} ${saved.body?.error}`);
   id = saved.body.id;
   const token = ann.jar.get('lr_session'), kept = s.store.get('SELECT token FROM sessions').token;
   const hidden = (await bob.ask('GET', `/api/tracks/${id}`)).code, not = (await bob.ask('POST', '/api/games', { kind: 'shared', id })).code, steal = (await bob.ask('POST', `/api/tracks/${id}`, { sharing: 'link' })).code, wipe = (await bob.ask('DELETE', `/api/tracks/${id}`)).code;
@@ -181,6 +221,12 @@ const signIn = async (who, browser, change = (u) => u) => {
   check(off.code === 503 && there && /games/.test(await admin(s.store, ['numbers'])) && /no track/.test(await why(() => admin(s.store, ['show', 'nope']))), 'operator: new games can be switched off, the numbers read, and the file copied while the server runs');
   await ann.ask('DELETE', '/api/account');
   check(s.store.track(id) === null && s.store.get('SELECT count(*) AS n FROM identities').n === 0 && (await ann.ask('GET', '/api/tracks')).body.tracks.length === 0, 'account: deleting it takes its tracks and sign-ins with it at once');
+  const raw = async (file) => (await Promise.all(['', '-wal'].map((x) => fs.readFile(file + x).catch(() => Buffer.alloc(0))))).map((b) => b.toString('latin1')).join(''), here = await raw(path.join(data, 'low-range.db'));
+  check(here.includes('sessions') && !/look at this|From the phone|Something rude/.test(here), 'account: nor are its tracks, or what was said in a report about one, left in the bytes of the file');
+  // A file from a server that did not overwrite what it deleted is written anew, once.
+  const was = path.join(data, 'older.db'), o1 = new Store(was); o1.db.exec('PRAGMA secure_delete = OFF'); const o = o1.guest('Otto').account.id, kept1 = o1.saveTrack(o, 'Otto', { name: 'DELETEDTRACK', tip: 'x'.repeat(9000) }, {}).id; o1.saveTrack(o1.guest('Pat').account.id, 'Pat', { name: 'KEPTTRACK', tip: '' }, {}); o1.run('DELETE FROM tracks WHERE id = ?', kept1); o1.close();
+  const had = (await raw(was)).includes('DELETEDTRACK'), o2 = new Store(was); o2.renew(); o2.tidy(); const now2 = await raw(was); o2.run = () => { throw new Error('once more'); }; o2.renew(); o2.close();
+  check(had && !now2.includes('DELETEDTRACK') && now2.includes('KEPTTRACK'), 'account: nor what servers before this one deleted, once the file has been written anew');
   const eve = new Browser(), save = async (b) => b.ask('POST', '/api/tracks', { def: await lab(), author: 'Eve' }), first = await save(eve); await signIn('player-9', eve);
   await admin(s.store, ['ban', first.body.id]); await eve.ask('DELETE', '/api/account');
   const wiped = s.store.track(first.body.id) === null && eve.jar.size === 0; await signIn('player-9', eve);
@@ -249,6 +295,43 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   const none = await recorded('player', { id: who }, (x) => x === null), left = await recorded('game', { id });
   check(none === null && left.drives.length === 1 && left.drives[0].robot && left.runs.length === 0 && left.game.player === '' && left.events.every((e) => e.drive === robot.id || !e.drive), 'record: deleting the account erases its drives, runs and events; the game stays, without who made it');
   bot.close();
+  // Whoever has no account writes to the operator, who types "erase" while the server goes on writing.
+  {
+    const file = path.join(data, 'activity.db'), rec = { file, days: 90 }, type = (id, more = {}) => admin(s.store, ['erase', id], { ...rec, ...more }), nobody = `v:${fingerprint('tab', 'nobody')}`;
+    const drive = (name, number, age, left = false) => ({ number, age, left, name, car: 'swb', kit: '', track: { kind: 'lab', id: 'steps' }, totals: { seconds: age, moving: age, metres: 5 * age, top: 30, recoveries: 0, over: 0, edges: 0, starts: 0 }, pieces: [{ n: number, route: [0, 1, 1, -1, 20, 90, 9, 90], events: [{ type: 'recovered', ago: 1, data: { x: 1, z: 1 } }], runs: [] }] });
+    const olga = new Browser(), tell = (key, d, b = olga) => b.ask('POST', '/api/visit', { page: 1, errors: [], drive: d }, { 'X-Low-Range-Tab': key }), of = (key) => `v:${fingerprint('tab', key)}`;
+    await tell('olgastabolga', drive('Olga Unmistakable', 1, 30)); await tell('otherstabother', drive('Pia', 1, 30), new Browser());
+    const had = await recorded('player', { id: of('olgastabolga') }, (x) => x?.drives.length), said = await type(of('olgastabolga')), raw = await bytes();
+    check(had.events.length === 1 && /Erased "Olga Unmistakable", one browser tab/.test(said) && /1 visit with 1 drive/.test(said) && /games they made/.test(said) && !/account/.test(said) && await recorded('player', { id: of('olgastabolga') }) === null && (await recorded('player', { id: of('otherstabother') })).drives.length === 1 && !raw.includes('Olga Unmistakable') && raw.includes('Pia'), `erase: one tab goes while the server runs, is said by name, and is gone from the file as well; others stay\n${said}`);
+    await tell('olgastabolga', drive('Olga Unmistakable', 1, 40)); await tell('olgastabolga', drive('Olga again', 2, 0.1, true)); const after = await recorded('player', { id: of('olgastabolga') }, (x) => x?.name === 'Olga again');
+    check(after.drives.length <= 1 && !after.names.some((n) => n.name === 'Olga Unmistakable'), 'erase: a page that is still open does not bring back what was erased');
+
+    // By the cookie, and then an account: both ids lead to the same player.
+    const rosa = new Browser(), hers = 'rosastabrosa'; await rosa.ask('POST', '/api/follow', { follow: true }, { 'X-Low-Range-Tab': hers }); const g = `g:${fingerprint('guest', rosa.jar.get('lr_guest'))}`; await tell(hers, drive('Rosa', 1, 30), rosa); await tell('rosasothertab', drive('Rosa', 1, 30), rosa);
+    const account2 = guestOf(rosa, 'Rosa'), t = s.store.saveTrack(account2.id, 'Rosa', checkLab(await lab({ name: 'Hers' })), { lanes: 1 }).id; await tell(hers, null, rosa); await recorded('player', { id: g }, (x) => x?.known === 'account' && x.drives.length === 2);
+    const told = await type(g);
+    check(told.includes(`a:${account2.who}`) && /known by an account/.test(told) && /2 visits with 2 drives/.test(told) && /1 track\b.*Delete my account.*ban <track>/.test(told) && !!s.store.account(account2.id) && !!s.store.track(t) && await recorded('player', { id: `a:${account2.who}` }) === null, `erase: whoever was found by the cookie goes with the account's visits; the account and its track stay, and it says who can delete them\n${told}`);
+    s.store.forget(account2.id);
+
+    // What can go wrong, in words that help.
+    const locked = new Store(':memory:'); locked.db.exec(`ATTACH '${file}' AS r; BEGIN IMMEDIATE; UPDATE r.servers SET slot = slot`); const held = await why(() => type(of('otherstabother'), { patience: 100 })); locked.db.exec('ROLLBACK'); locked.close();
+    const broken = path.join(data, 'broken.db'); await fs.writeFile(broken, 'this is no database, whatever its name says. '.repeat(200)); const [none0, wrong, missing, off, bad] = await Promise.all([type(nobody), type('Olga'), type(nobody, { file: path.join(data, 'nowhere.db') }), type(nobody, { file: path.join(data, 'nowhere.db'), days: 0 }), type(nobody, { file: broken })].map((p) => why(() => p)));
+    check(/held by another program, so nothing was erased/.test(held) && (await recorded('player', { id: of('otherstabother') })).drives.length === 1 && /Nobody on record/.test(none0) && /erase <player>/.test(wrong) && /DATA_DIR/.test(missing) && /ACTIVITY_DAYS is 0/.test(off) && /nothing was erased. See that/.test(bad) && !(await fs.readdir(data)).includes('nowhere.db'), `erase: a file that is held, damaged or not there, and an id that is not one, are told with what to do\n${[held, none0, wrong, missing, off, bad].join('\n')}`);
+    // As deploy/admin.sh starts it: a program of its own, with the settings of the server.
+    const run = (...args) => new Promise((done) => { const p = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'server', 'admin.mjs'), ...args], { env: { ...process.env, DATA_DIR: data }, cwd: data }); let out = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { out += d; }); p.on('close', (c) => done([c, out])); });
+    const done = await run('erase', of('otherstabother')), twice = await run('erase', of('otherstabother')), help = await run();
+    check(done[0] === 0 && /Erased "Pia"/.test(done[1]) && twice[0] === 1 && /^Nobody on record[^\n]*\n$/.test(twice[1]) && /erase <player>/.test(help[1]) && /numbers \[days\]/.test(help[1]) && !s.activity.trouble, 'erase: also as a program beside the server, which says so when it could not');
+  }
+  // One address gets only so much on record. The games know nothing of that, and a drive that is on record keeps its sums.
+  {
+    const all = s.online.limits, g = (await cy.ask('POST', '/api/games', { kind: 'lab', id: 'surfaces' })).body, id = s.online.get(g.code).id; s.online.limits = new Limits({ come: [2, 1e9], did: [3, 1e9] });
+    const busy = (key) => { const r = join(g.code, { name: key, key, drive: () => [1, 0, 0, 0] }); r.commands.push(...Array.from({ length: 6 }, () => ({ type: 'recover' }))); return r; };
+    const [one, two] = [busy('manydrives11'), busy('manydrives22')]; await there(one); await there(two); await sleep(1000); const three = busy('manydrives33'), in3 = await there(three); await sleep(500); const lost = join('AAAAAA', { key: 'manydrives44' }); await lost.closed;
+    three.close(); await sleep(200); const again = busy('manydrives33'), back = await there(again); for (const r of [one, two, again]) r.say({ t: 'leave' }); await Promise.all([one, two, again].map((r) => r.closed));
+    const r = await recorded('game', { id }, (x) => x?.drives.length === 2 && x.drives.every((d) => d.ended)), did = r.events.filter((e) => !['joined', 'left', 'game made'].includes(e.type)), strangers = await Promise.all(['manydrives33', 'manydrives44'].map((k) => recorded('player', { id: `v:${fingerprint('tab', k)}` }, () => true)));
+    check(in3.id && back.id === in3.id && r.drives.length === 2 && r.drives.every((d) => d.why === 'left' && d.recoveries === 6 && d.metres > 0) && did.length === 3 && did.every((e) => e.type === 'recovered') && strangers.join() === ',', `record: an address that begins many drives and does much in them is let in as ever, but not all of it goes on record (${r.drives.length} drives, ${did.length} events)`);
+    s.online.limits = all;
+  }
   // What was done in the tab before signing in goes too.
   const nora = new Browser(), hers2 = { 'X-Low-Range-Tab': 'norastabnora' }, ng = (await nora.ask('POST', '/api/games', { kind: 'lab', id: 'steps' }, hers2)).body, nid = s.online.get(ng.code).id, n = join(ng.code, { name: 'Nora', key: 'norastabnora' }); await there(n); n.say({ t: 'leave' }); await n.closed;
   const had3 = (await recorded('game', { id: nid }, (x) => x?.drives[0]?.ended)).drives.length; guestOf(nora, 'Nora'); await nora.ask('DELETE', '/api/account', null, hers2);
@@ -300,6 +383,7 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   // Signing out keeps the cookie, which is about the browser; deleting the account takes it back.
   await l1('POST', '/api/follow', { follow: true }); const his = guestOf(lee, 'Lee'); await l1('POST', '/api/visit', { page: 1, errors: [] }); await l1('POST', '/api/leave', {}); const still = lee.jar.has('lr_guest'), l2 = own(lee, 'leessecondtab'); await l2('POST', '/api/visit', { page: 2, errors: [] });
   const same = await recorded('player', { id: `a:${his.who}` }, (x) => x?.visits.length === 2); lee.jar.set('lr_session', s.store.session(his.id)); const g = lee.jar.get('lr_guest'), gone = await l2('DELETE', '/api/account');
+  await sleep(5);   // what comes in the same millisecond counts as from before
   await l2('POST', '/api/visit', { page: 2, errors: [] }); const left = await recorded('player', { id: hears('leessecondtab') }, (x) => x);
   check(still && same.known === 'account' && gone.headers.getSetCookie().length === 2 && lee.jar.size === 0 && await recorded('player', { id: `a:${his.who}` }, (x) => x === null) === null && await recorded('player', { id: `g:${fingerprint('guest', g)}` }) === null && left.known === 'visit' && !left.name && !left.events.length, 'consent: it outlives signing out, and goes with the account when that is deleted');
 }
@@ -312,7 +396,7 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
 
 // How the server is doing, and what went wrong.
 {
-  const open = (def) => s.online.open({ track: { kind: 'lab', id: 'steps', name: 'Steps' }, def, drivers: 2, contact: true, listed: false, mods: [], by: '' }), since = Date.now();
+  const open = (def) => s.online.open({ track: { kind: 'lab', id: 'steps', name: 'Steps' }, def, drivers: 2, contact: true, listed: false, mods: [] }), since = Date.now();
   const g = open(await readLab(ROOT, 'steps')), r = join(g.code); await r.hear((m) => m.t === 'welcome');
   await until(() => s.meters.g.has('worker 1 drivers') && s.meters.g.has('disk free') && s.meters.g.has('file activity')); await bob.ask('GET', '/admin/'); await fetch(new URL('/src/main.js?token=mine', url)).then((x) => x.body.cancel());
   await sleep(50); s.meters._note(Date.now(), true);   // not to wait for the end of the minute

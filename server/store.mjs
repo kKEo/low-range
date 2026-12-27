@@ -11,6 +11,9 @@ export const hash = (text) => crypto.createHash('sha256').update(text).digest('h
 /** A random name of n letters. */
 export function code(n) { let s = ''; for (let i = 0; i < n; i++) s += CODE_LETTERS[crypto.randomInt(CODE_LETTERS.length)]; return s; }
 
+/** The other server, or another program, has the file just now. */
+export const busy = (e) => [5, 6].includes((e?.errcode ?? 0) & 255);
+
 const DAY = 86400e3;
 const SESSION_DAYS = 180;
 
@@ -39,7 +42,8 @@ const VERSIONS = [`
 export class DataFile {
   /** file: where, or ':memory:'. versions: a list like the one above. timeout: ms to wait for the other server's lock. */
   constructor(file, versions, timeout = 5000) {
-    this.kept = new Map();
+    this.kept = new Map(); this.timeout = timeout;
+    this.wipe = true;             // something was deleted that is still in the journal. At first too, for the server before may have ended before it came to that
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const db = this.db = new DatabaseSync(file, { timeout });
     // Changing the journal does not wait for another server that does the same, as everything else here does.
@@ -47,7 +51,7 @@ export class DataFile {
       for (let i = 0; db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete'; i++) {
         try { db.exec('PRAGMA journal_mode = WAL'); } catch (e) { if (e.errcode !== 5 || i > 50) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
       }
-      db.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
+      db.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;');   // the last: what is deleted is overwritten, for much of it was deleted because somebody asked
       this.all((d) => {
         const at = d.prepare('PRAGMA user_version').get().user_version;
         for (let v = at; v < versions.length; v++) d.exec(versions[v]);
@@ -62,11 +66,23 @@ export class DataFile {
   list(sql, ...a) { return this._do(sql).all(...a); }
   /** Do all of fn, or none of it. */
   all(fn) { this.db.exec('BEGIN IMMEDIATE'); try { const r = fn(this.db); this.db.exec('COMMIT'); return r; } catch (e) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw e; } }
+  /** What was deleted is still in the journal beside the file, until that begins afresh. The other server may hold that up for longer than `wait` ms: then later. */
+  _wipe(wait = this.timeout) {
+    if (!this.wipe) return;
+    this.db.exec(`PRAGMA busy_timeout = ${wait}`);
+    try { this.wipe = this.get('PRAGMA wal_checkpoint(TRUNCATE)').busy !== 0; } catch (e) { if (!busy(e)) throw e; } finally { this.db.exec(`PRAGMA busy_timeout = ${this.timeout}`); }
+  }
   close() { this.db.close(); }
 }
 
 export class Store extends DataFile {
   constructor(file, now = () => Date.now()) { super(file, VERSIONS); this.now = now; }
+
+  /** Somebody deleted something: out of the journal with it as well, without waiting for the other server, for games run in this thread. tidy() does what is left. */
+  _deleted() { this.wipe = true; try { this._wipe(0); } catch { /* tidy() tries again, and is heard */ } }
+
+  /** Write the file anew, once. Servers before this one did not overwrite what they deleted, so it may still be in there. */
+  renew() { if (this.setting('renewed')) return; this.run('VACUUM'); this.set('renewed', 'yes'); this.wipe = true; }
 
   // --- accounts and sessions. Of a session only a fingerprint is kept, so that a copy of the file lets nobody in.
 
@@ -114,6 +130,7 @@ export class Store extends DataFile {
       if (!this.run("UPDATE accounts SET name = '' WHERE id = ? AND banned = 1 AND EXISTS (SELECT 1 FROM identities WHERE account = accounts.id)", account).changes) { this.run('DELETE FROM accounts WHERE id = ?', account); return; }
       this.run('DELETE FROM tracks WHERE account = ?', account); this.run('DELETE FROM sessions WHERE account = ?', account);
     });
+    this._deleted();
   }
 
   // --- tracks
@@ -143,6 +160,9 @@ export class Store extends DataFile {
     });
   }
 
+  /** A track with its versions and the reports about it, for good. */
+  deleteTrack(id) { this.run('DELETE FROM tracks WHERE id = ?', id); this._deleted(); }
+
   /** Its maker drove this version from a start to its finish, on the server. */
   prove(track, version, time, car) { this.run('UPDATE versions SET proof = ?, proof_car = ? WHERE track = ? AND version = ? AND (proof IS NULL OR proof > ?)', time, car, track, version, time); }
 
@@ -159,6 +179,7 @@ export class Store extends DataFile {
     this.run('DELETE FROM signins WHERE made < ?', now - 600e3);
     this.run('DELETE FROM accounts WHERE banned = 0 AND made < ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE account = accounts.id) AND NOT EXISTS (SELECT 1 FROM identities WHERE account = accounts.id) AND NOT EXISTS (SELECT 1 FROM tracks WHERE account = accounts.id)', now - DAY);
     this.run('DELETE FROM numbers WHERE day < ?', new Date(now - 400 * DAY).toISOString().slice(0, 10));
+    this.wipe = true; this._wipe(0);   // also what went without tidy(): old versions of tracks, sessions that were ended
   }
 }
 

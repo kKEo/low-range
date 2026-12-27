@@ -20,7 +20,7 @@ import { Dashboard } from './dashboard.mjs';
 import { upgrade, refuse } from '../tools/ws.mjs';
 import { rebuildIndex as readMods } from '../tools/mods.mjs';
 
-const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200], visit: [40, 120], told: [600, 1200], follow: [30, 600], admin: [10, 600] };
+const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200], visit: [40, 120], told: [600, 1200], come: [120, 1200], did: [1800, 1200], follow: [30, 600], admin: [10, 600] };
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** say: where the server prints what goes wrong. It goes on record as well. */
@@ -34,7 +34,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   limits.hit = (what) => meters.count(`limited ${what}`);
   meters.look('What went wrong', () => errors.flush());
   const online = new Online({
-    config, root, mods: mods.map((m) => m.id), say, activity, meters,
+    config, root, mods: mods.map((m) => m.id), say, activity, meters, limits,
     count: (what, n) => { try { store.count(what, n); } catch (e) { say('Not counted:', e.message); } },
     // A track may be offered to everyone once its maker has driven it to a finish here.
     ran({ game, driver, run }) { if (run.outcome === 'cleared' && game.track.kind === 'shared' && driver.account && store.track(game.track.id)?.account === driver.account) store.prove(game.track.id, game.track.version, run.time, driver.car); },
@@ -133,6 +133,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   const switches = () => online.setContact(store.setting('contact', SWITCHES.contact) === 'on');
   const minute = setInterval(() => { try { limits.tidy(); switches(); } catch (e) { say(e); } }, 20e3), hour = setInterval(() => { try { store.tidy(); } catch (e) { say(e); } }, 3600e3);
   try { await online.ready; } catch (e) { await online.close(); await activity.close(); store.close(); throw e; }
+  try { store.renew(); } catch (e) { say('What was deleted from low-range.db by the servers before this one may still be found in that file, for it could not be written anew. This is tried again at the next start: see that the disk has room for the file twice.', e); }
   switches(); store.tidy();
   await new Promise((ok, not) => { server.once('error', not); server.listen(config.port, config.host, ok); });
   activity.note('event', { type: 'started', data: { slot: config.slot, version: config.version, workers: config.workers } });
@@ -160,10 +161,17 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   return { server, store, online, activity, meters, close, drain, config, port: server.address().port };
 }
 
+/** Where to look at what goes on, for the first words of the server. The token is never among them: they stay in the log. */
+export function whereToLook({ adminToken, activityDays, site }) {
+  if (!adminToken) return 'There is no dashboard. To see who plays what and how the server does, make a token (openssl rand -hex 24), set ADMIN_TOKEN to it, and start the server again.';
+  return `The dashboard is at ${site}/admin/ and opens with the ADMIN_TOKEN you set.${activityDays ? '' : ' There is nothing to see, though, for ACTIVITY_DAYS is 0: set it to 90, for example, to keep a record.'}`;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const config = readConfig(), s = await start(config);
     console.log(`The game server is at ${config.site}/ (port ${config.port}), with ${config.workers} worker${config.workers === 1 ? '' : 's'}.`);
+    console.log(whereToLook(config));
     process.on('SIGTERM', () => { console.log(`Taking no new games. ${s.online.games.size} still run${s.online.games.size === 1 ? 's' : ''}.`); s.drain().then(() => process.exit(0)); });
     process.on('SIGINT', () => { s.close().then(() => process.exit(0)); });
   } catch (e) {
