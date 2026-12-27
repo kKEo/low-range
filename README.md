@@ -372,6 +372,8 @@ its own attempts: only what cannot be true is refused. That will do among friend
 Without the eggs, full throttle is the quickest way over 21 of the 23 lanes that have an obstacle; with them, over
 none. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
 `make gold` measures the labs that are new or have changed, your own ones too. Until then a lab has no gold to win.
+After `make baseline`, `make gold` also measures again the labs that the truck now drives differently, and `make test`
+fails until it has.
 
 **Making one.** `make mod NAME=photo` starts a mod in `mods/photo/` from a copy of the horn. A mod is a folder with
 `mod.js`, which says what it is (`src/mods.js` lists the fields), and one or more of these parts:

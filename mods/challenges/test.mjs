@@ -7,7 +7,7 @@ import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { EGGS, total, better, medal, inWords } from './score.js';
 import { Rules } from './rules.js';
 import { laneSide } from './lane.js';
-import { attempt, measureLab } from './measure.mjs';
+import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
 import gold from './gold.js';
 import { Match, SECONDS, POINTS } from './match.js';
 import { createServer } from '../../tools/serve.mjs';
@@ -53,18 +53,42 @@ const steps = await ground('steps');
   check(lanes >= 50 && !odd.length, `sides: ${lanes} lanes, the truck's middle may stray ${Math.min(...widths)} to ${Math.max(...widths)} m${odd.length ? `: ${odd.join(', ')}` : ''}`);
 }
 
-// Gold: there for every timed lane, and never for flooring it where there is something to drive over.
+// Gold: there for every timed lane, not out of date for the ground or for the way the truck drives, and never for flooring it where there is something to drive over.
 {
-  const { labs } = await rebuildIndex(ROOT, false), missing = [], old = [], floored = [], OBSTACLES = ['breakover', 'climbs', 'rocks', 'steps', 'twist', 'wading']; let n = 0;
+  const { labs } = await rebuildIndex(ROOT, false), rows = await benchRows(), fresh = [], missing = [], old = [], drove = [], floored = [], OBSTACLES = ['breakover', 'climbs', 'rocks', 'steps', 'twist', 'wading']; let n = 0;
+  // What the first check says of the labs on other ground, the lanes without a result and the labs that the truck drives differently.
+  const says = (o, m, d) => {
+    const parts = [[...o, ...m].slice(0, 5).join(', '), d.length ? `${d.join(', ')}: the truck drives them differently since they were measured` : ''].filter((p) => p);
+    return parts.length ? `gold: out of date for ${parts.join('; and for ')}. Measure again with: make gold` : 'gold: measured for every timed lane, on the ground as it is now and with the truck as test/baseline.json records it';
+  };
   for (const { id } of labs) {
     const t = await ground(id), g = gold[id], timed = t.zones.filter((z) => z.goal);
     if (timed.length && g && g.ground !== groundHash(t)) old.push(id);
+    if (timed.length && outOfDate(g, t, rows) === 'drove') drove.push(id);
+    if (timed.length) fresh.push([t, { ground: groundHash(t), drove: droveOf(id, rows), lanes: Object.fromEntries(timed.map((z) => [z.name, {}])) }]);
     for (const z of timed) { if (!g || !g.lanes[z.name]) { missing.push(`${id}/${z.name}`); continue; } if (OBSTACLES.includes(id)) { n++; if (g.lanes[z.name].pace === 250) floored.push(`${id}/${z.name}`); } }
   }
-  check(!missing.length && !old.length, missing.length || old.length ? `gold: out of date for ${[...old, ...missing].slice(0, 5).join(', ')}. Measure again with: make gold` : `gold: measured for every timed lane, on the ground as it is now`);
+  check(!missing.length && !old.length && !drove.length, says(old, missing, drove));
   check(n === 23 && !floored.length, floored.length ? `gold: flat out is best on ${floored.join(', ')}, so eggs are too cheap there` : `gold: flat out is best on none of the ${n} lanes with an obstacle`);
   const again = await measureLab('steps'), off = Object.entries(again.lanes).filter(([k, l]) => l.pace === 250 || Math.abs(l.best - gold.steps.lanes[k].best) > Math.max(5.1, l.best * 0.1));   // another JavaScript engine may break an egg more or less
   check(!off.length, 'gold: measured again, the steps lab gives what the file says');
+  // What other rows would do, asked of `fresh`: every lab as the tool would mark it now, not as gold.js has it, so that a gold.js that is out of date fails the first check alone.
+  // The rows are copies: test/baseline.json itself is only ever read.
+  const rowOf = (lab) => Object.keys(rows).find((k) => k.startsWith(`${lab}/`)), KEY = rowOf('rocks'), MUDDY = rowOf('muddy-ruts');   // whichever lane the baseline holds first: a lane may get another name
+  if (!KEY || !MUDDY) check(false, 'gold: test/baseline.json holds no rows for the labs rocks and muddy-ruts, which the next checks change in a copy. Record them with: make baseline');
+  else {
+    const other = structuredClone(rows), fewer = structuredClone(rows), muddy = structuredClone(rows), named = Object.fromEntries(Object.entries(structuredClone(rows)).map(([k, row]) => [k === KEY ? `${k}, renamed` : k, row]));
+    other[KEY].hash = muddy[MUDDY].hash = '0123456789abcdef'; delete fewer[KEY];
+    const verdicts = (bench) => fresh.map(([t, was]) => `${t.lab.id}: ${outOfDate(was, t, bench)}`), real = verdicts(rows), changed = (bench) => verdicts(bench).filter((v, i) => v !== real[i]).join(', ');   // every lab is asked, as the tool asks
+    const lab = (id) => fresh.find(([t]) => t.lab.id === id), [t, was] = lab('rocks');
+    check(changed(other) === 'rocks: drove' && changed(fewer) === 'rocks: drove' && changed(named) === 'rocks: drove' && changed(muddy) === 'muddy-ruts: drove' && changed({}) === '' && droveOf('rocks', {}) === null && outOfDate({ ...was, drove: 'another' }, t, {}) === '' && /^[0-9a-f]{16}$/.test(was.drove),
+      'gold: when the baseline has another fingerprint for a lane, another name for it, or no longer has it, that lab is out of date and no other; a lab that the baseline does not hold goes by its ground alone');
+    check(outOfDate(was, t, rows) === '' && outOfDate(undefined, t, rows) === 'new' && outOfDate({ ...was, ground: 'another' }, t, other) === 'ground' && outOfDate({ ...was, lanes: { 'Another lane': {} } }, t, other) === 'ground' && outOfDate({ ground: was.ground, lanes: was.lanes }, t, rows) === 'drove'
+      && outOfDate(again, lab('steps')[0], rows) === '' && Object.keys(again).join() === 'ground,drove,lanes'
+      && says([], [], ['rocks']) === 'gold: out of date for rocks: the truck drives them differently since they were measured. Measure again with: make gold' && says(['mud'], ['ruts/Mud ruts, 30 cm'], []) === 'gold: out of date for mud, ruts/Mud ruts, 30 cm. Measure again with: make gold'
+      && says(['mud'], [], ['steps', 'rocks']) === 'gold: out of date for mud; and for steps, rocks: the truck drives them differently since they were measured. Measure again with: make gold',
+      'gold: a lab without results is new, changed ground or lanes come before changed driving, results from before the driving was marked are out of date, and what the tool measures now stands; the check names the labs that the truck drives differently and says how to measure them again');
+  }
 }
 
 // The referee, with a clock of the test's own: a match from opening to podium.
