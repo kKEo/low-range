@@ -381,11 +381,15 @@ fails until it has.
 - `rules.js` runs with the simulation, under Node as well as in the page: `export default (world) => ({ step(dt),
   event(e), command(cmd) })`. It can follow every truck and its timed run, and turn a driver's command down or put
   another in its place (`World.use` in `src/world.js`). `event(e)` gets `'run'` when a timed run ends, `'edge'` when a
-  truck went off the map, `'start'` when one was put at a start, and `'moved'` when one was put somewhere without
-  being driven there, as by the server's correction in an online game.
-- `page.js` draws and listens: `export default (game) => ({ frame(dt, now), event(e), message(m), line(online), stop() })`.
-  `game` holds a layer over the view, a section on the start card, a group in the scene, keys, messages, sounds and
-  a store in the browser (`src/modHost.js`, and `mods.start` in `src/main.js`).
+  truck went off the map, `'start'` when one was put at a start, `'moved'` when one was put somewhere without
+  being driven there, as by the server's correction in an online game, and `'ground'` when the ground or its starts
+  were changed under the trucks, as in the editor: what the rules worked out from the ground is then out of date.
+- `page.js` draws and listens: `export default (game) => ({ frame(dt, now), event(e), message(m), line(online), ground(),
+  stop() })`. `ground()` is called when the driver comes back from the editor, after the rules were told `'ground'`:
+  the ground and the starts (`game.zones`) may be other ones, so read again what was taken from them, and draw afresh
+  what stands on the ground. `game` holds a layer over the view, a section on the start card, a group in the scene,
+  keys, messages, sounds and a store in the browser. It is put together in `pageGame` in `src/mods.js`, name by name,
+  from what the page has for every mod (`mods.start` in `src/main.js`) and what is the mod's own (`src/modHost.js`).
 - `server.js` passes messages between the drivers who have the mod on: `export default (room) => ({ join(driver),
   leave(driver), message(driver, m), close() })` (`tools/modRooms.mjs`).
   With `room.note(what, data)` a mod puts something on the game server's record of activity, for example that a match
@@ -671,7 +675,8 @@ lost, and what the server makes of reports that cannot be true.
 `test/dashboard.test.mjs` checks the dashboard: who may in, what is handed out, its questions, its words, and the map.
 These five need Node.js 24.
 `test/mods.test.mjs` checks the game mods: their descriptions, what their rules may do, that one that throws ends alone,
-the server's part, and that none of them changes how the trucks drive. `node tools/mods.mjs test` runs the mods' own tests.
+what a page part is handed and that the mods are told when the ground changed, the server's part, and that none of them
+changes how the trucks drive. `node tools/mods.mjs test` runs the mods' own tests.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
 replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, and that the bench, the gold
 times and the robots steer by it and hold no law of their own.

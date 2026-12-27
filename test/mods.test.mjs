@@ -1,14 +1,15 @@
 // Checks the game mods: their descriptions and list, that nothing of a mod is loaded while it is off, what its
-// rules may do to a run and what they cannot, that a mod that throws ends alone, that no mod in mods/ changes
-// how the trucks drive, and the server's part: who hears whom, and how it is switched off.
+// rules may do to a run and what they cannot, that a mod that throws ends alone, what its page part is handed and
+// that the page tells the mods when the ground changed, that no mod in mods/ changes how the trucks drive, and the
+// server's part: who hears whom, and how it is switched off.
 // Run: node test/mods.test.mjs
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { World } from '../src/world.js';
 import { REFUSED } from '../src/commands.js';
-import { buildLab } from '../src/lab.js';
-import { checkMod, parseMods } from '../src/mods.js';
+import { buildLab, labZones } from '../src/lab.js';
+import { checkMod, parseMods, pageGame } from '../src/mods.js';
 import { checkJoin } from '../src/together.js';
 import { ROOT, readLab } from '../tools/labs.mjs';
 import { rebuildIndex, newMod, load } from '../tools/mods.mjs';
@@ -56,6 +57,12 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
   const was = digest(bare.vehicles[0]), listed = bare.events.length, alone = said(() => bare.moved(0));
   check(heard.length === 2 && heard.every((e) => JSON.stringify(e) === '{"type":"moved","car":0}') && seen.filter((t) => t === 'moved').length === 1 && world.events.length === 0 && alone === '' && bare.events.length === listed && digest(bare.vehicles[0]) === was,
     "rules: world.moved(0) tells the rules of every mod { type: 'moved', car: 0 } once and puts nothing on the list of events for the page; in a world without mods it does nothing");
+
+  // The ground or its starts were changed under the trucks, as the editor does it: the rules are told that too, and again the page has nothing to show.
+  heard.length = 0; world.events.length = 0; world.groundChanged();
+  const lone = said(() => bare.groundChanged());
+  check(heard.length === 2 && heard.every((e) => JSON.stringify(e) === '{"type":"ground"}') && seen.filter((t) => t === 'ground').length === 1 && world.events.length === 0 && lone === '' && bare.events.length === listed && digest(bare.vehicles[0]) === was,
+    "rules: world.groundChanged() tells the rules of every mod { type: 'ground' } once and puts nothing on the list of events for the page; in a world without mods it does nothing and throws nothing");
 }
 
 // A mod that throws ends alone.
@@ -66,6 +73,24 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
   world.use('good', { step() { after++; } });
   hold(world, 3, 0.5);
   check(told.join() === 'broken' && n === 1000 && after === 3000 && world.mods.length === 1 && digest(world.vehicles[0]) === digest(bare.vehicles[0]), 'crash: rules that throw are taken off and reported once; the other mod misses no step, and the truck drives as without');
+}
+
+// What a mod's page part is handed as `game` (pageGame in src/mods.js) follows the page. The editor makes a new list of starts when one is added, given a finish
+// or removed (_starts in src/editor/editor.js), and the check does the same, so it has a ground of its own: `terrain` above is shared by the rest of this file.
+{
+  const { terrain: pad } = await buildLab(await readLab(ROOT, 'steps'));
+  let driving = false, driver = 'Ann';
+  const game = pageGame({ terrain: pad, get driving() { return driving; }, get driver() { return driver; } }, {}), were = game.zones, before = `${game.driving} ${game.driver}`;
+  pad.lab.starts.push({ name: 'Start 5', x: 0, z: 0, heading: 0, tip: '' }); pad.zones = labZones(pad.lab);
+  driving = true; driver = 'Ben';
+  check(were.length === 4 && pad.zones !== were && game.zones === pad.zones && game.zones.length === 5 && game.zones[4].name === 'Start 5' && before === 'false Ann' && `${game.driving} ${game.driver}` === 'true Ben',
+    'page: what a page part is handed follows the page: after the editor made a new list of starts, game.zones is that list, with the start that was added; game.driving and game.driver give what the page has now, not what it had when the page part began');
+
+  // The page itself cannot be run under Node (src/modHost.js needs a window), so its wiring is read: a page part gets what pageGame makes, and the mods are told when the driver leaves the editor.
+  const text = (file) => fs.readFile(path.join(ROOT, file), 'utf8'), host = await text('src/modHost.js'), main = await text('src/main.js');
+  const handed = host.includes('pageGame(') && !host.includes('Object.create(game)'), told = main.includes('mods.ground()');
+  check(handed && told, handed && told ? 'page: read as text, src/modHost.js hands each page part what pageGame makes, and src/main.js tells the mods that the ground changed when the driver leaves the editor'
+    : `page: ${handed ? '' : 'Mods.start in src/modHost.js has to hand each page part pageGame(game, { ... }) of src/mods.js, and no object made with Object.create(game). '}${told ? '' : 'onDrive in src/main.js has to call mods.ground() once the truck is put down, or the mods work on with the starts and the ground of before the editor.'}`.trim());
 }
 
 // The mods folder: listed, and a faulty one left out with the reason. "make mod" gives a mod that works.

@@ -3,6 +3,7 @@
 import { World } from '../../src/world.js';
 import { buildLab } from '../../src/lab.js';
 import { groundHash } from '../../src/together.js';
+import { flatten } from '../../src/terrainEdit.js';
 import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { EGGS, total, better, medal, inWords } from './score.js';
@@ -94,6 +95,21 @@ const steps = await ground('steps');
   const worn = { ...analyticGround(), surfaceAt(x, z, out) { out[0] = Math.abs(x) < 2.6 ? 0.5 : 0; return 0; }, lab: { level: 0, surface: 0, size: 20 } };
   const track = laneSide(worn, { x: 0, z: -5, heading: 0, goal: [0, 5, 2] });
   check(track === 1.5, `sides: a worn track is not level pad, though its surface is the pad's own and it lies at the pad's level: a lane along one that is worn 2.6 m to either side of the middle is ${track} m to either side`);
+}
+// The ground changed under the rules, as the editor changes it. The 50 cm step of the Steps lab is 8 m wide; here it is graded away beside the lane's middle (flatten in
+// src/terrainEdit.js), so that level pad runs from end to end 2 m from the middle, and the lane has to be narrower or the step could be driven round.
+// The rules keep the width they once worked out, so they have to be told. On a ground of the check's own: `steps` above is shared by other checks.
+{
+  const pad = await ground('steps'), zone = pad.zones[3], world = new World(pad); world.add(); const rules = world.use('challenges', new Rules(world));
+  world.send({ type: 'start', value: 3 }); const first = rules.attempt(0), wide = laneSide(pad, zone), there = zone.name === '50 cm step' && first.lane === 3 && first.side === wide;
+  for (let z = -1; z <= 18; z++) flatten(pad, zone.x + 3, z, 1.2, 1, pad.lab.level, 1);
+  const narrow = laneSide(pad, zone), untold = rules.side(3);
+  world.groundChanged();
+  const told = rules.side(3), a = rules.attempt(0), on = world.mods.length === 1, fresh = a !== first && a.lane === 3 && !a.on && a.eggs === EGGS && !rules.news.length;   // rules that throw are taken off, and would keep the old width
+  const todo = !there || wide !== 3 || !(narrow < wide) ? '. The fourth start of the Steps lab is no longer a lane 3 m wide that grading beside its middle narrows: give this check such a lane'
+    : untold !== wide ? '. Before they were told, the rules gave another width than the one they began with: if they keep no widths any more, they need not be told, and this check can go'
+      : !on || told !== narrow || !fresh || a.side !== narrow ? ". On 'ground' the rules have to forget the widths and the attempts, say nothing of it in `news`, and throw nothing (event in mods/challenges/rules.js)" : '';
+  check(there && wide === 3 && narrow < wide && untold === wide && on && told === narrow && fresh && a.side === narrow, `sides: with the 50 cm step of the Steps lab graded away beside the lane's middle, the lane is ${narrow} m to either side where it was ${wide} m; the rules keep ${untold} m until they are told that the ground changed, and then give ${told} m, and a fresh attempt ${a.side} m wide${todo}`);
 }
 
 // Gold: there for every timed lane, not out of date for the ground or for the way the truck drives, and never for flooring it where there is something to drive over.

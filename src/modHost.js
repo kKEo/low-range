@@ -5,7 +5,7 @@
 // it is guarded. A mod that throws is taken out with all of that, the driver is told, and the game goes on.
 
 import * as THREE from '../vendor/three.module.js';
-import { checkMod, parseMods, ID } from './mods.js';
+import { checkMod, parseMods, pageGame, ID } from './mods.js';
 import { askServer } from './editor/labs.js';
 
 const at = (p) => new URL(`../${p}`, import.meta.url).href;
@@ -44,7 +44,7 @@ export class Mods {
     for (const mod of [...this.on]) this._guard(mod, () => { if (mod.make.rules) mod.rules = world.use(mod.id, mod.make.rules(world), (e) => this._fail(mod, e)); });
   }
 
-  /** Start the page parts. game: what they may use, the same for all of them (see main.js). */
+  /** Start the page parts. game: what the page has for all of them (see main.js). What each one is handed is put together from it, and from what is its own, in pageGame (mods.js). */
   start(game) {
     this.game = game;
     for (const mod of [...this.on]) {
@@ -56,7 +56,7 @@ export class Mods {
       mod.net = { online: false, me: 0, send: (m) => !!game.line() && mod.net.online && game.line().mod(id, m) };
       this._guard(mod, () => {
         if (!mod.make.page) return;
-        mod.page = mod.make.page(Object.assign(Object.create(game), {
+        mod.page = mod.make.page(pageGame(game, {
           THREE, layer, card, scene, rules: mod.rules, net: mod.net,
           /** Call fn when this key goes down while driving. Returns false for a key the game or another mod has. */
           key: (code, fn) => { if (KEYS_TAKEN.test(code) || this.on.some((o) => o.keys.has(code))) { console.warn(`Mod ${id}: the key ${code} is taken.`); return false; } mod.keys.set(code, fn); return true; },
@@ -78,6 +78,9 @@ export class Mods {
 
   /** Call a function of every page part that has it. */
   tell(hook, ...args) { for (const mod of [...this.on]) this._call(mod, hook, ...args); }
+
+  /** The ground or its starts were changed under the trucks, as in the editor. The rules are told first, through the world, so that a page part that asks them gets what holds now. */
+  ground() { if (this.world) this.world.groundChanged(); this.tell('ground'); }
 
   /** A key went down. Returns true when it is a mod's. */
   key(code) { const mod = this.on.find((m) => m.keys.has(code)); if (mod) this._guard(mod, mod.keys.get(code)); return !!mod; }

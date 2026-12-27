@@ -14,7 +14,7 @@ export class Rules {
     this.news = [];        // for whoever shows it: { type: 'egg' | 'out' | 'end', car, ... }; empty it when read
     this.only = null;      // the one lane that may be driven, by its place in the starts, during a round
     this.held = false;     // true: everyone is held at the start on the handbrake
-    this.sides = new Map();
+    this.sides = new Map();   // per start: its lane's width, once it was worked out (see side); forgotten when the ground changes
   }
 
   /** The attempt vehicle `car` is on: { lane, on, eggs, time, along, out, side, ... }. `lane` is -1 off the timed lanes. */
@@ -63,6 +63,9 @@ export class Rules {
   }
 
   event(e) {
+    // The ground or its starts were changed under the trucks, as in the editor. That names no truck, so it comes first. What was worked out from the ground as it
+    // was is forgotten: the widths, and the attempts with their lines, without a word in `news`. `only` and `held` stay: a match keeps the editor closed.
+    if (e.type === 'ground') { this.sides.clear(); this.cars.length = 0; return; }
     const a = this.attempt(e.car);
     if (e.type === 'run') { a.time = e.run.time; if (!a.out) this._end(e.car, a, e.outcome === 'cleared', e.outcome === 'cleared' ? 'cleared' : 'over'); else this._say({ type: 'void', car: e.car }); } else if (e.type === 'start') {
       this._end(e.car, a, false, 'left');

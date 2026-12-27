@@ -1,7 +1,7 @@
 // Game mods: additions to the game that a driver switches on, one folder each in mods/. Nothing of a mod is
-// loaded until it is switched on. This file holds what a mod's description must look like; the page's side is
-// in modHost.js, the server's in tools/modRooms.mjs, and what a mod may do to a run is in world.js (World.use).
-// Nothing here draws or opens a file, so the page, the tools and the tests all use it.
+// loaded until it is switched on. This file holds what a mod's description must look like, and what its page part
+// is handed (pageGame); the page's side is in modHost.js, the server's in tools/modRooms.mjs, and what a mod may do
+// to a run is in world.js (World.use). Nothing here draws or opens a file, so the page, the tools and the tests all use it.
 //
 // mods/<id>/mod.js describes the mod:
 //
@@ -43,3 +43,23 @@ export function checkMod(raw, folder) {
 /** The mods named in a text such as "challenges,horn" (from the address or the command line), each once. */
 export const parseMods = (text) => [...new Set(String(text || '').split(',').map((s) => s.trim()).filter((s) => ID.test(s)))].slice(0, 16);
 export const modsText = (ids) => ids.join(',');
+
+/**
+ * What a mod's page part is handed as `game`: put together here and nowhere else, name by name, so that these names are all
+ * a page part can read. `page` is what the page has for every mod (mods.start in main.js), `own` what is this mod's alone
+ * (Mods.start in modHost.js). It is in this file because nothing here needs a page, so a test can ask what a page part gets;
+ * modHost.js cannot be loaded without one.
+ * The starts, and whether and who is driving, are asked of the page each time they are read. The editor makes a new list of
+ * starts when one is added, given a finish or removed, and a page part that was handed the list itself would keep the old one.
+ */
+export function pageGame(page, own) {
+  return {
+    world: page.world, vehicle: page.vehicle, terrain: page.terrain, lab: page.lab, car: page.car,
+    send: page.send, toast: page.toast, behind: page.behind, drive: page.drive, others: page.others, play: page.play, line: page.line, release: page.release,
+    THREE: own.THREE, layer: own.layer, card: own.card, scene: own.scene, rules: own.rules, net: own.net,
+    key: own.key, listen: own.listen, lockEditor: own.lockEditor, fadeOthers: own.fadeOthers, store: own.store,
+    get zones() { return page.terrain.zones; },
+    get driving() { return page.driving; },
+    get driver() { return page.driver; },
+  };
+}

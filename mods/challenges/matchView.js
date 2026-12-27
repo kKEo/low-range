@@ -29,9 +29,9 @@ export const STYLE = `
 
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-/** el: makes elements; rules: the rules of this page's world; side: the column the panel goes into. */
+/** el: makes elements; rules: the rules of this page's world; side: the column the panel goes into; lanes: the timed lanes, the page part's own list, which it fills again when the ground changed. */
 export function matchView(game, { el, rules, side, lanes }) {
-  const { zones } = game, me = game.car;
+  const me = game.car;
   const panel = el('section', 'ch panel ch-match'), big = el('div', 'ch-big'), board = el('section', 'ch-board'), menu = el('div');
   panel.setAttribute('aria-label', 'Match'); board.setAttribute('aria-label', 'Results'); big.setAttribute('role', 'status');
   panel.hidden = big.hidden = board.hidden = true;
@@ -125,10 +125,10 @@ export function matchView(game, { el, rules, side, lanes }) {
     if ((view.phase === 'pick' || view.phase === 'podium') && mine()) {
       if (view.phase === 'pick') {
         const mineNow = player(view.me), picks = view.picker > 0, my = view.picker === view.me;
-        board.append(el('h2', '', zones[view.lane].name), table(view.table, (p) => `+${p.gained} (${p.points})`));
+        board.append(el('h2', '', game.zones[view.lane].name), table(view.table, (p) => `+${p.gained} (${p.points})`));
         if (mineNow?.best?.cleared) board.append(el('p', '', `Your best: ${inWords(mineNow.best)}.`));
         if (picks) board.append(el('p', '', my ? 'You are last, so you pick the next lane:' : `${player(view.picker).name} is last and picks the next lane.`));
-        if (my) board.append(el('div', 'ch-row', lanes.map((i) => button(zones[i].name, () => game.net.send({ do: 'pick', lane: i })))));
+        if (my) board.append(el('div', 'ch-row', lanes.map((i) => button(game.zones[i].name, () => game.net.send({ do: 'pick', lane: i })))));
       } else {
         const by = [...view.table].sort((a, b) => b.points - a.points), top = by.filter((p) => p.points === by[0].points), most = (f) => { const m = Math.max(...view.table.map(f)); return m > 0 ? `${view.table.filter((p) => f(p) === m).map((p) => p.name).join(' and ')} (${m})` : ''; };
         board.append(el('h2', '', top.length > 1 ? `${top.map((p) => p.name).join(' and ')} share the win` : `${top[0].name} wins`));
@@ -148,7 +148,7 @@ export function matchView(game, { el, rules, side, lanes }) {
     const s = left(), b = panel.querySelector('.ch-head b');
     if (b) { const text = !view || view.phase === 'lobby' ? '' : view.phase === 'pick' ? `${Math.ceil(s)} s` : mmss(Math.ceil(s)); if (b.textContent !== text) b.textContent = text; b.classList.toggle('last', view.phase === 'drive' && s < 10); }
     const text = !mine() || !game.driving ? '' : view.phase === 'count' ? String(Math.max(1, Math.ceil(s))) : view.phase === 'drive' && clock() - going < 1.2 ? 'Go' : '';
-    if (text !== bigText) { bigText = text; big.replaceChildren(...(text ? [el('b', '', text), el('span', '', text === 'Go' ? '' : `Round ${view.round}: ${zones[view.lane].name}`)] : [])); big.hidden = !text; }
+    if (text !== bigText) { bigText = text; big.replaceChildren(...(text ? [el('b', '', text), el('span', '', text === 'Go' ? '' : `Round ${view.round}: ${game.zones[view.lane].name}`)] : [])); big.hidden = !text; }
   }
 
   return {

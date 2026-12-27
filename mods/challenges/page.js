@@ -41,16 +41,25 @@ function crack(ctx, out) {
 }
 
 export default (game) => {
-  const { rules, terrain, lab, zones } = game, lanes = lab ? [...zones.keys()].filter((i) => zones[i].goal) : [];
+  // The starts are asked of the game (game.zones) wherever they are used, and no copy is kept: the editor makes a new list of them.
+  const { rules, terrain, lab } = game, lanes = [];   // the timed lanes, by their place among the starts. One list for good, emptied and filled again: matchView holds it too
+  let measured = {};                                  // the results to beat for gold, by the lane's name: only those that were measured on the ground as it is now
+  /** Read the timed lanes and the results to beat off the starts and the ground as they are now: at the start, and whenever the editor may have changed them (ground). */
+  const read = () => {
+    const zones = game.zones;
+    lanes.length = 0; if (lab) lanes.push(...[...zones.keys()].filter((i) => zones[i].goal));
+    measured = lanes.length && gold[lab.id] && gold[lab.id].ground === groundHash(terrain) ? gold[lab.id].lanes : {};
+  };
+  const none = () => el('p', '', `Challenges are driven on lab tracks with timed lanes. ${lab ? 'This lab has none: give a start a finish in the lab editor (L)' : 'Pick one under Track'}, for example Steps, and press Load.`);
+  read();
   game.layer.append(el('style', '', STYLE + MATCH_STYLE));
   if (!lanes.length) {
-    game.card.append(el('p', '', `Challenges are driven on lab tracks with timed lanes. ${lab ? 'This lab has none: give a start a finish in the lab editor (L)' : 'Pick one under Track'}, for example Steps, and press Load.`));
+    game.card.append(none());
     return {};
   }
 
   // --- medals: kept in this browser, by lab and lane ------------------------------------------------
-  const measured = gold[lab.id] && gold[lab.id].ground === groundHash(terrain) ? gold[lab.id].lanes : {};
-  const bestOf = (i) => measured[zones[i].name]?.best, keyOf = (i) => `${lab.id}/${zones[i].name}`;
+  const bestOf = (i) => measured[game.zones[i].name]?.best, keyOf = (i) => `${lab.id}/${game.zones[i].name}`;
   let medals = game.store.get('medals', {});
   /** Take note of a cleared lane. Returns { medal, isBest }. */
   const keep = (a) => {
@@ -62,8 +71,9 @@ export default (game) => {
   const toBeat = (i) => { const b = bestOf(i); return b === undefined ? 'No gold here yet: run "make gold" to measure this lab.' : b === null ? 'Gold: just clear it. The bench driver cannot.' : `Gold: under ${b.toFixed(1)} s`; };
 
   function fillCard() {
+    if (!lanes.length) { solo.replaceChildren(none()); return; }   // the editor took the last timed lane away: the card says what it says of a lab without one
     const all = Object.values(medals), n = (m) => all.filter((x) => x.medal === m).length, list = el('div', 'ch-list');
-    for (const i of lanes) { const had = medals[keyOf(i)]; list.append(dot(had?.medal || 0), el('span', '', zones[i].name), el('span', '', had ? `${had.total.toFixed(1)} s` : toBeat(i).startsWith('Gold: under') ? `gold ${bestOf(i).toFixed(1)} s` : '')); }
+    for (const i of lanes) { const had = medals[keyOf(i)]; list.append(dot(had?.medal || 0), el('span', '', game.zones[i].name), el('span', '', had ? `${had.total.toFixed(1)} s` : toBeat(i).startsWith('Gold: under') ? `gold ${bestOf(i).toFixed(1)} s` : '')); }
     solo.replaceChildren(el('p', '', `Ten eggs on board. A hard knock breaks some, and each broken egg adds ${PER_EGG} s. Medals so far: ${n(3)} gold, ${n(2)} silver, ${n(1)} bronze.`), list);
   }
   const solo = el('div'); game.card.append(solo); fillCard();
@@ -76,12 +86,12 @@ export default (game) => {
 
   // --- low poles along both sides of the lane being driven ------------------------------------------
   const { THREE } = game, stick = new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6).translate(0, 0.35, 0), red = new THREE.MeshStandardMaterial({ color: 0xe8e2cf, roughness: 0.8 }), cap = new THREE.CylinderGeometry(0.034, 0.034, 0.2, 6).translate(0, 0.62, 0), hot = new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.8 });
-  let poled = -1;
+  let poled = -1;   // the lane whose poles stand, -1 for none; null once the ground changed, so that they are stood afresh whichever lane it is
   const setPoles = (lane) => {
     if (lane === poled) return;
     poled = lane; for (const m of [...game.scene.children]) { game.scene.remove(m); m.dispose?.(); }
     if (lane < 0) return;
-    const { x, z, ux, uz, length } = lineOf(zones[lane]), out = rules.side(lane) + 1, n = Math.max(2, Math.round(length / 3) + 1), m = new THREE.Matrix4();   // the truck is about 2 m wide, and its middle is what counts
+    const { x, z, ux, uz, length } = lineOf(game.zones[lane]), out = rules.side(lane) + 1, n = Math.max(2, Math.round(length / 3) + 1), m = new THREE.Matrix4();   // the truck is about 2 m wide, and its middle is what counts
     for (const [geo, mat] of [[stick, red], [cap, hot]]) {
       const all = new THREE.InstancedMesh(geo, mat, n * 2); all.castShadow = true;
       for (let i = 0; i < n * 2; i++) { const s = (i >> 1) * length / (n - 1), o = i % 2 ? out : -out, px = x + ux * s + uz * o, pz = z + uz * s - ux * o; all.setMatrixAt(i, m.makeTranslation(px, terrain.heightAt(px, pz) - 0.03, pz)); }
@@ -97,7 +107,7 @@ export default (game) => {
     panel.hidden = a.lane < 0 || !game.driving; setPoles(a.lane);
     if (panel.hidden) return;
     const had = medals[keyOf(a.lane)];
-    set(title, zones[a.lane].name);
+    set(title, game.zones[a.lane].name);
     [...eggs.children].forEach((n, i) => n.classList.toggle('broken', i >= a.eggs)); eggs.setAttribute('aria-label', `${a.eggs} of ${EGGS} eggs whole`);
     if (a.out) set(now, 'Out of the lane'); else now.replaceChildren(`${total(a.time, a.eggs).toFixed(1)} s`, el('span', '', a.eggs < EGGS ? `  ${a.time.toFixed(1)} + ${(EGGS - a.eggs) * PER_EGG}` : ''));
     set(foot, `${toBeat(a.lane)}${had ? `. Your best: ${had.total.toFixed(1)} s` : ''}. R starts again. ${match.hint}`.replace('..', '.').trim());
@@ -106,6 +116,8 @@ export default (game) => {
   return {
     message(m) { if (m.view) match.take(m.view); },
     line(online) { match.line(online); },
+    /** The driver is back from the editor, and the ground or its starts may be other ones. The rules were told first, so the poles get the width that holds now. */
+    ground() { read(); fillCard(); poled = null; show(); },
     frame(dt) {
       let broke = false;
       for (const n of rules.news.splice(0)) {
@@ -117,7 +129,7 @@ export default (game) => {
         else if (n.type === 'end' && n.how === 'over') game.toast('The truck went over, and the eggs with it. Press R to start again.', 5);
         else if (n.type === 'end' && n.cleared) {
           const k = keep(n);
-          game.toast(`${zones[n.lane].name}: ${inWords(n)}. ${k.more ? `${MEDALS[k.medal][0].toUpperCase()}${MEDALS[k.medal].slice(1)} medal!` : k.isBest ? 'Your best so far.' : ''} ${k.medal < 3 ? `${toBeat(n.lane)}.`.replace('..', '.') : ''}`.trim(), 9);
+          game.toast(`${game.zones[n.lane].name}: ${inWords(n)}. ${k.more ? `${MEDALS[k.medal][0].toUpperCase()}${MEDALS[k.medal].slice(1)} medal!` : k.isBest ? 'Your best so far.' : ''} ${k.medal < 3 ? `${toBeat(n.lane)}.`.replace('..', '.') : ''}`.trim(), 9);
         }
       }
       if (broke) game.play(crack);
