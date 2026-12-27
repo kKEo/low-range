@@ -19,14 +19,19 @@ import { Errors } from './errors.mjs';
 import { Dashboard } from './dashboard.mjs';
 import { upgrade, refuse } from '../tools/ws.mjs';
 import { rebuildIndex as readMods } from '../tools/mods.mjs';
+import { guard } from '../tools/modRooms.mjs';
 
 const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200], visit: [40, 120], told: [600, 1200], come: [120, 1200], did: [1800, 1200], follow: [30, 600], admin: [10, 600] };
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** say: where the server prints what goes wrong. It goes on record as well. */
 export async function start(config, { root = ROOT, say: print = console.error } = {}) {
+  // Which game mods are offered (MODS, see config.mjs; a config without `mods` offers all). A name that is no mod stops the start, before anything is opened:
+  // a slip of the pen would otherwise switch off a mod that was meant to be on, and nobody would be told.
+  const there = (await readMods(root, false)).mods, unknown = (config.mods || []).filter((id) => !there.some((m) => m.id === id));
+  if (unknown.length) throw Object.assign(new Error(`MODS is "${config.mods.join(',')}", but there is no game mod called ${unknown.map((id) => `"${id}"`).join(' or ')}. The game mods are: ${there.map((m) => m.id).join(', ') || 'none'}. Set MODS to names from that list with commas between them, or to none for a server without game mods, or leave it out to offer them all. Then start the server again.`), { friendly: true });
+  const mods = there.filter((m) => !config.mods || config.mods.includes(m.id)), limits = new Limits(LIMITS);
   const store = new Store(path.join(config.data, 'low-range.db'));
-  const mods = (await readMods(root, false)).mods, limits = new Limits(LIMITS);
   const files = await readFiles(root), rules = policy(files.get('/index.html').body.toString('utf8'), config.site), texts = pages(config);
   const activity = new Activity({ file: path.join(config.data, 'activity.db'), days: config.activityDays, slot: config.slot, version: config.version, say: (text) => print(text) });   // not on record: what is wrong with the record cannot go into it
   const errors = new Errors({ print, activity, root, count: () => meters.count('errors') }), { say } = errors;
@@ -136,6 +141,8 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   try { store.renew(); } catch (e) { say('What was deleted from low-range.db by the servers before this one may still be found in that file, for it could not be written anew. This is tried again at the next start: see that the disk has room for the file twice.', e); }
   switches(); store.tidy();
   await new Promise((ok, not) => { server.once('error', not); server.listen(config.port, config.host, ok); });
+  // From here on an error nobody caught that comes from a mod's server part switches that mod off; any other ends the server, once it has been said (guard in tools/modRooms.mjs).
+  const unguard = guard(online.mods);
   activity.note('event', { type: 'started', data: { slot: config.slot, version: config.version, workers: config.workers } });
 
   meters.start();
@@ -144,7 +151,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   const close = () => closing || (closing = (async () => {
     clearInterval(minute); clearInterval(hour); meters.stop();
     activity.note('event', { type: 'closing', data: { games: online.games.size, drivers: online.drivers } });
-    await online.close();
+    await online.close(); unguard();
     server.closeAllConnections();
     await new Promise((done) => { server.close(done); });
     errors.flush(true); meters.close();

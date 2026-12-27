@@ -38,6 +38,7 @@ const free = () => new Promise((r) => { const s = http.createServer().listen(0, 
   let now = 0; const l = new Limits({ x: [3, 30] }, () => now), four = [1, 2, 3, 4].map(() => l.take('x', 'a')); now = 10000;
   const days = ['', '0', '1', '400'].map((d) => readConfig({ ACTIVITY_DAYS: d }).activityDays), odd = await Promise.all([{ ACTIVITY_DAYS: '401' }, { ACTIVITY_DAYS: '-1' }, { ACTIVITY_DAYS: 'none' }, { ADMIN_TOKEN: 'too-short' }, { ADMIN_TOKEN: `${'k'.repeat(30)} x` }].map((env) => why(() => readConfig(env))));
   check(days.join() === '90,0,1,400' && readConfig({}).activityDays === 90 && readConfig({ ADMIN_TOKEN: '' }).adminToken === '' && odd.slice(0, 3).every((t) => /ACTIVITY_DAYS.*0 to 400/.test(t)) && odd.slice(3).every((t) => /openssl rand -hex 24/.test(t) && !t.includes('kkk')), `settings: how long the record is kept, and the token of the dashboard (${odd[3]})`);
+  check(JSON.stringify([{}, { MODS: '' }, { MODS: 'none' }, { MODS: ' horn, challenges ,horn' }].map((env) => readConfig(env).mods)) === '[null,null,[],["horn","challenges"]]', 'settings: MODS left out or left empty is every game mod, none is none of them, and of a list each name is taken once');
   // The example of the settings names those there are, and is itself one the server can start with.
   const example = Object.fromEntries((await fs.readFile(path.join(ROOT, 'deploy', 'low-range.env.example'), 'utf8')).split('\n').filter((l) => /^\w/.test(l)).map((l) => l.split(/=(.*)/).slice(0, 2))), known = await fs.readFile(path.join(ROOT, 'server', 'config.mjs'), 'utf8'), c1 = readConfig(example);
   check(Object.keys(example).every((k) => known.includes(k.replace(/^(GOOGLE|DISCORD)/, ''))) && 'ADMIN_TOKEN' in example && c1.activityDays === 90 && c1.adminToken === '' && c1.signIn.google === null, 'settings: the example for a server names only settings there are, and holds as it is');
@@ -63,6 +64,8 @@ const service = `http://127.0.0.1:${provider.address().port}`;
 
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-test-')), port = await free();
 const config = { ...readConfig({ PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, DATA_DIR: data, WORKERS: '1', CONTACT: 'help@example.com', OPERATOR: 'A <b>Tester</b>', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'hush' }), endpoints: { google: { token: `${service}/token`, who: `${service}/who` } } };
+// Every server listens on the process for errors nobody caught while it is up (guard in tools/modRooms.mjs): what there was before the first one, to compare.
+const listeners = () => ['uncaughtException', 'unhandledRejection'].map((e) => process.listenerCount(e)), unheard = listeners();
 const printed = [], s = await start(config, { say: (...what) => printed.push(what) }), url = `http://localhost:${port}/`;
 // A worker that comes late gets no new games for a while. That is right for players, but here only the machine is busy with something else.
 for (const w of s.online.workers) Object.defineProperty(w, 'slowUntil', { get: () => 0, set() {} });
@@ -427,6 +430,23 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   const events = (await recorded('game', { id: bad.id }, (x) => x?.game.ended)).events; check(s.online.get(g.code) && events.some((e) => e.type === 'game failed'), 'errors: the game that broke has it among its events as well');
 }
 
+// Whoever runs the server says with MODS which game mods it offers. A second server each time, with a folder of its own.
+{
+  const another = async (MODS) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-test-mods-')), p = await free(), at = `http://localhost:${p}/`;
+    try {
+      const x = await start(readConfig({ PORT: String(p), PUBLIC_URL: `http://localhost:${p}`, DATA_DIR: dir, WORKERS: '1', MODS }), { say: () => {} }).catch((e) => e);
+      if (x instanceof Error) return { stopped: x, left: await fs.readdir(dir), pairs: listeners() };
+      try { return { offered: (await (await fetch(`${at}api/online`)).json()).mods.map((m) => m.id).join(), game: (await newGame(at, { kind: 'world', mods: ['challenges', 'horn'] })).mods.join(), pairs: listeners() }; } finally { await x.close(); }
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  };
+  const all = (await bob.ask('GET', '/api/online')).body.mods.map((m) => m.id).join(), horn = await another('horn'), none = await another('none'), hron = await another('hron'), told = hron.stopped?.message || '', one = unheard.map((n) => n + 1).join();
+  check(all === 'challenges,horn' && horn.offered === 'horn' && horn.game === 'horn', `mods: with MODS=horn the server lists the horn alone, and a game that asked for Challenges and the horn is made with the horn only (it lists ${horn.offered || 'none'}, and the game has ${horn.game || 'none'})`);
+  check(none.offered === '' && none.game === '', `mods: with MODS=none the server offers no mod, and such a game has none (it lists ${none.offered || 'none'}, and the game has ${none.game || 'none'})`);
+  check(hron.stopped?.friendly === true && /MODS/.test(told) && told.includes('"hron"') && told.includes('challenges, horn') && /\bnone\b/.test(told) && /leave it out/.test(told) && hron.left?.length === 0 && hron.pairs.join() === one, `mods: MODS=hron stops the start before anything is opened, with nothing in the data folder, and says which mods there are (${told || 'it started'})`);
+  check(listeners().join() === one && horn.pairs.join() === one && none.pairs.join() === one, `listeners: with one server up, and with two, the process has one pair of listeners more than before the first (${unheard.join(' and ')} before, ${horn.pairs.join(' and ')} with two up, ${listeners().join(' and ')} with one)`);
+}
+
 // Closing down for a new version.
 let ending;
 {
@@ -446,6 +466,7 @@ let ending;
   check(info.body.activity === null && kept0 === 0 && codes0[0].code === 404 && codes0[1].body.follow === false && max.jar.size === 0, 'off: pages are told that nothing is recorded, their reports find nobody, and no cookie is set; an old one goes');
   check(well === 200 && in0.id && !o.meters.on && !o.meters.timer && !o.meters.delay && !Object.keys(o.meters.c).length && !(await fs.readdir(data)).some((f) => f.startsWith('activity.db')), 'off: without a record the server runs as ever, and measures nothing');
 }
+check(listeners().join() === unheard.join(), `listeners: after the last server has closed, the process listens for what nobody caught as before the first (${listeners().join(' and ')}, and ${unheard.join(' and ')} before)`);
 provider.close();
 await fs.rm(data, { recursive: true, force: true });
 process.exit();

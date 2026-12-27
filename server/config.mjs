@@ -28,6 +28,9 @@ export function readConfig(env = process.env) {
   // Opens the dashboard at /admin/. Without it there is none.
   const adminToken = env.ADMIN_TOKEN || '';
   if (adminToken && (adminToken.length < 24 || /\s/.test(adminToken))) stop('ADMIN_TOKEN is too short or has spaces in it. It has to be 24 characters or more, without spaces. Make one with: openssl rand -hex 24');
+  // MODS: the game mods a game may have. Left out or empty: all there are. none: none of them. Or their names, with commas between.
+  // A name stays as it was written, also one that could be no mod's: the start stops for a name that is no mod, and has to name it (server.mjs).
+  const names = [...new Set((env.MODS || '').split(',').map((s) => s.trim()).filter(Boolean))], mods = !names.length ? null : names.join() === 'none' ? [] : names;
   return {
     port, host, site: site.origin, secure: site.protocol === 'https:',
     data: path.resolve(env.DATA_DIR || path.join(ROOT, '.data')),
@@ -38,6 +41,7 @@ export function readConfig(env = process.env) {
     games: number('MAX_GAMES', 60, 1, 1000),
     drainMinutes: number('DRAIN_MINUTES', 90, 0, 1440),
     invites: (env.INVITE_CODES || '').split(',').map((s) => s.trim()).filter(Boolean),
+    mods,                                                              // the game mods that are offered: null for all of them, or their ids
     activityDays: number('ACTIVITY_DAYS', 90, 0, 400),                 // how long the record of games and drives is kept; 0: there is none, and an old one is deleted
     adminToken, version: env.VERSION || '',                            // version: which one this is, for the record
     operator: env.OPERATOR || '', contact: env.CONTACT || '',

@@ -13,11 +13,46 @@
 //                         drivers by their `key`; the record gets the drive of each in its place. No names: they are known from the drive
 //
 // The room outlives its last driver for a minute, so that a reloaded page finds everything as it was. A part
-// that throws is switched off for its track until the server is started again, and its drivers are told.
+// that throws is switched off for its track until the server is started again, and its drivers are told. That
+// holds for what its functions throw, for the timers of room.every, and for the promises they return. An error
+// that nobody caught, as from a timer of the part's own or a promise it did not return, comes to guard() below:
+// when its lines name the folder of a mod this server has loaded, that mod is switched off on all its tracks.
+// An error that names no mod ends the server, once it has been said: what is broken then is not known. A part
+// that never gives the thread back cannot be stopped from in here.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readMod, load } from './mods.mjs';
 import { readLab } from './labs.mjs';
+
+/** The first lines of an error, set in under a message. */
+const lines = (e) => (e && e.stack ? String(e.stack).split('\n').slice(0, 3).join('\n  ') : String(e));
+
+const guarded = [];   // the rooms of every server of this process that is up: the tests have several at once
+function stray(error) {
+  let owned = false;
+  for (const rooms of [...guarded]) { const id = rooms.owner(error); if (id) { owned = true; try { rooms.failed(id, error); } catch { /* switched off as far as it got: what is thrown in here would end the server */ } } }
+  if (owned) return;
+  // Each server says why it stops and what to do, in its own way: `say` is read now, for it may have been replaced since. The lines of the error are
+  // printed here, once, whatever any `say` does with its words: as before there was a guard, no process ends for an error without them on the terminal.
+  for (const rooms of [...guarded]) try { rooms.say('An error that nobody caught names no game mod, so it is not known what is broken, and the server stops. Start it again. The lines below say where the error came from: if it comes again, that is where to look.'); } catch { /* the server ends all the same */ }
+  console.error(error);
+  process.exit(1);
+}
+
+/**
+ * Listen on behalf of a server, while it is up, for the errors nobody caught: rooms is its ModRooms. Returns the function that ends it.
+ * One pair of listeners serves all the servers of the process.
+ */
+export function guard(rooms) {
+  if (!guarded.length) { process.on('uncaughtException', stray); process.on('unhandledRejection', stray); }
+  guarded.push(rooms);
+  return () => {
+    const i = guarded.indexOf(rooms);
+    if (i < 0) return;   // ended already
+    guarded.splice(i, 1);
+    if (!guarded.length) { process.off('uncaughtException', stray); process.off('unhandledRejection', stray); }
+  };
+}
 
 export class ModRooms {
   /**
@@ -29,6 +64,8 @@ export class ModRooms {
     this.labOf = labOf || ((name) => (name.startsWith('lab-') ? readLab(root, name.slice(4)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }) : Promise.resolve(null)));
     this.root = root; this.allowed = allowed && new Set(allowed); this.linger = linger; this.most = most; this.say = say;
     this.rooms = new Map();   // 'lab-steps horn' -> the room, the oldest first
+    this.loaded = new Set();  // the mods whose server.js was loaded here. It outlives the rooms: a timer of a mod's own may fire after its last room has closed
+    this.adrift = new Set();  // of them, those that were named for failing while they had no room to switch off
   }
 
   /** May drivers use this mod here, and is there one? Ids come from the pages, so they may name anything. */
@@ -89,6 +126,7 @@ export class ModRooms {
   async _open(at) {
     const { id, name } = at, def = await readMod(this.root, id);
     if (!def.parts.includes('server')) return;
+    this.loaded.add(id);   // before it runs: what it sets going while it is loaded is its own as well
     const make = (await load(path.join(this.root, 'mods', id, 'server.js'))).default;
     at.part = await make({
       name, drivers: at.drivers,
@@ -109,10 +147,38 @@ export class ModRooms {
 
   _fail(at, e) {
     if (at.dead) return;
+    this._end(at);
+    this.say(`The mod "${at.id}" failed on the server and is switched off for ${at.name}. The simulator carries on without it. To use it again, correct mods/${at.id}/server.js and start the server afresh.\n  ${lines(e)}`);
+  }
+
+  /** Switch a room off: its timers stop and its drivers are told. It stays, switched off. */
+  _end(at) {
     at.dead = true; for (const t of at.timers) clearInterval(t);
-    this.say(`The mod "${at.id}" failed on the server and is switched off for ${at.name}. The simulator carries on without it. To use it again, correct mods/${at.id}/server.js and start the server afresh.\n  ${e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n  ') : e}`);
     for (const d of at.drivers) { this._off(d.me, at.id, 'failed'); }
     at.drivers.clear();
+  }
+
+  /**
+   * The mod an error came from: the id in the first mods/<id>/ of its lines that is a mod this server has loaded, or ''. A part is loaded from
+   * mods/<id>/server.js, so its lines name that path. A folder mods/x/ higher up in the project's own path is no loaded mod, and is passed over.
+   */
+  owner(error) {
+    if (!error || typeof error.stack !== 'string') return '';   // what has no lines is nobody's
+    for (const m of error.stack.matchAll(/(?=\/mods\/([a-z0-9][a-z0-9-]*)\/)/g)) if (this.loaded.has(m[1])) return m[1];
+    return '';
+  }
+
+  /**
+   * A mod failed in something nobody caught: it is switched off in every room it has, and the terminal is told once, also when it has no room just now.
+   * That it failed with nothing to switch off is said once for a mod, and not at its further errors: there is nothing here to stop what it left running, and a
+   * timer of its own that throws again and again would fill the log. With rooms it is said each time: they end with it, so it takes new rooms to come again.
+   */
+  failed(id, e) {
+    const rooms = [...this.rooms.values()].filter((at) => at.id === id && !at.dead);
+    if (!rooms.length) { if (this.adrift.has(id)) return; this.adrift.add(id); }
+    for (const at of rooms) this._end(at);
+    const what = rooms.length ? `and is switched off for ${rooms.map((at) => at.name).join(', ')}. The simulator carries on without it. To use it again,` : 'in something it left running: no track has it on just now, so there was nothing to switch off. The simulator carries on. To stop it failing,';
+    this.say(`The mod "${id}" failed on the server ${what} correct mods/${id}/server.js and start the server afresh.\n  ${lines(e)}`);
   }
 
   _off(me, id, why) { me.conn.send(JSON.stringify({ t: 'mod-off', mod: id, why })); }

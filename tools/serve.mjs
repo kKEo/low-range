@@ -11,7 +11,7 @@ import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 import { rebuildIndex as rebuildVehicles } from './vehicles.mjs';
 import { upgrade, refuse } from './ws.mjs';
 import { Drive } from './drive.mjs';
-import { ModRooms } from './modRooms.mjs';
+import { ModRooms, guard } from './modRooms.mjs';
 import { rebuildIndex as rebuildMods } from './mods.mjs';
 import { parseMods } from '../src/mods.js';
 
@@ -91,6 +91,8 @@ export function createServer({ root = ROOT, host = '127.0.0.1', mods = null } = 
   // Driving together. Only this server's own pages may connect, as with saving labs.
   const drive = new Drive({ mods: new ModRooms({ root, allowed: mods }) });
   server.drive = drive;
+  // An error nobody caught that comes from a mod's server part switches that mod off; any other ends the server, once it has been said (guard in modRooms.mjs).
+  const unguard = guard(drive.mods);
   server.on('upgrade', (req, socket) => {
     socket.on('error', () => socket.destroy());
     if (!allowed.has(hostOf(req.headers.host)) || !sameOrigin(req)) return refuse(socket, 403, 'Only the simulator page this server serves may connect here.');
@@ -102,7 +104,7 @@ export function createServer({ root = ROOT, host = '127.0.0.1', mods = null } = 
   sweep.unref();
   // Closing the server hangs up on everyone driving together first: an open connection would keep it from closing.
   const close = server.close.bind(server);
-  server.close = (done) => { clearInterval(sweep); for (const p of [...drive.all]) p.conn.close(1001, 'server closing'); drive.mods.close(); return close(done); };
+  server.close = (done) => { clearInterval(sweep); for (const p of [...drive.all]) p.conn.close(1001, 'server closing'); drive.mods.close(); unguard(); return close(done); };
   return server;
 }
 

@@ -347,7 +347,11 @@ else of it. Whoever runs the server decides which ones it offers:
 ```sh
 make dev MODS=none         # no game mods for anybody
 make dev MODS=horn         # only the ones named
+make online MODS=horn      # the game server takes the same; on a public one, MODS is set in its server.env
 ```
+
+The dev server names a mod that is not there and starts without it. The game server does not start with a name that is
+no mod, and says which mods there are: a slip of the pen would otherwise switch a mod off without a word.
 
 **Challenges.** Ten eggs ride along on every timed lane. A knock harder than 1.5 g breaks one, and each further g
 another; every broken egg adds 5 seconds to the time. Low poles mark the sides of the lane: leave it and the attempt
@@ -401,10 +405,16 @@ Every function may be left out. A mod may bring its own tests in `test.mjs`; `ma
 removing a folder by hand, `make mods` rebuilds the list; the dev server does it too when it starts.
 
 A mod that throws an error is switched off, on the page or on the server, wherever it happened. The driver, or the
-terminal, is told what to do, and the game goes on. Mods cannot change how a truck drives: `make test` drives every
-lab start with the rules of all mods on, and fails when one ends differently. They are ordinary code without a
-sandbox, though, and a server part runs on your computer with your rights, so add only mods you trust. They are
-loaded from the project's own folder, never from another address.
+terminal, is told what to do, and the game goes on. On the server that holds for what a part's functions throw, for the
+timers of `room.every`, for the promises they return, and for an error nobody caught whose lines name the mod's folder,
+such as one from a timer of the mod's own or from a promise it did not return: the mod is then switched off on all its
+tracks. It does not hold for two things. An error nobody caught that names no mod ends the server, once it has said so:
+what is broken then is not known. And a part that never gives the thread back, in a loop without end for example, cannot
+be stopped from inside the server; it holds up every game until the server is started again without the mod (`MODS`).
+
+Mods cannot change how a truck drives: `make test` drives every lab start with the rules of all mods on, and fails when
+one ends differently. They are ordinary code without a sandbox, though, and a server part runs on your computer with
+your rights, so add only mods you trust. They are loaded from the project's own folder, never from another address.
 
 ## Models
 
@@ -666,7 +676,7 @@ poses, the ground's fingerprint, and two pages' worth of it through a real serve
 `test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
 runs it, a page that drives ahead of it over a slow line, and that the server's correction of that page breaks no egg in
 Challenges.
-`test/server.test.mjs` checks the game server through its door: files, games, players' tracks from saving to the library,
+`test/server.test.mjs` checks the game server through its door: files, games and which mods it offers them, players' tracks from saving to the library,
 signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
 `test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one
 file, and that whatever happens to it the server goes on.
@@ -675,7 +685,8 @@ lost, and what the server makes of reports that cannot be true.
 `test/dashboard.test.mjs` checks the dashboard: who may in, what is handed out, its questions, its words, and the map.
 These five need Node.js 24.
 `test/mods.test.mjs` checks the game mods: their descriptions, what their rules may do, that one that throws ends alone,
-what a page part is handed and that the mods are told when the ground changed, the server's part, and that none of them
+what a page part is handed and that the mods are told when the ground changed, the server's part, that an error of it
+that nobody caught switches the mod off and one that names no mod still ends the server, and that none of them
 changes how the trucks drive. `node tools/mods.mjs test` runs the mods' own tests.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
 replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, and that the bench, the gold

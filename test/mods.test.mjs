@@ -1,11 +1,14 @@
 // Checks the game mods: their descriptions and list, that nothing of a mod is loaded while it is off, what its
 // rules may do to a run and what they cannot, that a mod that throws ends alone, what its page part is handed and
 // that the page tells the mods when the ground changed, that no mod in mods/ changes how the trucks drive, and the
-// server's part: who hears whom, and how it is switched off.
+// server's part: who hears whom, how it is switched off, also for an error of its own that nobody caught, and that
+// an error that names no mod still ends the server.
 // Run: node test/mods.test.mjs
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { World } from '../src/world.js';
 import { REFUSED } from '../src/commands.js';
 import { buildLab, labZones } from '../src/lab.js';
@@ -14,6 +17,7 @@ import { checkJoin } from '../src/together.js';
 import { ROOT, readLab } from '../tools/labs.mjs';
 import { rebuildIndex, newMod, load } from '../tools/mods.mjs';
 import { createServer } from '../tools/serve.mjs';
+import { ModRooms } from '../tools/modRooms.mjs';
 import { benchAll } from '../tools/bench.mjs';
 import { digest } from '../tools/digest.mjs';
 
@@ -149,6 +153,71 @@ try {
     const list = await fetch(`http://127.0.0.1:${none.port}/api/mods`).then((r) => r.json());
     check(w && off.why === 'off' && globalThis.echoLoaded === was && list.mods.length === 0, 'MODS=none: the server offers no mods and loads none, and a page that asks for one is told and drives on');
   } finally { await new Promise((r) => none.server.close(r)); }
+
+  // An error of a part that nobody caught, from a timer of its own or in a promise it did not return: the mod is switched off for its track, and the server stays up.
+  await put('timer', ['server'], "export default () => ({ join() { setTimeout(() => { throw new Error('late'); }, 10); } });");
+  await put('lost', ['server'], "export default () => ({ join() { Promise.resolve().then(() => { throw new Error('lost'); }); } });");
+  const shut = (x) => new Promise((r) => x.server.close(r)), on = (room, name, ids) => ({ ...join(name, ids, `${name.toLowerCase()}s${name.toLowerCase()}s`), room });
+  const count = () => ['uncaughtException', 'unhandledRejection'].map((e) => process.listenerCount(e)), quiet = count(), pairs = [];
+  const up = await open(), words = []; up.server.drive.mods.say = (t) => words.push(t);
+  try {
+    const a = await page(up.port), a2 = await page(up.port), b = await page(up.port), b2 = await page(up.port);
+    a2.say(on('lab-one', 'Abe', ['echo'])); await a2.got('mod'); b2.say(on('lab-two', 'Bea', ['echo'])); await b2.got('mod');
+    a.say(on('lab-one', 'Ann', ['timer', 'echo'])); b.say(on('lab-two', 'Ben', ['lost', 'echo']));
+    const offA = await a.got('mod-off'), offB = await b.got('mod-off'), inA = await a.got('mod'), inB = await b.got('mod'); a2.inbox.length = b2.inbox.length = 0;
+    a.say({ t: 'mod', mod: 'echo', m: { x: 3 } }); b.say({ t: 'mod', mod: 'echo', m: { x: 4 } }); const heardA = await a2.got('mod'), heardB = await b2.got('mod');
+    const pose = new Array(32).fill(1); a.say({ t: 'pose', p: pose }); b.say({ t: 'pose', p: pose }); const poseA = await a2.got('pose'), poseB = await b2.got('pose');
+    a.say(on('lab-one', 'Ann', ['timer'])); await a.got('welcome'); const still = await a.got('mod-off'), list = await fetch(`http://127.0.0.1:${up.port}/api/mods`).then((r) => r.json());
+    const one = words.filter((t) => /"timer"/.test(t)), other = words.filter((t) => /"lost"/.test(t));
+    check(offA?.mod === 'timer' && offA.why === 'failed' && offB?.mod === 'lost' && offB.why === 'failed' && still?.why === 'failed' && inA?.mod === 'echo' && inB?.mod === 'echo' && heardA?.m.from === 'Ann' && heardA.m.m.x === 3 && heardB?.m.from === 'Ben' && heardB.m.m.x === 4 && !!poseA && !!poseB
+      && words.length === 2 && one.length === 1 && /switched off for lab-one\..*mods\/timer\/server\.js.*Error: late/s.test(one[0]) && other.length === 1 && /switched off for lab-two\..*mods\/lost\/server\.js.*Error: lost/s.test(other[0]) && list.mods.map((m) => m.id).join() === 'echo,lost,photo-mode,timer',
+      'server: a part that throws from a timer of its own, and one in a promise it did not return, are switched off for their tracks; their drivers are told, the terminal is told once for each which mod and which file, a sound mod on the same tracks works on, poses still go round, and the server still answers');
+    // One pair of listeners on the process, however many servers there are.
+    pairs.push(count()); const two = await open(); pairs.push(count()); await shut(two); pairs.push(count());
+  } finally { await shut(up); }
+  pairs.push(count());
+  check(pairs.length === 4 && pairs.slice(0, 3).every((p) => p.join() === quiet.map((n) => n + 1).join()) && pairs[3].join() === quiet.join(), `listeners: the servers of a process listen for what nobody caught with one pair between them: one more of each kind than before with one server up, with two, and with one again, and as before after the last has closed (${quiet.join(' and ')} before, then ${pairs.map((p) => p.join(' and ')).join(', ')})`);
+
+  // Whose error it is, and a mod that fails without a room, by themselves.
+  {
+    const lines = [], rooms = new ModRooms({ root: tmp, say: (t) => lines.push(t) }), from = (file) => Object.assign(new Error('x'), { stack: `Error: x\n    at Timeout._onTimeout (file://${file}:1:1)\n    at listOnTimeout (node:internal/timers:1:1)` });
+    const driver = (id) => { const got = []; return { id, key: `driver${id}key`, name: `D${id}`, car: 'stock', kit: '', pose: null, got, conn: { send: (t) => got.push(JSON.parse(t)) } }; }, d1 = driver(1), d2 = driver(2);
+    try {
+      const early = rooms.owner(from('/srv/low-range/mods/echo/server.js?t=1'));   // not loaded by this server yet
+      await rooms.join(d1, 'lab-solo', H, ['echo']); rooms.leave(d1); rooms.close();
+      const owners = [from('/srv/low-range/mods/echo/server.js?t=1'), from('/srv/mods/x/mods/mods/echo/match.js'), from('/srv/low-range/mods/ghost/server.js?t=1'), from('/srv/low-range/tools/serve.mjs'), from('/srv/low-range-mods/echo/server.js'), 'mods/echo/ in a text', { message: 'mods/echo/' }, null, undefined].map((e) => rooms.owner(e));
+      const empty = rooms.rooms.size; rooms.failed('echo', new Error('afterwards')); const alone = lines.splice(0); rooms.failed('echo', new Error('and again')); const again = lines.splice(0);
+      await rooms.join(d1, 'lab-east', H, ['echo']); await rooms.join(d2, 'lab-west', H, ['echo']); d1.got.length = d2.got.length = 0;
+      rooms.failed('echo', new Error('both')); const both = lines.splice(0), d3 = driver(3); await rooms.join(d3, 'lab-east', H, ['echo']);
+      rooms.failed('echo', new Error('and after')); const after = lines.splice(0);
+      check(early === '' && owners.map((o) => o || '-').join() === 'echo,echo,-,-,-,-,-,-,-' && empty === 0 && alone.length === 1 && /"echo"/.test(alone[0]) && /mods\/echo\/server\.js/.test(alone[0]) && /Error: afterwards/.test(alone[0]) && again.length === 0,
+        `owner: an error belongs to the first mods/<id>/ in its lines that this server has loaded; lines that name another folder, and what has no lines, belong to nobody; and a mod that fails while no track has it on is still named with its file, once and not at its next error (${(alone[0] || '').split('\n')[0]}${again.length ? `, and ${again.length} more for the next error` : ''})`);
+      check(both.length === 1 && /"echo"/.test(both[0]) && both[0].includes('lab-east') && both[0].includes('lab-west') && /mods\/echo\/server\.js/.test(both[0]) && [d1, d2, d3].every((d) => d.got.length === 1 && d.got[0].t === 'mod-off' && d.got[0].mod === 'echo' && d.got[0].why === 'failed') && rooms.rooms.size === 2 && after.length === 0,
+        `failed: a mod with two tracks is switched off for both, their drivers are told, the rooms stay switched off, and the terminal is told once; an error of it after that, with nothing left to switch off, is not said again (${(both[0] || '').split('\n')[0]}${after.length ? `, and ${after.length} more for the error after` : ''})`);
+    } finally { rooms.close(); }
+  }
+
+  // An error that names no mod still ends the server, once it has been said why. In a process of its own, since it ends.
+  await put('stray', ['server'], "export default () => ({ join() { setTimeout(JSON.parse, 10, '{'); } });");
+  const ends = async (more = '') => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `import { createServer } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'tools', 'serve.mjs')).href)}; const server = createServer({ root: ${JSON.stringify(tmp)} }); ${more}server.listen(0, '127.0.0.1', () => console.log(server.address().port));`], { stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      let out = '', err = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
+      const ended = new Promise((r) => { child.on('close', r); });
+      for (let w = 0; w < 15000 && !/\d\n/.test(out) && child.exitCode === null; w += 20) await sleep(20);
+      const driver = await page(Number(out)).catch(() => null), in1 = driver && (driver.say({ ...join('Sue', ['stray'], 'suessuessue'), room: 'lab-far' }), await driver.got('welcome'));
+      return { in1, code: await Promise.race([ended, sleep(15000).then(() => 'none, it is still up')]), err };
+    } finally { child.kill(); }
+  };
+  {
+    const { in1, code, err } = await ends(), why = err.indexOf('names no game mod'), todo = err.indexOf('Start it again'), where = err.indexOf('SyntaxError');
+    check(!!in1 && code === 1 && why >= 0 && /the server stops/.test(err) && todo > why && where > todo && err.split('SyntaxError').length === 2 && /\n\s+at .*\n\s+at /.test(err.slice(where)) && !err.includes('mods/stray'),
+      `server: an error that names no mod still ends the server, with code 1; it says first that this is why and what to do, then the lines of the error (code ${code}: ${err.split('\n')[0].slice(0, 200) || 'not a word'})`);
+    // The lines of the error are printed whatever a server's `say` is: a test that replaces it, as the ones above do, must not end without a word.
+    const quiet = await ends('server.drive.mods.say = () => {}; '), at = quiet.err.indexOf('SyntaxError');
+    check(!!quiet.in1 && quiet.code === 1 && at >= 0 && quiet.err.split('SyntaxError').length === 2 && /\n\s+at .*\n\s+at /.test(quiet.err.slice(at)) && !quiet.err.includes('names no game mod'),
+      `server: where a server's own words go nowhere, the lines of such an error are still printed, once, before it ends with code 1 (code ${quiet.code}: ${quiet.err.split('\n')[0].slice(0, 200) || 'not a word'})`);
+  }
   check(checkJoin({ room: 'world', ground: H, mods: ['a', '../b', 7, { toString: 1 }], key: 'NO' }).mods.join() === 'a' && checkJoin({ room: 'world', ground: H }).mods.length === 0, 'join: names that are no mods are dropped');
 } finally { await fs.rm(tmp, { recursive: true, force: true }); }
 
