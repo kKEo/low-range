@@ -32,6 +32,23 @@ const steps = await ground('steps');
   const crawl = attempt(steps, steps.zones[3], 'own'), flat = attempt(steps, steps.zones[3], 250), low = attempt(steps, steps.zones[0], 'own');
   check(low.cleared && low.eggs === EGGS && crawl.cleared && crawl.eggs >= 8 && flat.cleared && flat.eggs <= 3 && flat.time < crawl.time / 3 && flat.total > crawl.total * 2, `eggs: over the 50 cm step a crawl keeps ${crawl.eggs} and scores ${crawl.total.toFixed(1)} s; flat out is there in ${flat.time.toFixed(1)} s with ${flat.eggs} left and scores ${flat.total.toFixed(1)} s`);
 }
+// A truck that was not driven to where it is: in an online game the server's correction gives it another speed from one step to the next (src/predict.js).
+// The correction is put in by hand here, on the asphalt of the Surfaces lab, where driving breaks nothing.
+{
+  const surfaces = await ground('surfaces');
+  const jump = (tell) => {
+    const world = new World(surfaces), v = world.add(), rules = world.use('challenges', new Rules(world));
+    go(world, 1.5, 0.6); const a = rules.attempt(0), sound = a.lane >= 0 && a.on && a.eggs === EGGS;   // on a timed lane, counting, and nothing broken by driving
+    for (const b of [v.chassis, ...v.axles.map((x) => x.body)]) b.vz += 1;   // the whole truck at once, so that nothing but the jump itself is a knock
+    if (tell) world.moved(0);
+    go(world, 0.5, 0.6);
+    const broken = EGGS - rules.attempt(0).eggs, rest = () => JSON.stringify({ ...rules.attempt(0), vx: 0, vy: 0, vz: 0 }), was = rest(); world.moved(0);   // told at the end as well: what is broken stays broken
+    return { sound, broken, kept: rest() === was && world.mods.length === 1 };   // rules that throw are taken off, and would break nothing either
+  };
+  const told = jump(true), untold = jump(false), driven = told.sound && untold.sound, kept = told.kept && untold.kept;
+  const todo = !driven ? '. Before the jump the truck was not on a timed lane with ten whole eggs: give this check a stretch where driving breaks nothing' : told.broken || !kept ? ". On 'moved' the rules have to take the chassis' speed as it is now, leave the rest of the attempt as it is, and throw nothing (event in mods/challenges/rules.js)" : untold.broken ? '' : '. A jump that the rules are not told of has to count, or a real knock would not either (_knock in mods/challenges/rules.js)';
+  check(driven && told.broken === 0 && untold.broken > 0 && kept, `eggs: a truck that gets 1 m/s more from one step to the next, as when the server puts it right in an online game, breaks ${told.broken || 'none'} when the rules are told that it was moved, and ${untold.broken} when they are not, as by a real knock; being told changes nothing of an attempt but the speed that the next step measures from${todo}`);
+}
 {
   const world = new World(steps); world.add(); const rules = world.use('challenges', new Rules(world));
   world.send({ type: 'transfer', value: '4H' }); go(world, 1, 0); const still = !rules.attempt(0).on;

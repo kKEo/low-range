@@ -67,6 +67,8 @@ export class Rules {
     if (e.type === 'run') { a.time = e.run.time; if (!a.out) this._end(e.car, a, e.outcome === 'cleared', e.outcome === 'cleared' ? 'cleared' : 'over'); else this._say({ type: 'void', car: e.car }); } else if (e.type === 'start') {
       this._end(e.car, a, false, 'left');
       this._fresh(e.car, this.world.ground.zones.indexOf(e.zone));
+    } else if (e.type === 'moved') {   // put there, not driven: the jump in speed is no knock, so the next step measures from the speed the truck has now. A knock that only the server saw is forgiven with it.
+      const c = this.world.vehicles[e.car].chassis; a.vx = c.vx; a.vy = c.vy; a.vz = c.vz;
     }
   }
 

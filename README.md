@@ -380,7 +380,9 @@ fails until it has.
 
 - `rules.js` runs with the simulation, under Node as well as in the page: `export default (world) => ({ step(dt),
   event(e), command(cmd) })`. It can follow every truck and its timed run, and turn a driver's command down or put
-  another in its place (`World.use` in `src/world.js`).
+  another in its place (`World.use` in `src/world.js`). `event(e)` gets `'run'` when a timed run ends, `'edge'` when a
+  truck went off the map, `'start'` when one was put at a start, and `'moved'` when one was put somewhere without
+  being driven there, as by the server's correction in an online game.
 - `page.js` draws and listens: `export default (game) => ({ frame(dt, now), event(e), message(m), line(online), stop() })`.
   `game` holds a layer over the view, a section on the start card, a group in the scene, keys, messages, sounds and
   a store in the browser (`src/modHost.js`, and `mods.start` in `src/main.js`).
@@ -658,7 +660,8 @@ truck's way, that a bush leaves the driving alone, and that every shape is sound
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
 poses, the ground's fingerprint, and two pages' worth of it through a real server.
 `test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
-runs it, and a page that drives ahead of it over a slow line.
+runs it, a page that drives ahead of it over a slow line, and that the server's correction of that page breaks no egg in
+Challenges.
 `test/server.test.mjs` checks the game server through its door: files, games, players' tracks from saving to the library,
 signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
 `test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one

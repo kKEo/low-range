@@ -49,6 +49,13 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
   const held = new World(terrain), v = held.add(); held.use('hold', { command: (c) => (c.type === 'drive' ? { instead: { ...c, fwd: 0, back: 0, hand: 1 } } : undefined) });
   hold(held, 5, 1);
   check(Math.hypot(v.chassis.px - terrain.zones[0].x, v.chassis.pz - terrain.zones[0].z) < 0.02, 'rules: with the pedals swapped for the handbrake, a truck at full throttle stays at the start for 5 s');
+
+  // A truck that was put somewhere for a reason that is not driving, as by the server's correction in an online game: the rules are told, and the page has nothing to show.
+  const heard = []; world.use('one', { event: (e) => heard.push(e) }); world.use('two', { event: (e) => heard.push(e) });
+  world.events.length = 0; world.moved(0);
+  const was = digest(bare.vehicles[0]), listed = bare.events.length, alone = said(() => bare.moved(0));
+  check(heard.length === 2 && heard.every((e) => JSON.stringify(e) === '{"type":"moved","car":0}') && seen.filter((t) => t === 'moved').length === 1 && world.events.length === 0 && alone === '' && bare.events.length === listed && digest(bare.vehicles[0]) === was,
+    "rules: world.moved(0) tells the rules of every mod { type: 'moved', car: 0 } once and puts nothing on the list of events for the page; in a world without mods it does nothing");
 }
 
 // A mod that throws ends alone.

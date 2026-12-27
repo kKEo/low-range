@@ -34,7 +34,8 @@ export class World {
    * Add the rules of a game mod (see mods.js). They look on and may turn commands down, but add no forces, so
    * a truck drives the same with them. Each function is optional:
    *   step(dt)       after the vehicles have moved, every fixed step: a thousand times a second, so make no objects
-   *   event(e)       what happened: 'run' and 'edge' as in `events`, and 'start' { car, zone } when a truck was put at a start
+   *   event(e)       what happened: 'run' and 'edge' as in `events`, 'start' { car, zone } when a truck was put at a start, and
+   *                  'moved' { car } when one was put somewhere for a reason that is not driving (see moved)
    *   command(cmd)   before a command is carried out. Return nothing to let it pass, { refuse: 'why' } to turn it
    *                  down, or { instead: cmd, say: 'why' } to carry out another one in its place
    * Rules that throw are taken off, and failed(error) is told. The world carries on without them.
@@ -147,6 +148,13 @@ export class World {
     this._arm(car, zone);
     if (this.mods.length) this._mods('event', { type: 'start', car, zone });
   }
+
+  /**
+   * For whoever put a truck somewhere for a reason that is not driving, as the page does when it takes over the server's
+   * truck in an online game (predict.js): say so once it is there. The rules of every mod are told 'moved' { car }, or they
+   * would take the jump for something that happened to the truck. It does not go into `events`: the page has nothing to show.
+   */
+  moved(car = 0) { if (this.mods.length) this._mods('event', { type: 'moved', car }); }
 
   // On a lab, driving from a start to its finish is a timed run.
   _arm(car, zone) { this.runs[car] = this.lab && zone && zone.goal ? new Run(zone) : null; }
