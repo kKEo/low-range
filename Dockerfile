@@ -8,6 +8,10 @@ WORKDIR /app
 COPY --chown=root:root . .
 RUN install -d -o node -g node -m 700 /data /backups
 
+# The commit this is built from, for the record of what goes on. It is another one each time, so nothing below is worth caching.
+ARG VERSION=
+ENV VERSION=$VERSION
+
 USER node
 EXPOSE 8400
 # SIGTERM: no new games, and the server ends with its last game (DRAIN_MINUTES at most). SIGINT ends it at once.

@@ -14,7 +14,15 @@ export default async (room) => {
     // The last place the page told of has to be near the finish: a pose is up to a twentieth of a second old, and may be late.
     at: (key, lane) => { const p = find(key)?.pose; return !!p && Math.hypot(p[1] - lane.goal[0], p[3] - lane.goal[1]) < lane.goal[2] + 12; },
   });
-  const flush = () => { if (!due) return; due = false; for (const d of room.drivers) show(d); };
+  // For the record of whoever runs the server: a match began, and how it ended.
+  let phase = match.phase;
+  const note = () => {
+    const was = phase; phase = match.phase;
+    if (was === phase) return;
+    if (was === 'lobby' && phase === 'count') room.note('match begun', { rounds: match.rounds, lane: match.lane, players: match.players.size });
+    else if (phase === 'podium') room.note('match over', { rounds: match.rounds, table: [...match.players.values()].sort((a, b) => b.points - a.points).map((p) => ({ key: p.key, points: p.points, tried: p.tried, whole: p.whole, robot: p.robot })) });
+  };
+  const flush = () => { if (!due) return; note(); due = false; for (const d of room.drivers) show(d); };
   room.every(200, () => { match.tick(); flush(); });
   return {
     join(driver) { if (match.players.has(driver.key)) match.join(driver.key, driver.name, match.players.get(driver.key).robot); show(driver); flush(); },

@@ -53,7 +53,7 @@ export class FrameReader {
   }
 }
 
-/** One client. Emits 'message' (text) and 'close'. */
+/** One client. Emits 'message' (text), 'close', and before that 'fault' when it is hung up on for breaking the rules. */
 export class Connection extends EventEmitter {
   constructor(socket, max) {
     super();
@@ -61,13 +61,13 @@ export class Connection extends EventEmitter {
     const reader = new FrameReader(max);
     socket.on('data', (chunk) => {
       let frames;
-      try { frames = reader.push(chunk); } catch (e) { this.close(e.code || 1002, e.message); return; }
+      try { frames = reader.push(chunk); } catch (e) { this._fault(e.code || 1002, e.message); return; }
       for (const f of frames) {
         if (f.opcode === TEXT) this.emit('message', f.payload.toString('utf8'));
         else if (f.opcode === PING) this._write(encodeFrame(PONG, f.payload));
         else if (f.opcode === PONG) this.alive = true;
         else if (f.opcode === CLOSE) { this.close(1000, ''); return; }
-        else { this.close(1003, 'text messages only'); return; }
+        else { this._fault(1003, 'text messages only'); return; }
       }
     });
     socket.on('close', () => this._gone());
@@ -78,6 +78,8 @@ export class Connection extends EventEmitter {
   /** Bytes that wait for a client slower than what it is sent. */
   get waiting() { return this.socket.writableLength; }
   _gone() { if (!this.open) return; this.open = false; this.emit('close'); }
+
+  _fault(code, reason) { if (this.open) this.emit('fault'); this.close(code, reason); }
 
   /** Send a text message. */
   send(text) { this._write(encodeFrame(TEXT, Buffer.from(text, 'utf8'))); }

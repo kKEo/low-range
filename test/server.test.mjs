@@ -1,5 +1,7 @@
 // Checks the game server through its door: what it hands out and what not, games over real connections, players' tracks
-// from saving to the library, signing in with a stand-in for Google, the operator's tool, and closing down.
+// from saving to the library, signing in with a stand-in for Google, the operator's tool, what goes on record, what pages
+// tell for it and who is recognised,
+// what the server measures, and closing down.
 // Run: node test/server.test.mjs
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -7,19 +9,25 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { start } from '../server/server.mjs';
+import { spawn } from 'node:child_process';
+import { start, whereToLook } from '../server/server.mjs';
 import { readConfig, ROOT } from '../server/config.mjs';
 import { Store } from '../server/store.mjs';
 import { Limits, place } from '../server/limits.mjs';
 import { Checker, LIMITS } from '../server/check.mjs';
 import { Robot, newGame } from '../server/load.mjs';
 import { admin } from '../server/admin.mjs';
+import { pages } from '../server/pages.mjs';
 import { readLab } from '../tools/labs.mjs';
 import { newLab, pack, checkLab } from '../src/lab.js';
+import { fingerprint } from '../server/activity.mjs';
+import { ActivityStore } from '../server/activityStore.mjs';
+import { SECONDS } from '../mods/challenges/match.js';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const why = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const until = async (fn, ms = 15000) => { for (const end = Date.now() + ms; !fn() && Date.now() < end;) await sleep(20); };
 const free = () => new Promise((r) => { const s = http.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 
 // The settings, and the limits on one address.
@@ -28,12 +36,17 @@ const free = () => new Promise((r) => { const s = http.createServer().listen(0, 
   const c = readConfig({ PUBLIC_URL: 'https://play.example.com', INVITE_CODES: 'a, b' }), near = readConfig({ BEHIND_PROXY: '1' }), apart = readConfig({ BEHIND_PROXY: '10.77.0.2, fd00::2' });
   check(bad.every(Boolean) && c.secure && c.site === 'https://play.example.com' && c.invites.length === 2 && c.proxies.size === 0 && near.proxies.has('127.0.0.1') && near.proxies.has('::1') && apart.proxies.has('::ffff:10.77.0.2') && apart.proxies.has('fd00::2') && !apart.proxies.has('127.0.0.1'), `settings: what makes no sense is refused with a word on what to set (${bad[0]})`);
   let now = 0; const l = new Limits({ x: [3, 30] }, () => now), four = [1, 2, 3, 4].map(() => l.take('x', 'a')); now = 10000;
+  const days = ['', '0', '1', '400'].map((d) => readConfig({ ACTIVITY_DAYS: d }).activityDays), odd = await Promise.all([{ ACTIVITY_DAYS: '401' }, { ACTIVITY_DAYS: '-1' }, { ACTIVITY_DAYS: 'none' }, { ADMIN_TOKEN: 'too-short' }, { ADMIN_TOKEN: `${'k'.repeat(30)} x` }].map((env) => why(() => readConfig(env))));
+  check(days.join() === '90,0,1,400' && readConfig({}).activityDays === 90 && readConfig({ ADMIN_TOKEN: '' }).adminToken === '' && odd.slice(0, 3).every((t) => /ACTIVITY_DAYS.*0 to 400/.test(t)) && odd.slice(3).every((t) => /openssl rand -hex 24/.test(t) && !t.includes('kkk')), `settings: how long the record is kept, and the token of the dashboard (${odd[3]})`);
+  // The example of the settings names those there are, and is itself one the server can start with.
+  const example = Object.fromEntries((await fs.readFile(path.join(ROOT, 'deploy', 'low-range.env.example'), 'utf8')).split('\n').filter((l) => /^\w/.test(l)).map((l) => l.split(/=(.*)/).slice(0, 2))), known = await fs.readFile(path.join(ROOT, 'server', 'config.mjs'), 'utf8'), c1 = readConfig(example);
+  check(Object.keys(example).every((k) => known.includes(k.replace(/^(GOOGLE|DISCORD)/, ''))) && 'ADMIN_TOKEN' in example && c1.activityDays === 90 && c1.adminToken === '' && c1.signIn.google === null, 'settings: the example for a server names only settings there are, and holds as it is');
   const again = [l.take('x', 'a'), l.take('x', 'a'), l.take('x', 'b')]; now = 1e6; l.tidy();
   check(four.join() === 'true,true,true,false' && again.join() === 'true,false,true' && l.seen.size === 0 && place('::ffff:10.0.0.1') === '10.0.0.1' && place('2001:db8:1:2:3:4:5:6') === place('2001:db8:1:2::9') && place('2001:db8:1:2::9') !== place('2001:db8:1:3::9'), 'limits: three at once, then one every ten seconds; an IPv6 network counts as one address; nothing is kept for long');
 }
 
 // A stand-in for a sign-in service, which checks what it is told as the real ones do.
-const given = new Map(); let subject = 'player-1';
+const given = new Map(); let subject = 'player-1', meanwhile = null;
 const provider = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x'), say = (code, v) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(v)); };
   if (url.pathname === '/token') {
@@ -42,6 +55,7 @@ const provider = http.createServer(async (req, res) => {
     if (!was || q.get('client_secret') !== 'hush' || q.get('redirect_uri') !== was.back || crypto.createHash('sha256').update(q.get('code_verifier')).digest('base64url') !== was.challenge) return say(400, { error: 'invalid_grant' });
     return say(200, { access_token: 'token-1' });
   }
+  await meanwhile?.();
   return req.headers.authorization === 'Bearer token-1' ? say(200, { sub: subject }) : say(401, {});
 });
 await new Promise((r) => { provider.listen(0, '127.0.0.1', r); });
@@ -49,7 +63,9 @@ const service = `http://127.0.0.1:${provider.address().port}`;
 
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-test-')), port = await free();
 const config = { ...readConfig({ PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, DATA_DIR: data, WORKERS: '1', CONTACT: 'help@example.com', OPERATOR: 'A <b>Tester</b>', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'hush' }), endpoints: { google: { token: `${service}/token`, who: `${service}/who` } } };
-const s = await start(config, { say: () => {} }), url = `http://localhost:${port}/`;
+const printed = [], s = await start(config, { say: (...what) => printed.push(what) }), url = `http://localhost:${port}/`;
+// A worker that comes late gets no new games for a while. That is right for players, but here only the machine is busy with something else.
+for (const w of s.online.workers) Object.defineProperty(w, 'slowUntil', { get: () => 0, set() {} });
 
 /** A browser: it keeps its cookies. */
 class Browser {
@@ -63,6 +79,36 @@ class Browser {
   }
 }
 const ann = new Browser(), bob = new Browser();
+
+// What the server says first, and what the privacy page promises, as far as it can be checked here. What the page says of yes, no,
+// Global Privacy Control and deleting the account is checked further down, where it is done ("consent", "record", "erase").
+{
+  const token = 'k'.repeat(24), look = [{}, { ADMIN_TOKEN: token }, { ADMIN_TOKEN: token, ACTIVITY_DAYS: '0' }].map((env) => whereToLook(readConfig({ PORT: '8470', ...env })));
+  check(/no dashboard/.test(look[0]) && /openssl rand -hex 24/.test(look[0]) && look[1].includes('http://127.0.0.1:8470/admin/') && /ACTIVITY_DAYS is 0/.test(look[2]) && !/ACTIVITY_DAYS/.test(look[1]) && !look.join().includes(token), 'settings: the server says where the dashboard is or how to get one, and never the token');
+
+  const page = (await bob.ask('GET', '/privacy')).text, text = page.replace(/<[^>]+>/g, ''), off = pages({ ...config, activityDays: 0 })['/privacy'], [one, few] = [1, 30].map((activityDays) => pages({ ...config, activityDays })['/privacy']), read = (f) => fs.readFile(path.join(ROOT, f), 'utf8');
+  check(page.includes('A &lt;b&gt;Tester&lt;/b&gt;') && page.split('help@example.com').length === 4 && (page.match(/90 days/g) || []).length === 2 && few.includes('deleted when it is 30 days old') && !/90 days/.test(few) && one.includes('when it is one day old'), 'privacy: it names who runs the server, and the days that are set');
+  // Everything the record has room for is on the page, in words of its own. A new column has no words here: write them there first.
+  const words = {
+    visits: { account: 'knows your visits by it', guest: 'lr_guest', name: "the driver's name", device: 'a phone or a computer', browser: 'which browser with its main version', graphics: 'the level of graphics', fps: 'frames a second', delay: 'the delay to the server', loaded: 'how long loading took', first: 'when you came', last: 'and left', id: 'a fingerprint of the key' },
+    drives: { name: "the driver's name", car: 'your vehicle', kit: 'with its upgrades', track: 'and the track', kind: 'and the track', version: 'and the track', trackname: 'the server gets the name, not the lab', started: 'drove and left', last: 'drove and left', ended: 'drove and left', why: 'drove and left', seconds: 'how long and how far you drove', moving: 'how long and how far you drove', metres: 'how long and how far you drove', top: 'your top speed', recoveries: 'how often you recovered', over: 'rolled over', edges: 'over the edge of the map', starts: 'starts', points: 'a point every two seconds' },
+    runs: { lane: 'your timed runs', zone: 'your timed runs', outcome: 'with their results', time: 'with their results', recoveries: 'with their results', roll: 'with their results', pitch: 'with their results', best: 'with their results' },
+  }, inner = new Set(['id', 'via', 'bare', 'robot', 'player', 'server', 'game', 'visit', 'page', 'told', 'at', 'drive', 'kind', 'track', 'version']);   // how it hangs together, and nothing more about anybody
+  const record = new ActivityStore(':memory:'), bare = Object.entries(words).flatMap(([t, w]) => record.list(`PRAGMA table_xinfo(${t})`).map((c) => c.name).filter((c) => (w[c] ? !text.includes(w[c]) : !inner.has(c))).map((c) => `${t}.${c}`)), tables = record.list("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").map((t) => t.name).join(); record.close();
+  check(!bare.length && tables === 'drives,events,games,gone,routes,runs,samples,servers,visits', `privacy: what is on record of a player is on the page (${bare.join(', ') || 'all of it'})`);
+  // Cookies and what the browser keeps: those on the page are those there are.
+  const code = (await Promise.all(['server/api.mjs', 'server/server.mjs', 'src/online.js', 'src/onlineCard.js'].map(read))).join('\n'), cookies = new Set([...code.matchAll(/_cookie\('(\w+)'/g)].map((m) => m[1])), named = new Set([...page.matchAll(/<code>([\w-]+)<\/code>/g)].map((m) => m[1]));
+  check([...cookies].sort().join() === 'lr_guest,lr_session,lr_signin' && [...cookies].every((c) => named.has(c)) && named.size === 5 && code.includes("'low-range-tab'") && code.includes('`low-range-${k}`') && code.includes("store.set('follow'"), `privacy: the cookies and keys on the page are those there are (${[...named].join(', ')})`);
+  const s1 = await bob.ask('GET', '/auth/google'), signin = s1.headers.get('set-cookie'); bob.jar.clear();
+  check(/^lr_signin=.*Max-Age=600;/.test(signin) && text.includes('holds for ten minutes'), 'privacy: the cookie for signing in holds for ten minutes');
+  // What is kept longer, and the copies.
+  let now = 1.8e12; const long = new Store(':memory:', () => now); long.count('games'); const n = () => long.get('SELECT count(*) AS n FROM numbers').n; now += 399 * 86400e3; long.tidy(); const early = n(); now += 2 * 86400e3; long.tidy(); const late = n(), acc = long.guest('').account.id, t = long.saveTrack(acc, 'Ann', { name: '0', tip: '' }, {}).id; long.run('UPDATE tracks SET listed = 1'); for (let i = 1; i < 20; i++) long.saveTrack(acc, 'Ann', { name: String(i), tip: '' }, {}, t); const before = long.get('SELECT count(*) AS n FROM versions').n - 1; long.close();
+  check(before === 10 && [text, off].every((p) => p.includes('up to ten earlier versions of each')), 'privacy: ten versions of a track before the newest are kept, the one in the library among them');
+  check(early === 1 && late === 0 && text.includes('up to 400 days') && /-mtime \+14 -delete/.test(await read('deploy/backup.sh')) && !/activity/.test(await read('deploy/backup.sh')) && text.includes('about two weeks'), 'privacy: the counts of a day go after 400 days, and copies after two weeks; the record is in none');
+  const proxy = await read('deploy/caddy/Caddyfile');
+  check(/^\tlog \{\n\t\tformat filter \{[^}]*\brequest delete\n/m.test(proxy) && !/^\t+log\b/m.test(proxy.slice(proxy.indexOf('{$DOMAIN}'))) && /@active path .*\/api\/visit \/admin \/admin\/\* /.test(proxy), 'privacy: the proxy is told not to write down who visits; and it knows the way to the dashboard');
+  check(!/record|lr_guest|low-range|recognis|GDPR/.test(off) && /and not stored/.test(off) && /no tracking/.test(off) && /lr_session/.test(off) && !/no tracking|not stored/.test(text), 'privacy: where nothing is recorded, the page speaks of no record');
+}
 
 // Files.
 {
@@ -117,6 +163,7 @@ let id;
 {
   const big = await ann.ask('POST', '/api/tracks', { def: 'x'.repeat(1.1e6) }), sneaky = await lab({ name: '<img src=x onerror=alert(1)>\u202e', starts: (await lab()).starts.slice(0, 1) });
   const saved = await ann.ask('POST', '/api/tracks', { def: await lab(), author: 'Ann' }), cookie = saved.headers.get('set-cookie');
+  if (saved.code !== 201) throw new Error(`The first track was not saved, and nothing after this can be checked without it: ${saved.code} ${saved.body?.error}`);
   id = saved.body.id;
   const token = ann.jar.get('lr_session'), kept = s.store.get('SELECT token FROM sessions').token;
   const hidden = (await bob.ask('GET', `/api/tracks/${id}`)).code, not = (await bob.ask('POST', '/api/games', { kind: 'shared', id })).code, steal = (await bob.ask('POST', `/api/tracks/${id}`, { sharing: 'link' })).code, wipe = (await bob.ask('DELETE', `/api/tracks/${id}`)).code;
@@ -174,6 +221,12 @@ const signIn = async (who, browser, change = (u) => u) => {
   check(off.code === 503 && there && /games/.test(await admin(s.store, ['numbers'])) && /no track/.test(await why(() => admin(s.store, ['show', 'nope']))), 'operator: new games can be switched off, the numbers read, and the file copied while the server runs');
   await ann.ask('DELETE', '/api/account');
   check(s.store.track(id) === null && s.store.get('SELECT count(*) AS n FROM identities').n === 0 && (await ann.ask('GET', '/api/tracks')).body.tracks.length === 0, 'account: deleting it takes its tracks and sign-ins with it at once');
+  const raw = async (file) => (await Promise.all(['', '-wal'].map((x) => fs.readFile(file + x).catch(() => Buffer.alloc(0))))).map((b) => b.toString('latin1')).join(''), here = await raw(path.join(data, 'low-range.db'));
+  check(here.includes('sessions') && !/look at this|From the phone|Something rude/.test(here), 'account: nor are its tracks, or what was said in a report about one, left in the bytes of the file');
+  // A file from a server that did not overwrite what it deleted is written anew, once.
+  const was = path.join(data, 'older.db'), o1 = new Store(was); o1.db.exec('PRAGMA secure_delete = OFF'); const o = o1.guest('Otto').account.id, kept1 = o1.saveTrack(o, 'Otto', { name: 'DELETEDTRACK', tip: 'x'.repeat(9000) }, {}).id; o1.saveTrack(o1.guest('Pat').account.id, 'Pat', { name: 'KEPTTRACK', tip: '' }, {}); o1.run('DELETE FROM tracks WHERE id = ?', kept1); o1.close();
+  const had = (await raw(was)).includes('DELETEDTRACK'), o2 = new Store(was); o2.renew(); o2.tidy(); const now2 = await raw(was); o2.run = () => { throw new Error('once more'); }; o2.renew(); o2.close();
+  check(had && !now2.includes('DELETEDTRACK') && now2.includes('KEPTTRACK'), 'account: nor what servers before this one deleted, once the file has been written anew');
   const eve = new Browser(), save = async (b) => b.ask('POST', '/api/tracks', { def: await lab(), author: 'Eve' }), first = await save(eve); await signIn('player-9', eve);
   await admin(s.store, ['ban', first.body.id]); await eve.ask('DELETE', '/api/account');
   const wiped = s.store.track(first.body.id) === null && eve.jar.size === 0; await signIn('player-9', eve);
@@ -181,14 +234,217 @@ const signIn = async (who, browser, change = (u) => u) => {
   check(wiped && barred === 403 && left.name === '' && left.lines === 1, 'account: who is kept out stays so after deleting the account and signing in again, though the tracks are gone');
 }
 
-// Closing down for a new version.
+// What went on, as the record has it.
+/** Ask the record until the answer is as it should be; the answer as it is after 10 s. */
+const recorded = async (name, params, fits = (x) => x) => { for (let i = 0; ; i++) { s.activity._send(); const r = await s.activity.ask(name, params); if (fits(r) || i > 100) return r; await sleep(100); } };
+const guestOf = (browser, name) => { const { account, token } = s.store.guest(name); browser.jar.set('lr_session', token); return account; };
 {
-  const g = await newGame(url, { kind: 'lab', id: 'steps' }), r = join(g.code); await r.hear((m) => m.t === 'welcome');
+  const cy = new Browser(), key = 'cystabcystab', visit = fingerprint('tab', key), account = guestOf(cy, 'Cy'), cookie = 'cysguestcookie0123456789', tab = { 'X-Low-Range-Tab': key }; cy.jar.set('lr_guest', cookie);
+  const line = (game, more = {}) => join(game, { name: 'Cy', key, headers: { Cookie: cy.cookie }, ...more }), there = (r) => r.hear((m) => m.t === 'welcome');
+  const g = (await cy.ask('POST', '/api/games', { kind: 'lab', id: 'surfaces', drivers: 3 }, tab)).body, id = s.online.get(g.code).id;
+  const a = line(g.code, { drive: () => [1, 0, 0, 0] }); a.commands.push({ type: 'start', value: 1 }, { type: 'lock', axle: 'rear', value: true }); await there(a);
+  const bot = join(g.code, { name: 'Robot' }); await there(bot);
+  await a.hear((m) => m.t === 'run' && m.name === 'Cy', 30000); a.close(); await sleep(200);
+  const b = line(g.code); await there(b); const c = line(g.code); await there(c); await b.closed; b.close();      // back, and then once more in another tab line
+  const gone = line(g.code); gone.ws.addEventListener('open', () => gone.close()); await gone.closed; await sleep(300);   // and one that hangs up before it is in
+  const back = line(g.code); await there(back); await sleep(300); const moving = back.snapshots > 2;
+  const d = line(g.code, { car: 'swb', kit: 'lift-5' }), other = await there(d); await sleep(500); d.say({ t: 'leave' }); await d.closed;
+  const r = await recorded('game', { id }, (x) => x?.drives.length === 3 && x.drives.filter((y) => y.ended).length === 2), [d1, d2] = r.drives.filter((x) => !x.robot), robot = r.drives.find((x) => x.robot), who = `a:${account.who}`;
+  const of = (x) => r.events.filter((e) => e.drive === x.id).map((e) => e.type), types = of(d1), one = (t) => types.filter((x) => x === t).length;
+  check(r.drives.length === 3 && moving && other.id && d1.why === 'other vehicle' && d2.why === 'left' && d2.car === 'swb' && d2.kit === 'lift-5' && [d1, d2].every((x) => x.visit === visit && x.player === who && x.name === 'Cy' && x.ended && x.seconds > 0) && !robot.ended && r.game.most === 2 && r.game.player === who && r.game.name === g.track.name && r.game.places === 3,
+    'record: a game with its drivers. Coming back, and a second tab, go on with the drive; another vehicle is another drive; a robot is marked as one');
+  check(d1.metres > 95 && d1.metres < 400 && d1.top > 30 && d1.starts === 1 && r.runs.length === 1 && r.runs[0].drive === d1.id && r.runs[0].lane === s.online.get(g.code).def.starts[1].name && r.runs[0].outcome === 'cleared' && r.runs[0].best && r.runs[0].pitch < 45 && one('joined') === 1 && one('left') === 1 && one('line lost') >= 1 && one('came back') >= 3 && one('start') === 1 && one('lock') === 1 && of(d2).join() === 'joined,left',
+    `record: what was driven, ${d1.metres} m and one run on ${r.runs[0]?.lane}, told once, and what happened: ${types.join(', ')}`);
+  const [route, ...rest] = await recorded('routes', { drive: d1.id }), p = route.points, lab1 = s.online.get(g.code).def.starts[1]; let from = -1; for (let i = 0; i < p.length; i += 4) if (p[i + 3] === -1) from = i;
+  check(!rest.length && p[3] === -1 && from >= 0 && p.length >= 16 && p.some((x, i) => i % 4 === 3 && x > 200) && route.marks.some((m) => m.type === 'start' && Math.abs(m.x - lab1.x) < 0.1), `record: the way, in ${p.length / 4} points, from where the truck was put`);
+
+  // What goes through the API, by whom, and for whom it stays.
+  await cy.ask('POST', '/api/games', { kind: 'lab', id: 'nothing' }, tab); await line('AAAAAA').closed; await cy.ask('POST', `/api/tracks`, { def: 'x' }, tab); await cy.ask('POST', '/api/leave', {}, { 'X-Low-Range-Tab': 'Not A Key!' });
+  const { rows } = await recorded('events', { player: who, type: 'game made,game refused,refused,track refused,signed out' }, (x) => x.rows.length === 5), had = rows.map((e) => `${e.type} ${e.data.why || ''}`.trim());
+  check(had.slice(1).join() === 'track refused This is not a Low Range lab file. Pick a file made with Save lab or Export in the lab editor.,refused gone,game refused no track,game made' && had[0] === 'signed out' && rows.at(-1).game === id && rows.slice(1).every((e) => e.visit === visit), 'record: what is asked of the server is known for the tab and the account that asked');
+  const fay = new Browser(), hers = guestOf(fay, 'Fay'), t = s.store.saveTrack(hers.id, 'Fay', checkLab(await lab()), { lanes: 1 }).id, change = (b) => fay.ask('POST', `/api/tracks/${t}`, b, { 'X-Low-Range-Tab': 'faysfaysfays' });
+  await change({ sharing: 'link' }); await change({ sharing: 'link' }); await change({ list: false }); await cy.ask('POST', `/api/tracks/${t}/report`, { why: 'offensive', said: 'words of anger' });
+  await change({ list: true }); s.store.signIn('google', 'fay', '', hers); s.store.prove(t, 1, 5, 'stock'); await change({ list: true }); await change({ list: true }); await change({ sharing: 'private' });
+  const save = async () => (await fay.ask('POST', '/api/tracks', { def: JSON.parse(s.store.version(t, 1).def), id: t })).code, saves = [await save(), await save(), (await fay.ask('POST', '/api/tracks/AAAAAAAAAA', { list: true })).code]; await fay.ask('DELETE', `/api/tracks/${t}`);
+  const did = await recorded('events', { player: `a:${hers.who}` }, (x) => x.rows.length === 8), told = (await recorded('events', { type: 'track reported' })).rows.find((e) => e.data.track === t);
+  check(saves.join() === '201,201,404' && did.rows.map((e) => e.data.why || e.type).join() === 'track deleted,not theirs,track saved,track withdrawn,track private,track sent in,not signed in,track shared' && did.rows.every((e) => e.type === 'track refused' || (e.data.track === t && e.data.name === 'My strips')) && told.data.why === 'offensive' && !JSON.stringify(told).includes('anger'), 'record: what becomes of a track, told only when it changes, and what was refused; a report with the reason that was picked, not with what was written');
+
+  // Signing in: a guest account that goes takes its past along; one that only gets a name keeps it.
+  const eve = new Browser(), early = guestOf(eve, 'Eve'), dee = new Browser(), late = guestOf(dee, 'Dee');
+  await eve.ask('POST', '/api/games', { kind: 'world' }); await signIn('player-7', eve); const same = s.store.who(eve.jar.get('lr_session')).who === early.who;
+  const deesTab = 'deestabdeestab', dg = (await dee.ask('POST', '/api/games', { kind: 'lab', id: 'surfaces' })).body, dees = async (b = dee) => { const r = join(dg.code, { name: 'Dee', key: deesTab, headers: { Cookie: b.cookie } }); await there(r); return r; }, d3 = await dees(); d3.close(); await signIn('player-7', dee); const d4 = await dees();
+  const p7 = await recorded('player', { id: `a:${late.who}` }, (x) => x?.events.filter((e) => e.type === 'signed in').length === 2 && x.events.some((e) => e.type === 'came back'));
+  check(same && s.store.account(late.id) === null && p7.player === `a:${early.who}` && p7.events.filter((e) => e.type === 'game made').length === 2 && p7.drives.length === 1 && !p7.drives[0].ended, 'record: signing in brings what the guest account did to the account signed in to, and a drive goes on over it');
+  // Somebody else signs in in that tab while the truck waits, and one account is deleted while another is being signed in to.
+  const flo = new Browser(), hisWho = guestOf(flo, 'Flo').who; d4.close(); await d4.closed; const d5 = await dees(flo), two = await recorded('game', { id: s.online.get(dg.code).id }, (x) => x?.drives.length === 2), of2 = (w) => two.drives.find((x) => x.player === `a:${w}`);
+  check(of2(early.who)?.why === 'other account' && of2(hisWho) && !of2(hisWho).ended && d5.id === d3.id, 'record: with another account in the same tab the truck stays, and another drive begins');
+  const gus = new Browser(), gone2 = guestOf(gus, 'Gus'), again2 = new Browser(); again2.jar.set('lr_session', gus.jar.get('lr_session')); d5.close();
+  meanwhile = async () => { meanwhile = null; await again2.ask('DELETE', '/api/account'); }; const { r: in7 } = await signIn('player-7', gus); await recorded('facts');
+  check(/signin=yes/.test(in7.headers.get('location')) && await recorded('player', { id: `a:${gone2.who}` }, (x) => x === null) === null, 'record: an account deleted while another is being signed in to is not taken for a part of that one');
+
+  // Who claims to be a robot.
+  const claim = async (key, headers) => { const r = join(dg.code, { name: 'Claims', key, headers }); await there(r); r.close(); return (await recorded('player', { id: `v:${fingerprint('tab', key)}` })).robot; };
+  const afar = { 'X-Forwarded-For': '192.0.2.7' }; config.adminToken = 'k'.repeat(24);
+  const claims = [await claim('robotclaims1', {}), await claim('robotclaims2', afar), await claim('robotclaims3', { ...afar, Authorization: `Bearer ${config.adminToken}` }), await claim('robotclaims4', { ...afar, Authorization: 'Bearer ' })]; config.adminToken = '';
+  check(claims.join() === 'true,false,true,false' && await claim('robotclaims5', { ...afar, Authorization: 'Bearer ' }) === false, 'record: a robot is believed to be one when it comes from the server itself or with the admin token, and nobody else is');
+
+  // Nothing that names anybody, and nothing left of who deletes the account.
+  const files = (await fs.readdir(data)).filter((f) => f.startsWith('activity.db')), bytes = async () => Buffer.concat(await Promise.all(files.map((f) => fs.readFile(path.join(data, f)).catch(() => Buffer.alloc(0))))), all = await bytes();
+  check([key, cookie, eve.jar.get('lr_session'), '127.0.0.1', '::1'].every((x) => !all.includes(x)) && all.includes(visit), 'record: no key, cookie or address is in the file');
+  const again = new Browser(); again.jar.set('lr_session', s.store.session(account.id)); await again.ask('DELETE', '/api/account');
+  const none = await recorded('player', { id: who }, (x) => x === null), left = await recorded('game', { id });
+  check(none === null && left.drives.length === 1 && left.drives[0].robot && left.runs.length === 0 && left.game.player === '' && left.events.every((e) => e.drive === robot.id || !e.drive), 'record: deleting the account erases its drives, runs and events; the game stays, without who made it');
+  bot.close();
+  // Whoever has no account writes to the operator, who types "erase" while the server goes on writing.
+  {
+    const file = path.join(data, 'activity.db'), rec = { file, days: 90 }, type = (id, more = {}) => admin(s.store, ['erase', id], { ...rec, ...more }), nobody = `v:${fingerprint('tab', 'nobody')}`;
+    const drive = (name, number, age, left = false) => ({ number, age, left, name, car: 'swb', kit: '', track: { kind: 'lab', id: 'steps' }, totals: { seconds: age, moving: age, metres: 5 * age, top: 30, recoveries: 0, over: 0, edges: 0, starts: 0 }, pieces: [{ n: number, route: [0, 1, 1, -1, 20, 90, 9, 90], events: [{ type: 'recovered', ago: 1, data: { x: 1, z: 1 } }], runs: [] }] });
+    const olga = new Browser(), tell = (key, d, b = olga) => b.ask('POST', '/api/visit', { page: 1, errors: [], drive: d }, { 'X-Low-Range-Tab': key }), of = (key) => `v:${fingerprint('tab', key)}`;
+    await tell('olgastabolga', drive('Olga Unmistakable', 1, 30)); await tell('otherstabother', drive('Pia', 1, 30), new Browser());
+    const had = await recorded('player', { id: of('olgastabolga') }, (x) => x?.drives.length), said = await type(of('olgastabolga')), raw = await bytes();
+    check(had.events.length === 1 && /Erased "Olga Unmistakable", one browser tab/.test(said) && /1 visit with 1 drive/.test(said) && /games they made/.test(said) && !/account/.test(said) && await recorded('player', { id: of('olgastabolga') }) === null && (await recorded('player', { id: of('otherstabother') })).drives.length === 1 && !raw.includes('Olga Unmistakable') && raw.includes('Pia'), `erase: one tab goes while the server runs, is said by name, and is gone from the file as well; others stay\n${said}`);
+    await tell('olgastabolga', drive('Olga Unmistakable', 1, 40)); await tell('olgastabolga', drive('Olga again', 2, 0.1, true)); const after = await recorded('player', { id: of('olgastabolga') }, (x) => x?.name === 'Olga again');
+    check(after.drives.length <= 1 && !after.names.some((n) => n.name === 'Olga Unmistakable'), 'erase: a page that is still open does not bring back what was erased');
+
+    // By the cookie, and then an account: both ids lead to the same player.
+    const rosa = new Browser(), hers = 'rosastabrosa'; await rosa.ask('POST', '/api/follow', { follow: true }, { 'X-Low-Range-Tab': hers }); const g = `g:${fingerprint('guest', rosa.jar.get('lr_guest'))}`; await tell(hers, drive('Rosa', 1, 30), rosa); await tell('rosasothertab', drive('Rosa', 1, 30), rosa);
+    const account2 = guestOf(rosa, 'Rosa'), t = s.store.saveTrack(account2.id, 'Rosa', checkLab(await lab({ name: 'Hers' })), { lanes: 1 }).id; await tell(hers, null, rosa); await recorded('player', { id: g }, (x) => x?.known === 'account' && x.drives.length === 2);
+    const told = await type(g);
+    check(told.includes(`a:${account2.who}`) && /known by an account/.test(told) && /2 visits with 2 drives/.test(told) && /1 track\b.*Delete my account.*ban <track>/.test(told) && !!s.store.account(account2.id) && !!s.store.track(t) && await recorded('player', { id: `a:${account2.who}` }) === null, `erase: whoever was found by the cookie goes with the account's visits; the account and its track stay, and it says who can delete them\n${told}`);
+    s.store.forget(account2.id);
+
+    // What can go wrong, in words that help.
+    const locked = new Store(':memory:'); locked.db.exec(`ATTACH '${file}' AS r; BEGIN IMMEDIATE; UPDATE r.servers SET slot = slot`); const held = await why(() => type(of('otherstabother'), { patience: 100 })); locked.db.exec('ROLLBACK'); locked.close();
+    const broken = path.join(data, 'broken.db'); await fs.writeFile(broken, 'this is no database, whatever its name says. '.repeat(200)); const [none0, wrong, missing, off, bad] = await Promise.all([type(nobody), type('Olga'), type(nobody, { file: path.join(data, 'nowhere.db') }), type(nobody, { file: path.join(data, 'nowhere.db'), days: 0 }), type(nobody, { file: broken })].map((p) => why(() => p)));
+    check(/held by another program, so nothing was erased/.test(held) && (await recorded('player', { id: of('otherstabother') })).drives.length === 1 && /Nobody on record/.test(none0) && /erase <player>/.test(wrong) && /DATA_DIR/.test(missing) && /ACTIVITY_DAYS is 0/.test(off) && /nothing was erased. See that/.test(bad) && !(await fs.readdir(data)).includes('nowhere.db'), `erase: a file that is held, damaged or not there, and an id that is not one, are told with what to do\n${[held, none0, wrong, missing, off, bad].join('\n')}`);
+    // As deploy/admin.sh starts it: a program of its own, with the settings of the server.
+    const run = (...args) => new Promise((done) => { const p = spawn(process.execPath, ['--no-warnings', path.join(ROOT, 'server', 'admin.mjs'), ...args], { env: { ...process.env, DATA_DIR: data }, cwd: data }); let out = ''; for (const o of [p.stdout, p.stderr]) o.on('data', (d) => { out += d; }); p.on('close', (c) => done([c, out])); });
+    const done = await run('erase', of('otherstabother')), twice = await run('erase', of('otherstabother')), help = await run();
+    check(done[0] === 0 && /Erased "Pia"/.test(done[1]) && twice[0] === 1 && /^Nobody on record[^\n]*\n$/.test(twice[1]) && /erase <player>/.test(help[1]) && /numbers \[days\]/.test(help[1]) && !s.activity.trouble, 'erase: also as a program beside the server, which says so when it could not');
+  }
+  // One address gets only so much on record. The games know nothing of that, and a drive that is on record keeps its sums.
+  {
+    const all = s.online.limits, g = (await cy.ask('POST', '/api/games', { kind: 'lab', id: 'surfaces' })).body, id = s.online.get(g.code).id; s.online.limits = new Limits({ come: [2, 1e9], did: [3, 1e9] });
+    const busy = (key) => { const r = join(g.code, { name: key, key, drive: () => [1, 0, 0, 0] }); r.commands.push(...Array.from({ length: 6 }, () => ({ type: 'recover' }))); return r; };
+    const [one, two] = [busy('manydrives11'), busy('manydrives22')]; await there(one); await there(two); await sleep(1000); const three = busy('manydrives33'), in3 = await there(three); await sleep(500); const lost = join('AAAAAA', { key: 'manydrives44' }); await lost.closed;
+    three.close(); await sleep(200); const again = busy('manydrives33'), back = await there(again); for (const r of [one, two, again]) r.say({ t: 'leave' }); await Promise.all([one, two, again].map((r) => r.closed));
+    const r = await recorded('game', { id }, (x) => x?.drives.length === 2 && x.drives.every((d) => d.ended)), did = r.events.filter((e) => !['joined', 'left', 'game made'].includes(e.type)), strangers = await Promise.all(['manydrives33', 'manydrives44'].map((k) => recorded('player', { id: `v:${fingerprint('tab', k)}` }, () => true)));
+    check(in3.id && back.id === in3.id && r.drives.length === 2 && r.drives.every((d) => d.why === 'left' && d.recoveries === 6 && d.metres > 0) && did.length === 3 && did.every((e) => e.type === 'recovered') && strangers.join() === ',', `record: an address that begins many drives and does much in them is let in as ever, but not all of it goes on record (${r.drives.length} drives, ${did.length} events)`);
+    s.online.limits = all;
+  }
+  // What was done in the tab before signing in goes too.
+  const nora = new Browser(), hers2 = { 'X-Low-Range-Tab': 'norastabnora' }, ng = (await nora.ask('POST', '/api/games', { kind: 'lab', id: 'steps' }, hers2)).body, nid = s.online.get(ng.code).id, n = join(ng.code, { name: 'Nora', key: 'norastabnora' }); await there(n); n.say({ t: 'leave' }); await n.closed;
+  const had3 = (await recorded('game', { id: nid }, (x) => x?.drives[0]?.ended)).drives.length; guestOf(nora, 'Nora'); await nora.ask('DELETE', '/api/account', null, hers2);
+  const bare = await recorded('game', { id: nid }, (x) => !x.drives.length); check(had3 === 1 && !bare.drives.length && bare.game.player === '', 'record: deleting the account takes along what the tab did before signing in');
+}
+{
+  // A mod puts a match on record, with the drives in its table.
+  const was = { ...SECONDS }; Object.assign(SECONDS, { count: 0.1, drive: 0.2, pick: 0.1, last: 0.1 });
+  const g = await newGame(url, { kind: 'lab', id: 'steps', mods: ['challenges'] }), a = join(g.code, { key: 'matchmatch01' }), b = join(g.code, { key: 'matchmatch02' }), say = (r, m) => r.say({ t: 'mod', mod: 'challenges', m });
+  await Promise.all([a, b].map((r) => r.hear((m) => m.t === 'mod'))); say(a, { do: 'open', rounds: 3, lane: 0 }); await sleep(300); say(b, { do: 'join' }); await sleep(300); say(a, { do: 'begin' });
+  const id = s.online.get(g.code).id, r = await recorded('game', { id }, (x) => x?.events.some((e) => e.type === 'match over')), begun = r.events.find((e) => e.type === 'match begun'), over = r.events.find((e) => e.type === 'match over');
+  check(begun?.data.players === 2 && over?.data.rounds === 3 && over.data.table.length === 2 && over.data.table.every((x) => r.drives.some((y) => y.id === x.drive) && x.key === undefined), 'record: a match that began and its table, which names the drives');
+  Object.assign(SECONDS, was); a.close(); b.close();
+}
+
+// What a page tells of itself and of a drive the server did not see (its side of it: test/report.test.mjs).
+{
+  const hal = new Browser(), tab = { 'X-Low-Range-Tab': 'halstabhalstab', 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' }, visit = fingerprint('tab', 'halstabhalstab'), number = 4711;
+  const tell = (more = {}, own = {}, headers = {}) => hal.ask('POST', '/api/visit', { page: 5, graphics: 'light', fps: 41.5, delay: 33, loaded: 4100, errors: [], ...own, ...(more ? { drive: { number, age: 40, name: 'Hal', car: 'swb', kit: 'lift-5', track: { kind: 'lab', id: 'steps' }, totals: { seconds: 31, moving: 20, metres: 90, top: 22, recoveries: 0, over: 0, edges: 0, starts: 1 }, pieces: [{ n: 1, route: [0, 10, 10, -1, 20, 90, 10, 150], events: [{ type: 'start', ago: 20, data: { zone: 0, lane: 'Low', x: 1, z: 1 } }], runs: [{ ago: 5, zone: 0, lane: 'Low', outcome: 'cleared', time: 15, recoveries: 0, roll: 4, pitch: 9, best: true }] }], ...more } } : {}) }, { ...tab, ...headers });
+  const first = await tell({}, { errors: [{ text: 'TypeError: x', where: 'src/hud.js:3' }] }), again = await tell({ totals: { seconds: 38, moving: 25, metres: 120, top: 23, recoveries: 0, over: 0, edges: 0, starts: 1 } }, { errors: [{ text: 'TypeError: x', where: 'src/hud.js:3' }] }), next = await tell({ left: true, pieces: [{ n: 2, route: [20, 170, 10, 150], events: [], runs: [] }] });
+  const h = await recorded('player', { id: `v:${visit}` }, (x) => x?.drives[0]?.ended), d = h.drives[0], ways = await recorded('routes', { drive: d.id }), v = h.visits[0];
+  check([first, again, next].every((r) => r.code === 200 && !r.headers.get('set-cookie')) && h.drives.length === 1 && d.page && d.id === fingerprint('drive', `halstabhalstab ${number}`) && d.why === 'left' && d.metres === 120 && d.seconds === 38 && d.car === 'swb' && d.kit === 'lift-5' && d.track === 'steps' && d.trackName === (await readLab(ROOT, 'steps')).name && d.points === 3 && ways[0].points.length === 12 && h.runs.length === 1 && h.events.map((e) => e.type).sort().join() === 'page error,start' && v.device === 'phone' && v.browser === 'Chrome 143' && v.fps === 41.5 && v.loaded === 4100 && v.graphics === 'light' && !h.robot,
+    'reports: a drive alone is on record as the page\'s word, each thing in it once, though it was told twice; no cookie for it');
+  const codes = [await tell({ number: 0 }), await tell(null, { page: 'x' }), await tell(null, {}, { 'X-Low-Range-Tab': 'no' }), await tell(null, { errors: [], x: 'x'.repeat(17000) }), await tell(null, {}, { Origin: 'http://evil.example' })].map((r) => r.code);
+  check(codes.join() === '400,400,400,413,403', `reports: what makes no sense, is too large or comes from another site is refused (${codes.join(', ')})`);
+  const t = s.store.saveTrack(guestOf(new Browser(), 'Ivy').id, 'Ivy', checkLab(await lab({ name: 'Ivy\'s lab' })), { lanes: 1 }).id, on = (id, n, version = 1, left = false) => tell({ number: n, left, track: { kind: 'shared', id, version, name: 'A lie' } });
+  await on(t, 21); s.store.run("UPDATE tracks SET sharing = 'link' WHERE id = ?", t); await on(t, 22, 2); await on(t, 23); const shown = (await hal.ask('GET', `/api/tracks/${t}`)).body;
+  const theirs = (await recorded('player', { id: `v:${visit}` }, (x) => x.drives.length === 2)).drives.filter((x) => x.kind === 'shared'); await admin(s.store, ['hide', t, 'Rude']); await on(t, 23, 1, true); s.store.forget(s.store.track(t).account);
+  check(shown.version === 1 && theirs.length === 1 && theirs[0].track === t && theirs[0].version === 1 && theirs[0].trackName === 'Ivy\'s lab', 'reports: a shared track goes by the name it has here, and one that is private or in no such version is not driven on');
+}
+
+// May the server recognise a browser that comes back?
+{
+  const own = (browser, key) => (method, at, body, headers = {}) => browser.ask(method, at, body, { 'X-Low-Range-Tab': key, ...headers }), hears = (key) => `v:${fingerprint('tab', key)}`;
+  const kim = new Browser(), k1 = own(kim, 'kimsfirsttab'), before = await k1('GET', '/api/online'), report = await k1('POST', '/api/visit', { page: 1, errors: [] }), clean = kim.jar.size === 0;
+  const no = await k1('POST', '/api/follow', { follow: false }), odd = await k1('POST', '/api/follow', { follow: 'yes' }), none = kim.jar.size === 0;
+  const yes = await k1('POST', '/api/follow', { follow: true }), cookie = yes.headers.get('set-cookie'), value = kim.jar.get('lr_guest'), guest = `g:${fingerprint('guest', value)}`, now = await k1('GET', '/api/online');
+  check(before.body.activity.days === 90 && before.body.activity.follow === false && before.body.activity.gpc === false && report.code === 200 && clean && no.body.follow === false && !no.headers.get('set-cookie') && odd.code === 400 && none && yes.body.follow === true && /^lr_guest=[\w-]{32}; Path=\/; Max-Age=15552000; HttpOnly; SameSite=Lax$/.test(cookie) && now.body.activity.follow === true, `consent: no cookie before a yes, and none after a no (${cookie.replace(value, '...')})`);
+  const k2 = own(kim, 'kimssecondtab'); await k2('POST', '/api/visit', { page: 2, errors: [] }); const both = await recorded('player', { id: guest }, (x) => x?.visits.length === 2 && x.events.length === 2);
+  check(both.known === 'guest' && both.events.map((e) => e.type).sort().join() === 'follow no,follow yes' && JSON.stringify(both.events.map((e) => e.data)) === '[{},{}]', 'consent: after a yes, two visits are one player');
+  const back = await k2('POST', '/api/follow', { follow: false }), stray = new Browser(); stray.jar.set('lr_guest', value); await own(stray, 'kimsthirdtab')('POST', '/api/visit', { page: 3, errors: [] });
+  const apart = [await recorded('player', { id: hears('kimsfirsttab') }, (x) => x.known === 'visit'), await recorded('player', { id: hears('kimssecondtab') }), await recorded('player', { id: hears('kimsthirdtab') }, (x) => x)];
+  check(back.body.follow === false && /lr_guest=; .*Max-Age=0/.test(back.headers.get('set-cookie')) && !kim.jar.has('lr_guest') && apart.every((x) => x.known === 'visit' && x.visits.length === 1) && await recorded('player', { id: guest }) === null, 'consent: taking it back deletes the cookie and parts the visits; its value is worth nothing any more');
+  await k1('POST', '/api/follow', { follow: true }); const fresh = kim.jar.get('lr_guest'); await k1('POST', '/api/follow', { follow: true }); const third = kim.jar.get('lr_guest');
+  check(new Set([value, fresh, third]).size === 3 && !!await recorded('player', { id: `g:${fingerprint('guest', third)}` }, (x) => x) && await recorded('player', { id: `g:${fingerprint('guest', fresh)}` }, (x) => x === null) === null, 'consent: every yes gets a value of its own, and recognises again');
+  // A browser that says no to every site.
+  const gpc = { 'Sec-GPC': '1' }, held = await k1('GET', '/api/online', null, gpc), lee = new Browser(), l1 = own(lee, 'leesfirsttab'), refused = await l1('POST', '/api/follow', { follow: true }, gpc);
+  check(held.body.activity.gpc && !held.body.activity.follow && /Max-Age=0/.test(held.headers.get('set-cookie')) && refused.body.follow === false && !refused.headers.get('set-cookie') && lee.jar.size === 0 && await recorded('player', { id: `g:${fingerprint('guest', third)}` }, (x) => x === null) === null, 'consent: Global Privacy Control is a no, whatever is posted, and takes an earlier yes back');
+  // Signing out keeps the cookie, which is about the browser; deleting the account takes it back.
+  await l1('POST', '/api/follow', { follow: true }); const his = guestOf(lee, 'Lee'); await l1('POST', '/api/visit', { page: 1, errors: [] }); await l1('POST', '/api/leave', {}); const still = lee.jar.has('lr_guest'), l2 = own(lee, 'leessecondtab'); await l2('POST', '/api/visit', { page: 2, errors: [] });
+  const same = await recorded('player', { id: `a:${his.who}` }, (x) => x?.visits.length === 2); lee.jar.set('lr_session', s.store.session(his.id)); const g = lee.jar.get('lr_guest'), gone = await l2('DELETE', '/api/account');
+  await sleep(5);   // what comes in the same millisecond counts as from before
+  await l2('POST', '/api/visit', { page: 2, errors: [] }); const left = await recorded('player', { id: hears('leessecondtab') }, (x) => x);
+  check(still && same.known === 'account' && gone.headers.getSetCookie().length === 2 && lee.jar.size === 0 && await recorded('player', { id: `a:${his.who}` }, (x) => x === null) === null && await recorded('player', { id: `g:${fingerprint('guest', g)}` }) === null && left.known === 'visit' && !left.name && !left.events.length, 'consent: it outlives signing out, and goes with the account when that is deleted');
+}
+
+{
+  const tell = () => new Browser().ask('POST', '/api/visit', { page: 1, errors: [] }, { 'X-Low-Range-Tab': 'manytabsmany' }); const hal = new Browser();
+  let n = 0; for (; n < 60 && (await tell()).code === 200;) n++; const said = await tell(); await sleep(3100);
+  check(n >= 5 && n < 45 && said.code === 429 && (await hal.ask('GET', '/api/games')).code === 200 && (await tell()).code === 200, `reports: one address may send only so many, and nothing else suffers from it (${n} more)`);
+}
+
+// How the server is doing, and what went wrong.
+{
+  const open = (def) => s.online.open({ track: { kind: 'lab', id: 'steps', name: 'Steps' }, def, drivers: 2, contact: true, listed: false, mods: [] }), since = Date.now();
+  const g = open(await readLab(ROOT, 'steps')), r = join(g.code); await r.hear((m) => m.t === 'welcome');
+  await until(() => s.meters.g.has('worker 1 drivers') && s.meters.g.has('disk free') && s.meters.g.has('file activity')); await bob.ask('GET', '/admin/'); await fetch(new URL('/src/main.js?token=mine', url)).then((x) => x.body.cancel());
+  await sleep(50); s.meters._note(Date.now(), true);   // not to wait for the end of the minute
+  const { rows } = await recorded('metrics', { from: 0 }, (x) => x.rows.some((y) => y.c['requests auth 3xx'])), names = new Set(rows.flatMap((x) => [...Object.keys(x.g), ...Object.keys(x.c)]));
+  const [one] = rows, wanted = ['cpu', 'memory', 'heap', 'loop', 'load', 'machine free', 'disk free', 'file store', 'file activity', 'games', 'drivers', 'lines', 'worker busy', 'worker late', 'worker 1 busy', 'worker 1 late', 'worker 1 drivers', 'request ms', 'request ms page', 'request ms api', 'check ms', 'bytes in', 'bytes out', 'messages in', 'requests page 2xx', 'requests page 4xx', 'requests api 2xx', 'requests api 4xx', 'requests auth 3xx', 'requests health 2xx', 'errors'];
+  check(wanted.every((n) => names.has(n)) && one.c['bytes out'] > 1e4 && one.g.memory[0] > 30 && rows.every((x, i) => !i || x.at > rows[i - 1].at) && ![...names].some((n) => /[/?.:]/.test(n)), `measured: ${names.size} things in ${rows.length} minutes; missing: ${wanted.filter((n) => !names.has(n)).join(', ') || 'none'}`);
+  const line = [...s.online.lines].find((l) => l.name && l.game?.code === g.code), had = { ...s.meters.c };
+  Object.defineProperty(line.conn, 'waiting', { configurable: true, value: 200 * 1024 }); await until(() => (s.meters.c['snapshots skipped'] || 0) > (had['snapshots skipped'] || 0)); Object.defineProperty(line.conn, 'waiting', { configurable: true, value: 2e6 }); await r.closed;
+  check(line.written === line.conn.socket.bytesWritten && s.meters.c['pages hung up on'] > (had['pages hung up on'] || 0), 'measured: snapshots a slow page does not get, pages hung up on, and the bytes of a line up to its end');
+  // Whoever goes away in the middle of a request is no error of the server's.
+  const was = s.meters.c['requests api 4xx'] || 0, words = printed.length, cut = net.connect(port, '127.0.0.1', () => cut.write(`POST /api/games HTTP/1.1\r\nHost: localhost:${port}\r\nOrigin: http://localhost:${port}\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"kind"`)); await sleep(200); cut.destroy();
+  await until(() => s.meters.c['requests api 4xx'] === was + 1); check(s.meters.c['requests api 4xx'] === was + 1 && printed.length === words, 'measured: a request that is broken off counts, and is not said to be an error');
+  // A connection that brought files before it became a line of a game, and pages that are turned down or break the rules.
+  {
+    const c0 = { ...s.meters.c }, more = (n) => (s.meters.c[n] || 0) - (c0[n] || 0), head = `Host: localhost:${port}\r\nOrigin: http://localhost:${port}\r\n`, wish = (p, h = head) => `GET ${p} HTTP/1.1\r\n${h}Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\n\r\n`;
+    const raw = () => { const k = net.connect(port, '127.0.0.1'); k.got = 0; k.on('data', (d) => { k.got += d.length; }); k.on('error', () => {}); return k; }, k = raw(), lines = s.online.lines.size;
+    k.write(`GET /src/main.js HTTP/1.1\r\n${head}\r\n`); await until(() => k.got > 1e4); await sleep(100); k.write(wish('/api/play')); await until(() => s.online.lines.size > lines); const me = [...s.online.lines].at(-1), start0 = me.written;
+    k.write(Buffer.concat([Buffer.from([0x81, 0xfe, 0xff, 0xff, 0, 0, 0, 0]), Buffer.alloc(2000)])); await until(() => me.gone); await sleep(50); k.write(Buffer.alloc(2000)); await sleep(50);
+    check(start0 > 1e4 && more('bytes out') < 1000 && more('bytes in') >= 2008 && more('bytes in') < 5000 && more('pages hung up on') === 1, `measured: what a connection brought before it was a line is no traffic of a game, and a page that sends too much is hung up on, once (${more('bytes in')} bytes in, ${more('bytes out')} out)`);
+    for (const x of [wish('/nope'), wish('/api/play', `Host: localhost:${port}\r\nOrigin: http://elsewhere\r\n`), wish('/api/play').replace('Version: 13', 'Version: 8')]) { const q = raw(); q.write(x); await until(() => q.got); q.destroy(); }
+    check(more('lines refused') === 3, 'measured: connections of pages that were refused');
+  }
+  // Errors: a sign-in, a game that breaks, and a request that does.
+  const at = printed.length; await new Browser().ask('GET', '/auth/google/callback?state=nonsense&code=hush'); const bad = open({ data: 7 }), bad2 = open({ data: 7 }); await until(() => !s.online.get(bad.code) && !s.online.get(bad2.code));
+  s.online.list = () => { throw new TypeError('no list, says 192.0.2.7'); }; const broken = await bob.ask('GET', '/api/games'); delete s.online.list;
+  const { rows: log } = await recorded('events', { type: 'error' }, (x) => x.rows.filter((e) => e.at >= since).length >= 2), of = (t) => log.find((e) => e.data.text.includes(t))?.data;
+  check(broken.code === 500 && log.filter((e) => e.data.text.startsWith('A game ended, for something in it failed: TypeError: ')).length === 1 && !JSON.stringify(log).includes(bad.code) && /src\/lab\.js:\d/.test(of('A game ended').stack) && !JSON.stringify(log).includes(`${ROOT}/`) && of('no list').text === 'A request failed: TypeError: no list, says (address)' && /^at .*server\.test\.mjs/.test(of('no list').stack) && of('Sign-in failed: The sign-in was not begun here.').times >= 1 && !JSON.stringify(log).includes('hush') && printed.length === at + 4, `errors: printed, and on record with where in the code it was (${log.map((e) => e.data.text).join(' | ')})`);
+  const events = (await recorded('game', { id: bad.id }, (x) => x?.game.ended)).events; check(s.online.get(g.code) && events.some((e) => e.type === 'game failed'), 'errors: the game that broke has it among its events as well');
+}
+
+// Closing down for a new version.
+let ending;
+{
+  const g = await newGame(url, { kind: 'lab', id: 'steps' }), r = join(g.code); await r.hear((m) => m.t === 'welcome'); ending = s.online.get(g.code).id; await sleep(1200);
   const done = s.drain(1); await sleep(50);
   const refused = await bob.ask('POST', '/api/games', { kind: 'lab', id: 'steps' }), still = (await bob.ask('GET', '/api/online')).body.draining && s.online.games.size > 0, late = join(g.code), in2 = await late.hear((m) => m.t === 'welcome');
   for (const x of [...s.online.games.values()]) s.online.end(x, 'closing');
-  await done;
-  check(refused.code === 503 && refused.body.moved && still && in2.id && r.said.some((m) => m.t === 'bye') && await why(() => fetch(url)) !== '', 'closing: no new games, those there are go on and can still be joined, and with the last one the server ends');
+  await done; let shut = 0; s.online.attach({ close(code) { shut = code; } }, '192.0.2.1');
+  check(shut === 1001 && refused.code === 503 && refused.body.moved && still && in2.id && r.said.some((m) => m.t === 'bye') && await why(() => fetch(url)) !== '', 'closing: no new games, those there are go on and can still be joined, and with the last one the server ends');
+  const kept = new ActivityStore(path.join(data, 'activity.db')), end = kept.ask('game', { id: ending }), log = kept.ask('events', { type: 'started,closing' }).rows.map((e) => e.type), still2 = kept.list('SELECT id FROM drives WHERE ended IS NULL').length + kept.list('SELECT id FROM games WHERE ended IS NULL').length; kept.close();
+  const kept2 = new ActivityStore(path.join(data, 'activity.db')), rows = kept2.ask('metrics', { from: 0 }).rows; kept2.close();
+  check(rows.at(-1).at === Math.floor(rows.at(-1).at / 60e3) * 60e3 && rows.at(-1).c['requests api 5xx'] >= 1 && !s.meters.on, 'closing: the last measurements are on record too');
+  check(end.game.why === 'closing' && end.drives.length === 2 && end.drives.every((d) => d.why === 'closing') && end.drives.some((d) => d.seconds >= 1 && d.points > 0) && still2 === 0 && log.join() === 'closing,started', 'closing: the ends of the last games are on record, up to where the trucks were');
+  // The same server when it is to keep no record.
+  const o = await start({ ...config, activityDays: 0 }, { say: () => {} }), well = (await bob.ask('GET', '/healthz')).code, g0 = await newGame(url, { kind: 'lab', id: 'steps' }), r0 = join(g0.code), in0 = await r0.hear((m) => m.t === 'welcome');
+  const max = new Browser(); max.jar.set('lr_guest', 'maxsguestcookie0123456789'); const tab0 = { 'X-Low-Range-Tab': 'maxstabmaxstab' }, info = await max.ask('GET', '/api/online', null, tab0), kept0 = max.jar.size, codes0 = [await max.ask('POST', '/api/visit', { page: 1, errors: [] }, tab0), await max.ask('POST', '/api/follow', { follow: true }, tab0)]; await o.close();
+  check(info.body.activity === null && kept0 === 0 && codes0[0].code === 404 && codes0[1].body.follow === false && max.jar.size === 0, 'off: pages are told that nothing is recorded, their reports find nobody, and no cookie is set; an old one goes');
+  check(well === 200 && in0.id && !o.meters.on && !o.meters.timer && !o.meters.delay && !Object.keys(o.meters.c).length && !(await fs.readdir(data)).some((f) => f.startsWith('activity.db')), 'off: without a record the server runs as ever, and measures nothing');
 }
 provider.close();
 await fs.rm(data, { recursive: true, force: true });

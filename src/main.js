@@ -36,31 +36,45 @@ import { Mods } from './modHost.js';
 import { modsText } from './mods.js';
 import { Predictor } from './predict.js';
 import { GameLine } from './gameLine.js';
-import { OnlineCard, askOnline, loadOnline } from './onlineCard.js';
+import { pageKey } from './online.js';
+import { OnlineCard, askOnline, loadOnline, tell } from './onlineCard.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const canvas = $('view'), card = $('card'), go = $('go'), edit = $('edit'), bar = $('bar'), status = $('status');
 
-/** A key of this tab, so that a mod's part on the server knows the driver again after a reload. */
-function pageKey() {
-  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(36).padStart(2, '0')).join('');
-  try { let k = sessionStorage.getItem('low-range-tab'); if (!k) sessionStorage.setItem('low-range-tab', k = fresh()); return k; } catch { return fresh(); }
+// What the page tells the game server's record of activity (report.js). It is loaded only when a server that keeps one
+// handed this page out; otherwise `report` stays null. What goes wrong before that is known waits in `faults`.
+let report = null;
+const faults = [];
+const fault = (err, file, line) => { if (report) report.error(err, file, line); else if (faults.length < 5) faults.push([err, file, line]); };
+/** online: from askOnline(). about: what a report asks the page for, see report.js. Whatever goes wrong here, the game goes on without. */
+async function startReport(online, about = {}) {
+  if (!online?.activity) return;
+  try {
+    const { Report, EVERY } = await import('./report.js');
+    report = new Report({ post: tell, ...about });
+    for (const f of faults) report.error(...f);
+    setInterval(() => report.send(), EVERY);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') report.send(true); });
+    window.addEventListener('pagehide', (e) => report.send(true, !e.persisted));   // persisted: the browser keeps the page, and may bring it back
+  } catch (e) { console.warn('Nothing is told to the record of activity:', e); }
 }
 
-function fail(what, err) {
-  console.error(err);
+function fail(what, err, file, line) {
+  console.error(err); fault(err, file, line);
   status.textContent = `${what} Reload the page. If it happens again, use a current Chrome, Edge, Firefox or Safari with hardware acceleration switched on.`;
   $('detail').textContent = String(err && err.message ? err.message : err);
   card.classList.remove('hidden'); card.classList.add('error');
 }
 
 const mods = new Mods();   // the game mods that are on; without any, nothing of them is loaded
+mods.failed = fault;
 
 async function boot() {
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
-  catch (e) { fail('This browser could not start 3D graphics (WebGL).', e); return; }
+  catch (e) { fail('This browser could not start 3D graphics (WebGL).', e); startReport(await askOnline()); return; }
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
 
@@ -78,6 +92,11 @@ async function boot() {
   const online = await askOnline();
   // This copy of the server is about to be replaced (see deploy/): begin on the new one. Games end where they are.
   if (online && online.draining && !route.get('game') && /^\/[a-z]\/$/.test(location.pathname)) { location.replace(`../${location.hash}`); return; }
+  let driver = 'Driver', line = null;   // the driver's name, and the line to the server in an online game
+  const reporting = startReport(online, {
+    drive: () => ({ vehicle, zones: terrain.zones, track: trackNow(), car: car.cfg.id, kit }),
+    facts: () => ({ name: driver, delay: line && line.joined ? line.delay * 1000 : null }),
+  });
   let game = null, shared = null;   // the online game this page is in, and the shared track it is on
   if (route.get('game') || route.get('track')) {
     status.textContent = 'Fetching the track';
@@ -141,9 +160,18 @@ async function boot() {
   const world = new World(terrain), start = terrain.zones[0];
   const vehicle = world.add(car.cfg), me = vehicle.id;
   // In an online game the server drives the truck as well, and has the last word (see predict.js).
-  let line = null;
   const predictor = game ? new Predictor(world, (m) => line && line.say(m)) : null;
-  const send = predictor ? (cmd) => predictor.send({ car: me, ...cmd }) : (cmd) => world.send({ car: me, ...cmd });
+  // Whoever drives alone is seen by nobody but this page, so it tells the server's record of the drive. In a game the server sees
+  // all of it itself, until the game or the line to it is gone for good. From then on the page drives alone, and that is a drive of its own.
+  let alone = !game;
+  const send = (cmd) => {
+    const c = { car: me, ...cmd }, result = predictor ? predictor.send(c) : world.send(c);
+    if (report && alone) report.command(cmd, result);
+    return result;
+  };
+  /** The track as the record names it. A lab that was changed in this browser is not the one of that name, and has none there. */
+  const trackNow = () => (game ? game.track : shared ? { kind: 'shared', id: shared.id, version: shared.version, name: shared.name }
+    : lab ? (editor.own ? { kind: 'own', name: lab.name } : { kind: 'lab', id: lab.id, name: lab.name }) : { kind: 'world', version: editor.own ? 1 : 0 });
   mods.join(world);
   if (saved) {
     const there = { type: 'place', x: saved.x ?? start.x, z: saved.z ?? start.z, heading: saved.heading ?? start.heading };
@@ -192,6 +220,7 @@ async function boot() {
     bar.style.width = `${85 + i}%`; await pause();
   }
   bar.style.width = '100%'; status.textContent = `${lab ? `Ready: ${lab.name}` : terrainNote ? 'Ready, edited terrain' : 'Ready'}${car.def ? ` · ${car.cfg.name}` : ''}`; go.disabled = false; edit.disabled = false; go.focus();
+  const loaded = performance.now(); reporting.then(() => { if (report) report.ready(loaded, graphics.id); });
   if (lab) {
     const n = terrain.zones.length;
     $('lede').textContent = `Lab track: ${lab.name}. ${lab.tip}`.trim();
@@ -229,7 +258,7 @@ async function boot() {
     truckAt: () => [vehicle.chassis.px, vehicle.chassis.pz],
     // Leave the editor and drive: at the spot the editor looks at, or (x null) where the truck already was.
     onDrive(x, z, heading) {
-      editor.exit();
+      editor.exit(); if (report) report.ground();
       const c = vehicle.chassis, lim = terrain.half - 14;
       send(x === null ? { type: 'place' } : { type: 'place', x: clamp(x, -lim, lim), z: clamp(z, -lim, lim), heading });   // this also ends a timed run
       rig.behind(vehicle.heading); started = true;
@@ -369,7 +398,6 @@ async function boot() {
   // is on the same track with the same ground (see together.js). Hosted elsewhere there is nobody to tell.
   const others = new Others(scene, terrain, (id, parts) => loadVehicle(id, parts).catch(() => loadVehicle(id)).then((v) => v.cfg, () => stockVehicle().cfg));
   const nameBox = $('driver-name'), company = $('together');
-  let driver = 'Driver';
   try { driver = localStorage.getItem('low-range-driver') || `Driver ${100 + Math.floor(Math.random() * 900)}`; } catch { /* no storage: the name lasts for this visit */ }
   nameBox.value = driver;
   const tellCompany = (text) => { company.textContent = text; };
@@ -378,7 +406,7 @@ async function boot() {
   const fades = new Map();   // mod id -> how near another truck is drawn see-through
   let net = null, rejoin = () => {};
   let onlineCard = null;
-  if (online) onlineCard = new OnlineCard(online, { game, track: shared, lab, truck: () => ({ car: carPick.value || car.cfg.id, kit: nextKit }), driver: () => driver, def: () => labDef(terrain, base), leave: () => { predictor.stop(); if (line) line.leave(); line = null; } });
+  if (online) onlineCard = new OnlineCard(online, { game, track: shared, lab, truck: () => ({ car: carPick.value || car.cfg.id, kit: nextKit }), driver: () => driver, def: () => labDef(terrain, base), leave: () => { predictor.stop(); if (line) line.leave(); line = null; }, erased: () => { if (report) report.forget(); } });
   if (labError && online) onlineCard.say(labError, true);
   if (online && route.get('signin')) onlineCard.say({ yes: 'You are signed in. Your tracks are under My tracks.', no: 'You were not signed in.' }[route.get('signin')] || 'Signing in did not work. Try again.', route.get('signin') !== 'yes');
   if (game) {
@@ -388,11 +416,11 @@ async function boot() {
       others.loadCfg(p.car, p.kit).then((cfg) => { if (cfgs.get(p.id) === p) predictor.meet(p.id, cfg); });
     };
     const here = () => onlineCard.company(others.size ? `With you: ${others.names().join(', ')}.` : 'Nobody else is here yet. Send a friend the link.');
-    const alone = (text) => { predictor.stop(); predictor.clear(); others.clear(); cfgs.clear(); mods.line(0); onlineCard.company(text); };
+    const apart = (text) => { predictor.stop(); predictor.clear(); others.clear(); cfgs.clear(); mods.line(0); onlineCard.company(text); };
     others.adjust = (id, v) => predictor.bring(id, v);
     predictor.jumped = (far) => { if (far > 8) rig.behind(vehicle.heading); };
     const why = { gone: 'This game has ended. Make a new one on the start card.', full: 'This game is full.', busy: 'The server is full just now.', vehicle: 'The server does not have this vehicle. Pick another one.', malformed: 'The server did not understand this page. Reload it.', idle: 'You were away for a while, so your truck was taken off the track. Reload the page to join again.', 'taken down': 'This track is no longer shared, so the game has ended.', empty: 'This game has ended.', failed: 'The game stopped with an error on the server.', closing: 'The server is closing.' };
-    const over = (m) => { const text = why[m.why] || 'The game has ended.'; alone(text); hud.toast(`${text} You are driving alone now.`, 9); };
+    const over = (m) => { const text = why[m.why] || 'The game has ended.'; apart(text); alone = !line || line.over; hud.toast(`${text} You are driving alone now.`, 9); };   // a server that is only busy is asked again
     line = new GameLine(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${new URL('../api/play', import.meta.url).pathname}`, { game: game.code, name: driver, car: car.cfg.id, kit, key: pageKey() }, {
       welcome(m) {
         others.clear(); predictor.clear(); cfgs.clear(); for (const p of m.peers) greet(p);
@@ -412,7 +440,7 @@ async function boot() {
       refused: over, bye: over,
       mod(m) { mods.message(m.mod, m.m); },
       modOff(m) { mods.offline(m.mod, m.why); },
-      down(again) { if (line && predictor.live) alone(again ? 'The line to the server dropped. Trying again.' : 'The line to the server is gone. Reload the page to try again.'); if (again) hud.toast('The line to the server dropped. Trying again.', 3); else if (line && !line.over) hud.toast('The server cannot be reached. You are driving alone. Reload the page to try again.', 9); },
+      down(again) { if (!again) alone = true; if (line && predictor.live) apart(again ? 'The line to the server dropped. Trying again.' : 'The line to the server is gone. Reload the page to try again.'); if (again) hud.toast('The line to the server dropped. Trying again.', 3); else if (line && !line.over) hud.toast('The server cannot be reached. You are driving alone. Reload the page to try again.', 9); },
     });
   }
   if (online) nameBox.addEventListener('change', () => {   // in a game the others see it from the next visit on
@@ -501,7 +529,7 @@ async function boot() {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (!editor.active && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) return;   // typing a lab's name, or choosing a track
     if (editor.active) { if (!e.repeat && (e.code === 'KeyL' || e.code === 'Escape')) editor.onDrive(null); return; }   // the editor has its own keys
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && (driving || e.code !== 'Space' || !e.target.matches?.('button, summary'))) e.preventDefault();   // Space presses a button on the start card
     if (e.repeat) return;
     if (e.code === 'KeyL' && !go.disabled) { openEditor(); return; }
     input.down(e.code);
@@ -551,20 +579,23 @@ async function boot() {
     requestAnimationFrame(frame);
     const now = nowMs / 1000, took = nowMs - last, dt = Math.min(took / 1000, 0.1); last = nowMs;
     if (waitUpright()) return;
-    if (driving && !paused && !editor.active) watchPace(took); else pace.reset();
+    if (driving && !paused && !editor.active) { watchPace(took); if (report) report.frame(took, graphics.id); } else pace.reset();
     if (canvas.width !== Math.floor(canvas.clientWidth * renderer.getPixelRatio())) resize();
     if (editor.active) editor.update(dt, now);
     else if (!paused) {
       const [fwd, back, steer, hand] = driving ? input.read(padKey) : IDLE;
-      if (predictor) predictor.frame(Math.min(took / 1000, 0.25), [fwd, back, steer, hand]);
-      else { send({ type: 'drive', fwd, back, steer, hand, dt }); world.update(dt); }
+      let ran = Math.min(took / 1000, 0.25);   // seconds by which the world moves on
+      if (predictor) predictor.frame(ran, [fwd, back, steer, hand]);
+      else { send({ type: 'drive', fwd, back, steer, hand, dt }); ran = world.update(dt) * world.dt; }
       for (const e of world.events) {   // what the rules did to this page's truck
         if (e.car !== me) continue;
         if (e.type === 'run') { if (!predictor || !predictor.live) hud.toast(e.run.summary(e.outcome), 10); }   // in a game the server's clock counts
         else if (e.type === 'edge') { at = 0; rig.behind(e.zone.heading); hud.toast(lab ? 'That was the edge of the lab pad. Back at the first start.' : 'That was the edge of the map. Back at base camp.', 4); }
+        if (report && alone) report.event(e);
         mods.tell('event', e);
       }
       world.events.length = 0;
+      if (report && alone) report.step(ran, driving && (!game || report.drive !== null || fwd > 0 || back > 0));   // whom a game left alone drives on once they touch a pedal
       const c = vehicle.chassis, run = world.runs[me];
       roofT = vehicle.upsideDown ? roofT + dt : 0;
       if (roofT > 2.5) { hud.toast('The truck is on its side or roof. Press R to recover.', 3); roofT = -6; }
@@ -600,5 +631,5 @@ async function boot() {
 
 boot().catch((e) => fail('The simulator stopped while starting up.', e));
 // An error in a mod ends that mod, not the simulator.
-window.addEventListener('error', (e) => { if (!mods.caught(e.filename, e.error || e.message)) fail('The simulator hit an error and stopped.', e.error || e.message); });
-window.addEventListener('unhandledrejection', (e) => { if (mods.caught(e.reason?.stack, e.reason)) e.preventDefault(); });
+window.addEventListener('error', (e) => { if (!mods.caught(e.filename, e.error || e.message)) fail('The simulator hit an error and stopped.', e.error || e.message, e.filename, e.lineno); });
+window.addEventListener('unhandledrejection', (e) => { if (mods.caught(e.reason?.stack, e.reason)) e.preventDefault(); else fault(e.reason); });

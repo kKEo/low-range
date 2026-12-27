@@ -24,7 +24,7 @@ dev: node ## Start the dev server, which also saves lab tracks (another port: ma
 	fi
 	@node tools/serve.mjs --port $(PORT) $(if $(MODS),--mods $(MODS),) --host $(HOST)
 
-test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop, nature, graphics, command, touch, driving-together, online game, game server, game mod and baseline tests
+test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop, nature, graphics, command, touch, driving-together, online game, game server, activity record, page report, dashboard, game mod and baseline tests
 	node test/physics.test.mjs
 	node test/vehicles.test.mjs
 	node test/upgrades.test.mjs
@@ -43,6 +43,9 @@ test: node ## Run the physics, vehicle, model, world, terrain editor, lab, prop,
 	node test/together.test.mjs
 	node test/online.test.mjs
 	node test/server.test.mjs
+	node test/activity.test.mjs
+	node test/report.test.mjs
+	node test/dashboard.test.mjs
 	node test/mods.test.mjs
 	node tools/mods.mjs test
 	node test/baseline.test.mjs
@@ -71,13 +74,13 @@ built-in-models: node ## Write the models the simulator makes itself: the stock 
 starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all afresh)
 	@node tools/make-labs.mjs $(if $(FORCE),--force,)
 
-online: node ## Run the game server for online games here, to try it out (needs Node.js 24; another port: PORT=8401)
+online: node ## Run the game server for online games here, to try it out (needs Node.js 24; another port: PORT=8401; with a dashboard: ADMIN_TOKEN=<24 characters or more>)
 	@PORT=$(if $(filter 8377,$(PORT)),8400,$(PORT)) node server/server.mjs
 
 load: node ## Fill a game server of your own with robot drivers and measure it (make load URL=http://localhost:8400 DRIVERS=32)
 	@node server/load.mjs --url $(if $(filter http://$(HOST):$(PORT)/,$(URL)),http://localhost:8400,$(URL)) --drivers $(or $(DRIVERS),32)
 
-admin: node ## Look over players' tracks and turn the game server's switches (make admin DO="queue")
+admin: node ## Look over players' tracks, turn the game server's switches, erase a player from the record (make admin DO="queue")
 	@node server/admin.mjs $(DO)
 
 robot: node ## A robot driver for company on a track, to try driving together alone (make robot LAB=steps CAR=swb; one that plays along: MODS=challenges)
@@ -101,7 +104,7 @@ podman:
 	@podman info >/dev/null 2>&1 || { echo "Podman does not answer. Start its machine with: podman machine start"; exit 1; }
 
 image: podman ## Build the game server's container image with Podman (low-range:local)
-	@podman build -q -t localhost/low-range:local . >/dev/null && echo "Built localhost/low-range:local."
+	@podman build -q --build-arg "VERSION=$$(git describe --always --dirty --exclude='*' 2>/dev/null)" -t localhost/low-range:local . >/dev/null && echo "Built localhost/low-range:local."
 
 container: image ## Run the image alone at http://localhost:8400, the server's data kept in a Podman volume (stop it with Ctrl-C)
 	@podman run --rm -it --name low-range-try -p 8400:8400 -v low-range-try:/data -e PUBLIC_URL=http://localhost:8400 -e WORKERS=$(or $(WORKERS),1) localhost/low-range:local

@@ -2,7 +2,7 @@
 // The page is served by the game server then (server/); anywhere else none of this is shown.
 
 import { hosted, askServer, listLabs } from './editor/labs.js';
-import { MAX_DRIVERS, CODE } from './online.js';
+import { MAX_DRIVERS, CODE, pageKey } from './online.js';
 
 const at = (p) => new URL(`../${p}`, import.meta.url).href;
 const $ = (id) => document.getElementById(id);
@@ -11,18 +11,27 @@ const button = (text, fn, title = '') => { const b = el('button', { type: 'butto
 const option = (value, text) => el('option', { value, textContent: text });
 const seconds = (t) => `${t.toFixed(1)} s`;
 
+/** Which tab asks, so that the server can tell what one player did from what another did. */
+const from = () => ({ 'X-Low-Range-Tab': pageKey() });
+
 /** Ask the game server. Throws an Error that can be shown as it is, with the answer in `answer`. */
 export async function ask(method, path, body) {
   let r, answer = null;
-  try { r = await fetch(at(`api/${path}`), { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) }); answer = await r.json().catch(() => null); } catch { throw new Error('The game server does not answer. Check your connection, then try again.'); }
+  try { r = await fetch(at(`api/${path}`), { method, cache: 'no-store', headers: { ...from(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); answer = await r.json().catch(() => null); } catch { throw new Error('The game server does not answer. Check your connection, then try again.'); }
   if (!r.ok || !answer) throw Object.assign(new Error((answer && answer.error) || 'The game server could not do that. Try again in a minute.'), { answer: answer || {}, code: r.status });
   return answer;
 }
 
+/**
+ * Hand the server a report of this page (report.js), also while the page is being left. Resolves to the number of the answer, or to 0
+ * when none came. It goes to whichever copy of the server is the active one, for the copy this page came from may be gone by then.
+ */
+export const tell = (text) => fetch('/api/visit', { method: 'POST', keepalive: true, cache: 'no-store', headers: { ...from(), 'Content-Type': 'application/json' }, body: text, signal: AbortSignal.timeout?.(20e3) }).then((r) => r.text().then(() => r.status)).catch(() => 0);
+
 /** What the game server says about itself, or null when the page is served by something else. */
 export async function askOnline() {
   if (hosted || await askServer()) return null;
-  try { const r = await fetch(at('api/online'), { cache: 'no-store' }), j = r.ok ? await r.json() : null; return j && j.online ? j : null; } catch { return null; }
+  try { const r = await fetch(at('api/online'), { cache: 'no-store', headers: from() }), j = r.ok ? await r.json() : null; return j && j.online ? j : null; } catch { return null; }
 }
 
 /** The address of a game or a shared track, to hand on. It names no copy of the server, since a newer one may have taken over by then. */
@@ -31,25 +40,66 @@ async function copy(text, say) { try { await navigator.clipboard.writeText(text)
 
 /** Go to another address of this page: it is loaded afresh. */
 function go(hash, up = false) { if (up) { location.href = `../#${hash}`; return; } location.hash = hash; location.reload(); }
-const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(`low-range-${k}`)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(`low-range-${k}`, JSON.stringify(v)); } catch { /* no storage: it is asked for again */ } } };
+const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(`low-range-${k}`)); } catch { return null; } }, set: (k, v) => { try { if (v === null) localStorage.removeItem(`low-range-${k}`); else localStorage.setItem(`low-range-${k}`, JSON.stringify(v)); } catch { /* no storage: it is asked for again */ } } };
 
 export class OnlineCard {
   /**
-   * info: from askOnline. page: { game, track, lab, truck(), driver(), def() }   the game or the shared track this page is on, or null; the lab
-   * that is open; the picked vehicle as { car, kit }; the driver's name; the open lab as a def, as it stands.
+   * info: from askOnline. page: { game, track, lab, truck(), driver(), def(), leave(), erased() }   the game or the shared track this page is on, or null; the lab
+   * that is open; the picked vehicle as { car, kit }; the driver's name; the open lab as a def, as it stands; the driver leaves the game; the account and all that was on record was deleted.
    */
   constructor(info, page) {
-    this.info = info; this.page = page; this.results = new Map();
+    this.info = info; this.page = page; this.results = new Map(); this.refused = false;
     $('online').hidden = false; $('driver-row').hidden = false;
     $('online-notice').textContent = info.notice; $('online-notice').hidden = !info.notice;
     $('online-legal').append(el('a', { href: './terms', textContent: 'Terms' }), ' · ', el('a', { href: './privacy', textContent: 'Privacy' }));   // pages of the game server's own
     if (page.game) this._inGame(); else this._outside();
+    for (const [id, yes] of [['follow-yes', true], ['follow-no', false]]) $(id).addEventListener('click', (e) => this._answer(yes, e.target));
+    $('follow-more').href = './privacy';   // not in the page itself, for on GitHub Pages it leads nowhere
+    $('follow-change').addEventListener('click', (e) => this._answer(!this.info.activity.follow, e.target));
+    this._follow();
   }
 
   say(text, warn = false) { $('online-note').textContent = text; $('online-note').classList.toggle('warn', warn); }
   async _try(fn) { try { await fn(); } catch (e) { console.warn(e); this.say(e instanceof Error ? e.message : 'That did not work. Try again.', true); } }
 
   _truck() { const { car, kit } = this.page.truck(); return `${car && car !== 'stock' ? `&car=${car}` : ''}${kit ? `&kit=${kit}` : ''}`; }
+
+  // --- may the server recognise this browser when it comes back? Only a yes makes the server set its cookie (server/api.mjs). A no is
+  // remembered here, in this browser, for no other reason than not to ask again.
+
+  /**
+   * Ask, or say how it stands, with a button to change it. Not asked: whoever has an account, for the server knows them by that
+   * already, and a no would not change it; and whose browser says no to every site (Global Privacy Control).
+   */
+  _follow() {
+    const { activity, me } = this.info, box = $('follow'), line = $('follow-state');
+    box.hidden = line.hidden = true;
+    if (!activity) return;
+    const never = activity.gpc || navigator.globalPrivacyControl === true, yes = activity.follow && !never;
+    if (!yes && !me && !never && !this.refused && store.get('follow') !== 'no') {
+      $('follow-days').textContent = `${activity.days} ${activity.days === 1 ? 'day' : 'days'}`; box.hidden = false;
+      return;
+    }
+    $('follow-text').textContent = yes ? 'This server recognises this browser when you come back.' : me ? 'This server knows you by your account when you come back, for as long as you have one.'
+      : never ? 'Your browser asks sites not to track you, so this server does not recognise it when you come back.' : 'This server does not recognise this browser when you come back.';
+    $('follow-change').textContent = yes ? 'Stop recognising it' : 'Allow it'; $('follow-change').hidden = !yes && (!!me || never);
+    line.hidden = false;
+  }
+
+  /** refused: for as long as this page is open, in case the browser stores nothing. */
+  _remember(refused) { this.refused = refused; store.set('follow', refused ? 'no' : null); }
+
+  /** The question was answered, or the answer changed. */
+  _answer(yes, pressed) {
+    const buttons = ['follow-yes', 'follow-no', 'follow-change'].map($), was = this.info.activity.follow;
+    for (const b of buttons) b.disabled = true;
+    return this._try(async () => {
+      const { follow } = await ask('POST', 'follow', { follow: yes });
+      this._remember(!follow); this.info.activity.follow = follow;
+      this._follow(); this.say(follow ? 'Thank you. This browser is recognised from now on.' : !was ? 'This browser will not be recognised.'
+        : this.info.me ? 'The cookie is deleted. Visits made with your account still belong to it. To have them erased, use "Delete my account" under My tracks.' : 'The cookie is deleted, and the server can no longer tell which earlier visits were made with this browser.');
+    }).finally(() => { for (const b of buttons) b.disabled = false; (!$('follow').hidden ? pressed : $('follow-change').hidden ? $('follow-text') : $('follow-change')).focus(); });   // a button that has worked may be gone
+  }
 
   // --- in a game
 
@@ -169,11 +219,11 @@ export class OnlineCard {
       button('Delete', (b) => { if (b.dataset.sure) return this._try(async () => { await ask('DELETE', `tracks/${t.id}`); await this._mine(); this.say(`"${t.name}" is deleted.`); }); b.dataset.sure = '1'; b.textContent = 'Really delete'; return undefined; }))),
     ...(tracks.length ? [] : [el('li', { textContent: this.page.lab ? 'None yet. "Save this track" puts the open lab on the server.' : 'None yet. Make a lab with New lab, then save it here.' })]));
     const { me, signIn } = this.info = { ...this.info, ...(await ask('GET', 'online')) }, line = $('mine-account');
-    line.replaceChildren();
+    line.replaceChildren(); this._follow();
     if (!me && !signIn.length) return;
     if (me?.signedIn) line.append(`Signed in${me.name ? ` as ${me.name}` : ''}. `, button('Sign out', () => this._try(async () => { await ask('POST', 'leave', {}); await this._mine(); })));
     else if (signIn.length) line.append(me ? 'Your tracks belong to this browser. Sign in to keep them and to publish: ' : 'Sign in to see your tracks: ', ...signIn.map((s) => button(s.name, () => { location.href = `/auth/${s.id}`; })));
-    if (me) line.append(button('Delete my account', (b) => { if (b.dataset.sure) return this._try(async () => { await ask('DELETE', 'account'); store.set('saved-tracks', {}); await this._mine(); this.say('Your account and its tracks are deleted.'); }); b.dataset.sure = '1'; b.textContent = 'Really delete everything'; return undefined; }));
+    if (me) line.append(button('Delete my account', (b) => { if (b.dataset.sure) return this._try(async () => { await ask('DELETE', 'account'); this.page.erased(); store.set('saved-tracks', {}); this._remember(true); await this._mine(); this.say('Your account and its tracks are deleted, and so is what the server had on record of you.'); }); b.dataset.sure = '1'; b.textContent = 'Really delete everything'; return undefined; }));
   }
 }
 

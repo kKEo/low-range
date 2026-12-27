@@ -11,6 +11,9 @@ export const hash = (text) => crypto.createHash('sha256').update(text).digest('h
 /** A random name of n letters. */
 export function code(n) { let s = ''; for (let i = 0; i < n; i++) s += CODE_LETTERS[crypto.randomInt(CODE_LETTERS.length)]; return s; }
 
+/** The other server, or another program, has the file just now. */
+export const busy = (e) => [5, 6].includes((e?.errcode ?? 0) & 255);
+
 const DAY = 86400e3;
 const SESSION_DAYS = 180;
 
@@ -35,22 +38,26 @@ const VERSIONS = [`
   CREATE TABLE numbers (day TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, what)) WITHOUT ROWID;
 `];
 
-export class Store {
-  /** file: where, or ':memory:'. */
-  constructor(file, now = () => Date.now()) {
-    this.now = now; this.kept = new Map();
+/** An SQLite file that two servers may have open at once, brought up to date when it is opened. activityStore.mjs has one too. */
+export class DataFile {
+  /** file: where, or ':memory:'. versions: a list like the one above. timeout: ms to wait for the other server's lock. */
+  constructor(file, versions, timeout = 5000) {
+    this.kept = new Map(); this.timeout = timeout;
+    this.wipe = true;             // something was deleted that is still in the journal. At first too, for the server before may have ended before it came to that
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const db = this.db = new DatabaseSync(file, { timeout: 5000 });
+    const db = this.db = new DatabaseSync(file, { timeout });
     // Changing the journal does not wait for another server that does the same, as everything else here does.
-    for (let i = 0; db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete'; i++) {
-      try { db.exec('PRAGMA journal_mode = WAL'); } catch (e) { if (e.errcode !== 5 || i > 50) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
-    }
-    db.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;');
-    this.all((d) => {
-      const at = d.prepare('PRAGMA user_version').get().user_version;
-      for (let v = at; v < VERSIONS.length; v++) d.exec(VERSIONS[v]);
-      if (at < VERSIONS.length) d.exec(`PRAGMA user_version = ${VERSIONS.length}`);
-    });
+    try {
+      for (let i = 0; db.prepare('PRAGMA journal_mode').get().journal_mode === 'delete'; i++) {
+        try { db.exec('PRAGMA journal_mode = WAL'); } catch (e) { if (e.errcode !== 5 || i > 50) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); }
+      }
+      db.exec('PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;');   // the last: what is deleted is overwritten, for much of it was deleted because somebody asked
+      this.all((d) => {
+        const at = d.prepare('PRAGMA user_version').get().user_version;
+        for (let v = at; v < versions.length; v++) d.exec(versions[v]);
+        if (at < versions.length) d.exec(`PRAGMA user_version = ${versions.length}`);
+      });
+    } catch (e) { db.close(); throw e; }
   }
 
   _do(sql) { let s = this.kept.get(sql); if (!s) this.kept.set(sql, s = this.db.prepare(sql)); return s; }
@@ -58,8 +65,24 @@ export class Store {
   run(sql, ...a) { return this._do(sql).run(...a); }
   list(sql, ...a) { return this._do(sql).all(...a); }
   /** Do all of fn, or none of it. */
-  all(fn) { this.db.exec('BEGIN IMMEDIATE'); try { const r = fn(this.db); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; } }
+  all(fn) { this.db.exec('BEGIN IMMEDIATE'); try { const r = fn(this.db); this.db.exec('COMMIT'); return r; } catch (e) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw e; } }
+  /** What was deleted is still in the journal beside the file, until that begins afresh. The other server may hold that up for longer than `wait` ms: then later. */
+  _wipe(wait = this.timeout) {
+    if (!this.wipe) return;
+    this.db.exec(`PRAGMA busy_timeout = ${wait}`);
+    try { this.wipe = this.get('PRAGMA wal_checkpoint(TRUNCATE)').busy !== 0; } catch (e) { if (!busy(e)) throw e; } finally { this.db.exec(`PRAGMA busy_timeout = ${this.timeout}`); }
+  }
   close() { this.db.close(); }
+}
+
+export class Store extends DataFile {
+  constructor(file, now = () => Date.now()) { super(file, VERSIONS); this.now = now; }
+
+  /** Somebody deleted something: out of the journal with it as well, without waiting for the other server, for games run in this thread. tidy() does what is left. */
+  _deleted() { this.wipe = true; try { this._wipe(0); } catch { /* tidy() tries again, and is heard */ } }
+
+  /** Write the file anew, once. Servers before this one did not overwrite what they deleted, so it may still be in there. */
+  renew() { if (this.setting('renewed')) return; this.run('VACUUM'); this.set('renewed', 'yes'); this.wipe = true; }
 
   // --- accounts and sessions. Of a session only a fingerprint is kept, so that a copy of the file lets nobody in.
 
@@ -68,9 +91,10 @@ export class Store {
   session(account) { const token = secret(); this.run('INSERT INTO sessions (token, account, seen) VALUES (?, ?, ?)', hash(token), account, this.now()); return token; }
   endSession(token) { this.run('DELETE FROM sessions WHERE token = ?', hash(token)); }
 
+  /** who: its name in the record of activity. The number alone will not do, for SQLite may give that of a deleted account to a new one. */
   account(id) {
-    const a = this.get('SELECT id, name, banned FROM accounts WHERE id = ?', id);
-    return a ? { ...a, signedIn: !!this.get('SELECT 1 FROM identities WHERE account = ? LIMIT 1', id) } : null;
+    const a = this.get('SELECT id, name, made, banned FROM accounts WHERE id = ?', id);
+    return a ? { ...a, who: `${a.id}.${a.made}`, signedIn: !!this.get('SELECT 1 FROM identities WHERE account = ? LIMIT 1', id) } : null;
   }
 
   /** The account behind a cookie, or null. */
@@ -82,18 +106,18 @@ export class Store {
     return this.account(s.account);
   }
 
-  /** Someone signed in with a provider. What the browser's guest account had comes along. Returns the account's id. */
+  /** Someone signed in with a provider. What the browser's guest account had comes along. Returns { account, merged }: its id, and who the guest account was if it is gone now, or ''. */
   signIn(provider, subject, name, guest) {
     return this.all(() => {
       const known = this.get('SELECT account FROM identities WHERE provider = ? AND subject = ?', provider, subject);
-      const take = guest && !guest.signedIn && !guest.banned ? guest.id : 0;
+      const now = guest && this.account(guest.id), take = now && now.who === guest.who && !now.signedIn && !now.banned ? now.id : 0;   // it may have been deleted since
       if (known) {
-        if (take && take !== known.account) { this.run('UPDATE tracks SET account = ? WHERE account = ?', known.account, take); this.run('DELETE FROM accounts WHERE id = ?', take); }
-        return known.account;
+        if (take) { this.run('UPDATE tracks SET account = ? WHERE account = ?', known.account, take); this.run('DELETE FROM accounts WHERE id = ?', take); }
+        return { account: known.account, merged: take ? now.who : '' };
       }
       const id = take || Number(this.run('INSERT INTO accounts (name, made) VALUES (?, ?)', name, this.now()).lastInsertRowid);
       this.run('INSERT INTO identities (provider, subject, account) VALUES (?, ?, ?)', provider, subject, id);
-      return id;
+      return { account: id, merged: '' };
     });
   }
 
@@ -106,6 +130,7 @@ export class Store {
       if (!this.run("UPDATE accounts SET name = '' WHERE id = ? AND banned = 1 AND EXISTS (SELECT 1 FROM identities WHERE account = accounts.id)", account).changes) { this.run('DELETE FROM accounts WHERE id = ?', account); return; }
       this.run('DELETE FROM tracks WHERE account = ?', account); this.run('DELETE FROM sessions WHERE account = ?', account);
     });
+    this._deleted();
   }
 
   // --- tracks
@@ -135,6 +160,9 @@ export class Store {
     });
   }
 
+  /** A track with its versions and the reports about it, for good. */
+  deleteTrack(id) { this.run('DELETE FROM tracks WHERE id = ?', id); this._deleted(); }
+
   /** Its maker drove this version from a start to its finish, on the server. */
   prove(track, version, time, car) { this.run('UPDATE versions SET proof = ?, proof_car = ? WHERE track = ? AND version = ? AND (proof IS NULL OR proof > ?)', time, car, track, version, time); }
 
@@ -151,6 +179,7 @@ export class Store {
     this.run('DELETE FROM signins WHERE made < ?', now - 600e3);
     this.run('DELETE FROM accounts WHERE banned = 0 AND made < ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE account = accounts.id) AND NOT EXISTS (SELECT 1 FROM identities WHERE account = accounts.id) AND NOT EXISTS (SELECT 1 FROM tracks WHERE account = accounts.id)', now - DAY);
     this.run('DELETE FROM numbers WHERE day < ?', new Date(now - 400 * DAY).toISOString().slice(0, 10));
+    this.wipe = true; this._wipe(0);   // also what went without tidy(): old versions of tracks, sessions that were ended
   }
 }
 

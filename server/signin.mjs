@@ -29,7 +29,7 @@ export class SignIn {
     return { to: to.href, browser };
   }
 
-  /** The browser is back. guest: the account it had. Returns { account, back }; throws when anything does not fit. */
+  /** The browser is back. guest: the account it had. Returns { account, merged, back }, the first two as from Store.signIn(); throws when anything does not fit. */
   async end(id, query, browser, guest) {
     const p = this._of(id), state = query.get('state') || '', code = query.get('code') || '';
     if (!p || !state || !browser) throw new Error('The sign-in was not begun here.');
@@ -44,6 +44,6 @@ export class SignIn {
     if (!token || !u.ok) throw new Error(`${p.name} did not say who signed in (${u.status}).`);
     const who = p.read(await u.json());
     if (typeof who.subject !== 'string' || !who.subject) throw new Error(`${p.name} did not say who signed in.`);
-    return { account: this.store.signIn(id, who.subject, clean(who.name, 24), guest), back: s.back };
+    return { ...this.store.signIn(id, who.subject, clean(who.name, 24), guest), back: s.back };
   }
 }
