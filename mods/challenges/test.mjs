@@ -3,6 +3,7 @@
 import { World } from '../../src/world.js';
 import { buildLab } from '../../src/lab.js';
 import { groundHash } from '../../src/together.js';
+import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { EGGS, total, better, medal, inWords } from './score.js';
 import { Rules } from './rules.js';
@@ -51,6 +52,31 @@ const steps = await ground('steps');
   const { labs } = await rebuildIndex(ROOT, false), odd = [], widths = []; let lanes = 0;
   for (const { id } of labs) { const t = await ground(id); for (const z of t.zones) if (z.goal) { const w = laneSide(t, z); lanes++; widths.push(w); if (!(w >= 1.25 && w <= 6)) odd.push(`${id}/${z.name}: ${w}`); } }
   check(lanes >= 50 && !odd.length, `sides: ${lanes} lanes, the truck's middle may stray ${Math.min(...widths)} to ${Math.max(...widths)} m${odd.length ? `: ${odd.join(', ')}` : ''}`);
+  // The widths that are right for the labs as they are, metres to either side of the middle: one for a lab whose lanes are all alike, otherwise one for each lane in turn.
+  // The results to beat for gold were driven inside them, so another way of asking the ground has to give the same. A lab that is not in the table, such as one of your own, is held to nothing.
+  const SIDES = { steps: 3, climbs: 3, breakover: 3, mud: 3, rocks: 3, surfaces: 3, twist: 1.25, 'side-slopes': 2.5, wading: 2.5, ruts: [3, 2, 2, 2, 2, 2, 6, 6], 'muddy-ruts': [2, 2, 2, 2, 2, 6] }, moved = []; let held = 0;
+  for (const [id, wide] of Object.entries(SIDES)) {
+    if (!labs.some((l) => l.id === id)) { moved.push(`the lab ${id} is not there (make starter-labs puts it back)`); continue; }
+    const t = await ground(id), timed = t.zones.filter((z) => z.goal), was = Array.isArray(wide) ? wide : timed.map(() => wide);
+    if (was.length !== timed.length) { moved.push(`the lab ${id} has ${timed.length} timed lanes and the table ${was.length} widths for it`); continue; }
+    timed.forEach((z, i) => { const w = laneSide(t, z); held++; if (w !== was[i]) moved.push(`${id}/${z.name} is ${w} m and was ${was[i]} m`); });
+  }
+  check(!moved.length, moved.length ? `sides: ${moved.join('; ')}. If a lab was changed on purpose, put its new widths into the table SIDES in mods/challenges/test.mjs; if none was, laneSide in mods/challenges/lane.js now reads the ground differently, and that is what to put right` : `sides: the ${held} timed lanes of ${Object.keys(SIDES).length} labs are each as wide as the table of this test says`);
+  // Something that lies on the ground without being in its grid, so that only probe answers for it: a patch 30 cm high and 1 m wide in the middle of a lane.
+  // The grass lane, because of the five it alone runs over bare pad: on the others the strip of another surface is the obstacle already, with a patch or without.
+  const surfaces = await ground('surfaces'), grass = surfaces.zones.find((z) => z.name === 'Grass, 100 m'), mx = (grass.x + grass.goal[0]) / 2, mz = (grass.z + grass.goal[1]) / 2, over = Object.create(surfaces);
+  over.probe = (x, z, out) => { surfaces.probe(x, z, out); if (Math.abs(x - mx) <= 0.5 && Math.abs(z - mz) <= 0.5) out[0] += 0.3; };
+  const bare = laneSide(surfaces, grass), under = laneSide(over, grass);
+  check(bare === 3 && under < 3, `sides: what lies on the ground without being in its grid counts: a patch 30 cm high and 1 m wide in the middle of the Surfaces lab's grass lane narrows it from ${bare} to ${under} m`);
+  // A ground that is nothing but what the physics asks of one (src/physics/ground.js). The lane runs 1 m inside the pad's edge, and towards the edge every line is on another surface.
+  // Beyond the edge the formula answers level pad, which must not count: the first level line is the one 3 m to the inside.
+  const formula = { ...analyticGround(() => 0, (x) => (x > 6.2 && x <= 10 ? 1 : 0)), lab: { level: 0, surface: 0, size: 20 } };
+  const lane = { x: 9, z: -5, heading: 0, goal: [9, 5, 2] }, inside = laneSide(formula, lane);
+  check(inside === 1.5, `sides: a ground that answers only what the physics asks is enough to find them, and nothing beyond the pad's edge counts as level pad: a lane 1 m inside the edge is ${inside} m to either side`);
+  // Ruts worn into the pad's own surface that are shallower than 5 cm are told from bare pad by the wear alone.
+  const worn = { ...analyticGround(), surfaceAt(x, z, out) { out[0] = Math.abs(x) < 2.6 ? 0.5 : 0; return 0; }, lab: { level: 0, surface: 0, size: 20 } };
+  const track = laneSide(worn, { x: 0, z: -5, heading: 0, goal: [0, 5, 2] });
+  check(track === 1.5, `sides: a worn track is not level pad, though its surface is the pad's own and it lies at the pad's level: a lane along one that is worn 2.6 m to either side of the middle is ${track} m to either side`);
 }
 
 // Gold: there for every timed lane, not out of date for the ground or for the way the truck drives, and never for flooring it where there is something to drive over.
