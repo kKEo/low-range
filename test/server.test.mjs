@@ -1,5 +1,6 @@
 // Checks the game server through its door: what it hands out and what not, games over real connections, players' tracks
-// from saving to the library, signing in with a stand-in for Google, the operator's tool, what goes on record, and closing down.
+// from saving to the library, signing in with a stand-in for Google, the operator's tool, what goes on record,
+// what the server measures, and closing down.
 // Run: node test/server.test.mjs
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -23,6 +24,7 @@ import { SECONDS } from '../mods/challenges/match.js';
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const why = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const until = async (fn, ms = 15000) => { for (const end = Date.now() + ms; !fn() && Date.now() < end;) await sleep(20); };
 const free = () => new Promise((r) => { const s = http.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 
 // The settings, and the limits on one address.
@@ -53,7 +55,7 @@ const service = `http://127.0.0.1:${provider.address().port}`;
 
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-test-')), port = await free();
 const config = { ...readConfig({ PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, DATA_DIR: data, WORKERS: '1', CONTACT: 'help@example.com', OPERATOR: 'A <b>Tester</b>', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'hush' }), endpoints: { google: { token: `${service}/token`, who: `${service}/who` } } };
-const s = await start(config, { say: () => {} }), url = `http://localhost:${port}/`;
+const printed = [], s = await start(config, { say: (...what) => printed.push(what) }), url = `http://localhost:${port}/`;
 
 /** A browser: it keeps its cookies. */
 class Browser {
@@ -261,6 +263,39 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   Object.assign(SECONDS, was); a.close(); b.close();
 }
 
+// How the server is doing, and what went wrong.
+{
+  const open = (def) => s.online.open({ track: { kind: 'lab', id: 'steps', name: 'Steps' }, def, drivers: 2, contact: true, listed: false, mods: [], by: '' }), since = Date.now();
+  const g = open(await readLab(ROOT, 'steps')), r = join(g.code); await r.hear((m) => m.t === 'welcome');
+  await until(() => s.meters.g.has('worker 1 drivers') && s.meters.g.has('disk free') && s.meters.g.has('file activity')); await bob.ask('GET', '/admin/'); await fetch(new URL('/src/main.js?token=mine', url)).then((x) => x.body.cancel());
+  await sleep(50); s.meters._note(Date.now(), true);   // not to wait for the end of the minute
+  const { rows } = await recorded('metrics', { from: 0 }, (x) => x.rows.some((y) => y.c['requests auth 3xx'])), names = new Set(rows.flatMap((x) => [...Object.keys(x.g), ...Object.keys(x.c)]));
+  const [one] = rows, wanted = ['cpu', 'memory', 'heap', 'loop', 'load', 'machine free', 'disk free', 'file store', 'file activity', 'games', 'drivers', 'lines', 'worker busy', 'worker late', 'worker 1 busy', 'worker 1 late', 'worker 1 drivers', 'request ms', 'request ms page', 'request ms api', 'check ms', 'bytes in', 'bytes out', 'messages in', 'requests page 2xx', 'requests page 4xx', 'requests api 2xx', 'requests api 4xx', 'requests auth 3xx', 'requests health 2xx', 'errors'];
+  check(wanted.every((n) => names.has(n)) && one.c['bytes out'] > 1e4 && one.g.memory[0] > 30 && rows.every((x, i) => !i || x.at > rows[i - 1].at) && ![...names].some((n) => /[/?.:]/.test(n)), `measured: ${names.size} things in ${rows.length} minutes; missing: ${wanted.filter((n) => !names.has(n)).join(', ') || 'none'}`);
+  const line = [...s.online.lines].find((l) => l.name && l.game?.code === g.code), had = { ...s.meters.c };
+  Object.defineProperty(line.conn, 'waiting', { configurable: true, value: 200 * 1024 }); await until(() => (s.meters.c['snapshots skipped'] || 0) > (had['snapshots skipped'] || 0)); Object.defineProperty(line.conn, 'waiting', { configurable: true, value: 2e6 }); await r.closed;
+  check(line.written === line.conn.socket.bytesWritten && s.meters.c['pages hung up on'] > (had['pages hung up on'] || 0), 'measured: snapshots a slow page does not get, pages hung up on, and the bytes of a line up to its end');
+  // Whoever goes away in the middle of a request is no error of the server's.
+  const was = s.meters.c['requests api 4xx'] || 0, words = printed.length, cut = net.connect(port, '127.0.0.1', () => cut.write(`POST /api/games HTTP/1.1\r\nHost: localhost:${port}\r\nOrigin: http://localhost:${port}\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"kind"`)); await sleep(200); cut.destroy();
+  await until(() => s.meters.c['requests api 4xx'] === was + 1); check(s.meters.c['requests api 4xx'] === was + 1 && printed.length === words, 'measured: a request that is broken off counts, and is not said to be an error');
+  // A connection that brought files before it became a line of a game, and pages that are turned down or break the rules.
+  {
+    const c0 = { ...s.meters.c }, more = (n) => (s.meters.c[n] || 0) - (c0[n] || 0), head = `Host: localhost:${port}\r\nOrigin: http://localhost:${port}\r\n`, wish = (p, h = head) => `GET ${p} HTTP/1.1\r\n${h}Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\n\r\n`;
+    const raw = () => { const k = net.connect(port, '127.0.0.1'); k.got = 0; k.on('data', (d) => { k.got += d.length; }); k.on('error', () => {}); return k; }, k = raw(), lines = s.online.lines.size;
+    k.write(`GET /src/main.js HTTP/1.1\r\n${head}\r\n`); await until(() => k.got > 1e4); await sleep(100); k.write(wish('/api/play')); await until(() => s.online.lines.size > lines); const me = [...s.online.lines].at(-1), start0 = me.written;
+    k.write(Buffer.concat([Buffer.from([0x81, 0xfe, 0xff, 0xff, 0, 0, 0, 0]), Buffer.alloc(2000)])); await until(() => me.gone); await sleep(50); k.write(Buffer.alloc(2000)); await sleep(50);
+    check(start0 > 1e4 && more('bytes out') < 1000 && more('bytes in') >= 2008 && more('bytes in') < 5000 && more('pages hung up on') === 1, `measured: what a connection brought before it was a line is no traffic of a game, and a page that sends too much is hung up on, once (${more('bytes in')} bytes in, ${more('bytes out')} out)`);
+    for (const x of [wish('/nope'), wish('/api/play', `Host: localhost:${port}\r\nOrigin: http://elsewhere\r\n`), wish('/api/play').replace('Version: 13', 'Version: 8')]) { const q = raw(); q.write(x); await until(() => q.got); q.destroy(); }
+    check(more('lines refused') === 3, 'measured: connections of pages that were refused');
+  }
+  // Errors: a sign-in, a game that breaks, and a request that does.
+  const at = printed.length; await new Browser().ask('GET', '/auth/google/callback?state=nonsense&code=hush'); const bad = open({ data: 7 }), bad2 = open({ data: 7 }); await until(() => !s.online.get(bad.code) && !s.online.get(bad2.code));
+  s.online.list = () => { throw new TypeError('no list, says 192.0.2.7'); }; const broken = await bob.ask('GET', '/api/games'); delete s.online.list;
+  const { rows: log } = await recorded('events', { type: 'error' }, (x) => x.rows.filter((e) => e.at >= since).length >= 2), of = (t) => log.find((e) => e.data.text.includes(t))?.data;
+  check(broken.code === 500 && log.filter((e) => e.data.text.startsWith('A game ended, for something in it failed: TypeError: ')).length === 1 && !JSON.stringify(log).includes(bad.code) && /src\/lab\.js:\d/.test(of('A game ended').stack) && !JSON.stringify(log).includes(`${ROOT}/`) && of('no list').text === 'A request failed: TypeError: no list, says (address)' && /^at .*server\.test\.mjs/.test(of('no list').stack) && of('Sign-in failed: The sign-in was not begun here.').times >= 1 && !JSON.stringify(log).includes('hush') && printed.length === at + 4, `errors: printed, and on record with where in the code it was (${log.map((e) => e.data.text).join(' | ')})`);
+  const events = (await recorded('game', { id: bad.id }, (x) => x?.game.ended)).events; check(s.online.get(g.code) && events.some((e) => e.type === 'game failed'), 'errors: the game that broke has it among its events as well');
+}
+
 // Closing down for a new version.
 let ending;
 {
@@ -271,7 +306,12 @@ let ending;
   await done; let shut = 0; s.online.attach({ close(code) { shut = code; } }, '192.0.2.1');
   check(shut === 1001 && refused.code === 503 && refused.body.moved && still && in2.id && r.said.some((m) => m.t === 'bye') && await why(() => fetch(url)) !== '', 'closing: no new games, those there are go on and can still be joined, and with the last one the server ends');
   const kept = new ActivityStore(path.join(data, 'activity.db')), end = kept.ask('game', { id: ending }), log = kept.ask('events', { type: 'started,closing' }).rows.map((e) => e.type), still2 = kept.list('SELECT id FROM drives WHERE ended IS NULL').length + kept.list('SELECT id FROM games WHERE ended IS NULL').length; kept.close();
+  const kept2 = new ActivityStore(path.join(data, 'activity.db')), rows = kept2.ask('metrics', { from: 0 }).rows; kept2.close();
+  check(rows.at(-1).at === Math.floor(rows.at(-1).at / 60e3) * 60e3 && rows.at(-1).c['requests api 5xx'] >= 1 && !s.meters.on, 'closing: the last measurements are on record too');
   check(end.game.why === 'closing' && end.drives.length === 2 && end.drives.every((d) => d.why === 'closing') && end.drives.some((d) => d.seconds >= 1 && d.points > 0) && still2 === 0 && log.join() === 'closing,started', 'closing: the ends of the last games are on record, up to where the trucks were');
+  // The same server when it is to keep no record.
+  const o = await start({ ...config, activityDays: 0 }, { say: () => {} }), well = (await bob.ask('GET', '/healthz')).code, g0 = await newGame(url, { kind: 'lab', id: 'steps' }), r0 = join(g0.code), in0 = await r0.hear((m) => m.t === 'welcome'); await o.close();
+  check(well === 200 && in0.id && !o.meters.on && !o.meters.timer && !o.meters.delay && !Object.keys(o.meters.c).length && !(await fs.readdir(data)).some((f) => f.startsWith('activity.db')), 'off: without a record the server runs as ever, and measures nothing');
 }
 provider.close();
 await fs.rm(data, { recursive: true, force: true });

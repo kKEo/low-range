@@ -170,9 +170,9 @@ const surfaces = (await buildLab(await readLab(ROOT, 'surfaces'))).terrain;
     check(top > 60 && Math.abs(totals.metres - way) / way < 0.02 && Math.abs(totals.top - top) < 0.2 && Math.abs(totals.seconds - here * TICK) < 0.11 && a.route.filter((x, i) => i % 4 === 3 && x === -1).length === 4, `a game: a line that drops at ${top.toFixed(0)} km/h costs the drive nothing but the time away (${totals.metres} m of ${way.toFixed(1)})`);
     check(mine.length === 2 && mine[1] === 'other account' && b.totals.seconds < 0.1 && b.totals.metres < 2 && Math.abs(b.totals.top - speed) < 2 && told.at(-1).why === 'left', 'a game: somebody else at the same page gets the truck, and a drive of their own');
   }
-  const quiet = new Game({ code: 'AAAAAA', terrain: surfaces, record: false, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); news.length = 0; quiet.join(1, who(1)); quiet.step(); quiet.tell();
-  const cry = console.error; console.error = () => {}; const odd = new Game({ code: 'AAAAAA', terrain: surfaces, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); odd.join(1, who(1)); odd.drivers.get(1).tally.step = () => { throw new Error('broken'); }; odd.step(); odd.step(); odd.tell(); console.error = cry;
-  check(news.length === 0 && odd.tick === 2 && odd.size === 1, 'a game: with nothing to be recorded nothing is told, and a tally that breaks does not end the game');
+  const quiet = new Game({ code: 'AAAAAA', terrain: surfaces, record: false, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); news.length = 0; quiet.join(1, who(1)); quiet.step(); quiet.tell(); const none = news.length;
+  const odd = new Game({ code: 'AAAAAA', terrain: surfaces, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); odd.join(1, who(1)); odd.drivers.get(1).tally.step = () => { throw new Error('broken'); }; odd.step(); odd.step(); odd.tell();
+  check(none === 0 && news.length === 1 && news[0].type === 'trouble' && news[0].stack.includes('Error: broken') && odd.tick === 2 && odd.size === 1, 'a game: with nothing to be recorded nothing is told, and a tally that breaks does not end the game, but is told of once');
 }
 
 /** Pages on a line that takes `lag` seconds each way, and up to `jitter` more. */

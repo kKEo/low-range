@@ -8,6 +8,7 @@ import { code as newCode } from './store.mjs';
 import { ModRooms } from '../tools/modRooms.mjs';
 import { place } from './limits.mjs';
 import { fingerprint } from './activity.mjs';
+import { NO_METERS } from './meters.mjs';
 
 const EMPTY = 5 * 60e3;          // a game nobody is in stays this long, for a reload or a friend who is late
 const HELLO = 10e3;              // a page has to say what it wants within this time
@@ -31,10 +32,10 @@ export const tabOf = (key, ours) => ({ visit: fingerprint('tab', key), robot: ou
 export class Online {
   /**
    * config: from config.mjs. mods: ids of the game mods a game may have. ran({ game, driver, run }): a timed run ended.
-   * may(game): false for a game that has to end, for example since its track was taken down. activity: where it is all put on record.
+   * may(game): false for a game that has to end, for example since its track was taken down. activity: where it is all put on record. meters: how it goes, see meters.mjs.
    */
-  constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY }) {
-    Object.assign(this, { config, root, count, ran, may, say, activity, offered: mods });
+  constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY, meters = NO_METERS }) {
+    Object.assign(this, { config, root, count, ran, may, say, activity, meters, offered: mods });
     this.games = new Map(); this.lines = new Set(); this.nextId = 1; this.draining = false; this.closed = false;
     this.contact = true;
     this.ending = new Map(); this.ended = null;   // games that are over, but whose worker has yet to say how the drives in them ended
@@ -42,6 +43,7 @@ export class Online {
     this.workers = [];
     this.ready = Promise.all(Array.from({ length: config.workers }, (_, i) => this._hire(i)));
     this.sweeper = setInterval(() => this.sweep(), 20000); this.sweeper.unref();
+    meters.look('How many are here', () => { meters.gauge('games', this.games.size); meters.gauge('drivers', this.drivers); meters.gauge('lines', this.lines.size); for (const me of this.lines) this._traffic(me); });
   }
 
   get drivers() { let n = 0; for (const g of this.games.values()) n += g.drivers.size; return n; }
@@ -52,7 +54,7 @@ export class Online {
     return new Promise((ready, not) => {
       w.thread.on('message', (m) => {
         if (m.ready) { w.up = true; ready(); } else if (m.load) {
-          w.load = m.load;
+          w.load = m.load; this._load(i + 1, m.load);
           if (m.load.late > LATE || m.load.lost > 0.5) { w.slowUntil = Date.now() + 30e3; this.count('slow'); }
         } else this._back(m);
       });
@@ -62,12 +64,29 @@ export class Online {
         for (const g of [...this.games.values()]) if (g.worker === w) this.end(g, 'failed');
         for (const g of [...this.ending.values()]) if (g.worker === w) this._over(g);
         if (this.closed) return;
-        this.count('worker lost'); this._event('worker lost', { data: { text: w.why || 'It stopped without a word.' } });
+        this.count('worker lost'); this.meters.count('worker lost'); this._event('worker lost', { data: { text: w.why || 'It stopped without a word.' } });
         if (!was) { not(new Error('A worker stopped before it was ready.')); return; }
         setTimeout(() => { if (!this.closed) this._hire(i).catch((e) => this.say(e)); }, 1000);
       });
     });
   }
+
+  /** How worker n does, every five seconds. Of all of them together, the average is that of the workers and the highest that of the one worst off. */
+  _load(n, { drivers, busy, late, lost }) {
+    const { meters } = this;
+    meters.gauge('worker busy', busy); meters.gauge('worker late', late); meters.count('time lost', lost);
+    meters.gauge(`worker ${n} busy`, busy); meters.gauge(`worker ${n} late`, late); meters.gauge(`worker ${n} drivers`, drivers);
+  }
+
+  /** What went over a line since the last time this was asked. The socket keeps the sums, also when it is closed. */
+  _traffic(me) {
+    const { bytesRead, bytesWritten } = me.conn.socket;
+    if (bytesRead > me.read) { this.meters.count('bytes in', bytesRead - me.read); me.read = bytesRead; }
+    if (bytesWritten > me.written) { this.meters.count('bytes out', bytesWritten - me.written); me.written = bytesWritten; }
+  }
+
+  /** Hang up on a page that does not keep to the rules, or cannot keep up. */
+  _hangUp({ conn }, code, why) { if (conn.open) this.meters.count('pages hung up on'); conn.close(code, why); }
 
   /** What the workers sent back, on to the pages. */
   _back({ out, happened }) {
@@ -81,14 +100,16 @@ export class Online {
 
   _give(me, what) {
     const { conn } = me, waiting = conn.waiting;
-    if (waiting > STUCK) { conn.close(1013, 'too slow'); return; }
-    if (typeof what === 'string') conn.send(what); else if (waiting < SLOW) conn.sendBytes(what);
+    if (waiting > STUCK) { this._hangUp(me, 1013, 'too slow'); return; }
+    if (typeof what === 'string') conn.send(what); else if (waiting < SLOW) conn.sendBytes(what); else this.meters.count('snapshots skipped');
   }
 
   _happened(e) {
     const g = this.games.get(e.code);
     if (e.type === 'tally') { const drive = (g || this.ending.get(e.code))?.drives.get(e.id); if (drive) this.activity.note('tally', { drive, totals: e.totals, route: e.route, events: e.events }); return; }
     if (e.type === 'closed') { const over = this.ending.get(e.code); if (over) this._over(over); return; }
+    if (e.type === 'failed') this.say('A game ended, for something in it failed:', e.stack);   // also when it is over by now. Without its code, which lets people in; 'game failed' tells which it was
+    if (e.type === 'trouble') { this.say(e.why, e.stack); return; }
     if (!g) return;
     if (e.type === 'joined') {
       const me = g.coming.get(e.id);
@@ -111,7 +132,7 @@ export class Online {
       if (drive) this.activity.note('run', { drive, zone: e.zone, lane: e.lane, outcome: e.outcome, time: e.time, recoveries: e.recoveries, roll: Math.round(e.roll * DEG * 10) / 10, pitch: Math.round(e.pitch * DEG * 10) / 10, best: e.best });
       if (me) this.ran({ game: g, driver: me, run: e });
     }
-    else if (e.type === 'failed') { this.say(`The game ${g.code} ended: ${e.why}`); this.count('game failed'); this._event('game failed', { game: g.id, data: { text: e.why } }); this.end(g, 'failed'); }
+    else if (e.type === 'failed') { this.count('game failed'); this._event('game failed', { game: g.id, data: { text: e.why } }); this.end(g, 'failed'); }
   }
 
   // --- on record. A drive is one driver in one truck in one game: it goes on when the page was reloaded or lost the line for
@@ -217,21 +238,23 @@ export class Online {
     const from = place(address);
     let same = 0;
     for (const l of this.lines) if (l.from === from) same++;
-    if (same >= 24 || this.lines.size >= this.config.workers * this.config.driversPerWorker * 2) { this._event('refused', { account: who, guest, data: { why: 'busy' } }); conn.send(JSON.stringify({ t: 'refused', why: 'busy' })); conn.close(1013, 'busy'); return; }
-    const me = { conn, from, account, who, guest, ours, visit: '', wanted: '', line: 0, leaving: false, id: 0, game: null, name: '', car: '', kit: '', key: '', pose: null, modded: null, driver: null, gone: false, second: 0, sent: 0 };
+    if (same >= 24 || this.lines.size >= this.config.workers * this.config.driversPerWorker * 2) { this._event('refused', { account: who, guest, data: { why: 'busy' } }); this.meters.count('lines refused'); conn.send(JSON.stringify({ t: 'refused', why: 'busy' })); conn.close(1013, 'busy'); return; }
+    const me = { conn, from, account, who, guest, ours, visit: '', wanted: '', line: 0, leaving: false, id: 0, game: null, name: '', car: '', kit: '', key: '', pose: null, modded: null, driver: null, gone: false, second: 0, sent: 0, read: conn.socket.bytesRead, written: conn.socket.bytesWritten };   // the connection may have brought files before
     this.lines.add(me);
-    const waiting = setTimeout(() => { if (!me.game && !me.gone) conn.close(1008, 'no hello'); }, HELLO); waiting.unref();
+    const waiting = setTimeout(() => { if (!me.game && !me.gone) this._hangUp(me, 1008, 'no hello'); }, HELLO); waiting.unref();
     conn.on('message', (text) => {
       if (me.gone) return;
+      this.meters.count('messages in');
       const second = Math.floor(Date.now() / 1000);
       if (second !== me.second) { me.second = second; me.sent = 0; }
-      if (++me.sent > MESSAGES) { if (me.sent > MESSAGES * 4) conn.close(1008, 'too many messages'); return; }
+      if (++me.sent > MESSAGES) { if (me.sent > MESSAGES * 4) this._hangUp(me, 1008, 'too many messages'); return; }
       let m; try { m = JSON.parse(text); } catch { return; }
       if (!m || typeof m !== 'object') return;
-      try { this._take(me, m); } catch (e) { this.say('A message could not be handled, so that page was disconnected.', e); conn.close(1008, 'message not understood'); }
+      try { this._take(me, m); } catch (e) { this.say('A message could not be handled, so that page was disconnected.', e); this._hangUp(me, 1008, 'message not understood'); }
     });
+    conn.on('fault', () => this.meters.count('pages hung up on'));
     conn.on('close', () => {
-      clearTimeout(waiting); me.gone = true; this.lines.delete(me);
+      clearTimeout(waiting); me.gone = true; this.lines.delete(me); this._traffic(me);
       const g = me.game;
       if (!g) return;
       me.game = null; this._unmod(me);
@@ -269,7 +292,7 @@ export class Online {
   /** Hang up on pages that are gone, end games nobody is in or that may not go on. */
   sweep() {
     const now = Date.now();
-    for (const me of [...this.lines]) if (!me.conn.alive) me.conn.close(1001, 'no answer'); else me.conn.ping();
+    for (const me of [...this.lines]) if (!me.conn.alive) this._hangUp(me, 1001, 'no answer'); else me.conn.ping();
     for (const g of [...this.games.values()]) {
       if (!this.may(g)) this.end(g, 'taken down');
       else if (!g.drivers.size && !g.coming.size && now - g.emptySince > (this.draining ? 45e3 : EMPTY)) this.end(g, 'empty');

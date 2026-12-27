@@ -175,10 +175,11 @@ const NOTES = {
     s.run('INSERT INTO events (at, type, visit, game, drive, robot, data) VALUES (?, ?, ?, ?, ?, ?, ?)', at, id(n.type), visit, game, drive, robot, json(n.data));
   },
 
+  /** whole: it takes the place of what was noted for the same minute before it was over. */
   sample(s, n, at) {
     const minute = Math.floor(at / MINUTE) * MINUTE, had = s.get('SELECT data FROM samples WHERE step = ? AND at = ? AND server = ?', MINUTE, minute, s.id);
     let data = tidySample(n.data || {});
-    if (had) data = new Merged().add(JSON.parse(had.data)).add(data).data;   // the clock of a minute may tick twice in one
+    if (had && !n.whole) data = new Merged().add(JSON.parse(had.data)).add(data).data;   // the clock of a minute may tick twice in one
     s.run('INSERT INTO samples (step, at, server, n, data) VALUES (?, ?, ?, 1, ?) ON CONFLICT (step, at, server) DO UPDATE SET data = excluded.data', MINUTE, minute, s.id, JSON.stringify(data));
   },
 

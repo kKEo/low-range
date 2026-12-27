@@ -16,7 +16,7 @@ const TRIES = 3;                 // threads a batch may end before it is given u
 const HELD = 30e3;               // ms another program may hold the file before that is called trouble
 const AGAIN = 10 * 60e3;         // ms until the same trouble is said once more
 const OWED = new Set(['erase', 'unlink', 'moved']);                    // what somebody was promised, and
-const KEPT = new Set([...OWED, 'gameover', 'driveover']);              // what nothing later makes up for: not dropped with the others
+const KEPT = new Set([...OWED, 'gameover', 'driveover', 'sample']);              // what nothing later makes up for: not dropped with the others
 
 /** How the record knows a tab ('tab'), or a browser that agreed to be recognised ('guest'), without keeping its key. */
 export const fingerprint = (kind, text) => crypto.createHash('sha256').update(`${kind} ${text}`).digest('base64url').slice(0, 22);

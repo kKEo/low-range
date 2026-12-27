@@ -102,7 +102,7 @@ podman:
 	@podman info >/dev/null 2>&1 || { echo "Podman does not answer. Start its machine with: podman machine start"; exit 1; }
 
 image: podman ## Build the game server's container image with Podman (low-range:local)
-	@podman build -q -t localhost/low-range:local . >/dev/null && echo "Built localhost/low-range:local."
+	@podman build -q --build-arg "VERSION=$$(git describe --always --dirty --exclude='*' 2>/dev/null)" -t localhost/low-range:local . >/dev/null && echo "Built localhost/low-range:local."
 
 container: image ## Run the image alone at http://localhost:8400, the server's data kept in a Podman volume (stop it with Ctrl-C)
 	@podman run --rm -it --name low-range-try -p 8400:8400 -v low-range-try:/data -e PUBLIC_URL=http://localhost:8400 -e WORKERS=$(or $(WORKERS),1) localhost/low-range:local

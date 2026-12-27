@@ -23,7 +23,7 @@ function body(req, most) {
     if (Number(req.headers['content-length']) > most) { stop(413, `That is too large. The limit is ${most / 1e6} MB.`); return; }
     req.on('data', (c) => { size += c.length; if (size > most) stop(413, `That is too large. The limit is ${most / 1e6} MB.`); else parts.push(c); });
     req.on('end', () => { try { const v = JSON.parse(Buffer.concat(parts).toString('utf8')); if (v && typeof v === 'object') resolve(v); else throw new Error(); } catch { reject(new Answer(400, { error: 'The request did not arrive whole. Try again.' })); } });
-    req.on('error', reject);
+    req.on('error', () => reject(new Answer(400, { error: 'The request did not arrive whole. Try again.' })));   // whoever sent it is gone, so nobody reads this
   });
 }
 
@@ -213,6 +213,6 @@ export class Api {
       if (merged) { this.activity.note('moved', { from: merged, to: now.who }); this.online.moved(merged, now.who); }   // what the browser's guest account did goes along, as its tracks do
       this._did(ask, 'signed in', { provider: p[0] }, { account: now });
       return { to: `${back}#signin=yes`, cookies: [gone, this._cookie('lr_session', this.store.session(account), YEAR)] };
-    } catch (e) { console.error('Sign-in failed:', e.message); return { to: '/#signin=failed', cookies: [gone] }; }
+    } catch (e) { this.say(`Sign-in failed: ${e.message}${e.cause?.code ? ` (${e.cause.code})` : ''}`); return { to: '/#signin=failed', cookies: [gone] }; }
   }
 }

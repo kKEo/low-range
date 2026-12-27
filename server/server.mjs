@@ -14,26 +14,33 @@ import { readFiles, policy } from './files.mjs';
 import { pages } from './pages.mjs';
 import { Api, Answer } from './api.mjs';
 import { Activity, fingerprint } from './activity.mjs';
+import { Meters, groupOf } from './meters.mjs';
+import { Errors } from './errors.mjs';
 import { upgrade, refuse } from '../tools/ws.mjs';
 import { rebuildIndex as readMods } from '../tools/mods.mjs';
 
 const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200] };
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
-export async function start(config, { root = ROOT, say = console.error } = {}) {
+/** say: where the server prints what goes wrong. It goes on record as well. */
+export async function start(config, { root = ROOT, say: print = console.error } = {}) {
   const store = new Store(path.join(config.data, 'low-range.db'));
   const mods = (await readMods(root, false)).mods, limits = new Limits(LIMITS);
   const files = await readFiles(root), rules = policy(files.get('/index.html').body.toString('utf8'), config.site), texts = pages(config);
-  const activity = new Activity({ file: path.join(config.data, 'activity.db'), days: config.activityDays, slot: config.slot, version: config.version, say: (text) => say(text) });
+  const activity = new Activity({ file: path.join(config.data, 'activity.db'), days: config.activityDays, slot: config.slot, version: config.version, say: (text) => print(text) });   // not on record: what is wrong with the record cannot go into it
+  const errors = new Errors({ print, activity, root, count: () => meters.count('errors') }), { say } = errors;
+  const meters = new Meters({ activity, data: config.data, say });
+  limits.hit = (what) => meters.count(`limited ${what}`);
+  meters.look('What went wrong', () => errors.flush());
   const online = new Online({
-    config, root, mods: mods.map((m) => m.id), say, activity,
+    config, root, mods: mods.map((m) => m.id), say, activity, meters,
     count: (what, n) => { try { store.count(what, n); } catch (e) { say('Not counted:', e.message); } },
     // A track may be offered to everyone once its maker has driven it to a finish here.
     ran({ game, driver, run }) { if (run.outcome === 'cleared' && game.track.kind === 'shared' && driver.account && store.track(game.track.id)?.account === driver.account) store.prove(game.track.id, game.track.version, run.time, driver.car); },
     may: (g) => { if (g.track.kind !== 'shared') return true; const t = store.track(g.track.id); return !!t && !t.hidden; },
   });
-  const checker = new Checker(), signIn = new SignIn({ config, store });
-  const api = new Api({ config, root, store, online, checker, signIn, limits, mods, activity });
+  const checker = new Checker({ say, took: (ms) => meters.gauge('check ms', ms) }), signIn = new SignIn({ config, store });
+  const api = new Api({ config, root, store, online, checker, signIn, limits, mods, activity, say });
   const own = new Set([new URL(config.site).host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]);
 
   /** The address a request comes from. Only the proxy named in BEHIND_PROXY is believed when it names another. */
@@ -60,6 +67,8 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
   const json = (req, res, code, value, more) => answer(req, res, code, JSON.stringify(value), 'application/json; charset=utf-8', more);
 
   const server = http.createServer({ requestTimeout: 30000, headersTimeout: 15000, maxHeaderSize: 16384 }, async (req, res) => {
+    // 'close' comes after the whole answer, and also when whoever asked does not wait for it.
+    if (meters.on) { const t0 = performance.now(), group = groupOf(req.url); res.once('close', () => meters.request(group, res.headersSent ? res.statusCode : 0, performance.now() - t0)); }
     const who = place(from(req));
     try {
       if (!own.has(req.headers.host)) return answer(req, res, 421, 'This server does not answer at this address.', 'text/plain; charset=utf-8');
@@ -92,15 +101,16 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
 
   server.on('upgrade', (req, socket) => {
     socket.on('error', () => socket.destroy());
+    const no = (code, text) => { meters.count('lines refused'); refuse(socket, code, text); };
     // Nothing above this catches what goes wrong here: it would end the server, and with it everyone's game.
     try {
       const address = from(req);
-      if (!own.has(req.headers.host) || !sameOrigin(req)) return refuse(socket, 403, 'Only the game\'s own page may connect here.');
-      if (!limits.take('line', place(address))) return refuse(socket, 403, 'Too many connections. Wait a minute.');
-      let url; try { url = new URL(req.url, config.site); } catch { return refuse(socket, 400, 'That address is not valid.'); }
-      if (url.pathname !== '/api/play') return refuse(socket, 404, 'Pages in a game connect at /api/play.');
+      if (!own.has(req.headers.host) || !sameOrigin(req)) return no(403, 'Only the game\'s own page may connect here.');
+      if (!limits.take('line', place(address))) return no(403, 'Too many connections. Wait a minute.');
+      let url; try { url = new URL(req.url, config.site); } catch { return no(400, 'That address is not valid.'); }
+      if (url.pathname !== '/api/play') return no(404, 'Pages in a game connect at /api/play.');
       const account = store.who(cookie(req, 'lr_session')), conn = upgrade(req, socket);
-      if (conn) online.attach(conn, address, account?.id || 0, { who: account?.who, guest: guest(req), ours: ours(req) });
+      if (conn) online.attach(conn, address, account?.id || 0, { who: account?.who, guest: guest(req), ours: ours(req) }); else meters.count('lines refused');
     } catch (e) { say('A page could not be connected:', e); socket.destroy(); }
     return undefined;
   });
@@ -112,13 +122,16 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
   await new Promise((ok, not) => { server.once('error', not); server.listen(config.port, config.host, ok); });
   activity.note('event', { type: 'started', data: { slot: config.slot, version: config.version, workers: config.workers } });
 
+  meters.start();
+
   let closing = null;
   const close = () => closing || (closing = (async () => {
-    clearInterval(minute); clearInterval(hour);
+    clearInterval(minute); clearInterval(hour); meters.stop();
     activity.note('event', { type: 'closing', data: { games: online.games.size, drivers: online.drivers } });
     await online.close();
     server.closeAllConnections();
     await new Promise((done) => { server.close(done); });
+    errors.flush(true); meters.close();
     await activity.close();   // after the games, whose ends are to be in it
     store.close();
   })());
@@ -129,7 +142,7 @@ export async function start(config, { root = ROOT, say = console.error } = {}) {
     while (!closing && online.games.size && Date.now() < until) await new Promise((r) => { setTimeout(r, 1000); });
     return close();
   };
-  return { server, store, online, activity, close, drain, config, port: server.address().port };
+  return { server, store, online, activity, meters, close, drain, config, port: server.address().port };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

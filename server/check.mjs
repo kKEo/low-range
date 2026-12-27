@@ -56,7 +56,8 @@ if (!isMainThread && workerData && workerData.track) {
 
 /** Checks one track at a time, and lets a few wait. */
 export class Checker {
-  constructor({ timeout = 30000, waiting = 8 } = {}) { this.timeout = timeout; this.most = waiting; this.count = 0; this.last = Promise.resolve(); }
+  /** took(ms): told how long each check took, without the time it waited for its turn. */
+  constructor({ timeout = 30000, waiting = 8, say = console.error, took = () => {} } = {}) { this.timeout = timeout; this.most = waiting; this.say = say; this.took = took; this.count = 0; this.last = Promise.resolve(); }
 
   /** Resolves to { def, facts }, or rejects with what to tell the maker; `busy` is set when it was not looked at. */
   check(track) {
@@ -68,13 +69,14 @@ export class Checker {
   }
 
   _one(track) {
+    const t0 = performance.now();
     return new Promise((resolve, reject) => {
       const w = new Worker(fileURLToPath(import.meta.url), { workerData: { track }, resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 }, stdout: false });
       const end = (fn, v) => { clearTimeout(t); fn(v); w.terminate(); }, bad = (text) => end(reject, Object.assign(new Error(text), { friendly: true }));
       const t = setTimeout(() => bad('This track takes too long to check. Make it smaller or simpler.'), this.timeout);
       w.once('message', (m) => (m.error !== undefined ? bad(m.error) : end(resolve, m)));
-      w.once('error', (e) => { console.error('A track check failed:', e.message); bad('This track could not be checked. Make it smaller or simpler, then try again.'); });
+      w.once('error', (e) => { this.say('A track check failed:', e); bad('This track could not be checked. Make it smaller or simpler, then try again.'); });
       w.once('exit', () => bad('This track could not be checked.'));
-    });
+    }).finally(() => this.took(performance.now() - t0));
   }
 }

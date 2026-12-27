@@ -1,5 +1,6 @@
 // Checks the record of activity: what is written and what comes back, who is taken for whom, what is thrown away and what
-// is erased, two servers on one file, and the thread that keeps it: killed, locked out, or without a file it can use.
+// is erased, two servers on one file, and the thread that keeps it: killed, locked out, or without a file it can use. Then what the server measures of itself, and
+// what it says went wrong.
 // Run: node test/activity.test.mjs
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -10,6 +11,9 @@ import { ActivityStore } from '../server/activityStore.mjs';
 import { Activity, fingerprint } from '../server/activity.mjs';
 import { readConfig } from '../server/config.mjs';
 import { Store } from '../server/store.mjs';
+import { Meters, groupOf } from '../server/meters.mjs';
+import { Errors, readError } from '../server/errors.mjs';
+import { Limits } from '../server/limits.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const why = async (fn) => { try { await fn(); return ''; } catch (e) { return e.friendly ? e.message : `NOT FRIENDLY ${e.stack}`; } };
@@ -224,12 +228,13 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
 }
 
 // The thread: notes go through it, it is killed in the middle, and nothing is lost or written twice.
+// Twice, no more: a batch that has ended three threads is given up on purpose, and on a slow machine it may be the same one each time.
 {
   const file = path.join(dir, 'new folder', 'activity.db'), said = [], a = new Activity({ file, slot: 'b', version: 'v9', say: (t) => said.push(t) });
   a.note('visit', { id: 'v' }); a.note('drive', drive('d', 'v')); a.note('nonsense'); a.note('visit', { id: () => {} }); a.note(null, null);
   const got = await until(async () => { const r = await a.ask('player', { id: 'v:v' }); return r?.drives.length && r; }), wrong = await why(() => a.ask('games', { track: 'x' }));
   check(got && a.on && a.trouble === '' && (await a.ask('now')).servers[0].id === a.id && wrong.includes('lab:steps'), 'thread: what is noted can be asked for soon after, and a question asked wrongly is answered with a word on why');
-  for (let i = 0; i < 3000; i++) { a.note('event', { type: 'horn', drive: 'd', data: { i } }); if (i % 600 === 599) { a.thread?.terminate(); await sleep(1); } }
+  for (let i = 0; i < 3000; i++) { a.note('event', { type: 'horn', drive: 'd', data: { i } }); if (i === 599 || i === 2999) { a.thread?.terminate(); await sleep(1); } }
   await until(() => !a.thread); const down = await why(() => a.ask('now')); a.note('event', { type: 'later', drive: 'd' });
   const later = await until(async () => { try { return (await a.ask('events', { type: 'later' })).rows.length; } catch { return 0; } }, 20000);
   a.note('event', { type: 'last', drive: 'd' }); const t0 = Date.now(), closing = a.close(); a.note('event', { type: 'too late', drive: 'd' }); await closing; const took = Date.now() - t0;
@@ -242,14 +247,14 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
 // The other server has the file: the thread waits and goes on.
 {
   const file = path.join(dir, 'busy.db'), a = new Activity({ file, say: () => {} }); await until(() => a.up);
-  const { thread } = a, other = new DatabaseSync(file); other.exec('BEGIN IMMEDIATE'); a.note('visit', { id: 'v' }); a._send(); await sleep(1700); const out = a.sent !== null && a.trouble === ''; other.exec('COMMIT'); other.close();
+  const { thread } = a, other = new DatabaseSync(file, { timeout: 5000 }); other.exec('BEGIN IMMEDIATE'); a.note('visit', { id: 'v' }); a._send(); await sleep(1700); const out = a.sent !== null && a.trouble === ''; other.exec('COMMIT'); other.close();
   await until(() => !a.sent); check(out && a.thread === thread && (await a.ask('players')).rows.length === 1, 'locked: a batch waits until the other server is done with the file'); await a.close();
 }
 
 // What must not be lost: it waits with a full queue, and outlives the server that could not do it.
 {
   const file = path.join(dir, 'owed.db'), said = [], quiet = { file, say: (t) => said.push(t) }; let a = new Activity(quiet); await until(() => a.up);
-  const slips = async () => (await fs.readdir(dir)).filter((f) => f.startsWith('owed.db-owed-')).length, hold = () => { const db = new DatabaseSync(file); db.exec('BEGIN IMMEDIATE'); return () => { db.exec('COMMIT'); db.close(); }; };
+  const slips = async () => (await fs.readdir(dir)).filter((f) => f.startsWith('owed.db-owed-')).length, hold = () => { const db = new DatabaseSync(file, { timeout: 5000 }); db.exec('BEGIN IMMEDIATE'); return () => { db.exec('COMMIT'); db.close(); }; };
   a.note('visit', { id: 'v1', account: '7.7', name: 'Ann' }); a.note('visit', { id: 'v2', guest: 'G' }); a.note('visit', { id: 'v3', account: '8.8' }); a.note('game', { id: 'g', kind: 'world' }); a.note('drive', drive('d', 'v3', { game: 'g' })); a._send(); await until(() => !a.sent && !a.waiting.length);
   let go = hold(); for (let i = 0; i < 21000; i++) a.note('event', { type: 'horn' }); a.note('gameover', { game: 'g', why: 'empty' }); a.note('erase', { player: 'a:7.7' }); a.note('unlink', { guest: 'G' }); const { dropped } = a, slip = await slips(); go();
   await until(() => { a._send(); return !a.sent && !a.waiting.length; }); const n = await a.ask('now'), gone = await a.ask('player', { id: 'a:7.7' }), g = await a.ask('player', { id: 'v:v2' });
@@ -263,7 +268,7 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
 
 // Trouble that lasts, and a file that is moved away as advised.
 {
-  const file = path.join(dir, 'held.db'), said = [], a = new Activity({ file, say: (t) => said.push(t) }); await until(() => a.up); const db = new DatabaseSync(file); db.exec('BEGIN IMMEDIATE');
+  const file = path.join(dir, 'held.db'), said = [], a = new Activity({ file, say: (t) => said.push(t) }); await until(() => a.up); const db = new DatabaseSync(file, { timeout: 5000 }); db.exec('BEGIN IMMEDIATE');
   a.note('visit', { id: 'v' }); a._send(); await until(() => a.sent.since); a.sent.since -= 31e3; const held = await until(() => a.trouble); db.exec('COMMIT'); db.close(); await until(() => !a.sent);
   check(/held by another program\. Close/.test(held) && said.length === 1 && a.trouble === '', `held: when the file stays locked it is said what to do, and that it is over (${held?.slice(0, 80)}...)`); await a.close();
   const s = new ActivityStore(file); s.write(Array.from({ length: 3000 }, (_, i) => visit(`visit${i}`, { name: `name${i}` }))); const { rootpage } = s.get("SELECT rootpage FROM sqlite_master WHERE name = 'visits'"), { page_size: size } = s.get('PRAGMA page_size'); s.close();
@@ -284,6 +289,62 @@ const visit = (id, more) => ({ do: 'visit', id, ...more }), drive = (id, who, mo
   const b = new Activity({ file, say: () => {} }); b.note('visit', { id: 'v' }); await until(() => b.trouble); const { trouble } = b; await fs.rm(file);
   const well = await until(async () => { try { return (await b.ask('players')).rows.length; } catch { return 0; } }, 20000);
   check(/is damaged\. Move it away/.test(trouble) && well === 1 && b.trouble === '' && b.dropped === 0, 'damaged: once the file is moved away a new one is begun, with what was noted meanwhile'); await b.close();
+}
+
+// Measurements, by a clock of our own: every 10 s a look, every minute a sample, and nothing lost or counted twice.
+{
+  const s = open(), t0 = START + 50e3; now = t0; let games = 1;
+  const activity = { on: true, dropped: 0, notes: [], note(what, f) { this.notes.push({ do: what, ...f }); s.write([{ do: what, at: now, ...f }]); } }, said = [];
+  const m = new Meters({ activity, now: () => now, say: (...t) => said.push(t[0]) }), tick = () => { now = m.due; m.tick(); };
+  m.look('games', () => m.gauge('games', games)); m.look('What nobody can measure', () => { throw new Error('no such thing'); });
+  m.start(); m.count('messages in', 5); m.request('api', 200, 10); m.request('api', 404, 30); m.request('page', 0, 5); m.request('health', 200, 500); tick();
+  const early = activity.notes.length, at0 = now, soon = s.ask('now').servers[0].sample;
+  m.count('messages in', 2); games = 4; tick(); const first = s.ask('metrics', { from: START }).rows;                     // 12:01:00: the first minute is over
+  games = 2; m.count('messages in', 1); for (let i = 0; i < 5; i++) tick(); const none = activity.notes.length; now = m.due + 3000; m.tick(); m.count('messages in', 10);   // the last look of the minute is late
+  tick(); now += 4000; m.gauge('check ms', 70); m.stop(); m.count('messages in', 100); m.close(); m.count('messages in', 1); m.gauge('games', 9); m.close();
+  const { rows } = s.ask('metrics', { from: START }), of = (r) => `${(r.at - START) / MINUTE}: ${r.g.games} ${r.c['messages in']}`;
+  check(at0 - t0 === 8000 && early === 1 && soon.c['messages in'] === 5 && first.length === 1 && none === 2 && rows.map(of).join() === '0: 2.5,4 7,1: 2,2 1,2: 2,2 110' && activity.notes.length === 4,
+    `measurements: the first sample after 8 s, then one a minute, the last one when the server closes; each has its own minute (${rows.map(of).join('; ')})`);
+  check(first[0].c['requests api 2xx'] === 1 && first[0].c['requests api 4xx'] === 1 && first[0].c['requests page 4xx'] === 1 && first[0].c['requests health 2xx'] === 1 && first[0].g['request ms'].join() === '15,30' && first[0].g['request ms health'].join() === '500,500' && rows[2].g['check ms'].join() === '70,70' && said.length === 1 && said[0].startsWith('What nobody can measure cannot be measured'),
+    'measurements: requests by group and outcome, one that was given up counts too, the health check stays out of the average; what cannot be measured is said once');
+  const paths = ['/', '/src/main.js', '/api/games?x=1', '/apis', '/auth/google', '/admin', '/admin/data/now', '/healthz', '/healthz/x', '//api/', 'nonsense'];
+  check(paths.map(groupOf).join() === 'page,page,api,page,auth,admin,admin,health,page,page,page', 'measurements: requests are put together by the beginning of their path');
+  const off = new Meters({ activity: { on: false, note() { throw new Error(); } }, data: dir }); off.look('x', () => { throw new Error(); }); off.start(); off.count('x'); off.tick(); off.stop(); off.close();
+  check(!off.timer && !off.delay && !off.looks.length && !Object.keys(off.c).length, 'measurements: without a record nothing is measured, and no timer runs');
+  const l = new Limits({ x: [1, 60] }, () => 0), hit = []; l.take('x', 'a'); l.take('x', 'a'); l.hit = (what) => hit.push(what); l.take('x', 'a'); l.take('x', 'b'); check(hit.join() === 'x', 'measurements: a limit tells when it is hit');
+}
+{
+  // The machine itself.
+  const notes = [], m = new Meters({ activity: { on: true, dropped: 3, note: (what, f) => notes.push(f) }, data: dir }); await fs.writeFile(path.join(dir, 'low-range.db'), 'x'.repeat(5000)); await fs.writeFile(path.join(dir, 'low-range.db-wal'), 'x'.repeat(1000));
+  m.start(); await sleep(500); const until2 = performance.now() + 200; while (performance.now() < until2) { /* busy */ } await sleep(100); await until(() => m.g.has('file store')); m.close();
+  const { g, c } = notes[0].data;
+  check(notes.length === 1 && g.cpu[0] > 0.02 && g.cpu[0] < 8 && g.memory[0] > 20 && g.heap[0] > 1 && g['machine free'][0] > 1 && g['disk free'][0] > 1 && g['file store'][0] === 0.006 && !g['file activity'] && g.loop[1] > 150 && g.loop[1] < 1000 && g.loop[0] < 1000 && g.load && c['notes dropped'] === 3,
+    `measurements: the machine (${Object.entries(g).map(([k, v]) => `${k} ${v[0].toFixed(3)}`).join(', ')}; the main thread was held up for ${g.loop[1].toFixed(0)} ms)`);
+  // A hold-up that begins right after a look shows at the next one.
+  const n = new Meters({ activity: { on: true, dropped: 0, note() {} }, data: dir }); n.start(); await sleep(100); n._read(); n.g.clear(); const until3 = performance.now() + 200; while (performance.now() < until3) { /* busy */ } await sleep(60); n._read(); const loop = n.g.get('loop')[2]; n.close();
+  check(loop > 150 && loop < 1000, `measurements: the main thread was held up right after a look, for ${loop.toFixed(0)} ms`);
+}
+
+// What the server says went wrong: printed as it is, and on record without what is nobody's business.
+{
+  now = START; const notes = [], printed = []; let count = 0;
+  const e = new Errors({ print: (...t) => printed.push(t), activity: { on: true, note: (what, f) => notes.push(f) }, count: () => count++, root: '/app', now: () => now });
+  const bad = new TypeError('x is not a function'); bad.stack = `TypeError: x is not a function\n    at a (file:///app/server/online.mjs:12:3)\n${'    at b (node:net:1:2)\n'.repeat(20)}`;
+  e.say('A request failed:', bad); for (let i = 0; i < 9; i++) e.say('A request failed:', bad); now += 30e3; e.flush(); const one = notes.length; now += 31e3; e.flush(); e.say('A request failed:', bad); now += 61e3; e.flush(); const two = notes.length; now += 60e3; e.flush();
+  check(printed.length === 11 && printed[0][1] === bad && count === 11 && one === 1 && two === 2 && notes.map((n) => n.data.times).join() === '1,9,1' && notes[0].type === 'error' && notes[0].data.text === 'A request failed: TypeError: x is not a function' && notes[0].data.stack.startsWith('at a (server/online.mjs:12:3)\nat b') && notes[0].data.stack.split('\n').length === 6,
+    'errors: printed each time; on record the first time, then with how often it came, less and less');
+  for (let i = 0; i < 500; i++) e.say(`Another one: ${i}`); const most = notes.length; now += 24 * HOUR; e.flush(); e.flush(); for (let i = 0; i < 30; i++) { now += HOUR; e.flush(); }
+  check(most <= 31 && e.heard.size === 0 && count === 511, `errors: ${most - 3} of 500 go on record at once, and none is remembered for ever`);
+  // More kinds than go on record at once, and than are remembered: all of them count, and none is lost when the server closes.
+  const from = notes.length; for (let i = 0; i < 200; i++) e.say(`Odd thing ${i}`); e.say('The disk is full.'); now += MINUTE; e.flush(true); const late = notes.slice(from).map((n) => n.data), odd = new Set(late.map((d) => d.text));
+  check(late.reduce((n, d) => n + d.times, 0) === 201 && odd.size === 131 && late.at(-1).text.startsWith('More different errors') && late.at(-1).times === 71, `errors: what was held back is noted when the server closes, and what there was no room for is noted together (${late.at(-1).text})`);
+  now += 100 * HOUR; e.flush(); const same = [new TypeError('no id'), new TypeError('no id')], was = notes.length; same.forEach((x, i) => { x.stack = `TypeError: no id\n    at JSON.parse (<anonymous>)\n    at ${'ab'[i]} (file:///app/server/${'ab'[i]}.mjs:1:1)\n    at c (node:net:1:2)`; e.say(x); e.say(x); });
+  check(notes.slice(was).map((n) => n.data.stack.split('\n')[1]).join() === 'at a (server/a.mjs:1:1),at b (server/b.mjs:1:1)', 'errors: the same words from two places in the code are two errors');
+  e.print = () => { throw new Error(); }; e.say(Symbol('odd'), Object.create(null)); e.say();
+  const fetched = new TypeError('fetch failed'); fetched.cause = Object.assign(new Error('connect ECONNREFUSED 142.250.1.2:443'), { code: 'ECONNREFUSED' }); let json; try { JSON.parse('hunter2 {"access_token"'); } catch (x) { json = x; }
+  const text = (...w) => readError(w, '/app').text, secret = 'q8Zr_2Lw-Tt5yVbN0aXcE1fGhJkMnPqR';
+  const texts = [text('Sign-in failed:', fetched), text(json), text(`No answer from https://user:pw@example.com/token?code=${secret} in time`), text('::ffff:192.0.2.7 and 192.0.2.7:8400 and 2001:db8:1:2:3:4:5:6 and ::1.'), text(`Cookie lr_session=${secret}; lr_guest=short, Bearer abc, ${secret}`), text('It came at 12:34:56 in /app/server/online.mjs:12:3, class std::map')];
+  check(texts[0] === 'Sign-in failed: TypeError: fetch failed (ECONNREFUSED)' && !texts[1].includes('hunter') && texts[2] === 'No answer from (address) in time' && texts[3] === '(address) and (address) and (address) and (address).' && !/q8Zr|short|abc/.test(texts[4]) && texts[5] === 'It came at 12:34:56 in server/online.mjs:12:3, class std::map', `errors: no address, token or cookie goes on record (${texts.join(' | ')})`);
 }
 
 // Recording switched off, and a process that has nothing else to do.

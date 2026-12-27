@@ -16,6 +16,7 @@ export class Game {
   /**
    * happened(e), for whoever keeps count: { type: 'run', id, ..., lane, car, kit }, { type: 'left', id, why }, and, unless record is
    * false, what a driver did since the last time (see tally.js): { type: 'tally', id, totals, route, events }.
+   * { type: 'trouble', why, stack }: something went wrong that does not end the game.
    */
   constructor({ code, terrain, contact = true, drivers = 8, record = true, say, sendBytes, happened = () => {} }) {
     Object.assign(this, { code, terrain, limit: drivers, record, say, sendBytes, happened });
@@ -81,7 +82,7 @@ export class Game {
   /** The record only looks on. Should it stumble, the game goes on without it. */
   _look(d, what, a, b) {
     if (!d.tally) return null;
-    try { return d.tally[what](a, b); } catch (e) { d.tally = null; console.error('What a driver does is not recorded any further. The game goes on.', e); return null; }
+    try { return d.tally[what](a, b); } catch (e) { d.tally = null; this.happened({ type: 'trouble', why: 'What a driver does is not recorded any further. The game goes on.', stack: String(e?.stack ?? e) }); return null; }
   }
 
   /** Inputs from a page: a list as it came over the wire. */

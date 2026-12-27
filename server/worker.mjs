@@ -4,7 +4,7 @@
 //   in    { open, track, contact, drivers, poses, record }   track: a lab's def, or null for the open world
 //         { join, id, hello }, { lose, id, line }, { leave, id }, { input, id, l }, { contact, on }, { close }   each names its game by its code
 //   out   { ready }, { out: [[code, id, text or bytes], ...], happened: [{ code, type, ... }] }, { load: { games, drivers, busy, late, lost } }
-// What happened: joined, refused, left, run, tally, poses, failed, and closed, the answer to { close }, after which nothing more comes of a game.
+// What happened: joined, refused, left, run, tally, poses, trouble, failed, and closed, the answer to { close }, after which nothing more comes of a game.
 import { parentPort, workerData } from 'node:worker_threads';
 import { Game } from './game.mjs';
 import { Vehicles } from './vehicles.mjs';
@@ -36,7 +36,7 @@ async function open(m) {
     });
     for (const w of slot.waiting) await take(slot, w);
     slot.waiting = null;
-  } catch (e) { games.delete(code); happened.push({ code, type: 'failed', why: String(e && e.message) }); }
+  } catch (e) { failed(code, e); }
 }
 
 async function take(slot, m) {
@@ -64,7 +64,7 @@ parentPort.on('message', (m) => {
 });
 
 /** A game that goes wrong ends, and the others go on. */
-function failed(code, e) { console.error(`The game ${code} failed:`, e); games.get(code)?.game?.tell(true); games.delete(code); happened.push({ code, type: 'failed', why: String(e?.message ?? e) }); }
+function failed(code, e) { games.get(code)?.game?.tell(true); games.delete(code); happened.push({ code, type: 'failed', why: String(e?.message ?? e), stack: String(e?.stack ?? e) }); }
 
 // How well this core keeps up: the share of the time it was busy, and by how much rounds came late (99 of 100 came no later).
 // The pause a core without games takes on purpose (50 ms) does not count as late.
