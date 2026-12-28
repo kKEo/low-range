@@ -15,6 +15,15 @@ function fit(canvas) {
   return [g, w, h];
 }
 
+const _g = new Float64Array(3);
+/** What the dash says a wheel is on or in. Under water it is how deep the ground is there, or what lies on it: in murky water nothing else tells. ground: what the wheel is driven on (see physics/ground.js). */
+export function underWheel(wl, ground) {
+  if (wl.contact && wl.mud > 0.005) return `mud ${Math.max(1, Math.round(wl.mud * 100))} cm`;
+  const F = FLUIDS[wl.fluid], level = F && (F.covers ? wl.level : ground.poolLevel?.(wl.cx, wl.cz));   // a mud pit is seen, and tells no depth, unless a pool stands over it
+  if (F && level >= wl.level) { ground.probe(wl.cx, wl.cz, _g); const deep = level - _g[0]; if (deep > 0.005) return `${F.name.toLowerCase()} ${Math.round(deep * 100)} cm`; }
+  return wl.contact ? `${SURFACES[wl.surf].name.toLowerCase()}${wl.rut > 0.15 ? ' rut' : ''}` : '';
+}
+
 export class Hud {
   constructor() {
     const $ = (id) => document.getElementById(id);
@@ -103,7 +112,7 @@ export class Hud {
   _driveline(v) {
     if (!this.el.drv.clientWidth) return;
     const [g, w, h] = fit(this.el.drv), c = this.col, d = v.drive;
-    const cx = w / 2, top = 30, bot = h - 34, half = 32, ww = 17, wh = 36;
+    const cx = w / 2, top = 30, bot = h - 34, half = 26, ww = 17, wh = 36;
     const four = d.transfer !== 0;
     g.lineWidth = 3; g.lineCap = 'round';
     const line = (x1, y1, x2, y2, on) => { g.strokeStyle = on ? c.bone : c.khaki; g.globalAlpha = on ? 0.9 : 0.3; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.globalAlpha = 1; };
@@ -134,7 +143,7 @@ export class Hud {
       g.fillStyle = col ? c.bone : c.khaki; g.font = `10px ${this.font.mono}`; g.textAlign = wl.side > 0 ? 'right' : 'left';
       const tx = x + (wl.side > 0 ? -ww / 2 - 6 : ww / 2 + 6);
       g.fillText(wl.contact ? `${(wl.N / 1000).toFixed(1)}` : 'air', tx, y - 2);
-      g.fillStyle = c.khaki; g.fillText(wl.contact && wl.mud > 0.005 ? `mud ${Math.max(1, Math.round(wl.mud * 100))} cm` : wl.fluid !== 0 && FLUIDS[wl.fluid].covers ? FLUIDS[wl.fluid].name.toLowerCase() : wl.contact ? `${SURFACES[wl.surf].name.toLowerCase()}${wl.rut > 0.15 ? ' rut' : ''}` : '', tx, y + 10);
+      g.fillStyle = c.khaki; g.fillText(underWheel(wl, v.terrain), tx, y + 10, w / 2 - half - ww - 12);   // squeezed when it is wider than what is left beside the wheel
     });
     g.fillStyle = c.khaki; g.font = `10px ${this.font.body}`; g.textAlign = 'center';
     g.fillText('LOAD kN · GRIP', cx, 10);

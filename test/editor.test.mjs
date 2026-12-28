@@ -7,6 +7,7 @@ import { SURF, RUTS } from '../src/surfaces.js';
 import { MIXED, PROP, PROPS, lookOf } from '../src/props.js';
 import * as E from '../src/terrainEdit.js';
 import { History } from '../src/editor/history.js';
+import * as THREE from '../vendor/three.module.js';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const hash = (a) => { const u = new Uint32Array(a.buffer, a.byteOffset, a.byteLength >> 2); let h = 2166136261; for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 16777619); return h >>> 0; };
@@ -287,6 +288,29 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   const good = E.encode(E.collectEdits(T, base));
   const a = said(new TextEncoder().encode('hello, not a terrain').buffer), b = said(good.slice(0, good.byteLength - 5000));
   check(/not a Low Range terrain file/.test(a) && /cut short or damaged/.test(b), `bad files: "${a.slice(0, 38)}…" and "${b.slice(0, 44)}…"`);
+}
+
+// The map shows water at any height: a pool as wide as it is, a puddle smaller than one of its points as a dot, one that holds no water not at all.
+{
+  const t = Terrain.flat({ size: 512, cell: 0.5, level: 10, surface: SURF.GRASS }), dots = []; for (const [x, r] of [[0, 20], [-100, 0.8]]) { E.digPool(t, x, 50, r, 0.3); t.rebuildFluid(); } t.pools = t.pools.concat({ x: 100, z: 0, y: 12 }); t.rebuildFluid();
+  globalThis.window = {}; const { Editor } = await import('../src/editor/editor.js'); delete globalThis.window;   // the modules of the page look at it once
+  let image; const canvas = { createImageData: (w, h) => (image = { data: new Uint8ClampedArray(4 * w * h) }), putImageData() {}, beginPath() {}, fill() {}, arc: (x, y, r) => dots.push([x, y, r]) };
+  Editor.prototype._drawMap.call({ terrain: t, mapBase: { getContext: () => canvas }, _drawMarks() {} });
+  const at = (x, z) => { const u = Math.floor((256 - x) / 2), v = Math.floor((256 - z) / 2); return [...image.data.slice(4 * (256 * v + u), 4 * (256 * v + u) + 3)]; }, wet = ([r, , b]) => b > 2 * r;
+  check(wet(at(0, 50)) && wet(at(15, 50)) && !wet(at(24, 50)) && !wet(at(100, 0)) && dots.some(([x, y, r]) => Math.hypot(x - 178, y - 103) < 0.6 && r >= 1) && dots.every(([x]) => Math.abs(x - 78) > 2), `map: a pool of 20 m is seen (${at(0, 50)} on grass of ${at(24, 50)}), and so is a puddle of 0.8 m, less than one point of the map (${dots.length} dots); a pool without water is not`);
+}
+
+// Mud in a rut that stands higher than the water of a pool is mud on the map too. And the eye stays over murky water, which is not seen from below.
+{
+  const t = Terrain.flat({ size: 128, cell: 0.25, level: 10, surface: SURF.DIRT }), line = Array.from({ length: 41 }, (_, i) => [0, i - 20]); E.ruts(t, line, 1); E.layMudAlong(t, line, { depth: 0.12, thin: 0.6 }); t.rebuildFluid(); for (const x of [-0.75, 0.75]) E.fillPool(t, x, 0, 9.94);
+  E.digPool(t, 40, 0, 15, 5); t.rebuildFluid();
+  globalThis.window = {}; const { Editor } = await import('../src/editor/editor.js'); delete globalThis.window;
+  let image; const canvas = { createImageData: (w, h) => (image = { data: new Uint8ClampedArray(4 * w * h) }), putImageData() {}, beginPath() {}, fill() {}, arc() {} };
+  Editor.prototype._drawMap.call({ terrain: t, mapBase: { getContext: () => canvas }, _drawMarks() {} });
+  let mud = 0, blue = 0; for (let v = 100; v < 156; v++) for (let u = 120; u < 137; u++) { const [r, , b] = image.data.slice(4 * (256 * v + u)), k = Math.round(t.n - (v + 0.5) * t.n / 256) * t.nv + Math.round(t.n - (u + 0.5) * t.n / 256); if (t.pooled[k] && t.fluid((k % t.nv) / 4 - 64, Math.floor(k / t.nv) / 4 - 64) === 2) { mud++; if (b > 2 * r) blue++; } }
+  const at = { terrain: t, cam: { x: 40, z: 0, y: 5, yaw: 0, pitch: 0.05, dist: 8 }, target: new THREE.Vector3(), camera: new THREE.PerspectiveCamera() }; for (let i = 0; i < 200; i++) Editor.prototype._place.call(at, 0.05);
+  const over = at.camera.position.y - t.poolLevel(40, 0);
+  check(mud > 20 && !blue && over > 1.4, `pools: ${blue} of ${mud} spots of the map with mud over the water are drawn as water, and over a pool 5 m deep the eye is ${over.toFixed(1)} m over it`);
 }
 
 // Undo everything, and reset.

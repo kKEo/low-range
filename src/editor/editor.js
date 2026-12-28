@@ -157,11 +157,11 @@ export class Editor {
   _place(dt) {
     const c = this.cam, t = this.terrain, lim = t.half - 2;
     c.x = clamp(c.x, -lim, lim); c.z = clamp(c.z, -lim, lim);
-    c.y += (Math.max(t.heightAt(c.x, c.z), t.waterY) - c.y) * Math.min(1, dt * 8);
+    c.y += (Math.max(t.heightAt(c.x, c.z), t.waterY, t.poolLevel(c.x, c.z)) - c.y) * Math.min(1, dt * 8);
     this.target.set(c.x, c.y, c.z);
     const cp = Math.cos(c.pitch), cam = this.camera;
     const px = c.x - Math.sin(c.yaw) * cp * c.dist, pz = c.z - Math.cos(c.yaw) * cp * c.dist;
-    cam.position.set(px, Math.max(c.y + Math.sin(c.pitch) * c.dist, t.heightAt(px, pz) + 1.5), pz);
+    cam.position.set(px, Math.max(c.y + Math.sin(c.pitch) * c.dist, Math.max(t.heightAt(px, pz), t.poolLevel(px, pz)) + 1.5), pz);   // never under the water of a pool, which is not seen from there
     cam.up.set(0, 1, 0); cam.fov = 58; cam.lookAt(this.target); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
 
@@ -641,13 +641,14 @@ export class Editor {
       if (t.surf[k] > 7) { const m = rutShow(t.surf[k] >> 3), c = RUT_TONES[sf][0], e = RUT_TONES[sf][1]; r += ((c.r + e.r) * 0.5 - r) * m; gr += ((c.g + e.g) * 0.5 - gr) * m; bl += ((c.b + e.b) * 0.5 - bl) * m; }
       if (t.mud[k] !== 0 && E.dugDepth(t, k) > mudBelow(t.mud[k])) { const q = mudThin(t.mud[k]), c = MUD_TONES[0], e = MUD_TONES[1]; r = c.r + (e.r - c.r) * q; gr = c.g + (e.g - c.g) * q; bl = c.b + (e.b - c.b) * q; }
       if (h > 70 && snowy(sf)) { const s = clamp((h - 70) / 45, 0, 1); r += (0.9 - r) * s; gr += (0.92 - gr) * s; bl += (0.93 - bl) * s; }
-      if (h < t.waterY) { r = 0.05; gr = 0.22; bl = 0.26; }
+      if (h < t.waterY || E.poolDepth(t, k) > 0) { r = 0.05; gr = 0.22; bl = 0.26; }
       const o = (v * MAP + u) * 4;   // tones are linear light; the square root is near enough to the screen curve
       d[o] = Math.sqrt(r) * shade * 255; d[o + 1] = Math.sqrt(gr) * shade * 255; d[o + 2] = Math.sqrt(bl) * shade * 255; d[o + 3] = 255;
     }
     g.putImageData(img, 0, 0);
-    // What lies on the ground: a dot each, and a log as long as it is.
+    // A dot for each pool that holds water, and for what lies on the ground; a log is as long as it is.
     const s = MAP / t.size, X = (x) => (t.half - x) * s, Y = (z) => (t.half - z) * s;
+    g.fillStyle = '#36727c'; t.pools.forEach((p, i) => { if (t.poolY[i + 1] > -Infinity) { g.beginPath(); g.arc(X(p.x), Y(p.z), 1.1, 0, 6.3); g.fill(); } });   // a puddle may be smaller than what one point of the map stands for
     g.lineCap = 'round';
     for (const o of t.trees) {
       const p = PROPS[o.kind]; if (!p?.lies) continue;

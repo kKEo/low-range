@@ -7,7 +7,7 @@
 
 import { RUT } from './physics/config.js';
 import { SURF, GROUND_SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
-import { packMud, mudHole, MUD } from './rutMud.js';
+import { packMud, mudBelow, mudHole, mudThin, MUD } from './rutMud.js';
 import { POOLS, AREA } from './pools.js';
 import { simplex } from './terrain.js';
 import { PROPS, PROP, MIXED, sizeOf, turnFor, propTable, propMap, oldKind } from './props.js';
@@ -31,6 +31,27 @@ export const weight = (q, hard) => (q <= hard ? 1 : q >= 1 ? 0 : 1 - smooth(hard
 export const rutDepth = (s) => (s > 7 ? RUTS[s & 7].depth * (s >> 3) / RUT.levels : 0);
 /** The same for ground point k with everything that was taken out of it: its rut, and the hole under the mud in it. */
 export const dugDepth = (t, k) => rutDepth(t.surf[k]) + (t.mud[k] === 0 ? 0 : mudHole(t.mud[k]));
+
+const mudLevel = (t, k) => t.heights[k] + dugDepth(t, k) - mudBelow(t.mud[k]);
+/**
+ * The mud in the ruts as it is drawn at ground point k: [the level it stands at, how thin it is]. A point without mud takes the mean of the
+ * mud in the points round it, since mud ends inside the ground's triangles and not at their corners; null when there is none there either.
+ */
+export function mudAt(t, k) {
+  const { mud: M, nv, n: N } = t;
+  if (M[k] !== 0) return [mudLevel(t, k), mudThin(M[k])];
+  const i = k % nv, j = (k - i) / nv;
+  let y = 0, thin = 0, n = 0;
+  for (let b = Math.max(0, j - 1); b <= Math.min(N, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(N, i + 1); a++) { const q = b * nv + a; if (M[q] !== 0) { y += mudLevel(t, q); thin += mudThin(M[q]); n++; } }
+  return n ? [y / n, thin / n] : null;
+}
+
+/** How deep the water of a pool is at ground point k, metres: down to the ground, or to the mud in the rut there. 0 where there is none, or where the mud stands higher. */
+export function poolDepth(t, k) {
+  if (t.pooled === null || t.pooled[k] === 0) return 0;
+  const h = t.heights[k];
+  return Math.max(0, t.poolY[t.pooled[k]] - (t.mud[k] === 0 ? h : Math.max(h, mudLevel(t, k))));
+}
 
 /** Grid rectangle [ix0, iz0, ix1, iz1] of the vertices within r of (x, z), or null when off the map. */
 export function brushRect(t, x, z, r) {

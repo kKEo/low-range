@@ -13,6 +13,7 @@ import { History } from '../src/editor/history.js';
 import { MIXED, PROP } from '../src/props.js';
 import { Terrain } from '../src/terrain.js';
 import { POOLS, AREA } from '../src/pools.js';
+import { underWheel, Hud } from '../src/hud.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import { World } from '../src/world.js';
 import { Effects } from '../src/render/effects.js';
@@ -307,6 +308,26 @@ function slowly(t, p) {
   E.layThing(g, PROP.SLAB, ...spot, 0, 0.8, 0.25); const lifted = stand(), rise = v.wheels[0].cy - v.wheels[1].cy;
   check(flat.every((w) => w.level === 9.95 && w.sub > 0.4 && w.sub < 0.5) && lifted[0].sub < flat[0].sub - 0.2 && lifted.every((w, i) => Math.abs(w.sub - (9.95 - (v.wheels[i].cy - R)) / (2 * R)) < 1e-9) && g.heightAt(...spot) > 9.8 && g.fluid(...spot) === 1 && g.fluidY === 9.95,
     `pools: in 35 cm of water a wheel is ${(flat[0].sub * 100).toFixed(0)} % under, on a slab of 25 cm in it, ${cm(rise)} higher than the one beside it, ${(lifted[0].sub * 100).toFixed(0)} %`);
+}
+
+// Murky water does not show how deep it is, but the dash says it at each wheel, down to the ground under it: a hole counts, and so does what lies there.
+{
+  const { terrain: t } = await poolPad((x, z) => (Math.hypot(x, z) < 6 ? (Math.hypot(x - 0.8, z - 2.88) < 1.2 ? -0.45 : -0.15) : 0)); pour(t, { x: 0, z: 0, y: 9.95 });
+  const v = new Vehicle(t), says = (x = 0, z = 0) => { v.reset(x, z, 0); for (let i = 0; i < 2500; i++) v.step(ENV.substep); return v.wheels.map((w) => underWheel(w, t)); }, hole = says(), w = v.wheels.findIndex((q) => Math.hypot(q.cx - 0.8, q.cz - 2.88) < 0.5), dry = says(20, 20);
+  t.pools = [{ x: 0, z: 0, y: 9.853 }]; E.settle(t); const film = says(); t.pools = [{ x: 0, z: 0, y: 9.95 }]; E.settle(t); says(); E.layThing(t, PROP.SLAB, v.wheels[3].cx, v.wheels[3].cz, 0, 0.8, 0.08); const slab = says()[3], air = underWheel({ ...v.wheels[2], contact: false }, t);
+  check(w >= 0 && hole.every((text, i) => text === (i === w ? 'water 40 cm' : 'water 10 cm')) && dry.every((text) => text === 'dirt') && film.every((text, i) => (i === w ? text === 'water 30 cm' : text === 'dirt')) && /^water [1-7] cm$/.test(slab) && air === 'water 10 cm',
+    `pools: over a hole of 30 cm in 10 cm of water the dash says ${hole.join(', ')}; on the dry pad ${dry[0]}; under 3 mm of water ${film.join(', ')}; on a slab in it ${slab}; and of a wheel off the ground ${air}`);
+}
+
+// A mud pit under a pool is hidden with everything else, so there the dash names the depth too, from the water down to the ground under the mud. One that is seen tells no depth, nor does one that stands out of the water. And the dash does show it.
+{
+  const { terrain: t } = await poolPad(() => 0), v = new Vehicle(t), says = () => { v.reset(0, 0, 0); for (let i = 0; i < 2500; i++) v.step(ENV.substep); return v.wheels.map((w) => underWheel(w, t)); };
+  E.digPool(t, 0, 0, 8, 0.4, 0.3); E.settle(t); const under = says(), deep = v.wheels.map((w) => `mud ${Math.round((t.poolLevel(w.cx, w.cz) - t.heightAt(w.cx, w.cz)) * 100)} cm`), drawn = [];
+  globalThis.window = {}; const g = new Proxy({}, { get: (_, name) => (name === 'fillText' ? (text) => drawn.push(text) : () => {}), set: () => true });
+  Hud.prototype._driveline.call({ el: { drv: { clientWidth: 230, clientHeight: 170, getContext: () => g } }, col: {}, font: {} }, v); delete globalThis.window;
+  const pits = t.mudPits; t.mudPits = pits.map((p) => ({ ...p, y: p.y + 0.5 })); E.settle(t); const out = says(); t.mudPits = pits; t.pools = []; E.settle(t); const bare = says();
+  check(under.every((text, i) => text === deep[i]) && /^mud [5-7]\d cm$/.test(under[0]) && under.every((text) => drawn.includes(text)) && [...out, ...bare].every((text) => text === 'mud'),
+    `pools: over a mud pit under 40 cm of water the dash says ${under.join(', ')} (it is ${deep[0]}), and draws it; over one that stands out of the water ${out[0]}, and without a pool ${bare[0]}`);
 }
 
 // Nothing in the truck cares at which height water stands: a puddle 8 m long, crossed at 54 km/h with the foot off, costs as much of the speed at 10 m as at 0 m. And the splash rises from its level.

@@ -60,7 +60,7 @@ export class CameraRig {
     if (mode === CHASE || mode === ABOVE) {
       const pitch = mode === ABOVE ? 1.25 : this.pitch, dist = mode === ABOVE ? Math.max(this.dist * 2.4, 22) : this.dist, h = this.heading + this.yaw;
       want.set(tgt.x - Math.sin(h) * Math.cos(pitch) * dist, tgt.y + Math.sin(pitch) * dist, tgt.z - Math.cos(h) * Math.cos(pitch) * dist);
-      want.y = Math.max(want.y, terrain.heightAt(want.x, want.z) + 0.7);
+      want.y = Math.max(want.y, Math.max(terrain.heightAt(want.x, want.z), terrain.poolLevel(want.x, want.z)) + 0.7);   // over a pool too: from below, its murky water would not be there at all
       if (!this.ready) { this.pos.copy(want); this.ready = true; } else this.pos.lerp(want, 1 - Math.exp(-dt * 9));
       camera.position.copy(this.pos); camera.up.set(0, 1, 0); camera.lookAt(tgt);
     } else if (mode === SEAT) {
@@ -73,7 +73,7 @@ export class CameraRig {
     } else {
       const front = mode === FRONT, b = vehicle.axles[front ? 0 : 1].body;
       c.toWorld(2.7, -0.05, front ? 4.4 : -4.6, tmp);
-      camera.position.set(tmp[0], Math.max(tmp[1], terrain.heightAt(tmp[0], tmp[2]) + 0.25), tmp[2]);
+      camera.position.set(tmp[0], Math.max(tmp[1], Math.max(terrain.heightAt(tmp[0], tmp[2]), terrain.poolLevel(tmp[0], tmp[2])) + 0.25), tmp[2]);
       camera.up.set(0, 1, 0); camera.lookAt(b.px, b.py + 0.15, b.pz);
     }
     camera.updateProjectionMatrix();

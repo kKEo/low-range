@@ -6,7 +6,8 @@ import { simplex } from '../terrain.js';
 import { RUT } from '../physics/config.js';
 import { SURFACES, SURF } from '../surfaces.js';
 import { mudBelow, mudThin } from '../rutMud.js';
-import { dugDepth } from '../terrainEdit.js';
+import { dugDepth, mudAt, poolDepth } from '../terrainEdit.js';
+import { poolMesh, farPools, poolMaterial, MURKY } from './pools.js';
 
 const CH = 64;
 const STRIDE = [1, 2, 4, 8], DIST = [70, 180, 400];
@@ -46,7 +47,9 @@ function detailTexture(renderer) {
 // Drawn into the ground shader for the terrain editor: contour lines, a tint on steep ground, and the brush.
 // All of it is off (zero) while driving.
 function addOverlay(material, u) {
+  const own = material.onBeforeCompile;
   material.onBeforeCompile = (shader) => {
+    own(shader);
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vEdPos;')
@@ -81,9 +84,9 @@ function addOverlay(material, u) {
 }
 
 // The mud in ruts: stiff mud is dull and lumpy, thin mud smooth and shiny. It fades in over the first centimetres
-// and is opaque from there on, so it does not show how deep it is.
+// and is opaque from there on, so it does not show how deep it is. It hides what is drawn after it and lies behind or under it: the water of a pool.
 function rutMudMaterial(tex) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, bumpMap: tex, bumpScale: 2.5, roughness: 1, metalness: 0, envMapIntensity: 0.38, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, bumpMap: tex, bumpScale: 2.5, roughness: 1, metalness: 0, envMapIntensity: 0.38, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aMud; varying vec2 vMud;')
@@ -106,6 +109,8 @@ export class TerrainView {
     this.overlay = { uEd: { value: new THREE.Vector3() }, uBrush: { value: new THREE.Vector4() }, uMark: { value: new THREE.Vector3() }, uBrushCol: { value: new THREE.Color(0xffb320) } };
     addOverlay(this.material, this.overlay);
     this.rutMud = rutMudMaterial(tex);
+    this.water = poolMaterial(scene.environment); addOverlay(this.water, this.overlay);   // the brush shows on the water too, for what is under it does not
+    this.pooled = terrain.pooled; this.poolY = terrain.poolY;   // the water of the pools as it was last looked at (see _syncPools)
     this.group = new THREE.Group(); scene.add(this.group);
     this.detail = 1;   // how far each level of detail reaches, times DIST: less with light graphics
     this.chunks = []; this.dirty = [];
@@ -172,17 +177,36 @@ export class TerrainView {
     });
   }
 
-  /** Show one of a chunk's meshes, and with the finest one the mud in its ruts. */
+  /**
+   * Show one of a chunk's meshes, with the water of its pools and, when it is the finest one, the mud in its ruts. Both are drawn before all else that
+   * is seen through, whose order is 0 or more: a name tag, a truck drawn thin, the windows. Those stand over the ground and hide nothing, so they would be painted over.
+   */
   _show(ch, geo) {
     ch.mesh.geometry = geo;
-    const mud = geo.userData.mud;
-    if (!mud) { if (ch.mud) ch.mud.visible = false; return; }
-    if (!ch.mud) {
-      ch.mud = new THREE.Mesh(mud, this.rutMud);
-      ch.mud.matrixAutoUpdate = false; ch.mud.receiveShadow = true; ch.mud.renderOrder = 1;
-      this.group.add(ch.mud);
+    this._cover(ch, 'mud', geo.userData.mud, this.rutMud, -2); this._cover(ch, 'water', geo.userData.water, this.water, -1);
+  }
+
+  _cover(ch, what, geo, material, order) {
+    if (!geo) { if (ch[what]) ch[what].visible = false; return; }
+    if (!ch[what]) {
+      const m = ch[what] = new THREE.Mesh(geo, material);
+      m.matrixAutoUpdate = false; m.receiveShadow = true; m.renderOrder = order;
+      this.group.add(m);
     }
-    ch.mud.geometry = mud; ch.mud.visible = true;
+    ch[what].geometry = geo; ch[what].visible = true;
+  }
+
+  /** The water of the pools was found again. It may have changed far from where the ground did, so what shows it is redrawn wherever a level is another one now. */
+  _syncPools() {
+    const { pooled: A, poolY: a, nv } = this.t, B = this.pooled, b = this.poolY, nc = this.nc, rects = new Map();
+    this.pooled = A; this.poolY = a;
+    for (let k = 0; k < nv * nv; k++) {
+      const p = A === null ? 0 : A[k], q = B === null ? 0 : B[k];
+      if ((p | q) === 0 || (p && q && a[p] === b[q])) continue;
+      const i = k % nv, j = (k - i) / nv, c = Math.floor(j / CH) * (nc + 1) + Math.floor(i / CH), rc = rects.get(c);
+      if (!rc) rects.set(c, [i, j, i, j]); else { rc[0] = Math.min(rc[0], i); rc[2] = Math.max(rc[2], i); rc[3] = j; }
+    }
+    for (const rc of rects.values()) this.invalidate(rc);
   }
 
   /**
@@ -219,6 +243,7 @@ export class TerrainView {
    * `near` is an optional second point that also gets full detail: the spot the editor is working on, or the truck.
    */
   update(cam, budget = 6, near = null) {
+    if (this.t.pooled !== this.pooled) this._syncPools();
     if (this.dirty.length) this._redraw(near || cam);
     let built = 0;
     for (const ch of this.chunks) {
@@ -246,16 +271,12 @@ export class TerrainView {
     let any = false;
     for (let j = 0; j <= CH && !any; j++) for (let k = (z0 + j) * nv + x0, e = k + CH; k <= e; k++) if (M[k] !== 0) { any = true; break; }
     if (!any) return null;
-    const top = (k) => H[k] + dugDepth(t, k) - mudBelow(M[k]);
     const at = new Map(), pos = [], nor = [], col = [], uv = [], mud = [], idx = [];
     const point = (i, j) => {
       const k = j * nv + i;
       if (at.has(k)) return at.get(k);
-      let y = 0, thin = 0, n = 0;   // a point without mud takes the level of the mud round it, and lies under the ground there
-      if (M[k] !== 0) { y = top(k); thin = mudThin(M[k]); n = 1; }
-      else for (let b = Math.max(0, j - 1); b <= Math.min(N, j + 1); b++) for (let a = Math.max(0, i - 1); a <= Math.min(N, i + 1); a++) { const q = b * nv + a; if (M[q] !== 0) { y += top(q); thin += mudThin(M[q]); n++; } }
-      y /= n; thin /= n;
-      const y1 = (a, b) => { const q = clamp(j + b, 0, N) * nv + clamp(i + a, 0, N); return M[q] !== 0 ? top(q) : y; };
+      const [y, thin] = mudAt(t, k);   // a point without mud takes the level of the mud round it, and lies under the ground there
+      const y1 = (a, b) => { const q = clamp(j + b, 0, N) * nv + clamp(i + a, 0, N); return M[q] !== 0 ? mudAt(t, q)[0] : y; };
       const gx = (y1(1, 0) - y1(-1, 0)) / (2 * cell), gz = (y1(0, 1) - y1(0, -1)) / (2 * cell), il = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
       const wx = i * cell - half, wz = j * cell - half, shade = 1 + 0.16 * noise(wx * 0.9, wz * 0.9), a = MUD_TONES[0], b = MUD_TONES[1], v = pos.length / 3;
       pos.push(wx, y, wz); nor.push(-gx * il, il, -gz * il); uv.push(wx / 3, wz / 3); mud.push(y - H[k], thin);
@@ -279,8 +300,9 @@ export class TerrainView {
 
   _build(cx, cz, s) {
     const t = this.t, H = t.heights, S = t.surf, M = t.mud, nv = t.nv, cell = t.cell, half = t.half, N = t.n, noise = this.noise;
-    const n = CH / s, w = n + 1, base = w * w, count = base + 4 * w;
+    const P = t.pooled, n = CH / s, w = n + 1, base = w * w, count = base + 4 * w;
     const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+    let share = null;   // far off, how much of what each corner stands for the water of a pool hides
     const x0 = cx * CH, z0 = cz * CH, id = 1 / (2 * s * cell);
     for (let j = 0, v = 0; j <= n; j++) {
       for (let i = 0; i <= n; i++, v++) {
@@ -315,6 +337,16 @@ export class TerrainView {
         if (h > 70 && snowy(sf)) { const sn = snow(noise, wx, wz, h, il) * (1 - rutShow(wear));   // none lies in ruts
           r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
         if (h < 0.2) { const wet = 1 - 0.5 * clamp((0.2 - h) / 0.5, 0, 1); r *= wet; g *= wet; bl *= wet; }
+        // A pool. Close by the ground under it is wet up to its edge. Far off the ground takes the level of the water, which then lies on it as a
+        // layer (pools.js): so it goes on without a step from a finer chunk to a coarser one.
+        if (P !== null && s === 1) {
+          if (P[k] !== 0) { const wet = 1 - 0.4 * clamp((t.poolY[P[k]] - h) / 0.03, 0, 1); r *= wet; g *= wet; bl *= wet; }
+        } else if (P !== null) {
+          let sum = 0;
+          for (let dj = -s / 2; dj < s / 2; dj++) { const row = clamp(gj + dj, 0, N) * nv; for (let di = -s / 2; di < s / 2; di++) sum += Math.min(poolDepth(t, row + clamp(gi + di, 0, N)), MURKY); }
+          if (sum > 0) (share ||= new Float32Array(count))[v] = sum / (s * s * MURKY);
+          if (P[k] !== 0) pos[v * 3 + 1] = Math.max(h, t.poolY[P[k]]);
+        }
         col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl;
       }
     }
@@ -346,8 +378,8 @@ export class TerrainView {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
-    const mud = s === 1 ? this._buildMud(cx, cz) : null;
-    if (mud) { geo.userData.mud = mud; geo.addEventListener('dispose', () => mud.dispose()); }
+    const mud = s === 1 ? this._buildMud(cx, cz) : null, water = s === 1 ? poolMesh(t, x0, z0, CH) : share && farPools(geo.attributes.position, w, share);
+    for (const [what, own] of [['mud', mud], ['water', water]]) if (own) { geo.userData[what] = own; geo.addEventListener('dispose', () => own.dispose()); }
     return geo;
   }
 }

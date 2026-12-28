@@ -753,7 +753,15 @@ a slope or spread over an open plain, and one pool covers 2,500 m² at most. It 
 the rim and the water is gone, undo that and it is back. The truck wades in a pool as it does at 0 m. Where a mud pit lies under one,
 the wheels feel the mud alone. Nothing grows in a pool, and ducks and trout keep to the water at 0 m. Terrain and lab files with pools
 say version 4, so an older copy of the simulator asks to be updated instead of showing dry hollows. For now pools are made from code
-only, with `fillPool`, `digPool` and `drainPool` in `src/terrainEdit.js`: the editor has no tool for them, and they are not drawn yet.
+only, with `fillPool`, `digPool` and `drainPool` in `src/terrainEdit.js`: the editor has no tool for them.
+
+The water of a pool is murky: from 5 cm down nothing under it is seen, no rut, no hole and no rock, and only what is higher comes out of
+it, such as mud in a rut. So the picture shows where the water is, and the dash how deep: under each wheel it names the depth, "water 12 cm", down to the
+ground there, holes included. In a mud pit under a pool it is "mud 67 cm",
+from the water down to the ground under the mud. (On a phone and from the driver's seat, where that
+panel is not shown, nothing tells the depth.) The river and the lake stay clear. The editor's map shows pools too, and the
+readout tells the depth under the pointer. The water is drawn from the same triangles as the ground (`src/render/pools.js`), so its edge is where the
+wheels find it; 20 puddles in view are 16 more draw calls and some 5,000 more triangles, with light graphics as well.
 
 The obstacle names and jump points (`1` … `0`) are fixed in `src/terrain.js`.
 
@@ -850,9 +858,9 @@ make test            # or: npm test
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
 to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle, and
 follows both trails from end to end, there and back.
-`test/editor.test.mjs` checks every brush, ruts and roads, pools, undo and redo, the saved record and its file format,
+`test/editor.test.mjs` checks every brush, ruts and roads, pools, the map, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
-Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands and what it does to the truck, the
+Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands, what it does to the truck and what the dash says of it, the
 timed lanes, straight ones and one that follows a road in a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
 `test/trail.test.mjs` checks the trail maps: that a recipe always gives the same ground, that no trail is too steep, bends too
 sharply, leans or has a tree in the way, that the road shows in the snow, that a saved map stays as it is when the generator
@@ -874,7 +882,8 @@ wheel, the door or the roof, leaning or not.
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
 `test/nature.test.mjs` checks the undergrowth and the animals: that each is where it belongs, that the animals get out of a
 truck's way, that a bush leaves the driving alone, and that every shape is sound.
-`test/graphics.test.mjs` checks which graphics level is drawn when, and what counts as slow.
+`test/graphics.test.mjs` checks which graphics level is drawn when, what counts as slow, and the water of pools as it is drawn: that
+its edge is where the ground meets its level, or the mud in a rut, near and far, that it is drawn anew when it changes, and that the camera stays over it.
 `test/touch.test.mjs` checks the touch controls: how far a finger steers and presses, how keys, gamepad and fingers add up, and the
 buttons of game mods, down to a horn that another driver hears, and that none of the controls lies over another.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
@@ -984,7 +993,7 @@ tools/                  the build of the public site, dev server with its WebSoc
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             terrain mesh, the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
+src/render/             terrain mesh and the water of pools (pools), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
