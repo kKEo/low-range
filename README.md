@@ -773,8 +773,8 @@ make test            # or: npm test
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
-to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world and drives every obstacle,
-and past everything that lies on the trails.
+to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle, and
+follows both trails from end to end, there and back.
 `test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
 Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.
