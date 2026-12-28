@@ -769,12 +769,15 @@ body.touching #sheet .opt input { margin: 0; }
   <div class="ed-side panel">
     <div id="ed-tools" class="ed-tools" role="radiogroup" aria-label="Tool"></div>
     <p id="ed-hint"></p>
-    <label class="ed-row"><span id="ed-size-name">Radius</span><output id="ed-size-out"></output><input id="ed-size" type="range" min="0" max="100"></label>
+    <label class="ed-row" id="ed-size-row"><span id="ed-size-name">Radius</span><output id="ed-size-out"></output><input id="ed-size" type="range" min="0" max="100"></label>
     <label class="ed-row" id="ed-strength-row"><span id="ed-strength-name">Strength</span><output id="ed-strength-out"></output><input id="ed-strength" type="range" min="2" max="100"></label>
     <label class="ed-row" id="ed-edge-row"><span>Soft edge</span><output id="ed-edge-out"></output><input id="ed-edge" type="range" min="0" max="100"></label>
     <label class="ed-row" id="ed-feature-row"><span>Feature size</span><output id="ed-feature-out"></output><input id="ed-feature" type="range" min="0" max="100"></label>
     <div id="ed-surfaces" class="ed-pick two" role="radiogroup" aria-label="Surface"></div>
-    <div id="ed-kinds" class="ed-pick three" role="radiogroup" aria-label="Kind of tree"></div>
+    <div id="ed-kinds" class="ed-pick three" role="radiogroup" aria-label="Kind of object"></div>
+    <div id="ed-laymode" class="ed-pick two" role="radiogroup" aria-label="How they are put down"></div>
+    <label class="ed-row" id="ed-thing-row"><span id="ed-thing-name">Size</span><output id="ed-thing-out"></output><input id="ed-thing" type="range" min="0" max="100"></label>
+    <label class="ed-row" id="ed-thingh-row"><span id="ed-thingh-name">Height</span><output id="ed-thingh-out"></output><input id="ed-thingh" type="range" min="0" max="100"></label>
     <div id="ed-mudmode" class="ed-pick three" role="radiogroup" aria-label="Mud in the ruts"></div>
     <label class="ed-row" id="ed-muddepth-row"><span>Mud depth</span><output id="ed-muddepth-out"></output><input id="ed-muddepth" type="range" min="3" max="30"></label>
     <label class="ed-row" id="ed-mudthin-row"><span>Slipperiness</span><output id="ed-mudthin-out"></output><input id="ed-mudthin" type="range" min="0" max="100"></label>

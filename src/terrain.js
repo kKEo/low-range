@@ -139,6 +139,13 @@ export class Terrain {
     this.laid = null; this.probe(x, z, out); this.laid = laid;
   }
 
+  /** The same for the surface: what the bare ground at (x, z) is made of, without what lies on it. */
+  bareSurface(x, z) {
+    const laid = this.laid;
+    this.laid = null; const s = this.surface(x, z); this.laid = laid;
+    return s;
+  }
+
   /** What lies on the ground at (x, z) and comes out of it there, as an entry of `trees`; null where the ground is bare. */
   lyingAt(x, z) { const l = this._lying(x, z); return l && l.of; }
 

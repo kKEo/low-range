@@ -9,7 +9,7 @@ import { RUT } from './physics/config.js';
 import { SURF, GROUND_SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
 import { packMud, mudHole, MUD } from './rutMud.js';
 import { simplex } from './terrain.js';
-import { PROPS, PROP, MIXED, sizeOf, propTable, propMap, oldKind } from './props.js';
+import { PROPS, PROP, MIXED, sizeOf, turnFor, propTable, propMap, oldKind } from './props.js';
 
 export const TILE = 64;
 export const LIMITS = { lo: -30, hi: 260 };   // metres: how deep and how high the ground may be pushed
@@ -395,10 +395,22 @@ export function layThing(t, kind, x, z, turn, r, h) {
   return o;
 }
 
-/** Try to plant `count` trees, posts, or things that lie on the ground, inside the brush. kind: a place in PROPS (props.js), or MIXED for conifers and broadleaves. Returns how many took. */
-export function plantTrees(t, x, z, r, count, kind, rand = Math.random) {
+/**
+ * Where a thing goes that is put down with one stroke from (ax, az) to (bx, bz). A log follows the stroke, from one end to
+ * the other; anything else stays where the stroke starts, and looks where it goes. A stroke too short to say puts it
+ * across `heading`. look: which of its variants it is. Returns [x, z, turn, r, h], as layThing takes them.
+ */
+export function aimThing(kind, ax, az, bx, bz, { r, h, heading = 0, look = 0 }) {
+  const p = PROPS[kind], dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz), log = p.lies === 'log', short = d < 0.3, turn = turnFor(p, short ? heading + Math.PI / 2 : Math.atan2(dx, dz), look);
+  if (!log || short) return [ax, az, turn, ...sizeOf(p, r, h)];
+  const half = Math.min(Math.max(d / 2, p.size.r[0]), p.size.r[1]);
+  return [ax + dx / d * half, az + dz / d * half, turn, ...sizeOf(p, half, h)];
+}
+
+/** Try to plant `count` trees, posts, or things that lie on the ground, inside the brush. kind: a place in PROPS (props.js), or MIXED for conifers and broadleaves. sizes: { r: [smallest, how much more at most], h: the same } in place of the kind's own. Returns how many took. */
+export function plantTrees(t, x, z, r, count, kind, rand = Math.random, sizes = null) {
   const near = t.trees.filter((o) => Math.abs(o.x - x) < r + 3 && Math.abs(o.z - z) < r + 3), added = [];
-  const size = PROPS[kind === MIXED ? PROP.CONIFER : kind], apart = size.apart * size.apart;
+  const own = PROPS[kind === MIXED ? PROP.CONIFER : kind], size = sizes ? { ...own, ...sizes, apart: Math.min(3, Math.max(1.2 * (sizes.r[0] + sizes.r[1]), 0.3)) } : own, apart = size.apart * size.apart;
   for (let i = 0; i < count; i++) {
     const a = rand() * Math.PI * 2, d = r * Math.sqrt(rand()), tx = x + Math.cos(a) * d, tz = z + Math.sin(a) * d;
     if (Math.abs(tx) > t.half - 4 || Math.abs(tz) > t.half - 4) continue;
@@ -414,8 +426,18 @@ export function plantTrees(t, x, z, r, count, kind, rand = Math.random) {
   return added.length;
 }
 
+/** How far (x, z) is from a planted thing: from its middle, or for what lies on the ground from the thing itself. */
+function away(o, x, z) {
+  const dx = x - o.x, dz = z - o.z, p = PROPS[o.kind];
+  if (!p?.lies) return Math.hypot(dx, dz);
+  if (p.lies !== 'log') return Math.max(0, Math.hypot(dx, dz) - 0.8 * o.r);
+  const sn = Math.sin(o.rot), cs = Math.cos(o.rot), a = dx * sn + dz * cs, along = Math.max(0, Math.abs(a) - o.r);
+  return Math.max(0, Math.hypot(along, dx * cs - dz * sn) - 0.5 * o.h);
+}
+
+/** Take away the trees and things within r of (x, z). Returns how many. */
 export function removeTrees(t, x, z, r) {
-  const keep = t.trees.filter((o) => (o.x - x) * (o.x - x) + (o.z - z) * (o.z - z) >= r * r), gone = t.trees.length - keep.length;
+  const keep = t.trees.filter((o) => away(o, x, z) >= r), gone = t.trees.length - keep.length;
   if (!gone) return 0;
   t.trees = keep; t.treesEdited = true; t.indexTrees();
   return gone;

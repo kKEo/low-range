@@ -49,6 +49,12 @@ export function sizeOf(p, r, h) {
 }
 /** Which of its kind's variants a lying thing is, 0 .. looks - 1. */
 export const lookOf = (p, rot) => Math.floor(Math.abs(rot) * 3.7 % 1 * p.looks);
+/** The turn that lies the same way as `turn` (radians) and gives look `look`: whole turns are added until it does. So a thing can be turned without becoming another. */
+export function turnFor(p, turn, look) {
+  const from = ((turn % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  for (let k = 0; k < 400; k++) { const rot = Math.fround(from + 2 * Math.PI * k), q = Math.abs(rot) * 3.7 % 1 * p.looks; if (Math.floor(q) === look && q % 1 > 0.01 && q % 1 < 0.99) return rot; }
+  return Math.fround(from);
+}
 
 // The poles that mark where the number keys put the truck, and where a timed run ends.
 export const MARKERS = { pole: 0xe9e2cd, start: 0xff7a1a, finish: 0x4fc46a };
