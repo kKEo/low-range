@@ -44,8 +44,8 @@ const MUD_MODES = [
 ];
 // The Water tool: into a hollow that is there, or into a basin of its own.
 const WATER_MODES = [
-  { name: 'Fill', hint: 'Click to fill the hollow under the pointer, or drag to fill every hollow under the brush. Depth is over the lowest point. Shift-click drains a pool.' },
-  { name: 'Pool', hint: 'Click to dig a basin as wide as the brush, with a level rim, and fill it. Shift-click drains a pool; its basin stays.' },
+  { name: 'Fill', hint: 'Click in a hollow to fill it up to the ring, or to its brim if it is narrower. Drag to fill every hollow under the brush to its brim. For less water, set Depth to the most you want over the lowest point. Shift-click drains a pool.' },
+  { name: 'Pool', hint: 'Click to dig a basin with a level rim and fill it: the water reaches the ring, and Depth is in the middle. Shift-click drains a pool; its basin stays.' },
 ];
 const KEYS = '1234567890-=';   // the key of each tool, in order; the last two by where they are, right of the 0
 // What the Objects tool puts down: each kind in props.js, with a mix of the trees after the trees.
@@ -83,7 +83,7 @@ export class Editor {
     this.metaDirty = false; this.atSaved = false; this.saveJob = null;
     this.tool = 0; this.size = this.lab ? 2 : 8; this.strength = 0.5; this.hard = 0.4;
     this.surface = 3; this.feature = 2; this.kind = MIXED; this.layMode = 0; this.laying = null; this.mudMode = 0; this.mud = { depth: 0.12, thin: 0.6 }; this.level = 0; this.lock = false;
-    this.waterMode = 0; this.water = { depth: [0.08, 0.4], mud: 0 }; this.pour = null; this.came = null; this.dry = null;   // depth: for each way of working. pour: a stroke that fills. came: what the last one came to, { text, x, z }. dry: the nearest pool without water
+    this.waterMode = 0; this.water = { depth: [W.FULL, 0.4], mud: 0 }; this.pour = null; this.still = null; this.came = null; this.dry = null;   // depth: for each way of working. pour: a stroke that fills. still: where the last click was, { hit, px, py, view }. came: what the last one came to, { text, x, z }. dry: the nearest pool without water
     this.cam = { x: 0, z: 0, y: 10, yaw: 0, pitch: 0.75, dist: 70 };
     this.target = new THREE.Vector3(); this.hit = null; this.over = false; this.px = 0; this.py = 0;
     this.drag = null; this.pointer = 0; this.stroke = null; this.rampFrom = null; this.road = null; this.snap = null; this.shift = false; this.keys = new Set();
@@ -145,7 +145,7 @@ export class Editor {
     c.x += (fx * ahead + fz * left) * speed; c.z += (fz * ahead - fx * left) * speed;
     c.yaw += ((k.has('KeyQ') ? 1 : 0) - (k.has('KeyE') ? 1 : 0)) * dt * 1.4;
     this._place(dt);
-    if (this.over && !this.drag || this.drag === 'tool') this.hit = this._pick(this.px, this.py); else if (!this.drag) this.hit = null;
+    if (this.over && !this.drag || this.drag === 'tool') this.hit = this._aim(); else if (!this.drag) this.hit = null;
     if (this.stroke) this._applyStroke(dt);
     if (this.road) this._layRoad(false);
     if (this.laying) this._layThing();
@@ -200,6 +200,20 @@ export class Editor {
     }
     return null;
   }
+
+  /**
+   * Where the brush is. After a click of the Water tool that is where the click was, until the pointer or the view is moved: the view rises with
+   * the water and the ground sinks under a new pool, and the ring would slide away from the water that has just come up to it.
+   */
+  _aim() {
+    const S = this.still;
+    if (S && Math.hypot(this.px - S.px, this.py - S.py) < 6 && this._view() === S.view) return S.hit;
+    this.still = null;
+    return this._pick(this.px, this.py);
+  }
+
+  /** What the user has set the view to, to tell whether it is still the same. */
+  _view() { const c = this.cam; return `${c.x} ${c.z} ${c.yaw} ${c.pitch} ${c.dist}`; }
 
   _overlay() {
     const u = this.ground.overlay, h = this.hit, tool = TOOLS[this.tool], soft = tool.uses.includes('e');
@@ -284,10 +298,13 @@ export class Editor {
   // --- water -------------------------------------------------------------------------------------
   // What a click and a drag do to the ground is in poolEdit.js. A stroke that fills is a click until the pointer has moved a little.
 
+  /** What the Depth slider goes through, for each way of working. */
+  _depths() { return this.waterMode === 0 ? W.FILL_DEPTHS : W.DEPTHS; }
+
   _startWater(h) {
     const t = this.terrain, H = this.history, say = (text) => { this.came = { text, x: h.x, z: h.z }; }, depth = this.water.depth[this.waterMode];
     this.came = null;
-    if (!this.shift && this.waterMode === 0) { H.begin('Water'); this.pour = { x: h.x, z: h.z, px: this.px, py: this.py, moved: false, on: W.newPour(t), told: false }; return; }
+    if (!this.shift && this.waterMode === 0) { H.begin('Water'); this.pour = { hit: h, x: h.x, z: h.z, px: this.px, py: this.py, moved: false, on: W.newPour(t), told: false }; return; }
     H.begin(this.shift ? 'Drain' : 'Pool');
     if (this.shift) {
       const wet = t.poolAt(h.x, h.z) !== 0, n = t.pools.length;
@@ -300,6 +317,7 @@ export class Editor {
     if (why) { H.cancel(); if (why === 'full') this.hud.toast(W.fullText(t), 7); else say(W.NONE[why]); return; }
     E.pruneRoads(t, rect); this.ground.invalidate(rect);
     this._finish(H.commit()); say(W.waterText(t, t.pools.slice(-1)));
+    this.still = { hit: h, px: this.px, py: this.py, view: this._view() };
   }
 
   /** Fill the hollows that the brush has come to. */
@@ -319,11 +337,12 @@ export class Editor {
     if (!cancel) this._pour();
     this.pour = null;
     if (!P.moved && !cancel) {
-      const { pool, limit, why } = W.fillAt(t, P.x, P.z, this.water.depth[0]);
+      const { pool, limit, why } = W.fillAt(t, P.x, P.z, this.water.depth[0], this.size);
       if (why === 'full') this.hud.toast(W.fullText(t), 7); else text = why ? W.NONE[why] : W.waterText(t, [pool], limit);
-    } else if (P.moved) text = W.waterText(t, [...P.on.pools]) || W.NONE[P.on.mud ? 'mud' : 'none'];
+    } else if (P.moved) { const full = this.water.depth[0] === W.FULL; text = W.waterText(t, [...P.on.pools], full ? 'brims' : null) || W.NONE[P.on.mud ? 'mud' : full ? 'brims' : 'none']; }
     const entry = this.history.commit();
     if (entry) this._finish(entry);
+    if (!P.moved && !cancel) this.still = { hit: P.hit, px: P.px, py: P.py, view: this._view() };
     if (text) this.came = { text, x: P.x, z: P.z };
   }
 
@@ -774,8 +793,7 @@ export class Editor {
     slider('ed-feature', () => Math.round(100 * Math.log(this.feature / 0.6) / Math.log(20 / 0.6)), (v) => { this.feature = 0.6 * Math.pow(20 / 0.6, v / 100); });
     slider('ed-muddepth', () => Math.round(this.mud.depth * 100), (v) => { this.mud.depth = v / 100; });
     slider('ed-mudthin', () => this.mud.thin * 100, (v) => { this.mud.thin = v / 100; });
-    $('ed-water').max = W.DEPTHS.length - 1;
-    slider('ed-water', () => 0, (v) => { this.water.depth[this.waterMode] = W.DEPTHS[v]; });
+    slider('ed-water', () => 0, (v) => { this.water.depth[this.waterMode] = this._depths()[v]; });
     slider('ed-watermud', () => 0, (v) => { this.water.mud = v / 100; });
     // The size of a rock or a log: r and h each over what its kind may have, finer for small ones, to the centimetre.
     const span = (i) => { const [a, b] = PROPS[this.kind].size[i ? 'h' : 'r']; return i ? [a, b, 100] : [a, b, 20]; };
@@ -812,7 +830,7 @@ export class Editor {
     [...$('ed-laymode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.layMode));
     [...$('ed-mudmode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.mudMode));
     [...$('ed-watermode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.waterMode));
-    this.came = null; if (!water) this.dry = null;
+    this.came = this.still = null; if (!water) this.dry = null;
     $('ed-watermode').hidden = $('ed-water-row').hidden = !water; $('ed-watermud-row').hidden = !water || this.waterMode === 0;
     $('ed-hint').textContent = water ? WATER_MODES[this.waterMode].hint : MUD_MODES[mud].hint || (lying ? (one ? LAY_HINTS[lying] || LAY_HINTS.one : LAY_HINTS.scatter) : tool.hint);
     $('ed-laymode').hidden = $('ed-thing-row').hidden = $('ed-thingh-row').hidden = !lying; $('ed-size-row').hidden = one;
@@ -837,7 +855,7 @@ export class Editor {
     const strip = tool === 'ramp' || tool === 'block';
     if (tool === 'water' && this.waterMode === 1) { const [least, most] = E.poolSizes(this.terrain); this.size = clamp(this.size, least, most); }
     const deep = this.water.depth[this.waterMode], under = Math.round(this.water.mud * 100);
-    $('ed-water').value = W.DEPTHS.indexOf(deep); $('ed-water-out').textContent = `${Math.round(deep * 100)} cm`;
+    $('ed-water').max = this._depths().length - 1; $('ed-water').value = this._depths().indexOf(deep); $('ed-water-out').textContent = deep === W.FULL ? 'Full' : `${this.waterMode === 0 ? 'At most ' : ''}${Math.round(deep * 100)} cm`;
     $('ed-watermud-out').textContent = under ? `${under} cm` : 'None';
     $('ed-size-name').textContent = strip ? 'Width' : 'Radius';
     $('ed-size-out').textContent = `${m(strip ? this.size * 2 : this.size)} m`;
@@ -910,7 +928,7 @@ export class Editor {
       this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.over = true;
       if (e.button === 2 || (e.button === 0 && e.altKey)) this.drag = 'orbit';
       else if (e.button === 1 || (e.button === 0 && this.keys.has('Space'))) this.drag = 'pan';
-      else if (e.button === 0) { this.drag = 'tool'; this.hit = this._pick(this.px, this.py); this._startStroke(); }
+      else if (e.button === 0) { this.drag = 'tool'; this.hit = this._aim(); this._startStroke(); }
     });
     cv.addEventListener('pointermove', (e) => {
       if (!this.active || this._other(e)) return;
@@ -925,7 +943,7 @@ export class Editor {
     const up = (e) => {
       if (!this.active || this._other(e)) return;
       // A ramp, block or road ends where the pointer is let go, even when no frame was drawn since it last moved.
-      if (this.drag === 'tool') { if (this.rampFrom || this.road || this.pour) { this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.hit = this._pick(this.px, this.py); } this._endStroke(); }
+      if (this.drag === 'tool') { if (this.rampFrom || this.road || this.pour) { this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.hit = this._aim(); } this._endStroke(); }
       this.drag = null;
     };
     cv.addEventListener('pointerup', up);

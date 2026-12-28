@@ -8,7 +8,7 @@
 import { RUT } from './physics/config.js';
 import { SURF, GROUND_SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
 import { packMud, mudBelow, mudHole, mudThin, MUD } from './rutMud.js';
-import { POOLS, AREA } from './pools.js';
+import { POOLS, AREA, BRIM } from './pools.js';
 import { simplex } from './terrain.js';
 import { PROPS, PROP, MIXED, sizeOf, turnFor, propTable, propMap, oldKind } from './props.js';
 
@@ -225,9 +225,10 @@ export function drainPool(t, x, z, r = 0) {
 export const poolSizes = (t) => [1.5 * t.cell, Math.sqrt(AREA / Math.PI) - t.cell * Math.SQRT1_2];
 
 /**
- * Dig a round basin with a level rim, r metres from its middle, and fill it: `depth` metres of water in the middle, over `mud` metres of
- * deep mud when that is given. The ground is changed up to 1.5 (r + a cell) from the middle. It takes the place of the mud pit that is there
- * and of any that has its middle in the basin, or their mud would stand over the water; and of the pools in the basin that hold no water.
+ * Dig a round basin with a level rim, and fill it as high as the rim holds it: the water's edge is r metres from its middle all round, give or
+ * take a grid cell, and in the middle it is `depth` metres deep, over `mud` metres of deep mud when that is given. The ground is changed up
+ * to 1.5 (r + a cell) from the middle. It takes the place of the mud pit that is there and of any that has its middle in the basin, or their
+ * mud would stand over the water; and of the pools in the basin that hold no water.
  * Dug in the water of another pool, that water stays, at its level.
  * Like the brushes it returns the rectangle changed, and the water is there once the ground was settled. null when no pool can be dug, and
  * then nothing has changed: r is not one of poolSizes, the basin does not fit on the map, the ground is so low that the water at 0 m would
@@ -236,18 +237,21 @@ export const poolSizes = (t) => [1.5 * t.cell, Math.sqrt(AREA / Math.PI) - t.cel
 export function digPool(t, x, z, r, depth, mud = 0) {
   const [least, most] = poolSizes(t), room = t.half - t.cell - r;
   if (!(r >= least && r <= most && Math.abs(x) <= room && Math.abs(z) <= room)) return null;
-  const H = t.heights, S = t.surf, y = bareHeight(t, x, z), top = y - 0.07, deep = 0.07 + depth + mud, inside = (p) => Math.hypot(p.x - x, p.z - z) < r;
+  const H = t.heights, S = t.surf, y = bareHeight(t, x, z), top = y - BRIM - 1e-4, deep = depth + mud, inside = (p) => Math.hypot(p.x - x, p.z - z) < r;   // top: a hair under what the rim holds, for heights come back from a file a little off
   const others = t.pools.filter((p, i) => !(isDry(t, i) && inside(p)));
   if (top <= t.waterY || others.length >= POOLS) return null;
   const rim = 1 + 1.5 * t.cell / r, end = rim + 0.5;   // in radii: a rim so wide that no two neighbours on the grid lie on either side of it, and the bank beyond it
-  const soft = mud > 0 ? Math.sqrt(1 - Math.pow((0.07 + depth) / deep, 1 / 0.7)) : 0;   // how far out the mud goes: to where the bottom comes up through it
+  // The basin ends short of the radius, for the water goes on from the last ground point in it most of the way to the next one. Its bottom is a
+  // bowl, but goes down from the edge by 1 in 4 at least, or a shallow pool would end in a wide film of water that looks dry.
+  const w = r - 0.45 * t.cell, under = (q) => Math.max(deep * Math.pow(1 - q * q, 0.7), Math.min(deep, w * (1 - q) / 4));
+  const soft = mud > 0 ? Math.max(Math.sqrt(1 - Math.pow(depth / deep, 1 / 0.7)), 1 - 4 * depth / w) : 0;   // how far out the mud goes: to where the bottom comes up through it
   const rc = each(t, x, z, r * end, (k, part) => {
     const q = part * end, rut = dugDepth(t, k);
     if (q > rim) { H[k] = bound(y + (H[k] + rut - y) * smooth(rim, end, q) - rut); return; }
-    H[k] = bound(q < 1 ? y - deep * Math.pow(1 - q * q, 0.7) : y); S[k] = q < soft * 1.18 ? SURF.MUD : S[k] & 7; t.mud[k] = 0;   // no ruts up to the rim: the water would run out along them
+    const s = q * r / w; H[k] = bound(s < 1 ? top - under(s) : y); S[k] = s < soft * 1.18 ? SURF.MUD : S[k] & 7; t.mud[k] = 0;   // no ruts up to the rim: the water would run out along them
   });
   removeMudPit(t, x, z); t.mudPits = t.mudPits.filter((p) => !inside(p)); t.pools = others.concat({ x, z, y: top });
-  if (soft) t.mudPits = t.mudPits.concat({ x, z, rx: r * soft, rz: r * soft, y: top - depth });
+  if (soft) t.mudPits = t.mudPits.concat({ x, z, rx: w * soft, rz: w * soft, y: top - depth });
   return rc;
 }
 

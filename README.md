@@ -680,7 +680,7 @@ drops the truck at the spot you are looking at, with no reload.
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
 | Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
 | Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. **Muddy** lays them with mud inside; **Mud only** puts mud into ruts that are already there, and with `Shift` drains it. |
-| Water | `=` | **Fill**: a click floods the hollow under the pointer, up to the set depth over its lowest point or as high as it holds; a drag fills every hollow whose lowest point the brush passes, which is how a rutted road gets its puddles. **Pool**: a click digs a basin with a level rim, as wide as the brush, and fills it, with mud on its bottom if **Mud under it** says so. `Shift`-click drains a pool. |
+| Water | `=` | **Fill**: set the ring round a pit and click, and the pit is full, up to the ring or to its brim if that is lower; a drag fills every hollow whose lowest point the brush passes to its brim, which is how a rutted road gets its puddles. **Depth** starts at *Full*; for less water set it to the most centimetres you want over the lowest point. **Pool**: a click digs a basin with a level rim and fills it, so that the water reaches the ring, with mud on its bottom if **Mud under it** says so; **Depth** is in the middle. `Shift`-click drains a pool. |
 
 **Ruts** are part of the surface, not a shape dug by hand: every ground point holds its surface type and how
 worn it is, and sits that share of the surface's rut depth below the ground. So one road is deep in mud,
@@ -755,10 +755,15 @@ the rim and the water is gone, undo that and it is back. The truck wades in a po
 the wheels feel the mud alone. Nothing grows in a pool, and ducks and trout keep to the water at 0 m. Terrain and lab files with pools
 say version 4, so an older copy of the simulator asks to be updated instead of showing dry hollows.
 
-They are made with the editor's **Water** tool (`src/poolEdit.js`), whose readout says what came of a click: "Water 8 cm deep over 14 m²", or why no water
-holds there and what to do. A hollow counts when it can hold a centimetre of water under a centimetre of brim. The pointer has to be under
-the brim of the one that a click is to fill, so a click on level ground or on a slope fills nothing; a click on water changes how deep it
-is, up or down, counted from the water's own lowest point, while a drag never lowers any. Where there is mud, in a pit or in ruts, depth counts
+They are made with the editor's **Water** tool (`src/poolEdit.js`), whose readout says what came of a click and why the water stands where it does: "Water 38 cm deep over 77 m². It is full up to the ring. For more,
+make the radius wider.", or why no water holds there and what to do. A hollow counts when it can hold a centimetre of water under a centimetre of brim.
+A click fills the one that the pointer is in, under its brim, or else one further down the slope that has its lowest point in the ring; so
+a click on the dry side of a pit fills the pit. If neither holds water, it fills the deepest hollow of 3 cm or more that has its lowest point in the ring, so
+the pointer may also be beside the pit; on level ground with none in the ring it fills nothing. Where the ring cuts through a pit, the water rises until
+its edge meets the ring at the lowest place there, so on a steeper side, or behind a sill, its edge stays inside; with the lowest point of the pit
+outside the ring there is none, and the readout says to widen the radius. It says so too when only a dip in the floor of a larger pit was filled. A click on water raises it to the ring, but one with a narrower ring leaves it as it is: only a Depth in
+centimetres lowers it, counted from the water's own lowest point. A drag never lowers any. The water of a dug pool stands a centimetre under its rim, and its
+edge is on the ring, give or take a grid cell. Where there is mud, in a pit or in ruts, depth counts
 from the top of the mud, in Fill as in Pool. Mud in a rut keeps no water back: where a rut leads out of a hollow, the water stands no higher than the
 bottom of the rut. While you work on the ground the water stays where it was, and is worked out again when you let go; if a pool has run
 out, sunk or been built over by then, a message says so. Raise the ground in the middle of a pool and the water stays round the hump. A pool that ran

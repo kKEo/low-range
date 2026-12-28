@@ -11,9 +11,12 @@
 import { POOLS, AREA, BRIM, Waiting, sourceOf } from './pools.js';
 import { digPool, dugDepth, mudLevel, poolSizes } from './terrainEdit.js';
 
-/** What the Depth slider goes through, metres: 2 to 20 cm one by one, then up to 2 m in steps of 5 cm. */
+/** What the Depth slider goes through for Pool, metres: 2 to 20 cm one by one, then up to 2 m in steps of 5 cm. */
 export const DEPTHS = Array.from({ length: 55 }, (_, i) => (i < 18 ? i + 2 : 5 * i - 70) / 100);
+/** And for Fill, where a depth is the most there is to be. First comes FULL: as much as the hollow holds, or the ring lets in. */
+export const FULL = Infinity, FILL_DEPTHS = [FULL, ...DEPTHS];
 const LEAST = 0.01;   // the depth of water a hollow has to hold to count as one, metres
+const DIP = 0.03;     // and how deep one has to be that a click beside it is taken to mean, metres: smaller ones are all over rough ground, and nobody sees them
 const near = (nv) => [1, -1, nv, -nv, nv - 1, 1 - nv];   // the ground points that water gets to from one, as in flood
 const pointOf = (t, k) => ({ x: (k % t.nv) * t.cell - t.half, z: Math.floor(k / t.nv) * t.cell - t.half });
 /** What the water stands on at ground point k: the ground, its height by H, or the top of the mud over it. */
@@ -29,7 +32,7 @@ export const newPour = (t) => ({ seen: new Uint8Array(t.nv * t.nv), at: new Int3
 
 /**
  * Follow water that is poured on ground point `from`: down to the lowest ground it gets to, up again until it finds a way to ground that is
- * lower still, and so on. H: the heights to go by. depth: how much water is wanted over the lowest point. once: stop at the first way out.
+ * lower still, and so on. H: the heights to go by. depth: how much water is wanted over the lowest point, or FULL. once: stop at the first way out.
  * Returns the hollows it comes through, in order, each { k, bed, y, stand, out, inside }: the lowest ground point; the lowest that water
  * stands on, which is higher where there is mud over that point; the level to ask for, and the one it will stand at; why it stands no higher
  * ('lower': it runs over to lower ground, 'wide': over more than AREA, 'edge': off the map, null: it holds all that is wanted); and whether
@@ -41,7 +44,7 @@ function follow(t, H, from, depth, pour, once) {
   let low = from, bed = Infinity, level = H[from], high = level, n = 0;
   const end = (out) => {
     const want = Math.round((bed + depth) * 1000) / 1000, brim = level - BRIM, full = out === null || want <= brim;
-    const y = full || out !== 'lower' ? want : Math.floor(brim * 1000) / 1000;   // it must not get to the lower ground, so it is not asked for more than that
+    const y = full || (out !== 'lower' && depth < FULL) ? want : Math.floor(brim * 1000) / 1000;   // it must not get to the lower ground, so it is not asked for more than that
     found.push({ k: low, bed, y, stand: Math.min(y, full ? y : brim), out: full ? null : out, inside: high < brim });
   };
   at[from] = id; waiting.put(from);
@@ -62,6 +65,19 @@ function follow(t, H, from, depth, pour, once) {
     for (let i = 0; i < 6; i++) { const c = k + next[i]; if (at[c] !== id) { at[c] = id; if (H[c] <= level) under.push(c); else waiting.put(c); } }
   }
   return found;
+}
+
+/** How high the water that comes from ground point `from` stands when its edge meets the ring of r metres round (x, z): a hair under the lowest level at which it gets there, for heights come back from a file a little off. No brim is kept, as where water runs off: in a gentle hollow a centimetre of height is metres of ground. `most` when it gets there no lower than that. */
+function ringLevel(t, from, x, z, r, most, pour) {
+  const H = t.heights, next = near(t.nv), waiting = new Waiting(H), { at } = pour, id = ++pour.n;
+  let level = -Infinity;
+  for (at[from] = id, waiting.put(from); level < most && waiting.any;) {
+    const k = waiting.take(), p = pointOf(t, k); level = Math.max(level, H[k]);
+    if (Math.max(Math.abs(p.x), Math.abs(p.z)) > t.half - 1.5 * t.cell) break;   // the edge of the map, as in follow
+    if (Math.hypot(p.x - x, p.z - z) >= r) return Math.min(most, Math.floor((level - 1e-4) * 1000) / 1000);
+    for (let i = 0; i < 6; i++) { const c = k + next[i]; if (at[c] !== id) { at[c] = id; waiting.put(c); } }
+  }
+  return most;
 }
 
 /** Does water hold in this hollow, over its mud, and is it more than the water at 0 m that would be there anyway? */
@@ -103,34 +119,10 @@ function lowestIn(t, id) {
 }
 
 /**
- * Fill the hollow at (x, z) with `depth` metres of water over its lowest point, or as much as it holds. The hollow is found by walking down
- * from there, and it is one only if (x, z) lies under its brim. Of a dimple in the side of a larger hollow it is the first that can hold the
- * depth, or if none can the one that holds most. Water that is there is raised or lowered to this, and counts from its own lowest point,
- * wherever on it (x, z) is. Returns { pool, limit, changed }: a pool with its point there, what keeps the water lower than asked for ('rut',
- * 'rim', 'wide' or null), and false when it stood like that already. Or { why }, and nothing has changed: a key of NONE, or 'full'
- * (fullText).
+ * The hollows whose lowest point a brush of r metres passes on the way from (ax, az) to (bx, bz), as follow gives them, from the lowest up.
+ * Only those that hold water, and more than water(k) says is there already, which is the level at ground point k. pour: as for fillAlong.
  */
-export function fillAt(t, x, z, depth) {
-  const H = t.heights, at = sourceOf(t, { x, z, y: 0 }), was = t.pools;
-  if (at < 0) return { why: 'edge' };
-  const id = t.poolAt(x, z), from = id === 0 ? at : lowestIn(t, id);
-  const way = follow(t, H, from, depth, newPour(t), false), here = way.filter((o) => o.inside), full = here.filter((o) => holds(t, o)), last = way[way.length - 1];
-  const o = full.find((q) => q.out === null) || full.sort((a, b) => b.stand - b.bed - a.stand + a.bed)[0];
-  if (!o) return { why: H[from] < t.waterY || here.some((q) => q.stand <= t.waterY) ? overSea(t, from) : outAlongRuts(t, from, depth, -Infinity) ? 'rut' : here.some((q) => q.stand - H[q.k] >= LEAST) ? 'mud' : H[from] - H[last.k] < 2 * BRIM ? 'level' : last.out === 'wide' ? 'wide' : 'open' };
-  const stood = t.pooled === null ? -Infinity : t.poolY[t.pooled[o.k]], [pool] = put(t, [o]);
-  if (!pool) { t.pools = was; t.rebuildPools(); return { why: 'full' }; }
-  const changed = Math.abs(t.poolLevel(pool.x, pool.z) - stood) > 1e-3 || t.pools.length !== was.length;
-  if (!changed) { t.pools = was; t.rebuildPools(); }
-  return { pool, limit: o.out === null ? null : outAlongRuts(t, from, depth, o.stand) ? 'rut' : o.out === 'wide' ? 'wide' : 'rim', changed };
-}
-
-/**
- * Fill every hollow whose lowest point the brush passes on the way from (ax, az) to (bx, bz), each once in a stroke: `pour` is newPour(t),
- * the same for all its moves, and gathers in `pools` what the stroke has laid, in `full` whether the ground took no more, and in `mud`
- * whether there was a hollow that has mud up to its brim. A hollow in which the water stands as high already or higher is left alone.
- * Returns true when there is new water.
- */
-export function fillAlong(t, ax, az, bx, bz, r, depth, pour) {
+function hollowsAlong(t, ax, az, bx, bz, r, depth, pour, water) {
   const { heights: H, nv, cell, half, n } = t, { seen } = pour, next = near(nv), dx = bx - ax, dz = bz - az, len = dx * dx + dz * dz || 1, low = [], found = [];
   const from = (v) => Math.max(1, Math.ceil((v - r + half) / cell)), to = (v) => Math.min(n - 1, Math.floor((v + r + half) / cell));
   for (let iz = from(Math.min(az, bz)); iz <= to(Math.max(az, bz)); iz++) for (let ix = from(Math.min(ax, bx)); ix <= to(Math.max(ax, bx)); ix++) {
@@ -142,7 +134,6 @@ export function fillAlong(t, ax, az, bx, bz, r, depth, pour) {
     let lowest = true; for (let i = 0; i < 6 && lowest; i++) lowest = H[k + next[i]] >= H[k];
     if (lowest) low.push(k);
   }
-  const water = (k) => (t.pooled === null ? -Infinity : t.poolY[t.pooled[k]]);
   for (const k of low.sort((a, b) => H[a] - H[b])) seen[k] = 0;
   for (const k of low) {   // from the lowest up: what a hollow's water covers has been looked at when its turn comes
     if (seen[k] === 1) continue;
@@ -153,6 +144,60 @@ export function fillAlong(t, ax, az, bx, bz, r, depth, pour) {
     for (const c of pour.way) { level = Math.max(level, H[c]); if (wet && level >= o.stand) break; seen[c] = 1; }   // what lies under this water, or can hold as little. Beyond the brim may be another hollow
     if (wet && water(k) < o.stand - 1e-3) found.push(o); else if (!wet && o.stand > t.waterY && o.stand - H[k] >= LEAST) pour.mud = true;
   }
+  return found;
+}
+
+/**
+ * Fill the hollow at (x, z) as high as it holds, but no further than to the ring of the brush, r metres round (x, z), and with no more than
+ * `depth` metres over its lowest point (FULL: no such limit). The hollow is found by walking down from there, and it is one if (x, z) lies
+ * under its brim. If there is none like that, it is one further down that has its lowest point in the ring: so a click on the side of a pit
+ * fills the pit, also when that spot stays dry. Of a dimple in the side of a larger hollow it is the first that can hold the depth, or if none
+ * can the one that holds most. A hollow with its lowest point outside the ring is not filled. Where all that comes to nothing it is the deepest
+ * hollow of DIP or more that has its lowest point in the ring, wherever (x, z) is: so a click beside a pit fills it too. Water that is there is
+ * raised or lowered to this, counts from its own lowest point, wherever on it (x, z) is, and is never lowered because the ring is narrower.
+ * Returns { pool, limit, changed }: a pool with its point there, what keeps the water lower than asked for (a key of LIMIT, or null), and
+ * false when it stood like that already. Or { why }, and nothing has changed: a key of NONE, or 'full' (fullText).
+ */
+export function fillAt(t, x, z, depth, r = Infinity) {
+  const H = t.heights, at = sourceOf(t, { x, z, y: 0 }), was = t.pools;
+  if (at < 0) return { why: 'edge' };
+  const id = t.poolAt(x, z), from = id === 0 ? at : lowestIn(t, id), pour = newPour(t);
+  const way = follow(t, H, from, depth, pour, false), here = way.filter((o) => o.inside), last = way[way.length - 1];
+  const away = (o) => { const p = pointOf(t, o.k); return Math.hypot(p.x - x, p.z - z); }, inRing = (o) => away(o) < r;
+  const levelAt = (k) => (t.pooled === null ? -Infinity : t.poolY[t.pooled[k]]);
+  /** Of these hollows, those that are not a dip under a wider water that is there: to fill one of them would take that water away. */
+  const free = (list) => list.filter((o) => !(levelAt(o.k) > o.stand + 1e-3 && bedAt(t, H, lowestIn(t, t.pooled[o.k])) < o.bed));
+  /** The same hollow with its water no wider than the ring, or than it is already. by: which of the two keeps it lower, if that makes a centimetre or more. */
+  const within = (o) => {
+    const stands = levelAt(o.k), ring = r === Infinity ? o.stand : inRing(o) ? ringLevel(t, o.k, x, z, r, o.stand, pour) : -Infinity, y = Math.max(ring, stands);
+    return y < o.stand ? { ...o, y, stand: y, by: o.stand - y < LEAST ? null : stands > ring + 1e-3 ? 'kept' : 'ring' } : o;
+  };
+  const best = (list) => { const full = list.filter((o) => holds(t, o)).map(within).filter((o) => holds(t, o)); return full.find((q) => q.out === null && !q.by) || full.sort((a, b) => b.stand - b.bed - a.stand + a.bed)[0]; };
+  // On level ground no way leads down, and which of two pits the water would come to first is chance.
+  let o = best(here) || (r < Infinity && near(t.nv).some((d) => H[from + d] < H[from]) ? best(free(way.filter((q) => !q.inside && inRing(q)))) : undefined), start = from, dips = [];
+  if (!o && r < Infinity && H[from] >= t.waterY) {   // not from a spot in the water at 0 m: that one is to be raised, or nothing
+    dips = hollowsAlong(t, x, z, x, z, r, depth, newPour(t), () => -Infinity).filter((q) => q.stand - q.bed >= Math.min(DIP, depth) - 1e-6).sort((a, b) => away(a) - away(b));   // the nearest first: that counts where several hold the depth
+    o = best(free(dips)); if (o) start = o.k;
+  }
+  const tight = o ? [] : here.concat(dips).filter((q) => holds(t, q));   // hollows that hold water, but not inside this ring. Would they with its middle on their lowest point?
+  if (tight.length) return { why: tight.some((q) => { const p = pointOf(t, q.k); return ringLevel(t, q.k, p.x, p.z, r, q.stand, pour) - q.bed >= LEAST; }) ? 'ring' : 'floor' };
+  if (!o) return { why: H[from] < t.waterY || here.some((q) => q.stand <= t.waterY) ? overSea(t, from) : outAlongRuts(t, from, depth, -Infinity) ? 'rut' : here.some((q) => q.stand - H[q.k] >= LEAST) ? 'mud' : H[from] - H[last.k] < 2 * BRIM ? 'level' : last.out === 'wide' ? 'wide' : 'open' };
+  const larger = here.some((q) => q.k !== o.k && holds(t, q) && (start !== from || q.stand > o.stand + LEAST));   // (x, z) is in a hollow that holds more, and the ring kept the water out of it
+  const stood = levelAt(o.k), [pool] = put(t, [o]);
+  if (!pool) { t.pools = was; t.rebuildPools(); return { why: 'full' }; }
+  const changed = Math.abs(t.poolLevel(pool.x, pool.z) - stood) > 1e-3 || t.pools.length !== was.length;
+  if (!changed) { t.pools = was; t.rebuildPools(); }
+  return { pool, limit: o.by || (o.out === null ? null : larger ? 'larger' : outAlongRuts(t, start, depth, o.stand) ? 'rut' : o.out === 'wide' ? 'wide' : depth === FULL ? 'brim' : 'rim'), changed };
+}
+
+/**
+ * Fill every hollow whose lowest point the brush passes on the way from (ax, az) to (bx, bz), with `depth` metres or to its brim (FULL), also
+ * one that is wider than the brush, and each once in a stroke: `pour` is newPour(t), the same for all its moves, and gathers in `pools` what
+ * the stroke has laid, in `full` whether the ground took no more, and in `mud` whether there was a hollow that has mud up to its brim. A hollow in which the water stands as high already or higher is left alone.
+ * Returns true when there is new water.
+ */
+export function fillAlong(t, ax, az, bx, bz, r, depth, pour) {
+  const found = hollowsAlong(t, ax, az, bx, bz, r, depth, pour, (k) => (t.pooled === null ? -Infinity : t.poolY[t.pooled[k]]));
   if (!found.length) return false;
   const added = put(t, found);
   for (const p of added) pour.pools.add(p);
@@ -194,7 +239,7 @@ export const NONE = {
   level: 'No water holds here: the ground is level, and it would run off. Dig a hollow first, or use Pool.',
   rut: 'No water holds here: it runs off along the ruts, and mud in them does not keep it back. Fill the ruts in where they lead out of the hollow (tool -, with Shift), or use Pool.',
   wide: `No water holds here: the ground is too open, and it would spread over more than ${AREA} m². Dig a hollow first, or use Pool.`,
-  sea: 'The water at 0 m stands here already. Set Depth to more than its depth to raise it, or click on higher ground.',
+  sea: 'The water at 0 m stands here already. Set Depth to Full, or to more than its depth, to raise it, or click on higher ground.',
   river: `The water at 0 m stands here already, and none holds over it: it would run off, or spread over more than ${AREA} m². Dam it in first (tool 0), or click on higher ground.`,
   deep: `The water at 0 m is deeper here than Depth goes, which is ${DEPTHS[DEPTHS.length - 1]} m. Raise the ground first, or click on higher ground.`,
   mud: 'No water holds over the mud here: it would run off before it covers the mud. Drain the mud first (tool 9 or -, with Shift), raise the ground round it, or use Pool.',
@@ -203,9 +248,15 @@ export const NONE = {
   near: 'This is too close to the edge of the map for a pool this wide. Click further in, or make the radius smaller.',
   low: 'The ground here is hardly higher than the water at 0 m, which would fill the pool. Raise the ground first, or dig it higher up.',
   none: 'No hollow under the brush holds more water than it has. Dig one or lay ruts first, set a greater Depth, or use Pool.',
+  brims: 'Every hollow under the brush is full to the brim, or there is none. Dig one or lay ruts first, or use Pool.',
+  ring: 'The hollow here is wider than the ring. Widen the radius until the ring goes round it, or click nearer to its lowest point.',
+  floor: 'The bottom of this hollow is wider than the ring. Widen the radius until the ring goes round it.',
 };
-const UNDER = 'There is water here, but the mud stands higher and hides it. Click with Fill and a greater Depth, or drain the mud (tool 9 or -, with Shift).';
-const LIMIT = { rut: '. No deeper holds: it would run off along the rut.', rim: '. No deeper holds: it would run over the rim.', wide: `. No deeper holds: it would spread over more than ${AREA} m².` };
+const UNDER = 'There is water here, but the mud stands higher and hides it. Click with Fill and a greater Depth or radius, or drain the mud (tool 9 or -, with Shift).';
+const LIMIT = { brim: '. It is full to the brim.', brims: '. All are full to the brim.', ring: '. It is full up to the ring. For more, make the radius wider.',
+  larger: '. It is full to the brim, but it lies in or beside a larger hollow. To fill that one, make the radius wider.',
+  kept: '. It is wider than the ring, so it stays as it is. Make the radius wider to raise it, or set Depth to fewer centimetres than it has to lower it.',
+  rut: '. No deeper holds: it would run off along the rut.', rim: '. No deeper holds: it would run over the rim.', wide: `. No deeper holds: it would spread over more than ${AREA} m².` };
 
 /** All the pools a ground can have are there: what to do. */
 export function fullText(t) {
@@ -213,11 +264,11 @@ export function fullText(t) {
   return `This ground has ${POOLS} pools, and it cannot hold more. Take some out with Shift-click${dry ? `, first of all the ${dry === 1 ? 'one that holds' : `${dry} that hold`} no water: a second ring shows the nearest` : ''}.`;
 }
 
-/** What these pools hold, in words. limit: what fillAt gave. */
+/** What these pools hold, in words. limit: what fillAt gave, or 'brims' after a drag that filled to the brim. */
 export function waterText(t, pools, limit = null) {
   const { n, area, deep, mud, hidden } = measure(t, pools), size = `${area < 10 ? area.toFixed(1) : Math.round(area)} m²`;
   if (!n) return hidden ? UNDER : '';
-  return `${n === 1 ? `Water ${cm(deep)} deep over ${size}` : `${n} puddles, up to ${cm(deep)} deep, over ${size}`}${mud > 0.02 ? `, with ${cm(mud)} of mud under it` : ''}${limit ? LIMIT[limit] : ''}`;
+  return `${n === 1 ? `Water ${cm(deep)} deep over ${size}` : `${n} puddles, up to ${cm(deep)} deep, over ${size}`}${mud > 0.02 ? `, with ${cm(mud)} of mud under it` : ''}${limit ? LIMIT[limit === 'brims' && n === 1 ? 'brim' : limit] : ''}`;
 }
 
 // --- after a stroke ---------------------------------------------------------------------------------
