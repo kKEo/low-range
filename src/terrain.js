@@ -8,7 +8,7 @@ import { SURF, FLUID, RUTS } from './surfaces.js';
 import { mudBelow, mudHole, mudThin } from './rutMud.js';
 import { PROP, PROPS } from './props.js';
 import { layDown, over, HEAP } from './lying.js';
-import { ruts, lying } from './terrainEdit.js';
+import { ruts, lying, carveRoads } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
 const DEG = Math.PI / 180;
@@ -29,7 +29,8 @@ export const WORLD = { size: 1024, cell: 0.5, waterY: 0, campY: 10, campR: 105, 
 const TRAIL_WEAR = 0.45;   // how worn the generated trails are, 0 .. 1
 export const riverX = (z) => 260 + 45 * Math.sin(z * 0.011) + 18 * Math.sin(z * 0.027 + 1.3);
 
-function mulberry32(a) {
+/** A stream of random numbers, 0 .. 1, that is the same every time for the same seed. */
+export function mulberry32(a) {
   return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
@@ -55,7 +56,8 @@ export function simplex(seed) {
     return 70 * n;
   };
 }
-const fbm = (n, x, y, oct) => { let s = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { s += a * n(x * f, y * f); a *= 0.5; f *= 2; } return s * 2 / (2 - Math.pow(0.5, oct - 1)); };
+/** Octaves of such noise on top of each other, each half as large and half as high as the one before. */
+export const fbm = (n, x, y, oct) => { let s = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { s += a * n(x * f, y * f); a *= 0.5; f *= 2; } return s * 2 / (2 - Math.pow(0.5, oct - 1)); };
 const ridged = (n, x, y, oct) => { let s = 0, a = 0.5, f = 1, w = 0; for (let i = 0; i < oct; i++) { const v = 1 - Math.abs(n(x * f, y * f)); s += a * v * v; w += a; a *= 0.5; f *= 2; } return s / w; };
 
 export class Terrain {
@@ -374,12 +376,9 @@ export class Terrain {
     this.laid = laid;
   }
 
-  // Trails: smooth the ground along a spline and level it across. A trail that ends on one laid before it meets it at its height.
+  // Trails: a spline through each list of points, and the ground carved along it. A trail that ends on one laid before it meets it at its height.
   _roads(lines) {
-    const nv = this.nv, H = this.heights, S = this.surf, W = 2.6, R = 8, EASE = 30;   // EASE: over how many metres the end of a trail comes to the height it has to meet
-    const D = new Float32Array(nv * nv).fill(99), T = new Float32Array(nv * nv);   // how far each ground point is from the nearest trail, and the trail's height there
-    const d1 = new Float32Array(nv * nv), t1 = new Float32Array(nv * nv);          // the same for one trail alone
-    for (const pts of lines) {
+    carveRoads(this, lines.map((pts) => {
       const P = [];
       for (let i = 0; i < pts.length - 1; i++) {
         const p0 = pts[Math.max(i - 1, 0)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(i + 2, pts.length - 1)];
@@ -390,44 +389,8 @@ export class Terrain {
         }
       }
       P.push(pts[pts.length - 1]);
-      const raw = P.map(([x, z]) => (this.heightAt(x, z) + this.heightAt(x + 3, z) + this.heightAt(x - 3, z) + this.heightAt(x, z + 3) + this.heightAt(x, z - 3)) / 5);
-      let t = raw.slice();
-      for (let it = 0; it < 4; it++) {
-        const o = t.slice();
-        for (let i = 0; i < t.length; i++) { let s = 0, n = 0; for (let j = Math.max(0, i - 6); j <= Math.min(t.length - 1, i + 6); j++) { s += o[j]; n++; } t[i] = s / n; }
-      }
-      // Keep the natural profile where the trail dips into the river.
-      t = t.map((v, i) => lerp(v, this.heightAt(P[i][0], P[i][1]), 1 - smooth(26, 44, Math.abs(P[i][0] - riverX(P[i][1])))));
-      // Both ends come to the height of what is there: a trail laid before this one, or else the ground.
-      const far = [0]; for (let i = 1; i < P.length; i++) far.push(far[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
-      for (const [i, from] of [[0, 0], [P.length - 1, far[P.length - 1]]]) {
-        const k = Math.round((P[i][1] + this.half) * this.inv) * nv + Math.round((P[i][0] + this.half) * this.inv), off = (D[k] < W ? T[k] : raw[i]) - t[i];
-        t = t.map((v, j) => v + off * (1 - smooth(0, EASE, Math.abs(far[j] - from))));
-      }
-      // Each ground point takes the trail height at the nearest spot on the centre line, interpolated
-      // along the segment. Taking it from the nearest sample instead turns every gradient into a staircase.
-      d1.fill(99);
-      for (let i = 0; i < P.length - 1; i++) {
-        const ax = P[i][0], az = P[i][1], dx = P[i + 1][0] - ax, dz = P[i + 1][1] - az, l2 = dx * dx + dz * dz || 1e-9;
-        this._stamp(Math.min(ax, ax + dx) - R, Math.max(ax, ax + dx) + R, Math.min(az, az + dz) - R, Math.max(az, az + dz) + R, (x, z, k) => {
-          const u = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1), d = Math.hypot(x - ax - u * dx, z - az - u * dz);
-          if (d < d1[k]) { d1[k] = d; t1[k] = t[i] + (t[i + 1] - t[i]) * u; }
-        });
-      }
-      // Where it runs into a trail laid before it, the ground goes over from the one to the other.
-      for (let k = 0; k < D.length; k++) {
-        const a = D[k], b = d1[k];
-        if (b >= R) continue;
-        T[k] = a < R && a + b > 0 ? (T[k] * b + t1[k] * a) / (a + b) : t1[k]; D[k] = Math.min(a, b);
-      }
-      this.roads.push(P);
-    }
-    for (let k = 0; k < D.length; k++) {
-      const d = D[k];
-      if (d >= R) continue;
-      H[k] = lerp(H[k], T[k], 1 - smooth(W, R, d));
-      if (d < W + 0.4 && H[k] > 0.3) S[k] = DIRT;
-    }
+      return P;
+    }), { natural: (x, z) => 1 - smooth(26, 44, Math.abs(x - riverX(z))) });   // keep the natural profile where a trail dips into the river
   }
 
   _provingGround(rand) {

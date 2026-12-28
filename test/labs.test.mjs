@@ -29,6 +29,13 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 // Names and ids.
 check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zolw-co' && slug('!!!') === 'lab' && slug('x'.repeat(80)).length === 40, `slug: "Logs, 30 cm" -> ${slug('Logs, 30 cm')}`);
 
+// A trail map's file carries the recipe it was grown from as a note (src/trail.js). The note outlives a save, it is no more than those five entries, and one that makes no sense is dropped.
+{
+  const note = { v: 1, seed: 2847561239, biome: 'pine-forest', ground: 'hardpack', profile: 'uphill' }, plain = newLab('noted', 'Noted'), keep = (trail) => checkLab({ ...plain, trail }).trail, { terrain, base } = await buildLab(checkLab({ ...plain, trail: { ...note, more: 'x'.repeat(1e5) } }));
+  const saved = labFromText(labToText(await labDef(terrain, base))).trail, wrong = [null, 'uphill', [], {}, { ...note, seed: -1 }, { ...note, seed: 0.5 }, { ...note, seed: 2 ** 32 }, { ...note, v: 'one' }, { ...note, biome: 'x'.repeat(41) }, { ...note, ground: '<b>' }, { ...note, profile: ['uphill'] }];
+  check(JSON.stringify(saved) === JSON.stringify(note) && keep({ ...note, biome: 'moon' })?.biome === 'moon' && wrong.every((w) => keep(w) === undefined) && !('trail' in plain), `trail: the note of the recipe ${saved ? `is still there after a save (${Object.values(saved).join(', ')})` : 'is lost at the first save. It has to pass checkLab, buildLab and labDef'}, without what else was in it; ${wrong.filter((w) => keep(w) === undefined).length} of ${wrong.length} damaged ones are dropped`);
+}
+
 // A new lab is a bare pad; odd files are refused with a message a person can act on.
 {
   const def = newLab('logs', 'Logs', { size: 64, cell: 0.25, surface: SURF.ROCK });

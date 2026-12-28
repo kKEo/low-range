@@ -168,6 +168,38 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
   `"side"`, also when it comes back later. And where two legs of the road run closer together than twice `"side"`, a truck
   that crosses from one to the other may be called out or not, so give such a road a smaller `"side"`.
 
+**Trail maps.** `src/trail.js` grows a lab from a recipe: one trail that winds from one edge of the pad to the other, with
+hairpins and with forks that join it again, through country that fits it. There is no button for it yet, so it is for
+developers. From the project's folder, this puts one under **Track**:
+
+```sh
+node --input-type=module -e "
+import { newTrailDef } from './src/trail.js';
+import { ROOT, writeLab, rebuildIndex } from './tools/labs.mjs';
+await writeLab(ROOT, await newTrailDef({ name: 'My trail', size: 256, seed: 7, profile: 'uphill' }));
+await rebuildIndex(ROOT);"
+```
+
+| In the recipe | What it can be |
+| --- | --- |
+| `size` | 256, 384 or 512 m, for about 0.6, 1.7 and 3 km of trail |
+| `seed` | A whole number from 0 to 4294967295. Another one gives another map |
+| `biome` | `pine-forest`: conifers on grass and dirt |
+| `ground` | `hardpack`: dirt with light ruts, 9° at the steepest |
+| `profile` | `uphill`, `downhill`, or `mix`: up and down by turns |
+
+The same recipe gives the same ground every time, as long as the generator is the same. The map itself does not depend on it:
+its file holds the ground, 0.6 MB of it at 256 m and 2.3 MB at 512 m, like any lab's, and opens in simulators from before there
+were trail maps. So it can be edited like any lab, and a later change to the generator leaves it alone. The recipe stays in the
+file as a note, `"trail"`, of where the map came from.
+
+A timed run may take either way at a fork. The lane that Challenges and other game mods hold a truck to is the trail itself,
+and its forks lead out of it (see Lanes). The start's tip says so. A large map climbs high: from some 70 m up the country is
+white, there as anywhere else, and the road is clear of snow.
+
+Where the edge of a pad is not at the pad's level, as on a trail map, the hills are drawn on beyond it and come down to the
+plain. As on any lab, the truck is put back before it gets there.
+
 ## Nature
 
 **Nature**, under **Set-up** on the start card, or `V` while driving, says how much of the living world is drawn. The choice is kept
@@ -814,6 +846,9 @@ follows both trails from end to end, there and back.
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
 Block tool, surface ids in files, how ruts steer the truck, the timed lanes, straight ones and one that follows a road in
 a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
+`test/trail.test.mjs` checks the trail maps: that a recipe always gives the same ground, that no trail is too steep, bends too
+sharply, leans or has a tree in the way, that the road shows in the snow, that a saved map stays as it is when the generator
+changes, and that the stock truck gets to the finish.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
 the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.
 `test/upgrades.test.mjs` checks the upgrades: what fits, that each one changes the driving the way it should, and
@@ -916,6 +951,7 @@ src/terrain.js          world generation and ground queries
 src/rutMud.js           how a ground point holds the mud in a rut
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
+src/trail.js            trail maps: a lab grown from a recipe (no drawing, runs under Node)
 src/lanes.js            the timed lanes of a lab as data: the way from a start to its finish, its length and its width (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list

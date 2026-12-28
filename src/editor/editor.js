@@ -13,7 +13,7 @@ import { askServer, saveToProject } from './labs.js';
 import { labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
 import { roadless, BESIDE } from '../lanes.js';
 import { mudBelow, mudThin } from '../rutMud.js';
-import { TONES, RUT_TONES, MUD_TONES, rutShow } from '../render/terrainMesh.js';
+import { TONES, RUT_TONES, MUD_TONES, rutShow, snowy } from '../render/terrainMesh.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -640,7 +640,7 @@ export class Editor {
       let r = (a.r + b.r) * 0.5, gr = (a.g + b.g) * 0.5, bl = (a.b + b.b) * 0.5;
       if (t.surf[k] > 7) { const m = rutShow(t.surf[k] >> 3), c = RUT_TONES[sf][0], e = RUT_TONES[sf][1]; r += ((c.r + e.r) * 0.5 - r) * m; gr += ((c.g + e.g) * 0.5 - gr) * m; bl += ((c.b + e.b) * 0.5 - bl) * m; }
       if (t.mud[k] !== 0 && E.dugDepth(t, k) > mudBelow(t.mud[k])) { const q = mudThin(t.mud[k]), c = MUD_TONES[0], e = MUD_TONES[1]; r = c.r + (e.r - c.r) * q; gr = c.g + (e.g - c.g) * q; bl = c.b + (e.b - c.b) * q; }
-      if (h > 70) { const s = clamp((h - 70) / 45, 0, 1); r += (0.9 - r) * s; gr += (0.92 - gr) * s; bl += (0.93 - bl) * s; }
+      if (h > 70 && snowy(sf)) { const s = clamp((h - 70) / 45, 0, 1); r += (0.9 - r) * s; gr += (0.92 - gr) * s; bl += (0.93 - bl) * s; }
       if (h < t.waterY) { r = 0.05; gr = 0.22; bl = 0.26; }
       const o = (v * MAP + u) * 4;   // tones are linear light; the square root is near enough to the screen curve
       d[o] = Math.sqrt(r) * shade * 255; d[o + 1] = Math.sqrt(gr) * shade * 255; d[o + 2] = Math.sqrt(bl) * shade * 255; d[o + 3] = 255;

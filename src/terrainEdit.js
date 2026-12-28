@@ -16,6 +16,7 @@ export const LIMITS = { lo: -30, hi: 260 };   // metres: how deep and how high t
 const T2 = TILE * TILE;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
 const bound = (h) => (h < LIMITS.lo ? LIMITS.lo : h > LIMITS.hi ? LIMITS.hi : h);
 
 /** Brush weight at q = distance / radius. `hard` is the share of the radius that gets the full effect. */
@@ -184,6 +185,63 @@ export function pathRect(t, pts, from = 0) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (let i = Math.max(0, from); i < pts.length; i++) { x0 = Math.min(x0, pts[i][0]); x1 = Math.max(x1, pts[i][0]); z0 = Math.min(z0, pts[i][1]); z1 = Math.max(z1, pts[i][1]); }
   return x0 > x1 ? null : segmentRect(t, x0, z0, x1, z1, roadReach(t));
+}
+
+/**
+ * Carve roads into the ground and add them to terrain.roads: along each line of `lines`, [[x, z], ...] with its points about
+ * 2 m apart, the ground is levelled across and goes over into the country beside it. Nothing is worn: see ruts.
+ *   opts.profiles   for each line its height at every one of its points, metres. The road is carved from those alone. Without
+ *                   them its heights are sampled from the ground and smoothed, which does for a road in open country, but not
+ *                   where two legs of one run close by at different heights: there the ground between them falls off a step.
+ *   opts.natural    where the heights are sampled: how much of the ground's own profile to keep at (x, z), 0 .. 1
+ *   opts.surface    what the road is made of
+ * Both ends of a line come to the height of what is there, a line before it or else the ground, and where two lines
+ * overlap the ground goes over from the one to the other.
+ */
+export function carveRoads(t, lines, { profiles = null, natural = () => 0, surface = SURF.DIRT } = {}) {
+  const nv = t.nv, H = t.heights, S = t.surf, W = 2.6, R = 8, EASE = 30;       // EASE: over how many metres the end of a road comes to the height it has to meet
+  const D = new Float32Array(nv * nv).fill(99), T = new Float32Array(nv * nv);   // how far each ground point is from the nearest road, and the road's height there
+  const d1 = new Float32Array(nv * nv), t1 = new Float32Array(nv * nv);          // the same for one road alone
+  const fade = profiles ? (d) => R - d : () => 1;   // how much a road has to say where another one runs too: less and less towards the rim of its reach, or there would be a step across the other where it begins. The open world has those steps, a few centimetres high, and keeps them: its ground may not change
+  lines.forEach((P, line) => {
+    const raw = profiles ? profiles[line] : P.map(([x, z]) => (t.heightAt(x, z) + t.heightAt(x + 3, z) + t.heightAt(x - 3, z) + t.heightAt(x, z + 3) + t.heightAt(x, z - 3)) / 5);
+    let h = raw.slice();
+    if (!profiles) {
+      for (let it = 0; it < 4; it++) {
+        const o = h.slice();
+        for (let i = 0; i < h.length; i++) { let s = 0, n = 0; for (let j = Math.max(0, i - 6); j <= Math.min(h.length - 1, i + 6); j++) { s += o[j]; n++; } h[i] = s / n; }
+      }
+      h = h.map((v, i) => lerp(v, t.heightAt(P[i][0], P[i][1]), natural(P[i][0], P[i][1])));
+    }
+    const far = [0]; for (let i = 1; i < P.length; i++) far.push(far[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    for (const [i, from] of [[0, 0], [P.length - 1, far[P.length - 1]]]) {
+      const k = Math.round((P[i][1] + t.half) * t.inv) * nv + Math.round((P[i][0] + t.half) * t.inv), off = (D[k] < W ? T[k] : raw[i]) - h[i];
+      h = h.map((v, j) => v + off * (1 - smooth(0, EASE, Math.abs(far[j] - from))));
+    }
+    // Each ground point takes the road's height at the nearest spot on the centre line, interpolated
+    // along the segment. Taking it from the nearest sample instead turns every gradient into a staircase.
+    d1.fill(99);
+    for (let i = 0; i < P.length - 1; i++) {
+      const ax = P[i][0], az = P[i][1], dx = P[i + 1][0] - ax, dz = P[i + 1][1] - az, l2 = dx * dx + dz * dz || 1e-9;
+      t._stamp(Math.min(ax, ax + dx) - R, Math.max(ax, ax + dx) + R, Math.min(az, az + dz) - R, Math.max(az, az + dz) + R, (x, z, k) => {
+        const u = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1), d = Math.hypot(x - ax - u * dx, z - az - u * dz);
+        if (d < d1[k]) { d1[k] = d; t1[k] = h[i] + (h[i + 1] - h[i]) * u; }
+      });
+    }
+    for (let k = 0; k < D.length; k++) {
+      const a = D[k], b = d1[k];
+      if (b >= R) continue;
+      const p = b * fade(a), q = a * fade(b);
+      T[k] = a < R && p + q > 0 ? (T[k] * p + t1[k] * q) / (p + q) : t1[k]; D[k] = Math.min(a, b);
+    }
+    t.roads.push(P);
+  });
+  for (let k = 0; k < D.length; k++) {
+    const d = D[k];
+    if (d >= R) continue;
+    H[k] = lerp(H[k], T[k], 1 - smooth(W, R, d));
+    if (d < W + 0.4 && H[k] > 0.3) S[k] = surface;
+  }
 }
 
 /**
