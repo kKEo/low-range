@@ -1,18 +1,18 @@
 // Checks the challenges mod: the scoring, the eggs, the sides of the lanes, starting again, the results to
-// beat for gold, the referee, and what the page says when it has no line to it. Run: node mods/challenges/test.mjs   (make test runs it too)
+// beat for gold, the referee, what the page says when it has no line to it, and a round on a lane the page does not have. Run: node mods/challenges/test.mjs   (make test runs it too)
 import { World } from '../../src/world.js';
-import { buildLab } from '../../src/lab.js';
+import { buildLab, labZones } from '../../src/lab.js';
 import { groundHash } from '../../src/together.js';
 import { flatten } from '../../src/terrainEdit.js';
 import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { EGGS, total, better, medal, inWords } from './score.js';
 import { Rules } from './rules.js';
-import { laneSide } from './lane.js';
+import { laneSide, lineOf } from './lane.js';
 import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
 import gold from './gold.js';
 import { Match, SECONDS, POINTS } from './match.js';
-import { hints } from './matchView.js';
+import { hints, matchView } from './matchView.js';
 import { createServer } from '../../tools/serve.mjs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -185,6 +185,51 @@ const steps = await ground('steps');
   check(!wrong.length && down === 2 && !same.length, wrong.length || down < 2 ? `hints: in an online game Challenges has to say that the game server cannot be reached and to reload the page, when J is pressed and on the start card, and to name neither "make dev" nor "make robot" (hints in mods/challenges/matchView.js). It says: ${all(online).join(' | ')}`
     : same.length ? `hints: with ${same.join(' and with ')} server the three hints are no longer word for word what they were (hints in mods/challenges/matchView.js). They were: ${WAS.join(' | ')}`
       : 'hints: in an online game, Challenges without a line says that the game server cannot be reached and to reload the page, and names neither "make dev" nor "make robot"; on the dev server and without a server its three hints are word for word what they were');
+}
+
+// A match on a page that has one start fewer than the lab as it is saved, which the referee goes by (server.js): the last start was taken away in the editor and not saved, and
+// the ground's fingerprint leaves the starts out, so the page stays in its room. The match view is made as page.js makes it, with stand-ins for the page's elements and for what
+// a page part is handed, on the real rules of a world and a ground of the check's own. The views are those of a real referee, on the test's clock.
+{
+  const pad = await ground('steps'), saved = await readLab(ROOT, 'steps'), gone = saved.starts.length - 1; pad.lab.starts.pop(); pad.zones = labZones(pad.lab);   // as _starts in src/editor/editor.js takes a start away
+  const world = new World(pad); world.add(); const rules = world.use('challenges', new Rules(world)), c = world.vehicles[0].chassis, at = (i) => Math.hypot(c.px - pad.zones[i].x, c.pz - pad.zones[i].z) < 0.01;
+  const el = (tag, cls = '', inside = '') => {
+    const n = { tag, className: cls, textContent: '', hidden: false, kids: [], classList: { toggle() {} }, setAttribute() {}, blur() {}, append: (...k) => { n.kids.push(...k); }, replaceChildren: (...k) => { n.kids = k; },
+      querySelector: (s) => { const [head, inner] = s.split(' '); return n.kids.find((k) => `.${k.className}` === head)?.kids.find((k) => k.tag === inner) ?? null; } };
+    if (Array.isArray(inside)) n.append(...inside); else n.textContent = inside;
+    return n;
+  };
+  const words = (n) => [n.textContent, ...n.kids.map(words)].join(' '), sent = [], toasts = [], tried = () => sent.filter((x) => x.do === 'attempt');
+  const game = { car: 0, server: 'dev', lab: pad.lab, layer: el('div'), card: el('div'), driving: true, get zones() { return pad.zones; }, net: { online: true, send: (x) => { sent.push(x); return true; } },
+    send: (cmd) => world.send(cmd), toast: (text) => { toasts.push(text); }, key() {}, listen() {}, lockEditor() {}, fadeOthers() {}, behind() {}, drive() {} };
+  let t = 0; const m = new Match({ lanes: saved.starts.map((s, index) => ({ index, name: s.name, goal: s.goal, length: s.goal ? lineOf(s).length : 0 })).filter((l) => l.goal), now: () => t, random: () => 0 });
+  const pass = (s) => { for (let i = 0; i < s * 5; i++) { t += 0.2; m.tick(); } }, to = (phase) => { for (let i = 0; i < 1000 && m.phase !== phase; i++) pass(0.2); }, out = {}, on = {}; let threw = null;
+  try {
+    const view = matchView(game, { el, rules, side: el('div'), lanes: [...pad.zones.keys()].filter((i) => pad.zones[i].goal) }), [big, board] = game.layer.kids;
+    const frame = () => { for (const n of rules.news.splice(0)) if (n.type === 'end' && view.racing) view.report(n); view.tick(); }, show = () => { view.take(m.view('a')); frame(); };   // as frame in page.js passes the ends on
+    world.send({ type: 'start', value: 1 }); world.send({ type: 'transfer', value: '4H' }); show();
+    m.open('a', 'Ann', 3, gone); m.join('b', 'Ben'); show(); m.begin('a'); const was = [c.px, c.pz];
+    // The round on the lane the page does not have: the count, the driving, the bell.
+    show(); pass(0.2); show(); out.count = m.lane === gone && !big.hidden && words(big).includes('Round 1: the lane'); out.still = c.px === was[0] && c.pz === was[1]; out.free = rules.only === null && !rules.held;
+    to('drive'); show(); out.free &&= rules.only === null && !rules.held;
+    out.start = world.send({ type: 'start', value: 0 }) === null && at(0); go(world, 3, 0.8); const driven = rules.attempt(0).along;
+    out.again = driven > 0.02 && world.send({ type: 'recover' }) === null && at(0) && /ten fresh eggs/.test(world.said); frame(); go(world, 3, 0.8);
+    to('pick'); show(); out.board = !board.hidden && words(board.kids[0]).trim() === 'the lane'; out.quiet = tried().length === 0; out.told = toasts.length === 1;
+    // The next one, on a lane the page has.
+    pass(2); m.pick(m.picker, 1); show(); on.stood = m.round === 2 && at(1) && rules.only === 1 && rules.held && words(big).includes(`Round 2: ${pad.zones[1].name}`);
+    to('drive'); show(); world.send({ type: 'start', value: 0 }); on.led = !rules.held && at(1) && world.said === `This round is on ${pad.zones[1].name}.`; go(world, 3, 0.8); world.send({ type: 'recover' }); frame();
+    on.reported = tried().length === 1 && tried()[0].round === 2 && tried()[0].along > 0.02; to('pick'); show(); on.named = words(board.kids[0]).trim() === pad.zones[1].name && rules.only === null; on.once = toasts.length === 1;
+    to('count'); show(); to('podium'); show(); to('idle'); show(); on.ended = m.round === 0 && rules.only === null && !rules.held && world.mods.length === 1;
+    // And the rules by themselves, should anything else set `only` to a lane that is not there: the words for it must not end them.
+    rules.only = gone; world.send({ type: 'start', value: 0 }); out.rules = world.mods.length === 1 && world.said === 'This round is on the lane.'; rules.only = null;
+  } catch (e) { threw = e; }
+  const OUT = { count: 'the big count says "the lane"', still: 'the truck stays where it was', free: 'rules.only is null and rules.held false', start: 'a start of the page\'s own takes the truck there', again: 'R puts the truck back with ten fresh eggs', board: 'the board says "the lane"', quiet: 'nothing is reported as an attempt, also not at the bell', told: `the driver is told once (it was ${toasts.length} times)`, rules: 'rules whose `only` is set to a lane that is not there stay on, and say "the lane" (command in mods/challenges/rules.js)' };
+  const ON = { stood: 'the truck stands at that start and is held', led: 'every start leads to it once the round is let go', reported: 'an attempt is reported', named: 'the lane\'s name is on the board', once: 'nothing more is said of the round before', ended: 'the match goes on to its end with the rules on' };
+  const not = (got, names) => (threw ? `it stopped: ${threw.stack || threw}` : `what does not hold: ${Object.keys(names).filter((k) => !got[k]).map((k) => names[k]).join('; ')}`), okOut = !threw && Object.keys(OUT).every((k) => out[k]), okOn = !threw && Object.keys(ON).every((k) => on[k]);
+  check(okOut, okOut ? 'a round the page has no lane for: when the round is on a start the page does not have, as after one was taken away in the editor and not saved, the count and the board say "the lane", the truck stays where it was, R and a start of the page\'s own work as outside a match, nothing is reported as an attempt, also not at the bell, and the driver is told once; and rules whose `only` names such a lane, whoever set it, stay on'
+    : `a round the page has no lane for: ${not(out, OUT)}. When game.zones has no timed start in the place the referee names, line in mods/challenges/matchView.js has to sit the round out, and every name of a lane has to be read with "the lane" in its place`);
+  check(okOn, okOn ? `a round after it, on a lane the page has, goes as ever: the truck stands at ${pad.zones[1].name} and is held, every start leads there, its name is on the count and the board, an attempt is reported, and the match goes on to its end`
+    : `a round on a lane the page has, after one it has no lane for: ${not(on, ON)}. It has to go as in a match where every lane is there (take and line in mods/challenges/matchView.js)`);
 }
 
 // A whole match through a real server: two robots, each in a process of its own, against a driver who mostly watches.

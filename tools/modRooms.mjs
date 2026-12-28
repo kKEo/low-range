@@ -58,9 +58,11 @@ export class ModRooms {
   /**
    * allowed: null for every mod in mods/, or a list of ids (an empty one switches them all off). most: how many rooms there may be at once.
    * note(room name, mod id, what, data): something a mod wants on record. labOf(room name): resolves to the lab driven on there, or null; left out, it is read from labs/.
+   * called(room name): the words for a room in what the server says; left out, its name. For a server whose rooms go by a name that is not to be printed: on the
+   * game server it is the game's code, which lets people in.
    */
-  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null, note = () => {} }) {
-    this.note = note;
+  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null, note = () => {}, called = (name) => name }) {
+    this.note = note; this.called = called;
     this.labOf = labOf || ((name) => (name.startsWith('lab-') ? readLab(root, name.slice(4)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }) : Promise.resolve(null)));
     this.root = root; this.allowed = allowed && new Set(allowed); this.linger = linger; this.most = most; this.say = say;
     this.rooms = new Map();   // 'lab-steps horn' -> the room, the oldest first
@@ -145,10 +147,13 @@ export class ModRooms {
     try { const r = fn(); if (r && typeof r.catch === 'function') r.catch((e) => this._fail(at, e)); } catch (e) { this._fail(at, e); }
   }
 
+  /** A room in what the server says. A `called` that throws costs the name and not the message: this is asked where something has failed already. */
+  _name(at) { try { return String(this.called(at.name)); } catch { return 'a track'; } }
+
   _fail(at, e) {
     if (at.dead) return;
     this._end(at);
-    this.say(`The mod "${at.id}" failed on the server and is switched off for ${at.name}. The simulator carries on without it. To use it again, correct mods/${at.id}/server.js and start the server afresh.\n  ${lines(e)}`);
+    this.say(`The mod "${at.id}" failed on the server and is switched off for ${this._name(at)}. The simulator carries on without it. To use it again, correct mods/${at.id}/server.js and start the server afresh.\n  ${lines(e)}`);
   }
 
   /** Switch a room off: its timers stop and its drivers are told. It stays, switched off. */
@@ -177,7 +182,7 @@ export class ModRooms {
     const rooms = [...this.rooms.values()].filter((at) => at.id === id && !at.dead);
     if (!rooms.length) { if (this.adrift.has(id)) return; this.adrift.add(id); }
     for (const at of rooms) this._end(at);
-    const what = rooms.length ? `and is switched off for ${rooms.map((at) => at.name).join(', ')}. The simulator carries on without it. To use it again,` : 'in something it left running: no track has it on just now, so there was nothing to switch off. The simulator carries on. To stop it failing,';
+    const what = rooms.length ? `and is switched off for ${rooms.map((at) => this._name(at)).join(', ')}. The simulator carries on without it. To use it again,` : 'in something it left running: no track has it on just now, so there was nothing to switch off. The simulator carries on. To stop it failing,';
     this.say(`The mod "${id}" failed on the server ${what} correct mods/${id}/server.js and start the server afresh.\n  ${lines(e)}`);
   }
 

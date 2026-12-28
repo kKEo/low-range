@@ -40,7 +40,7 @@ export class Online {
     this.games = new Map(); this.lines = new Set(); this.nextId = 1; this.draining = false; this.closed = false;
     this.contact = true;
     this.ending = new Map(); this.ended = null;   // games that are over, but whose worker has yet to say how the drives in them ended
-    this.mods = new ModRooms({ root, allowed: mods, say, labOf: async (name) => this.games.get(name)?.def ?? null, note: (name, mod, what, data) => this._noted(name, what, data) });
+    this.mods = new ModRooms({ root, allowed: mods, say, labOf: async (name) => this.games.get(name)?.def ?? null, note: (name, mod, what, data) => this._noted(name, what, data), called: (code) => this._called(code) });
     this.workers = [];
     this.ready = Promise.all(Array.from({ length: config.workers }, (_, i) => this._hire(i)));
     this.sweeper = setInterval(() => this.sweep(), 20000); this.sweeper.unref();
@@ -169,6 +169,12 @@ export class Online {
     if (!g || g.noted++ >= NOTED || !this._may('did', g.drivers.values().next().value?.from)) return;   // whoever is in it for longest stands for all
     this._event(what, { game: g.id, data: Array.isArray(data?.table) ? { ...data, table: data.table.map(({ key, ...row }) => ({ drive: g.keys.get(key)?.drive || '', ...row })) } : data });
   }
+
+  /**
+   * A mod's room in what the server says of it (called in modRooms.mjs). The room goes by the game's code, which lets people in and is printed nowhere: the game is
+   * named as the record knows it, as in 'game failed', with the place in the dashboard's address that shows it. A game that is over is not looked up: it is said to be over.
+   */
+  _called(code) { const g = this.games.get(code); return !g ? 'a game that is over by now' : this.activity.on ? `the game ${g.id} (on the dashboard: #games?id=${g.id})` : `the game ${g.id}`; }
 
   /** The worker has told all there was of a game. */
   _over(g) { this.ending.delete(g.code); if (!this.ending.size) this.ended?.(); }

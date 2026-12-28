@@ -92,7 +92,7 @@ export class Rules {
     const lane = this.only ?? this.attempt(cmd.car ?? 0).lane;
     if (lane < 0) return undefined;
     if (cmd.type === 'recover') return { instead: { type: 'start', value: lane }, say: 'Back at the start with ten fresh eggs.' };
-    if (this.only !== null && ((cmd.type === 'start' && cmd.value !== lane) || cmd.type === 'place')) return { instead: { type: 'start', value: lane }, say: `This round is on ${this.world.ground.zones[lane].name}.` };
+    if (this.only !== null && ((cmd.type === 'start' && cmd.value !== lane) || cmd.type === 'place')) return { instead: { type: 'start', value: lane }, say: `This round is on ${this.world.ground.zones[lane]?.name ?? 'the lane'}.` };   // `only` may name a start this ground does not have: that must not end the rules
     return undefined;
   }
 }

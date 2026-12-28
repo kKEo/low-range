@@ -1,7 +1,7 @@
 // Checks the game server through its door: what it hands out and what not, games over real connections, players' tracks
 // from saving to the library, signing in with a stand-in for Google, the operator's tool, what goes on record, what pages
 // tell for it and who is recognised,
-// what the server measures, and closing down.
+// what the server measures, how it names a game whose mod failed, and closing down.
 // Run: node test/server.test.mjs
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -428,6 +428,25 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   const { rows: log } = await recorded('events', { type: 'error' }, (x) => x.rows.filter((e) => e.at >= since).length >= 2), of = (t) => log.find((e) => e.data.text.includes(t))?.data;
   check(broken.code === 500 && log.filter((e) => e.data.text.startsWith('A game ended, for something in it failed: TypeError: ')).length === 1 && !JSON.stringify(log).includes(bad.code) && /src\/lab\.js:\d/.test(of('A game ended').stack) && !JSON.stringify(log).includes(`${ROOT}/`) && of('no list').text === 'A request failed: TypeError: no list, says (address)' && /^at .*server\.test\.mjs/.test(of('no list').stack) && of('Sign-in failed: The sign-in was not begun here.').times >= 1 && !JSON.stringify(log).includes('hush') && printed.length === at + 4, `errors: printed, and on record with where in the code it was (${log.map((e) => e.data.text).join(' | ')})`);
   const events = (await recorded('game', { id: bad.id }, (x) => x?.game.ended)).events; check(s.online.get(g.code) && events.some((e) => e.type === 'game failed'), 'errors: the game that broke has it among its events as well');
+}
+
+// A game mod that fails on the game server. There a mod's room goes by the game's code (the join in server/online.mjs), and the code lets people in: what the server
+// says, which is printed and put on record, names the game as the record knows it. Both ways a mod can fail: a function of its part throws, and an error of its
+// own that nobody caught, as the guard hands it on (tools/modRooms.mjs). The horn fails in the games of this check alone; in the last of them after the game is over.
+{
+  const at = printed.length, rooms = s.online.mods, roomOf = (g) => rooms.rooms.get(`${g.code} horn`), since = () => printed.slice(at).flat().map((w) => (w instanceof Error ? `${w.message}\n${w.stack}` : String(w)));
+  await until(() => ![...rooms.rooms.values()].some((x) => x.id === 'horn' && !x.dead), 65000);   // the horn's room of a game further up closes a minute after its last driver left: it is not to fail with these
+  const games = [], def = await readLab(ROOT, 'steps'), driven = async () => { const g = s.online.open({ track: { kind: 'lab', id: 'steps', name: 'Steps' }, def, drivers: 2, contact: true, listed: false, mods: ['horn'] }), r = join(g.code); games.push(g); await r.hear((m) => m.t === 'welcome'); await until(() => roomOf(g)?.drivers.size === 1); return { g, r, id: g.id }; };
+  const one = await driven(), two = await driven(), three = await driven(), told = (x) => x.r.hear((m) => m.t === 'mod-off' && m.mod === 'horn' && m.why === 'failed').then(() => true, () => false);
+  const mine = [...rooms.rooms.values()].filter((x) => x.id === 'horn' && !x.dead).map((x) => x.name).sort().join() === games.map((g) => g.code).sort().join();
+  roomOf(one.g).part.message = () => { throw new Error('the horn is stuck'); }; one.r.say({ t: 'mod', mod: 'horn', m: { honk: true } }); const off1 = await told(one), thrown = since().filter((t) => t.includes('the horn is stuck'));
+  s.online.end(s.online.get(three.g.code), 'empty'); await three.r.closed; const lingers = !!roomOf(three.g) && !roomOf(three.g).dead;
+  rooms.failed('horn', new Error('the horn broke loose')); const off2 = await told(two), stray = since().filter((t) => t.includes('the horn broke loose')), all = since().join('\n'), codes = [...new Set([...games.map((g) => g.code), ...s.online.games.keys()])].filter((c) => all.includes(c));
+  const helps = (t) => t.includes('The mod "horn" failed on the server') && t.includes('mods/horn/server.js') && /To use it again, correct mods\/horn\/server\.js and start the server afresh\./.test(t);
+  check(mine && off1 && off2 && thrown.length === 1 && stray.length === 1 && helps(thrown[0]) && helps(stray[0]) && thrown[0].includes(one.id) && !thrown[0].includes(two.id) && stray[0].includes(two.id) && !stray[0].includes(one.id) && !codes.length,
+    `mods: when a game mod fails on the game server, by a function of its part that throws and by an error of its own that nobody caught, its drivers are told and the server says which mod, which file and what to do, and names the game by its name in the record, never by its code, which lets people in (${thrown.length && stray.length ? [thrown[0], stray[0]].map((t) => t.split('\n')[0].replaceAll(one.id, '<id>').replaceAll(two.id, '<id>')).join(' | ') : 'it said nothing'}${codes.length ? `; ${codes.length} of the codes of its games are in what it said` : ''})`);
+  check(lingers && stray.length === 1 && /a game that is over/.test(stray[0]) && !stray[0].includes(three.id) && !all.includes(three.g.code), `mods: of a game that is over when its mod fails, the server says that it is over, and not its code (${(stray[0] || 'it said nothing').split('\n')[0].replaceAll(two.id, '<id>')})`);
+  for (const x of [one, two]) { x.r.say({ t: 'leave' }); await x.r.closed; }
 }
 
 // Whoever runs the server says with MODS which game mods it offers. A second server each time, with a folder of its own.
