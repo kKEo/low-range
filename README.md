@@ -576,8 +576,15 @@ shapes and the start card says why.
 
 What is planted on the ground is a list as well, `src/props.js`: conifers and broadleaves drawn from built-in
 shapes, a post drawn from `models/post.glb`, and a bush, which the truck drives through. Each kind says how large planting makes it and how much of
-its height stops the truck. The Trees tool of the editor offers every kind in the list, and saved terrains
+its height stops the truck. The Trees tool of the editor offers every kind that stands, and saved terrains
 name the kinds by id.
+
+Rocks, slabs, logs, stumps and roots are in the same list, but they lie on the ground and are ground to the truck: it
+drives over them, and grounds on them. Each kind is a recipe in `src/lying.js`, baked once into a fine grid of heights,
+a stamp. Where such a thing lies, `probe` answers the higher of the ground and the stamp, and `surfaceAt` what it is made of, so
+the tyres, the axle housings, the belly and the camera meet it with no code of their own. A thing takes its height and its
+tilt from the ground under it, and rides along when that is changed. Their sizes are held to what each kind allows, so
+that no face is steeper than 76°. To place one from code: `layThing` in `src/terrainEdit.js`.
 
 The model loader is three.js's own (`vendor/addons/`). It asks for `three` by name, so `index.html` carries
 an import map that points that name at `vendor/three.module.js`.
@@ -727,7 +734,8 @@ drives the same at speed but cannot hold a parked truck on a slope. Try it with 
 
 **The ground is a contract** (`src/physics/ground.js`): anything that answers `probe`, `surfaceAt`, `fluidAt`
 and `propsNear` can be driven on. Every answer goes into the caller's own array and the ground keeps nothing
-between calls, so one ground can serve many vehicles. The ground has its own list,
+between calls, so one ground can serve many vehicles. What lies on it, such as a rock, is part of the answer; `bare` on the
+terrain gives the ground without it. The ground has its own list,
 `src/surfaces.js`: one entry per surface (grip, rolling resistance, ruts, colours, dust) and per fluid (water,
 mud). To add a surface, add an entry at the end of that list; the physics, the editor, the dash and the drawing
 all read it. Saved labs and terrains name their surfaces by id, so the list can change without breaking them.
@@ -781,7 +789,8 @@ stock truck's model loaded by the three.js loader and moved by the rig, against 
 `test/nature.test.mjs` checks the undergrowth and the animals: that each is where it belongs, that the animals get out of a
 truck's way, that a bush leaves the driving alone, and that every shape is sound.
 `test/graphics.test.mjs` checks which graphics level is drawn when, and what counts as slow.
-`test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
+`test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
+the ground its shapes, that the ground query goes over them without a jump, and how the truck gets over logs and rocks.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
 poses, the ground's fingerprint, and two pages' worth of it through a real server.
 `test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
@@ -848,7 +857,8 @@ src/report.js           what the page tells the game server's record: how it run
 src/mods.js             game mods: what a mod's description holds (runs under Node)
 src/modHost.js          game mods in the page: loading them, what they may use, and taking out one that fails
 src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
-src/props.js            what is planted on the ground: trees and posts, and their ids in files
+src/props.js            what is on the ground: trees, posts, rocks, logs and the like, and their ids in files
+src/lying.js            the shapes of rocks, slabs, logs, stumps and roots, and how the ground query meets them
 src/habitat.js          what kind of country a spot is: woods, meadow, bank, rock
 src/flora.js            the undergrowth: the plants, where they grow, the levels of detail (runs under Node)
 src/fauna.js            the animals: where each lives, how fast and how shy it is

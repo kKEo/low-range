@@ -7,7 +7,7 @@ import { buildVehicle, mergeSpec, configFaults } from '../src/physics/build.js';
 import { TYRE_MODELS } from '../src/physics/tyres.js';
 import { Terrain } from '../src/terrain.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
-import { SURF, SURFACES, FLUIDS, LEGACY_SURFACES, FILE_VERSION, surfaceTable } from '../src/surfaces.js';
+import { SURF, SURFACES, GROUND_SURFACES, FLUIDS, LEGACY_SURFACES, FILE_VERSION, surfaceTable } from '../src/surfaces.js';
 
 /** Ground given by a formula: its height at (x, z), and one surface or a function that gives it. */
 class Ground {
@@ -42,10 +42,11 @@ test('the lists of surfaces and fluids are complete', () => {
     const missing = num(f, ['drag', 'dragV', 'tyreLift', 'churn', 'hullDrag', 'hullDragV', 'hullLift', 'grip']);
     assert.ok(f.id && f.name && !missing.length && Array.isArray(f.tone), `fluid "${f.id}" in src/surfaces.js lacks: ${missing.join(', ') || 'an id, a name or a tone'}`);
   }
-  assert.equal(new Set(surfaceTable()).size, SURFACES.length, 'two surfaces in src/surfaces.js share an id');
-  assert.ok(SURFACES.length <= 8 && FLUIDS[0] === null && SURF.MUD === surfaceTable().indexOf('mud'));
+  assert.equal(new Set(SURFACES.map((s) => s.id)).size, SURFACES.length, 'two surfaces in src/surfaces.js share an id');
+  assert.ok(surfaceTable().join() === GROUND_SURFACES.map((s) => s.id).join() && SURF.WOOD >= GROUND_SURFACES.length, 'what only lying things are made of is no ground surface: a file must not list it');
+  assert.ok(GROUND_SURFACES.length <= 8 && FLUIDS[0] === null && SURF.MUD === surfaceTable().indexOf('mud'));
   assert.equal(FILE_VERSION, surfaceTable().join() === LEGACY_SURFACES.join() ? 1 : 2);
-  return `${SURFACES.length} surfaces (${surfaceTable().join(', ')}) and ${FLUIDS.length - 1} fluids; files are written as version ${FILE_VERSION}`;
+  return `${GROUND_SURFACES.length} surfaces (${surfaceTable().join(', ')}), ${SURFACES.length - GROUND_SURFACES.length} more that lying things are made of, and ${FLUIDS.length - 1} fluids; files are written as version ${FILE_VERSION}`;
 });
 
 test('settles on flat ground', () => {

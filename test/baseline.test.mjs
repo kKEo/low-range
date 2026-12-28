@@ -6,7 +6,9 @@ import v8 from 'node:v8';
 import vm from 'node:vm';
 import { Vehicle } from '../src/physics/vehicle.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
-import { expected } from '../src/lab.js';
+import { expected, buildLab, newLab } from '../src/lab.js';
+import { layThing } from '../src/terrainEdit.js';
+import { PROP } from '../src/props.js';
 import { loadVehicle, rebuildIndex } from '../tools/vehicles.mjs';
 import { ROOT } from '../tools/labs.mjs';
 import { digest } from '../tools/digest.mjs';
@@ -27,8 +29,11 @@ const ground = await mixedGround(), first = mixedDrive(ground), again = mixedDri
 // nothing: garbage collection would show as stutter. Two checks. What 10,000 steps allocate: the engine boxes
 // some numbers itself (about 1 KB a step on V8), so the limit sits well above that and catches an array or an
 // object made per contact point. And what they leave behind once the collector has run: nothing.
-{
-  const v = new Vehicle(ground);
+for (const field of [false, true]) {
+  // On the bare pad, and in a field of rocks and logs, which are looked up on their own (see lying.js).
+  const { terrain } = field ? await buildLab(newLab('field', 'Field of rocks', { size: 256, cell: 0.5 })) : { terrain: ground }, where = field ? ' in a field of rocks' : '';
+  if (field) for (let x = -14; x <= 14; x += 1.4) for (let z = -74; z <= -46; z += 1.4) layThing(terrain, (x * 5 + z) % 7 < 1 ? PROP.LOG : PROP.ROCK, x, z, x + z, 0.2, 0.1);
+  const v = new Vehicle(terrain);
   v.reset(0, -60, 0);
   const go = (n) => { for (let i = 0; i < n; i++) { if (i % 16 === 0) v.applyDriver(0.3, 0, 1, 0, 0.016); v.step(DT); } };   // a tight circle on the pad
   go(20000);   // long enough for the engine to compile the step
@@ -36,12 +41,12 @@ const ground = await mixedGround(), first = mixedDrive(ground), again = mixedDri
   if (typeof allocated() === 'number') {
     let best = Infinity;
     for (let k = 0; k < 3; k++) { const before = allocated(); go(10000); best = Math.min(best, (allocated() - before) / 10000); }
-    check(best < LIMIT, `allocation: a step allocates ${best.toFixed(0)} bytes, all of it numbers the engine boxes${best < LIMIT ? '' : `. That is over the limit of ${LIMIT}: something in Vehicle.step, the drivetrain or the terrain now makes an object or an array on every step. Reuse a scratch buffer instead.`}`);
+    check(best < LIMIT, `allocation: a step${where} allocates ${best.toFixed(0)} bytes, all of it numbers the engine boxes${best < LIMIT ? '' : `. That is over the limit of ${LIMIT}: something in Vehicle.step, the drivetrain or the terrain now makes an object or an array on every step. Reuse a scratch buffer instead.`}`);
   } else console.log('note allocation: this Node.js cannot count allocated bytes (it needs v8.getHeapStatistics().total_allocated_bytes), so only what the steps leave behind is checked');
   v8.setFlagsFromString('--expose-gc');
   const gc = vm.runInNewContext('gc'), used = () => { gc(); gc(); return process.memoryUsage().heapUsed; };
   const before = used(); go(10000); const grown = used() - before;
-  check(grown < 65536 && Number.isFinite(v.chassis.px), `heap: 10,000 steps leave ${Math.max(0, grown)} bytes behind${grown < 65536 ? '' : '. Something keeps a record that grows with every step: give it a fixed size, or record outside the step.'}`);
+  check(grown < 65536 && Number.isFinite(v.chassis.px), `heap: 10,000 steps${where} leave ${Math.max(0, grown)} bytes behind${grown < 65536 ? '' : '. Something keeps a record that grows with every step: give it a fixed size, or record outside the step.'}`);
 }
 
 // The whole state of a vehicle can be saved and given back, or given to another vehicle, and the driving
