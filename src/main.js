@@ -318,6 +318,8 @@ async function boot() {
   // The vehicles there are, for the garage to offer and for the card to name. The loaded one is among them, also when its file is not in the list.
   const fleet = listVehicles().then((list) => (list.some((v) => v.id === car.cfg.id) ? list : [...list, { ...about.truck, tip: car.spec.tip || '' }]));
   fleet.then((list) => workshop.list(list), (e) => console.warn('Vehicle list not loaded:', e));
+  // Asked before the card is begun, for from there on its main button can be pressed, and what a press needs is set up all the way down to the end of boot: no waiting in between.
+  const devServer = !hosted && !online && !!await askServer();
   card.begin({
     ...about, track: { ...about.track, mark: about.track.mark || (!lab && editor.own ? 'Edited' : '') },
     starts: terrain.zones.length, notes: [labError, carError, modelError, ...mods.notes].filter(Boolean),
@@ -435,7 +437,7 @@ async function boot() {
         lineSaid('down'); },
     });
   }
-  if (!hosted && !online && await askServer()) {
+  if (devServer) {
     net = new Together(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/drive`, {
       welcome(id, peers) { others.clear(); for (const p of peers) meet(p); whoIsHere(); mods.line(id); },
       peer(p) { meet(p); whoIsHere(); hud.toast(`${p.name} is on this track too.`, 4); },

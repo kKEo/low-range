@@ -173,6 +173,10 @@ const namesIn = (code, opener) => {
   check(main.includes('new StartCard()') && main.includes('card.expect(about)') && main.includes('...about') && reads.length > 20 && !lost.length && !idle.length, lost.length || idle.length ? `page: read as text, ${[lost.length ? `"about" and card.begin({ ... }) in src/main.js do not hand over ${lost.join(', ')}, which src/startCard.js reads of the page` : '', idle.length ? `they hand over ${idle.join(', ')}, which src/startCard.js never reads` : ''].filter(Boolean).join(', and ')}. Hand the card each name it reads and no other; begin in src/startCard.js lists them.`
     : `page: read as text, src/main.js makes the card and hands it, in "about" while the page loads and in card.begin({ ... }) afterwards, the ${reads.length} names that src/startCard.js reads of the page, and no other`);
 
+  // Once card.begin is called the main button can be pressed, and a press needs what boot sets up further down. So boot itself (two spaces in) may not wait for anything until it says "One press".
+  const from = main.indexOf('  card.begin({'), upTo = main.indexOf('  // One press:'), waits = from > 0 && upTo > from ? main.slice(from, upTo).split('\n').filter((l) => /^ {2}\S/.test(l) && /\bawait\b/.test(l) && !/\basync\b/.test(l)).map((l) => l.trim().slice(0, 80)) : ['card.begin or the comment "One press" is not where this check looks for it'];
+  check(!waits.length, waits.length ? `page: read as text, src/main.js waits after it has switched the main button on, and Drive pressed meanwhile stops the page: ${waits.join('; ')}. Wait before card.begin.` : 'page: read as text, src/main.js waits for nothing between switching the main button on and having set up all that it needs');
+
   // Every element that the page's modules reach for by its id is in index.html, once.
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]), twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))], gone = [];
   for (const file of ['src/main.js', 'src/startCard.js', 'src/onlineCard.js', 'src/hud.js', 'src/editor/editor.js']) {
