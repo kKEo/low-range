@@ -37,7 +37,7 @@ const SHORT = { chassis: { mass: 1650, ix: 1820, iy: 1950, iz: 665 }, axles: [{ 
   // The body follows the axles: the overhangs keep their length, the middle is shorter.
   const nose = s.chassis.hull[17][2] - STOCK.chassis.hull[17][2], tail = s.chassis.hull[22][2] - STOCK.chassis.hull[22][2];
   const own = mergeSpec(STOCK, { ...SHORT, chassis: { hull: [[0, -0.3, 0]] } });
-  check(kept && JSON.stringify(STOCK) === before && Math.abs(nose + 0.18) < 1e-9 && Math.abs(tail - 0.22) < 1e-9 && s.chassis.hull.length === 37 && own.chassis.hull.length === 1 && own.chassis.floats.length === 6,
+  check(kept && JSON.stringify(STOCK) === before && Math.abs(nose + 0.18) < 1e-9 && Math.abs(tail - 0.22) < 1e-9 && s.chassis.hull.length === STOCK.chassis.hull.length && own.chassis.hull.length === 1 && own.chassis.floats.length === 6,
     `merge: with the wheelbase cut from ${VEHICLE.wheelbase.toFixed(2)} to ${(s.axles[0].z - s.axles[1].z).toFixed(2)} m the nose of the body moves ${(-nose * 100).toFixed(0)} cm back and the tail ${(tail * 100).toFixed(0)} cm forward; the base spec is untouched`);
   const z = stretch(1.32, -1.43, 1.14, -1.21), same = stretch(1.32, -1.43, 1.32, -1.43);
   const rigid = Math.abs(z(1.32) - 1.14) < 1e-12 && Math.abs(z(0.8) - 0.62) < 1e-12 && Math.abs(z(2.1) - 1.92) < 1e-12 && Math.abs(z(-1.43) + 1.21) < 1e-12 && Math.abs(z(-0.9) + 0.68) < 1e-12;

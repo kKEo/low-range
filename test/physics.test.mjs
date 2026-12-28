@@ -81,6 +81,29 @@ test('holds on a 20 degree side slope', () => {
   return `roll ${(v.roll * 57.3).toFixed(1)} deg, loads ${loads(v)}`;
 });
 
+// The body and the axle housings feel the ground at points, so whatever is narrower than the gap between two of them
+// and comes up inside it is not felt at all. A spike 50 cm wide at its foot, between the wheels, crossed at 5 km/h.
+test('feels a narrow rock between the wheels', () => {
+  const over = (x, h) => {
+    const v = new Vehicle(new Ground((gx, gz) => h * Math.max(0, 1 - Math.abs(gx - x) / 0.25) * Math.max(0, 1 - Math.abs(gz - 5) / 0.25), SURF.ROCK)), touched = new Set();
+    v.reset(0, 0, 0); v.drive.transfer = 2;
+    for (let i = 0; i < 12 / DT && v.chassis.pz < 9; i++) {
+      if (i % 16 === 0) v.applyDriver(v.speed < 5 / 3.6 ? 0.4 : 0, 0, 0, 0, 0.016);
+      v.step(DT);
+      if (v.hullB.some(Boolean)) touched.add('the belly');
+      for (const a of v.axles) if (a.bristle.some(Boolean)) touched.add(`the ${a.cfg.name} axle`);
+    }
+    assert.ok(finite(v));
+    return [...touched];
+  };
+  const missed = [];
+  for (const x of [0, 0.12, 0.25, 0.38, 0.5]) for (const side of x ? [1, -1] : [1]) if (!over(x * side, 0.4).some((t) => t.endsWith('axle'))) missed.push(`${(x * 100).toFixed(0)} cm to the ${side > 0 ? 'left' : 'right'}`);
+  const low = over(-0.25, 0.25);   // on the right: the front differential hangs lower, on the left
+  assert.ok(!missed.length, `a spike 40 cm high passes through both axle housings when it stands beside the centre line, ${missed.join(', ')}. Close the gap between the points of "ground" in src/physics/config.js`);
+  assert.ok(!low.length, `a spike 25 cm high, 25 cm to the right of the centre line, should pass under the axle tubes, which are 29 cm up, but it touched ${low.join(' and ')}`);
+  return `a spike 40 cm high touches an axle housing wherever it stands between the wheels; one of 25 cm passes under the tubes`;
+});
+
 test('accelerates and brakes on asphalt', () => {
   const v = new Vehicle(new Ground(() => 0));
   v.drive.transfer = 0;

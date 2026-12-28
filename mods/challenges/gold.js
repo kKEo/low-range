@@ -2,7 +2,7 @@
 export default {
  "steps": {
   "ground": "167ef1cde991acf7",
-  "drove": "530e93505d9531d8",
+  "drove": "213ea7f2bd901ea9",
   "lanes": {
    "20 cm step": {
     "best": 4.8,
@@ -24,7 +24,7 @@ export default {
  },
  "climbs": {
   "ground": "4cdcb0043da80832",
-  "drove": "d141b2a4e10b7939",
+  "drove": "4f0ee04807bfad40",
   "lanes": {
    "20° climb": {
     "best": 6.5,
@@ -50,7 +50,7 @@ export default {
  },
  "twist": {
   "ground": "eaa45c572a52b2ad",
-  "drove": "221cfede75cf6b44",
+  "drove": "ae3d1dc71097473e",
   "lanes": {
    "25 cm bumps": {
     "best": 4.8,
@@ -68,7 +68,7 @@ export default {
  },
  "side-slopes": {
   "ground": "50855522727a4b20",
-  "drove": "b8a5b83c948b9acd",
+  "drove": "7755a0d07841a23b",
   "lanes": {
    "20° bank": {
     "best": 5.2,
@@ -94,7 +94,7 @@ export default {
  },
  "breakover": {
   "ground": "d0ed613f98e85021",
-  "drove": "d40113b9fca366d5",
+  "drove": "73265fa637cad510",
   "lanes": {
    "Ridge, 12° faces": {
     "best": 3.9,
@@ -105,8 +105,8 @@ export default {
     "pace": 12
    },
    "Ridge, 25° faces": {
-    "best": 8.2,
-    "pace": 8
+    "best": 13,
+    "pace": 35
    },
    "Ditch, 20° faces": {
     "best": 15.4,
@@ -120,7 +120,7 @@ export default {
  },
  "mud": {
   "ground": "d80b148aed5ef868",
-  "drove": "0a506eca7cd6b93a",
+  "drove": "3ff8a170c6dc78f4",
   "lanes": {
    "30 cm of mud": {
     "best": 11.6,
@@ -138,7 +138,7 @@ export default {
  },
  "wading": {
   "ground": "31f8b2dd010429f6",
-  "drove": "26da1b8a33a8257f",
+  "drove": "0ac79635af0c83b2",
   "lanes": {
    "40 cm ford": {
     "best": 6.8,
@@ -156,7 +156,7 @@ export default {
  },
  "surfaces": {
   "ground": "f2325f80bda0e30e",
-  "drove": "877f06fd3821ce30",
+  "drove": "2da9f4340c8de40d",
   "lanes": {
    "Asphalt, 100 m": {
     "best": 6.5,
@@ -182,15 +182,15 @@ export default {
  },
  "rocks": {
   "ground": "72ad1378a270655a",
-  "drove": "79c32e567759301b",
+  "drove": "4a8a6d613d3618a9",
   "lanes": {
    "Rocks to 25 cm": {
     "best": 5.3,
     "pace": 35
    },
    "Rocks to 40 cm": {
-    "best": 12,
-    "pace": 25
+    "best": 9.1,
+    "pace": 18
    },
    "Rocks to 60 cm": {
     "best": 18.8,
@@ -200,7 +200,7 @@ export default {
  },
  "ruts": {
   "ground": "2330e7d35f8702c5",
-  "drove": "b081c6fb0f69e93d",
+  "drove": "e2da3a3d84979247",
   "lanes": {
    "Grass ruts, 7 cm": {
     "best": 4.6,
@@ -238,7 +238,7 @@ export default {
  },
  "muddy-ruts": {
   "ground": "46849be16a04df2f",
-  "drove": "ccdd634fbf4d2bb6",
+  "drove": "9a42e4fcb7653204",
   "lanes": {
    "Shallow, slippery": {
     "best": 6.5,
