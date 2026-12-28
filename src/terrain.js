@@ -7,7 +7,7 @@ import { RUT } from './physics/config.js';
 import { SURF, FLUID, RUTS } from './surfaces.js';
 import { mudBelow, mudHole, mudThin } from './rutMud.js';
 import { PROPS } from './props.js';
-import { layDown, over } from './lying.js';
+import { layDown, over, HEAP } from './lying.js';
 import { ruts } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
@@ -71,6 +71,7 @@ export class Terrain {
     this._out = new Float64Array(3); this._at = new Float64Array(2); this._top = new Float64Array(3);
     this.laid = null;           // what lies on the ground (lying.js), by squares of 4 x 4 grid cells: a list for each, or null. null when nothing lies anywhere
     this.laidN = Math.ceil(this.n / 4);
+    this.heaped = null;         // the first thing for which a square was full (HEAP in lying.js), or null
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
@@ -352,14 +353,14 @@ export class Terrain {
   /** Lay the rocks, logs and the like down on the ground as it is now, and sort them into the squares that probe looks in. */
   layAll() {
     const n = this.laidN, bare = (x, z, out) => this.bare(x, z, out);
-    let laid = null;
+    let laid = null; this.heaped = null;
     for (const t of this.trees) {
       if (!PROPS[t.kind]?.lies) continue;
       if (laid === null) laid = new Array(n * n).fill(null);
       const l = layDown(t, bare, this);
       const x0 = Math.max(0, Math.floor((l.fx - l.ex) / 4)), x1 = Math.min(n - 1, Math.floor((l.fx + l.ex) / 4));
       const z0 = Math.max(0, Math.floor((l.fz - l.ez) / 4)), z1 = Math.min(n - 1, Math.floor((l.fz + l.ez) / 4));
-      for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) { const k = iz * n + ix; if (laid[k] === null) laid[k] = [l]; else laid[k].push(l); }
+      for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) { const k = iz * n + ix; if (laid[k] === null) laid[k] = [l]; else if (laid[k].length < HEAP) laid[k].push(l); else if (this.heaped === null) this.heaped = t; }
     }
     this.laid = laid;
   }

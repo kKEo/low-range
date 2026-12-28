@@ -36,6 +36,8 @@ export async function checkTrack(raw) {
   }
   for (const p of edits.mudPits || []) if (!(Math.abs(p.x) <= half && Math.abs(p.z) <= half && p.rx <= half && p.rz <= half && Math.abs(p.y) <= L.height)) no('A mud pit of the track is damaged. Make the pits again in the lab editor.');
   const { terrain } = await buildLab(def), H = terrain.heights;
+  // The lanes are driven below to see what the track costs, but a player may leave them: a heap beside one would hold up a whole game.
+  if (terrain.heaped) no(`Too many rocks, logs or the like lie on one spot, near x ${terrain.heaped.x.toFixed(0)} m, z ${terrain.heaped.z.toFixed(0)} m. Take some out there, or spread them out.`);
   let low = Infinity, high = -Infinity;
   for (let i = 0; i < H.length; i++) { const h = H[i]; if (!(h >= low)) low = h; if (!(h <= high)) high = h; }
   if (!(high - low <= L.height && low >= -L.height && high <= 2 * L.height)) no(`The ground goes up and down by more than ${L.height} m. Make it flatter.`);

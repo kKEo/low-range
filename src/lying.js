@@ -12,6 +12,11 @@
 import { PROPS, STEEP, lookOf } from './props.js';
 import { SURF } from './surfaces.js';
 
+/**
+ * How many things may lie on one square of the ground (Terrain.laid). Every query there goes through all of them, so without
+ * an end to it a heap of thousands would hold up everybody on the track. What is laid on a full square is not felt there.
+ */
+export const HEAP = 32;
 const RIM = 0.25;                  // how far a stamp goes on below the ground, in units of h: at least this much
 const FINE = 1 << 14;              // heights are rounded to this share of h: two browsers need not agree on the last bits of a sine
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

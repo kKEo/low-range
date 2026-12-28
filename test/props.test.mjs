@@ -2,7 +2,7 @@
 // drives into a post, and the rocks, slabs, logs, stumps and roots that it drives over.
 // Run: node test/props.test.mjs
 import { PROPS, PROP, MIXED, STEEP, LEGACY_PROPS, propTable, propMap, sizeOf, lookOf } from '../src/props.js';
-import { bake, stampOf } from '../src/lying.js';
+import { bake, stampOf, HEAP } from '../src/lying.js';
 import { SURF } from '../src/surfaces.js';
 import { groundHash } from '../src/together.js';
 import { analyticGround } from '../src/physics/ground.js';
@@ -201,4 +201,14 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   const text = labToText(await labDef(t, base)), good = await checkTrack(JSON.parse(JSON.stringify(labFromText(text)))).catch((e) => ({ error: e.message }));
   const edits = E.collectEdits(t, base); edits.trees[6 + 3] = 3; const { pack } = await import('../src/lab.js'), bad = await checkTrack({ ...labFromText(text), data: await pack(edits) }).then(() => 'taken', (e) => e.message);
   check(good.facts?.cleared === 1 && /"Rock", is of a size it cannot have\. Take it out in the lab editor/.test(bad), `game server: a track with a log and a rock is taken${good.error ? ` (but: ${good.error})` : ''}; with a rock 3 m high it is turned down: "${bad}"`);
+}
+
+// A heap of thousands on one spot, away from the lanes, does not hold up a game: the ground query goes through a few of them at most, and the game server turns the track down.
+{
+  const { terrain: t, base } = await pad(); t.zones = [{ name: 'Aside', x: -20, z: -20, heading: 0, goal: [-20, 0, 3] }]; t.lab.starts = t.zones;
+  const heap = []; for (let i = 0; i < 3500; i++) heap.push({ x: Math.fround(20 + (i % 7) * 0.01), z: 20, y: 0, r: 0.5, h: Math.fround(0.3), kind: PROP.ROCK, rot: Math.fround(i * 0.01) });
+  t.trees = heap; t.treesEdited = true; t.indexTrees();
+  const deepest = t.laid.reduce((n, l) => Math.max(n, l ? l.length : 0), 0), told = await checkTrack(JSON.parse(JSON.stringify(await labDef(t, base)))).then(() => 'taken', (e) => e.message);
+  t.trees = heap.slice(0, HEAP); t.indexTrees(); const few = t.heaped === null;
+  check(deepest === HEAP && few && /lie on one spot, near x 20 m, z 20 m\. Take some out there/.test(told), `heaps: of ${heap.length} rocks on one spot the ground query looks at ${deepest} at most; the game server says: "${told}"`);
 }
