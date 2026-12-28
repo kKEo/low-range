@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { start } from '../server/server.mjs';
 import { readConfig, ROOT } from '../server/config.mjs';
 import { Dashboard } from '../server/dashboard.mjs';
@@ -12,7 +13,7 @@ import { ASKED } from '../server/activityStore.mjs';
 import { Limits } from '../server/limits.mjs';
 import { Robot, newGame } from '../server/load.mjs';
 import { readLab } from '../tools/labs.mjs';
-import { checkLab, buildLab } from '../src/lab.js';
+import { checkLab, buildLab, newLab, labDef } from '../src/lab.js';
 import { OPTIONS, KITS, kitText } from '../src/upgrades.js';
 import * as kit from '../server/dashboard/kit.js';
 
@@ -182,6 +183,19 @@ const get = (q) => s.ask('GET', `/admin/data/${q}`, { cookie: session });
   const zones = [{ name: 'Lane', x: 0, z: 0, goal: [0, 30, 2] }], stood = placesOf(routes, { zones }), put = placesOf(routes, { zones, by: 'recovered' });
   check(stood.length === 2 && stood[0].seconds === 190 && stood[0].times === 3 && stood[0].drivers === 2 && stood[1].seconds === 90 && stood[1].recovered === 2 && Math.abs(stood[0].x - 1.24) < 0.1, `map: standing is added up by place, two minutes at most each time, and not in a finish (${stood.map((p) => p.seconds).join()})`);
   check(put.map((p) => `${p.recovered} ${p.over} ${p.drivers}`).join() === '2 1 2,1 0 1' && !placesOf([]).length, 'map: and so are recoveries, by how many drivers too');
+}
+
+// The ground under the ways, as the page paints it in a thread of its own: run here with stand-ins for what only a browser has. Water is painted, and named, at whatever height it stands.
+{
+  const file = path.join(data, 'ground.mjs'), { terrain: t, base } = await buildLab(newLab('wet', 'Wet', { size: 64, cell: 0.5 }));
+  for (let k = 0; k < t.heights.length; k++) if (Math.hypot((k % t.nv) / 2 - 32, Math.floor(k / t.nv) / 2 - 32) < 5) t.heights[k] = 9;
+  t.pools = [{ x: 0, z: 0, y: 9.6 }];
+  await fs.writeFile(file, (await fs.readFile(path.join(ROOT, 'server/dashboard/ground.js'), 'utf8')).replaceAll("from './src/", `from '${pathToFileURL(ROOT)}/src/`));
+  const painted = new Promise((ok) => { globalThis.self = { postMessage: (m) => { if (m.ground || m.error) ok(m); } }; }); globalThis.ImageData ??= class { constructor(pixels) { this.pixels = pixels; } }; globalThis.createImageBitmap ??= async (image) => image;
+  await import(pathToFileURL(file)); await self.onmessage({ data: { def: await labDef(t, base) } }); delete globalThis.self;
+  const { ground, error } = await painted, spot = (x, z) => { const ix = 2 * (x + 32), iz = 2 * (z + 32), o = 4 * ((127 - iz) * 128 + 127 - ix); return `${ground.floors[ground.floor[iz * 128 + ix]]} ${[...ground.image.pixels.slice(o, o + 3)]}`; };
+  const [wet, dry] = error ? [error, error] : [spot(1, 2), spot(10, 2)];
+  check(/^Water /.test(wet) && /^Dirt /.test(dry), `map: a pool at 9.6 m on a pad at 10 m is painted and named as water (${wet}), the ground beside it is not (${dry})`);
 }
 
 for (const x of servers) await x.close();

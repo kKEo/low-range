@@ -3,11 +3,12 @@
 //
 // A saved terrain is not a copy of the world. It is the list of 64 x 64 vertex tiles that were changed,
 // each holding the height difference from the generated ground, the surfaces and any mud in the ruts, plus the trees, the mud
-// pits and the roads if those were touched. Loading generates the world from its seed and lays the record on top.
+// pits, the pools and the roads if those were touched. Loading generates the world from its seed and lays the record on top.
 
 import { RUT } from './physics/config.js';
 import { SURF, GROUND_SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
 import { packMud, mudHole, MUD } from './rutMud.js';
+import { POOLS, AREA } from './pools.js';
 import { simplex } from './terrain.js';
 import { PROPS, PROP, MIXED, sizeOf, turnFor, propTable, propMap, oldKind } from './props.js';
 
@@ -160,6 +161,72 @@ export function removeMudPit(t, x, z) {
   if (keep.length === t.mudPits.length) return false;
   t.mudPits = keep;
   return true;
+}
+
+// --- puddles and pools ------------------------------------------------------------------------------
+//
+// What a pool is, and how its water finds its level, is in pools.js.
+
+/** Tells of a pool whether it has its point in the water at (x, z). Of none when no pool's water is there. */
+const partOf = (t, x, z) => { const here = t.poolAt(x, z); return (p) => here !== 0 && t.poolAt(p.x, p.z) === here; };
+/** Does the pool at place i of the list hold no water? So it is with one whose rim was cut. It stays in the list, for its water comes back when the rim does. */
+const isDry = (t, i) => !(t.poolY[i + 1] > -Infinity);
+
+/**
+ * Fill the hollow at (x, z) with water up to `level`, or as high as it holds. It takes the place of any pool's water that is there.
+ * Returns the level it stands at, or null when no water holds there or the ground has as many pools as it can: then nothing has changed.
+ */
+export function fillPool(t, x, z, level) {
+  const was = t.pools, part = partOf(t, x, z), rest = was.filter((p) => !part(p));
+  if (rest.length >= POOLS) return null;
+  t.pools = rest.concat({ x, z, y: level }); t.rebuildPools();
+  if (t.poolAt(x, z)) return t.poolLevel(x, z);
+  t.pools = was; t.rebuildPools();
+  return null;
+}
+
+/**
+ * Let the pool's water at (x, z) out: every pool that has its point in it goes. So does every pool without water whose point is within r
+ * metres of the spot: nothing shows where those are, and they still count among the pools a ground can have. Returns false when there is neither.
+ */
+export function drainPool(t, x, z, r = 0) {
+  const part = partOf(t, x, z), rest = t.pools.filter((p, i) => !part(p) && !(isDry(t, i) && Math.hypot(p.x - x, p.z - z) <= r));
+  if (rest.length === t.pools.length) return false;
+  t.pools = rest; t.rebuildPools();
+  return true;
+}
+
+/**
+ * The least and the greatest radius of a basin that digPool digs on this ground, metres. In a narrower one no ground point may lie deep
+ * enough to hold water, and the water of a wider one could cover more than AREA, counted in ground points, and run off.
+ */
+export const poolSizes = (t) => [1.5 * t.cell, Math.sqrt(AREA / Math.PI) - t.cell * Math.SQRT1_2];
+
+/**
+ * Dig a round basin with a level rim, r metres from its middle, and fill it: `depth` metres of water in the middle, over `mud` metres of
+ * deep mud when that is given. The ground is changed up to 1.5 (r + a cell) from the middle. It takes the place of the mud pit that is there
+ * and of any that has its middle in the basin, or their mud would stand over the water; and of the pools in the basin that hold no water.
+ * Dug in the water of another pool, that water stays, at its level.
+ * Like the brushes it returns the rectangle changed, and the water is there once the ground was settled. null when no pool can be dug, and
+ * then nothing has changed: r is not one of poolSizes, the basin does not fit on the map, the ground is so low that the water at 0 m would
+ * fill it, or it has as many pools as it can.
+ */
+export function digPool(t, x, z, r, depth, mud = 0) {
+  const [least, most] = poolSizes(t), room = t.half - t.cell - r;
+  if (!(r >= least && r <= most && Math.abs(x) <= room && Math.abs(z) <= room)) return null;
+  const H = t.heights, S = t.surf, y = bareHeight(t, x, z), top = y - 0.07, deep = 0.07 + depth + mud, inside = (p) => Math.hypot(p.x - x, p.z - z) < r;
+  const others = t.pools.filter((p, i) => !(isDry(t, i) && inside(p)));
+  if (top <= t.waterY || others.length >= POOLS) return null;
+  const rim = 1 + 1.5 * t.cell / r, end = rim + 0.5;   // in radii: a rim so wide that no two neighbours on the grid lie on either side of it, and the bank beyond it
+  const soft = mud > 0 ? Math.sqrt(1 - Math.pow((0.07 + depth) / deep, 1 / 0.7)) : 0;   // how far out the mud goes: to where the bottom comes up through it
+  const rc = each(t, x, z, r * end, (k, part) => {
+    const q = part * end, rut = dugDepth(t, k);
+    if (q > rim) { H[k] = bound(y + (H[k] + rut - y) * smooth(rim, end, q) - rut); return; }
+    H[k] = bound(q < 1 ? y - deep * Math.pow(1 - q * q, 0.7) : y); S[k] = q < soft * 1.18 ? SURF.MUD : S[k] & 7; t.mud[k] = 0;   // no ruts up to the rim: the water would run out along them
+  });
+  removeMudPit(t, x, z); t.mudPits = t.mudPits.filter((p) => !inside(p)); t.pools = others.concat({ x, z, y: top });
+  if (soft) t.mudPits = t.mudPits.concat({ x, z, rx: r * soft, rz: r * soft, y: top - depth });
+  return rc;
 }
 
 // --- ruts and roads ---------------------------------------------------------------------------------
@@ -479,7 +546,7 @@ export function plantTrees(t, x, z, r, count, kind, rand = Math.random, sizes = 
     const a = rand() * Math.PI * 2, d = r * Math.sqrt(rand()), tx = x + Math.cos(a) * d, tz = z + Math.sin(a) * d;
     if (Math.abs(tx) > t.half - 4 || Math.abs(tz) > t.half - 4) continue;
     t.bare(tx, tz, _B);
-    if (_B[0] < t.waterY + 0.4 || _B[1] * _B[1] + _B[2] * _B[2] > 0.36) continue;   // not in water, not on a cliff
+    if (_B[0] < t.waterY + 0.4 || _B[0] < t.poolLevel(tx, tz) || _B[1] * _B[1] + _B[2] * _B[2] > 0.36) continue;   // not in water, not on a cliff
     if (near.some((o) => (o.x - tx) * (o.x - tx) + (o.z - tz) * (o.z - tz) < apart)) continue;
     let tree = { x: tx, z: tz, y: _B[0] - 0.3, r: size.r[0] + rand() * size.r[1], h: size.h[0] + rand() * size.h[1], kind: kind === MIXED ? (rand() < 0.7 ? PROP.CONIFER : PROP.BROADLEAF) : kind, rot: rand() * 40 };
     if (size.lies) tree = lying(kind, tx, tz, tree.rot, tree.r, tree.h);
@@ -544,18 +611,20 @@ function probe(t) {
 
 const copyPit = (p) => ({ x: p.x, z: p.z, rx: p.rx, rz: p.rz, y: p.y });
 const samePits = (a, b) => a.length === b.length && a.every((p, i) => p.x === b[i].x && p.z === b[i].z && p.rx === b[i].rx && p.rz === b[i].rz && p.y === b[i].y);
+const copyPool = (p) => ({ x: p.x, z: p.z, y: p.y });
+const samePools = (a, b) => a.length === b.length && a.every((p, i) => p.x === b[i].x && p.z === b[i].z && p.y === b[i].y);
 // Roads are written to the centimetre, so one that went through a file still counts as the same road.
 const sameRoads = (a, b) => a.length === b.length && a.every((P, i) => P === b[i] || (P.length === b[i].length && P.every((p, j) => Math.abs(p[0] - b[i][j][0]) < 0.006 && Math.abs(p[1] - b[i][j][1]) < 0.006)));
 
 /** Remember the generated world, so edits can be measured against it and undone wholesale. */
 export function snapshotBase(t) {
-  return { heights: t.heights.slice(), surf: t.surf.slice(), mud: anyMud(t.mud) ? t.mud.slice() : null, trees: t.trees.map((o) => ({ ...o })), mudPits: t.mudPits.map(copyPit), roads: t.roads.slice(), probe: probe(t) };
+  return { heights: t.heights.slice(), surf: t.surf.slice(), mud: anyMud(t.mud) ? t.mud.slice() : null, trees: t.trees.map((o) => ({ ...o })), mudPits: t.mudPits.map(copyPit), pools: t.pools.map(copyPool), roads: t.roads.slice(), probe: probe(t) };
 }
 
 /** Put the generated world back. */
 export function restoreBase(t, base) {
   t.heights.set(base.heights); t.surf.set(base.surf); if (base.mud) t.mud.set(base.mud); else t.mud.fill(0);
-  t.trees = base.trees.map((o) => ({ ...o })); t.treesEdited = false; t.mudPits = base.mudPits.map(copyPit); t.roads = base.roads.slice();
+  t.trees = base.trees.map((o) => ({ ...o })); t.treesEdited = false; t.mudPits = base.mudPits.map(copyPit); t.pools = base.pools.map(copyPool); t.roads = base.roads.slice();
   t.indexTrees(); t.rebuildFluid();
 }
 
@@ -576,10 +645,10 @@ export function collectEdits(t, base) {
     trees = new Float32Array(t.trees.length * 6);
     t.trees.forEach((o, i) => trees.set([o.x, o.z, o.r, o.h, o.kind, o.rot], i * 6));
   }
-  return { version: 1, seed: t.seed, probe: base.probe, tiles, trees, mudPits: samePits(t.mudPits, base.mudPits) ? null : t.mudPits.map(copyPit), roads: sameRoads(t.roads, base.roads) ? null : t.roads.slice() };
+  return { version: 1, seed: t.seed, probe: base.probe, tiles, trees, mudPits: samePits(t.mudPits, base.mudPits) ? null : t.mudPits.map(copyPit), pools: samePools(t.pools, base.pools) ? null : t.pools.map(copyPool), roads: sameRoads(t.roads, base.roads) ? null : t.roads.slice() };
 }
 
-export const isEmpty = (edits) => !edits.tiles.length && !edits.trees && !edits.mudPits && !edits.roads;
+export const isEmpty = (edits) => !edits.tiles.length && !edits.trees && !edits.mudPits && !edits.pools && !edits.roads;
 
 /** True when the record was made on a generated world that is not the one in `base`: the edits still apply, but may not sit as they did. */
 export function isStale(edits, base) {
@@ -610,6 +679,7 @@ export function applyEdits(t, edits) {
     t.treesEdited = true;
   }
   if (edits.mudPits) t.mudPits = edits.mudPits.map(copyPit);
+  if (edits.pools) t.pools = edits.pools.map(copyPool);
   // The editor lays no road beyond the edge, so a point out there was put into the file by hand. The road goes without it, in pieces: whoever walks along a road counts on its length being one that numbers can hold.
   if (edits.roads) t.roads = edits.roads.flatMap((P) => runs(P, ([x, z]) => Math.abs(x) <= t.half && Math.abs(z) <= t.half));
   t.indexTrees(); settle(t);
@@ -623,20 +693,23 @@ export function applyEdits(t, edits) {
 // A file that holds a kind an older simulator would take for another says version 2, so that one asks to be updated.
 // "mud" in the header lists the places in "tiles" that have mud in their ruts; their 16-bit numbers (rutMud.js)
 // come last. A simulator without such mud would leave dry holes in the road, so these files say version 3.
+// "pools" in the header is there when the ground has other pools than the generated one: { x, z, y } each, the point and the level
+// asked for (pools.js). A simulator without pools would show dry hollows, so a file with any says version 4.
 
 const MAGIC = 0x3154524c;   // 'LRT1', little-endian
-export const MUD_VERSION = 3;
+export const MUD_VERSION = 3, POOL_VERSION = 4;
 
 export function encode(edits) {
   let version = FILE_VERSION;
   if (edits.trees) for (let i = 4; i < edits.trees.length; i += 6) if (!oldKind(Math.round(edits.trees[i]))) version = 2;
   const muddy = edits.tiles.flatMap((x, i) => (x.m ? [i] : []));
   if (muddy.length) version = MUD_VERSION;
+  if (edits.pools?.length) version = POOL_VERSION;
   const header = new TextEncoder().encode(JSON.stringify({
     format: 'low-range-terrain', version, surfaces: surfaceTable(), props: propTable(), seed: edits.seed, probe: edits.probe, tile: TILE,
     tiles: edits.tiles.map((x) => x.id), trees: edits.trees ? edits.trees.length / 6 : -1, mudPits: edits.mudPits,
     roads: edits.roads ? edits.roads.map((P) => P.flatMap((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100])) : null,
-    ...(muddy.length ? { mud: muddy } : {}),
+    ...(muddy.length ? { mud: muddy } : {}), ...(edits.pools ? { pools: edits.pools } : {}),
   }));
   const pad = (4 - (header.length & 3)) & 3, n = edits.tiles.length, nTrees = edits.trees ? edits.trees.length : 0;
   const buf = new ArrayBuffer(8 + header.length + pad + n * T2 * 4 + nTrees * 4 + n * T2 + muddy.length * T2 * 2);
@@ -659,7 +732,7 @@ export function decode(buf) {
   let h;
   try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))); } catch { throw new Error(damaged); }
   if (h.format !== 'low-range-terrain' || !Array.isArray(h.tiles)) throw new Error(damaged);
-  if (![1, 2, MUD_VERSION].includes(h.version) || h.tile !== TILE) throw new Error('This terrain file was saved by a newer version of the editor. Update the simulator to open it.');
+  if (![1, 2, MUD_VERSION, POOL_VERSION].includes(h.version) || h.tile !== TILE) throw new Error('This terrain file was saved by a newer version of the editor. Update the simulator to open it.');
   const map = surfaceMap(h.surfaces), kinds = propMap(h.props);   // each throws when the file names something this version does not have
   const n = h.tiles.length, nTrees = h.trees > 0 ? h.trees * 6 : 0;
   let o = 8 + len + ((4 - (len & 3)) & 3);
@@ -678,5 +751,6 @@ export function decode(buf) {
   }
   const pits = Array.isArray(h.mudPits) ? h.mudPits.filter((p) => p && [p.x, p.z, p.rx, p.rz, p.y].every(Number.isFinite) && p.rx > 0 && p.rz > 0).map(copyPit) : null;
   const roads = Array.isArray(h.roads) ? h.roads.filter((P) => Array.isArray(P) && P.length >= 4 && P.length % 2 === 0 && P.every(Number.isFinite)).map((P) => P.reduce((out, v, i) => { if (i & 1) out[out.length - 1].push(v); else out.push([v]); return out; }, [])) : null;
-  return { version: 1, seed: h.seed, probe: h.probe, tiles, trees, mudPits: pits, roads };
+  const pools = Array.isArray(h.pools) ? h.pools.filter((p) => p && [p.x, p.z, p.y].every(Number.isFinite)).map(copyPool) : null;
+  return { version: 1, seed: h.seed, probe: h.probe, tiles, trees, mudPits: pits, pools, roads };
 }

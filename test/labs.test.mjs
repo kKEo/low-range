@@ -1,5 +1,5 @@
-// Checks the lab tracks: the file format, the block tool, ruts on a pad and the mud in them, timed runs and the lanes they are driven on, the
-// tools that keep labs/ in order, the dev server that saves labs, and that every lab in labs/ loads. Driving them is in baseline.test.mjs.
+// Checks the lab tracks: the file format, the block tool, ruts on a pad and the mud in them, puddles and pools, timed runs and the lanes they are
+// driven on, the tools that keep labs/ in order, the dev server that saves labs, and that every lab in labs/ loads. Driving them is in baseline.test.mjs.
 // Run: node test/labs.test.mjs
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -10,10 +10,14 @@ import { ENV } from '../src/physics/config.js';
 import { SURF, FILE_VERSION, surfaceTable } from '../src/surfaces.js';
 import { groundHash } from '../src/together.js';
 import { History } from '../src/editor/history.js';
-import { MIXED } from '../src/props.js';
+import { MIXED, PROP } from '../src/props.js';
+import { Terrain } from '../src/terrain.js';
+import { POOLS, AREA } from '../src/pools.js';
 import { Vehicle } from '../src/physics/vehicle.js';
+import { World } from '../src/world.js';
+import { Effects } from '../src/render/effects.js';
 import * as E from '../src/terrainEdit.js';
-import { EDGE, expected, checkLab, buildLab, labDef, labZones, newLab, labToText, labFromText, slug, Run } from '../src/lab.js';
+import { EDGE, expected, checkLab, buildLab, labDef, labZones, newLab, labToText, labFromText, slug, pack, Run } from '../src/lab.js';
 import { lanesOf, roadless, where, spot } from '../src/lanes.js';
 import { buildMarkers } from '../src/render/world.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
@@ -177,6 +181,158 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   const none = await drive(null), slip = await drive({ depth: 0.1, thin: 1 }), stiff = await drive({ depth: 0.1, thin: 0 });
   check(none.mud === 0 && slip.mud > 0.1 && slip.spin > 1.7 * stiff.spin && stiff.spin > none.spin && stiff.far < none.far * 0.9 && slip.far < none.far * 0.95,
     `rut mud: in 8 s the truck gets ${none.far.toFixed(0)} m in dry ruts, ${slip.far.toFixed(0)} m in slippery mud with its wheels spinning at ${slip.spin.toFixed(1)} m/s, ${stiff.far.toFixed(0)} m in sticky mud at ${stiff.spin.toFixed(1)} m/s`);
+}
+
+// --- puddles and pools: water at any height (src/pools.js) ---
+
+/** Shape a pad: fn(x, z) is how high its ground is over the pad there, metres. */
+const shape = (t, fn) => { const y = t.lab ? t.lab.level : 10; for (let k = 0; k < t.heights.length; k++) t.heights[k] = y + fn((k % t.nv) * t.cell - t.half, Math.floor(k / t.nv) * t.cell - t.half); E.settle(t); return t; };
+/** A pad at 10 m, bare or shaped. */
+const poolPad = async (fn = () => 0, opts = {}) => { const made = await buildLab(newLab('pools', 'Pools', { size: 64, cell: 0.25, ...opts })); shape(made.terrain, fn); return made; };
+/** A hollow r wide from its middle at (x0, z0) to its rim, and `deep` in the middle. */
+const dish = (r, deep, x0 = 0, z0 = 0) => (x, z) => -deep * Math.max(0, 1 - ((x - x0) ** 2 + (z - z0) ** 2) / (r * r));
+/** Pits with upright walls, each from x0 to x1 and from z0 to z1, and as low as y says. */
+const pits = (...list) => (x, z) => list.reduce((h, [x0, x1, z0, z1, y]) => (x >= x0 && x <= x1 && z >= z0 && z <= z1 ? Math.min(h, y) : h), 0);
+/** Give the ground these pools and no others. Returns the level at which water stands at the first one's point, or null. */
+const pour = (t, ...pools) => { t.pools = pools; E.settle(t); return t.fluid(pools[0].x, pools[0].z) === 1 ? t.fluidY : null; };
+const cm = (m) => `${(m * 100).toFixed(1)} cm`, at = (y) => (y === null ? 'none' : `${y.toFixed(2)} m`);
+
+// A hollow holds water at the level asked for, wherever its ground lies lower and nowhere else. Its rim is as high as it goes. On a slope that is the lower rim, and level ground holds none.
+{
+  const both = [{ x: 0.4, z: -0.3, y: 9.7 }, { x: 9, z: 9, y: 9.8 }], hollow = (x, z) => dish(5, 0.5)(x, z) + pits([8, 11, 8, 11, -0.4])(x, z), { terrain: t } = await poolPad(hollow), { terrain: again } = await poolPad(hollow), y = pour(t, ...both), twice = pour(again, ...both);
+  let wrong = 0, wet = 0;   // the pit begins on a line between two of the squares that fluidAt looks in first
+  for (let x = -7; x <= 12; x += 0.11) for (let z = -7; z <= 12; z += 0.13) { const h = t.heightAt(x, z), top = x > 6 ? 9.8 : 9.7, deep = t.fluid(x, z) === 1 ? t.fluidY - h : 0; if (h < top ? Math.abs(deep - top + h) > 1e-9 : deep > 0) wrong++; if (deep > 0) wet++; }
+  const alike = twice === y && again.fmask.every((m, i) => m === t.fmask[i]) && again.pooled?.every((p, k) => p === t.pooled[k]);
+  again.pools = []; again.rebuildPools(); const drained = again.pooled === null && again.fmask.every((m) => m === 0) && again.fluid(0, 0) === 0;
+  check(y === 9.7 && !wrong && wet > 1000 && alike && drained, `pools: on a pad at 10 m a hollow holds water at the ${at(9.7)} asked for (${at(y)}), wherever its ground is lower and nowhere else (${wrong} of ${wet} spots wrong); the same point and level give the same water twice, and without the pool there is none`);
+  const brim = pour(t, { x: 0, z: 0, y: 12 }), level = pour(t, { x: 20, z: 20, y: 10.3 }), lean = Math.tan(6 * Math.PI / 180), { terrain: s } = await poolPad((x, z) => dish(5, 0.9)(x, z) + lean * x), low = pour(s, { x: 0, z: 0, y: 12 });
+  let rim = Infinity; for (let a = 0; a < 6.283; a += 0.02) { let top = -Infinity; for (let r = 0; r < 9; r += 0.02) top = Math.max(top, s.heightAt(Math.cos(a) * r, Math.sin(a) * r)); rim = Math.min(rim, top); }
+  check(Math.abs(brim - 9.99) < 1e-6 && level === null && low !== null && low < rim && low > rim - 0.03 && s.heightAt(5, 0) > low + 0.5, `pools: asked for 12 m, the water stands a centimetre under the rim, at ${at(brim)}; in a hollow on a slope of 6° ${low === null ? 'there is none' : `${cm(rim - low)} under the lower rim`}; on level ground: ${at(level)}`);
+}
+
+/** The water of one pool found the slow way: fill from its point at one height after another, and keep the highest that holds. Returns its level and the ground points under it. */
+function slowly(t, p) {
+  const { heights: H, n, nv } = t, fx = (p.x + t.half) / t.cell, fz = (p.z + t.half) / t.cell, ix = Math.floor(fx), iz = Math.floor(fz), dry = { y: -Infinity, under: [] };
+  if (!(fx >= 1 && fz >= 1 && fx < n - 1 && fz < n - 1)) return dry;
+  const near = (a, b) => [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1], [a - 1, b + 1], [a + 1, b - 1]];   // a cell is cut from (a + 1, b) to (a, b + 1)
+  const from = [fx - ix + fz - iz <= 1 ? iz * nv + ix : (iz + 1) * nv + ix + 1, iz * nv + ix + 1, (iz + 1) * nv + ix].reduce((a, b) => (H[b] < H[a] ? b : a));
+  /** The ground points under water that stands at y there; null when it runs off. */
+  const fill = (y) => {
+    const seen = new Uint8Array(nv * nv), list = H[from] < y ? [from] : []; if (list.length) seen[from] = 1;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i] % nv, b = Math.floor(list[i] / nv);
+      if (list.length * t.cell ** 2 > AREA || a < 2 || b < 2 || a > n - 2 || b > n - 2) return null;
+      for (const [c, d] of near(a, b)) { const k = d * nv + c; if (!seen[k] && H[k] < y) { seen[k] = 1; list.push(k); } }
+    }
+    return list;
+  };
+  const tops = [...new Set(H)].filter((h) => h >= H[from]).sort((a, b) => a - b); let lo = 0, hi = tops.length;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (fill(tops[m])) lo = m; else hi = m; }
+  const y = Math.min(p.y, tops[lo] - 0.01);
+  return y > H[from] && y > 0 ? { y, under: fill(y) } : dry;
+}
+
+// Many pools on rough ground of any kind, against that. It covers what runs off to the edge or over too much ground, hollows within hollows, pools that meet, and points off the ground. The order of the list makes no difference.
+{
+  let s = 11, wrong = '', held = 0, stood = 0, shared = 0, dry = 0; const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  for (let round = 0; round < 160 && !wrong; round++) {
+    const cell = [0.25, 0.5, 2, 4][round & 3], n = 20 + Math.floor(rnd() * 28), t = Terrain.flat({ size: n * cell, cell, level: 10, surface: SURF.DIRT }), kind = (round >> 2) & 3, step = (round >> 4) & 1 ? 0.2 : 0, f = 2 + rnd() * 5, low = round % 5 ? 10 : 0.3;
+    for (let k = 0; k < t.heights.length; k++) { const i = k % t.nv, j = Math.floor(k / t.nv), h = kind === 0 ? rnd() : kind === 1 ? Math.sin(i / f) * Math.cos(j / f) + 0.1 * rnd() : kind === 2 ? 0.06 * i + 0.5 * rnd() : 0.2 * Math.hypot((i % 13) - 6, (j % 11) - 5) + 0.1 * rnd(); t.heights[k] = low + (step ? Math.round(h / step) * step : h); }
+    const spot = () => ({ x: (rnd() - 0.5) * t.size * 1.1, z: (rnd() - 0.5) * t.size * 1.1 }), pools = Array.from({ length: 1 + Math.floor(rnd() * 20) }, () => { const [a, b] = [spot(), spot()].sort((p, q) => t.heightAt(p.x, p.z) - t.heightAt(q.x, q.z)), p = rnd() < 0.8 ? a : b; return { ...p, y: t.heightAt(p.x, p.z) + rnd() * (rnd() < 0.2 ? 9 : 0.6) }; });
+    if (round % 7 === 0) pools.push({ ...pools[0], y: pools[0].y - 0.1 });
+    const each = pools.map((p) => slowly(t, p)), want = new Float64Array(t.heights.length).fill(-Infinity); for (const { y, under } of each) for (const k of under) if (y > want[k]) want[k] = y;
+    for (const list of [pools, [...pools].reverse()]) { pour(t, ...list); for (let k = 0; k < want.length; k++) if ((t.pooled ? t.poolY[t.pooled[k]] : -Infinity) !== want[k]) { wrong = `ground ${round}, ${list === pools ? 'as listed' : 'in reverse'}: point ${k} is at ${t.pooled ? t.poolY[t.pooled[k]] : 'no level'}, not at ${want[k]}`; break; } }
+    each.forEach(({ y, under }, i) => { if (!under.length) dry++; else { stood++; if (y < pools[i].y) held++; if (under.some((k) => want[k] > y)) shared++; } });
+  }
+  check(!wrong && held > 100 && stood - held > 100 && shared > 50 && dry > 100, wrong ? `pools: not the water that filling one by one, height after height, comes to: ${wrong}. See flood in src/pools.js` : `pools: on 160 rough grounds ${stood} pools have the very water that filling one by one, height after height, comes to, also with the list reversed; ${held} of them are held down by their rim, ${shared} lie in a higher one, and ${dry} more hold none`);
+}
+
+// What makes water run off: more ground than one pool may cover, also when it is two pools that meet; and a way out that it finds only through others that had come to rest lower down.
+{
+  const pad = async (fn, ...pools) => { const { terrain: t } = await poolPad(fn, { size: 128, cell: 0.5 }); pour(t, ...pools); return pools.map((p) => (t.fluid(p.x, p.z) === 1 ? Math.round(t.fluidY * 1e4) / 1e4 : null)); }, w = Math.sqrt(AREA) / 2;
+  const small = await pad(pits([-w + 1, w - 1, -w + 1, w - 1, -0.5]), { x: 0, z: 0, y: 9.8 }), large = await pad(pits([-w - 1, w + 1, -w - 1, w + 1, -0.5]), { x: 0, z: 0, y: 9.8 }), pair = [[-45, -5, -20, 20, -0.5], [-4.5, 4.5, -20, 20, -0.25], [5, 45, -20, 20, -0.5]], two = [{ x: -20, z: 0, y: 9.9 }, { x: 20, z: 0, y: 9.9 }];
+  const met = await pad(pits(...pair), ...two), one = await pad(pits(...pair), two[0]);
+  check(small[0] === 9.8 && large[0] === null && met.join() === '9.74,9.74' && one[0] === 9.74, `pools: a basin ${2 * w - 2} m square holds water, one ${2 * w + 2} m square holds none; two of 40 m with a low wall between them stand a centimetre under it, for together they would cover too much, whether both are filled (${met.map(at).join(', ')}) or one (${at(one[0])})`);
+  // From left to right: a way out to the edge at 9.4 m, a pit, a wall one point thick at 9.5 m, a pit with a ledge at 9.45 m, a wall at 9.7 m, a pit.
+  const { terrain: t } = await poolPad(pits([-32, -20.25, 0, 0.5, -0.6], [-20, -12, -4, 4, -1], [-11.75, -11.75, -4, 4, -0.5], [-11.5, -4, -4, 4, -1], [-11.5, -4, 4.25, 6, -0.55], [-3.75, -3.75, -4, 4, -0.3], [-3.5, 4, -4, 4, -1])), row = [{ x: -16, z: 0, y: 9.2 }, { x: -8, z: 0, y: 9.3 }, { x: 0, z: 0, y: 50 }], stand = [];
+  for (const list of [row, [...row].reverse()]) { pour(t, ...list); stand.push(row.map((p) => t.poolLevel(p.x, p.z).toFixed(2)).join(', ')); }
+  check(stand.every((v) => v === '9.20, 9.30, 9.69'), `pools: of three pits in a row the last, asked for 50 m, stands at 9.69 m: over the wall at 9.7 m it would find the way out beyond the other two, which rest at 9.2 and 9.3 m (${stand.join('; ')})`);
+}
+
+// Water follows the triangles of the ground: a row of single points keeps it back along the diagonal that the cells are cut by, and lets it through along the other.
+{
+  const wall = (cut) => (x, z) => { const a = Math.round(x * 4), b = Math.round(z * 4); return Math.max(Math.abs(a), Math.abs(b)) > 12 ? 0 : (cut ? a + b === 0 : a === b) ? 0 : -0.5; }, sides = [];
+  for (const cut of [true, false]) { const { terrain: t } = await poolPad(wall(cut)); pour(t, { x: 1.5, z: 1.5 * (cut ? 1 : -1), y: 9.8 }); sides.push([1, -1].map((q) => t.fluid(1.5 * q, 1.5 * q * (cut ? 1 : -1)) === 1 && t.fluidY === 9.8)); }
+  check(sides.join() === 'true,false,true,true', `pools: a wall of single points along the diagonal that the cells are cut by has water on the side it was poured (${sides[0].join(', ')}); along the other one it stands on both (${sides[1].join(', ')})`);
+}
+
+// The water follows the ground: with the hollow dug deeper it is deeper, with the rim cut it is gone, with the rim raised it comes up to what was asked for. Undo and redo take it along.
+{
+  const mound = (rim) => (x, z) => { const r = Math.hypot(x, z); return r > 8 ? -2 : r > 5 ? rim : dish(5, 0.5)(x, z); }, { terrain: t } = await poolPad(mound(0)), hist = new History(t), deep = () => (t.fluid(0, 0) === 1 ? t.fluidY - t.heightAt(0, 0) : 0), log = [];
+  const stroke = (rc, fn) => { hist.begin('dig'); hist.touch(rc); fn(); const e = hist.commit(); if (e.rect) E.settle(t, e.rect); else t.rebuildFluid(); log.push(deep()); }, back = (e) => { if (e.rect) E.settle(t, e.rect); else t.rebuildFluid(); return deep(); };
+  stroke(null, () => { t.pools = [{ x: 0, z: 0, y: 10.2 }]; });
+  stroke(E.brushRect(t, 0, 0, 2), () => E.raise(t, 0, 0, 2, 0.5, -0.3));
+  stroke(E.segmentRect(t, 0, 0, 9, 0, 1), () => E.block(t, 0, 0, 9, 0, 1, 9.15));
+  stroke(E.brushRect(t, 0, 0, 12), () => shape(t, mound(0.4)));
+  const undone = [1, 2, 3].map(() => back(hist.undo())), redone = [1, 2, 3].map(() => back(hist.redo())), near = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+  check(near(log, [0.49, 0.79, 0, 0.7]) && near(undone, [0, 0.79, 0.49]) && near(redone, [0.79, 0, 0.7]) && (hist.undo(), hist.undo(), hist.undo(), back(hist.undo())) === 0 && t.pools.length === 0,
+    `pools: asked for 10.2 m in a hollow with its rim at 10 m the water is ${cm(log[0])} deep, dug 30 cm deeper ${cm(log[1])}, with the rim cut ${cm(log[2])}, and with a rim 40 cm higher ${cm(log[3])}; undone step by step ${undone.map(cm).join(', ')}, redone ${redone.map(cm).join(', ')}`);
+}
+
+// Through a file: a lab with pools comes back the same and says version 4, which an older simulator turns down. One without stays as it was, fingerprint and all.
+{
+  const { terrain: t, base } = await poolPad((x, z) => dish(5, 0.5)(x, z) + dish(4, 0.4, 15, -9)(x, z)), head = (def) => { const raw = E.encode(E.collectEdits(def, base)); return JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 8, new DataView(raw).getUint32(4, true)))); };
+  const plain = await labDef(t, base), hash = groundHash(t), bare = head(t); pour(t, { x: 0.1, z: 1 / 3, y: 9.8 }, { x: 15, z: -9, y: 11 }, { x: -20, z: 0, y: 10.5 });
+  const def = await labDef(t, base), { terrain: t2 } = await buildLab(labFromText(labToText(def))), other = groundHash(t); t.pools = t.pools.slice(0, 2).concat({ x: -20, z: 0, y: 10.501 }); const third = groundHash(t), asWas = t.pools, moved = [{ x: 1 }, { z: 1 }].map((by) => { t.pools = asWas.map((p, i) => (i ? p : { ...p, x: p.x + (by.x || 0), z: p.z + (by.z || 0) })); return groundHash(t); }); t.pools = asWas;
+  check(JSON.stringify(t2.pools) === JSON.stringify([{ x: 0.1, z: 1 / 3, y: 9.8 }, { x: 15, z: -9, y: 11 }, { x: -20, z: 0, y: 10.5 }]) && t2.fluid(0, 0) === 1 && t2.fluidY === 9.8 && t2.fluid(15, -9) === 1 && Math.abs(t2.fluidY - 9.99) < 1e-6 && t2.fluid(-20, 0) === 0 && same(t2.fmask, t.fmask) && groundHash(t2) === other,
+    'pools: a lab comes back through its file with its pools, the water they hold and the fingerprint');
+  check(def.version === 4 && head(t).version === 4 && plain.version === FILE_VERSION && bare.version === FILE_VERSION && !('pools' in bare) && other !== hash && third !== other && new Set([hash, other, third, ...moved]).size === 5 && /newer version/.test(said(() => checkLab({ ...def, version: 5 }))),
+    `pools: the lab and the record in it say version ${def.version} and ${head(t).version}, without pools ${plain.version} and ${bare.version}; the fingerprint changes with a pool, with its level, and when it is moved by a metre (${new Set([third, ...moved]).size - 1} of 2 ways)`);
+  // A file made by hand may hold anything. What is no pool is left out, what is off the ground stays dry, and of thousands the first 255 hold water.
+  const odd = [null, 7, {}, { x: 'a', z: 0, y: 1 }, { x: 0, z: 0, y: null }, { x: 1e300, z: 0, y: 10 }, { x: 0, z: -32, y: 10 }, { x: 500, z: 500, y: 9.8 }, { x: 15, z: -9, y: 1e300 }], many = Array.from({ length: 5000 }, () => ({ x: -20, z: 9, y: 9.9 })).concat({ x: 0, z: 0, y: 9.8 });
+  const [a, b] = await Promise.all([odd, many].map(async (pools) => { const edits = E.collectEdits(t, base); edits.pools = pools; return (await buildLab({ ...def, data: await pack(edits) })).terrain; }));
+  check(a.pools.length === 4 && a.fluid(0, 0) === 0 && a.fluid(15, -9) === 1 && Math.abs(a.fluidY - 9.99) < 1e-6 && b.pools.length === 5001 && b.fluid(0, 0) === 0 && E.fillPool(b, 0, 0, 9.8) === null && b.pools.length === 5001,
+    `pools: of a file with ${odd.length} odd ones the ${a.pools.length} that have numbers are kept, and only the one in a hollow holds water; of 5001 the last holds none, and no more can be added`);
+}
+
+// What answers where several things stand: a mud pit before the water over it, mud in a rut only where it stands higher, and the higher one of a pool and the water at 0 m. A rock comes out of the water, and a wheel on it is less deep in it.
+{
+  const { terrain: t } = await poolPad(dish(6, 1)), low = (await poolPad((x, z) => dish(6, 0.6)(x, z), { level: 0.4 })).terrain; pour(t, { x: 0, z: 0, y: 9.9 }); t.mudPits = [{ x: 0, z: 0, rx: 2, rz: 2, y: 9.3 }]; E.settle(t);
+  const pit = [t.fluid(0, 0), t.fluidY, t.fluid(3, 0), t.fluidY], sea = [low.fluid(0, 0), low.fluidY, pour(low, { x: 0, z: 0, y: 0.3 }), pour(low, { x: 0, z: 0, y: -0.1 })];
+  const road = [], { terrain: r } = await poolPad(); for (let z = -20; z <= 20; z++) road.push([0, z]);
+  E.ruts(r, road, 1); E.layMudAlong(r, road, { depth: 0.1, thin: 0.5 }); E.settle(r); const x = [0.8, -0.8].find((q) => r.fluid(q, 0) === 2), mud = (r.fluid(x, 0), r.fluidY), over = pour(r, { x, z: 0, y: mud + 0.02 }), wetter = r.fluid(x, 0), under = pour(r, { x, z: 0, y: mud - 0.02 }), muddy = r.fluid(x, 0);
+  check(pit.join() === '2,9.3,1,9.9' && sea.join() === '1,0,0.3,0' && wetter === 1 && Math.abs(over - mud - 0.02) < 1e-9 && under === null && muddy === 2, `pools: over a mud pit the pit answers, beside it the pool; over the water at 0 m the pool at 0.3 m; mud in a rut gives way to water 2 cm over it (${wetter}), and not to water 2 cm under it (${muddy})`);
+  const { terrain: g } = await poolPad((x, z) => (Math.max(Math.abs(x), Math.abs(z)) < 6 ? -0.4 : 0)); pour(g, { x: 0, z: 0, y: 9.95 });
+  const v = new Vehicle(g), stand = () => { v.reset(0, 0, 0); for (let i = 0; i < 3000; i++) v.step(ENV.substep); return v.wheels.map((w) => ({ sub: w.sub, level: w.level })); }, flat = stand(), [w0] = v.wheels, spot = [w0.cx, w0.cz], R = v.cfg.tire.radius;
+  E.layThing(g, PROP.SLAB, ...spot, 0, 0.8, 0.25); const lifted = stand(), rise = v.wheels[0].cy - v.wheels[1].cy;
+  check(flat.every((w) => w.level === 9.95 && w.sub > 0.4 && w.sub < 0.5) && lifted[0].sub < flat[0].sub - 0.2 && lifted.every((w, i) => Math.abs(w.sub - (9.95 - (v.wheels[i].cy - R)) / (2 * R)) < 1e-9) && g.heightAt(...spot) > 9.8 && g.fluid(...spot) === 1 && g.fluidY === 9.95,
+    `pools: in 35 cm of water a wheel is ${(flat[0].sub * 100).toFixed(0)} % under, on a slab of 25 cm in it, ${cm(rise)} higher than the one beside it, ${(lifted[0].sub * 100).toFixed(0)} %`);
+}
+
+// Nothing in the truck cares at which height water stands: a puddle 8 m long, crossed at 54 km/h with the foot off, costs as much of the speed at 10 m as at 0 m. And the splash rises from its level.
+{
+  const cross = async (y, deep) => {
+    const { terrain: t } = await buildLab(newLab('puddle', 'Puddle', { size: 256, cell: 0.5, level: y + 1 / 16 })); shape(t, (x, z) => (Math.abs(x) < 6 ? Math.min(0, -(deep + 1 / 16) * Math.min(1, 2 * (4 - Math.abs(z)))) : 0));
+    if (y) pour(t, { x: 0, z: 0, y });
+    const w = new World(t), v = w.add(undefined, { x: 0, z: -100, heading: 0 }), fx = new Effects({ add() {} }), drops = []; let first = 0; fx.fx.emit = (_x, h) => drops.push(h - y);
+    for (let i = 0; i < 20000 && v.wheels[2].cz < 4; i++) { if (i % 16 === 0) { w.send({ type: 'drive', fwd: v.kmh < 54 && v.chassis.pz < -10 ? 1 : 0, back: 0, steer: 0, hand: 0, dt: 0.016 }); if (v.wheels.some((q) => q.fluid === 1)) fx.emit(v, 0.016); } w.tick(); if (!first && v.wheels[0].cz > -4) first = v.speed; }
+    return { lost: 100 * (1 - v.speed / first), drops };
+  };
+  const rows = []; for (const deep of [0.05, 0.1, 0.15, 0.25]) rows.push([deep, await cross(0, deep), await cross(10, deep)]);
+  const text = rows.map(([d, a, b]) => `${(d * 100).toFixed(0)} cm ${a.lost.toFixed(1)} and ${b.lost.toFixed(1)} %`).join(', ');
+  check(rows.every(([, a, b], i) => Math.abs(a.lost - b.lost) < 0.5 && b.lost > (i ? rows[i - 1][2].lost + 4 : 10)), `pools: a puddle 8 m long at 54 km/h takes as much of the speed at 0 m and at 10 m: ${text}`);
+  const low = Math.min(...rows.flatMap(([, , b]) => b.drops)), n = rows.reduce((q, [, , b]) => q + b.drops.length, 0);
+  check(n > 100 && low > 0 && low < 0.1, `pools: the splash rises from the water's level, ${n} drops from ${cm(low)} over it`);
+}
+
+// What it costs. The worst a file can hold: 255 pools on the largest pad with the finest grid, on ground that is all hollows, each asked for more than it holds. A ground point is looked at once, or at most twice, and what stands at a place is told by a look at three.
+{
+  const { terrain: t } = await buildLab(newLab('worst', 'Worst', { size: 256, cell: 0.25 })), bowl = 256.5 / 16, spread = [], spot = [], took = {};
+  shape(t, (x, z) => 20 * Math.hypot(((x + 128) / bowl) % 1 - 0.5, ((z + 128) / bowl) % 1 - 0.5) + 1e-3 * Math.sin(x * 13.1 + z * 7.7));
+  for (let i = 0; i < POOLS; i++) { spread.push({ x: ((i % 16 + 0.5) / 16 - 0.5) * 256, z: ((i >> 4) + 0.5) * bowl - 128, y: 1000 }); spot.push({ x: (i % 16) * 0.25, z: (i >> 4) * 0.25, y: 1000 + i }); }
+  for (const [name, list] of Object.entries({ spread, spot })) { t.pools = list; const t0 = performance.now(); t.rebuildPools(); took[name] = [performance.now() - t0, t.poolWork, t.pooled ? t.pooled.reduce((n, p) => n + (p > 0), 0) : 0]; }
+  const points = t.heights.length, out = new Float64Array(3); t.pools = spread; t.rebuildPools(); let wet = 0; const t0 = performance.now(); for (let i = 0; i < 1e6; i++) if (t.fluidAt((i % 1000) * 0.2 - 100, (i % 997) * 0.2 - 100, out) === 1) wet++; const each = (performance.now() - t0) / 1000;
+  check(took.spread[1] < 2 * points && took.spread[2] > points / 2 && took.spot[1] < points / 10 && wet > 5e5, `pools: ${POOLS} all over a pad of ${points} ground points put ${(100 * took.spread[2] / points).toFixed(0)} % of them under water, for which ${took.spread[1]} were looked at (${took.spread[0].toFixed(0)} ms); on one spot it takes ${took.spot[1]} (${took.spot[0].toFixed(0)} ms). What stands at a place is told in ${each.toFixed(2)} µs`);
 }
 
 // A timed run: waits at the start, counts while driving, ends at the finish or on the roof.
@@ -351,6 +507,6 @@ check(skipped.length === 0, skipped.length ? `labs/: ${skipped.map((s) => `${s.f
 for (const entry of labs) {
   const def = await readLab(ROOT, entry.id), { terrain: t } = await buildLab(def);
   const lim = t.half - EDGE, onPad = t.zones.every((z) => Math.abs(z.x) < lim && Math.abs(z.z) < lim && (!z.goal || (Math.abs(z.goal[0]) < lim && Math.abs(z.goal[1]) < lim)));
-  const level = t.zones.every((z) => { t.sample(z.x, z.z); return Math.hypot(t.gx, t.gz) < 0.2 && t.h > t.waterY + 0.3; });
+  const level = t.zones.every((z) => { t.sample(z.x, z.z); return Math.hypot(t.gx, t.gz) < 0.2 && t.h > t.waterY + 0.3 && t.h > t.poolLevel(z.x, z.z); });
   check(onPad && level, `${def.name}: ${def.size} m pad, ${t.zones.length} start${t.zones.length === 1 ? '' : 's'} on level dry ground inside it`);
 }

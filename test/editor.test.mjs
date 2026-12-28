@@ -10,7 +10,7 @@ import { History } from '../src/editor/history.js';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const hash = (a) => { const u = new Uint32Array(a.buffer, a.byteOffset, a.byteLength >> 2); let h = 2166136261; for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 16777619); return h >>> 0; };
-const state = (t) => `${hash(t.heights)}/${hash(t.surf.subarray(0, t.surf.length & ~3))}/${t.trees.length}/${t.mudPits.length}/${t.roads.length}`;
+const state = (t) => `${hash(t.heights)}/${hash(t.surf.subarray(0, t.surf.length & ~3))}/${t.trees.length}/${t.mudPits.length}/${t.pools.length}/${t.roads.length}`;
 
 const T = await new Terrain().generate();
 const base = E.snapshotBase(T), pristine = state(T);
@@ -204,6 +204,55 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   check(T.roads.length === roads && T.surface(cx, cz + 0.8) === SURF.DIRT && T.rut > 0.4, 'fill: undo brings the ruts and the road back');
 }
 
+// Puddles and pools: a sag in a rutted road filled a little and then to the brim, a basin dug on a slope with mud under its water, and drained. Undo and redo bring back the water with the ground.
+{
+  const cx = -200, cz = 300, x = cx + 3, crown = cz + 3 * Math.sin(0.36), [px, pz] = [cx - 62, cz], spots = [[x, crown - 0.8], [x, crown + 0.8], [x, crown], [px, pz]], cm = (m) => `${(m * 100).toFixed(0)} cm`, pools = T.pools.length;
+  const deep = ([a, b]) => Math.max(0, T.poolLevel(a, b) - T.heightAt(a, b)), see = () => `${T.pools.length} ${T.mudPits.length} ${spots.map((p) => `${T.heightAt(...p).toFixed(3)} ${cm(deep(p))}`).join()}`, log = [see()], settled = (e) => { if (e?.rect) E.settle(T, e.rect); else T.rebuildFluid(); return see(); };
+  const once = (label, rc, fn) => { hist.begin(label); if (rc) hist.touch(rc); const out = fn(); log.push(settled(hist.commit())); return out; };
+  once('sag', E.brushRect(T, x, crown, 7), () => { for (let i = 0; i < 60; i++) E.flatten(T, x, crown, 7, 0.9, 20, 0.3); E.raise(T, x, crown, 5, 0.2, -0.12); });
+  const low = T.heightAt(...spots[0]), little = once('fill', null, () => E.fillPool(T, ...spots[0], low + 0.03)), one = spots.slice(0, 3).map(deep), full = once('fill the other rut', null, () => E.fillPool(T, ...spots[1], low + 5)), both = spots.slice(0, 3).map(deep), two = T.pools.length, again = once('fill the first again', null, () => E.fillPool(T, ...spots[0], low + 4));
+  check(Math.abs(little - low - 0.03) < 1e-9 && Math.abs(one[0] - 0.03) < 1e-6 && one[1] === 0 && one[2] === 0 && full < 20 && full > low + 0.05 && both.every((d) => d > 0.01) && two === pools + 2 && again === full && T.pools.length === pools + 1,
+    `fill: 3 cm over the lowest point of a sag in a road stay in the one rut (${one.map(cm).join(', ')} in it, in the other and on the crown); asked for 5 m in the other, the water covers all three (${both.map(cm).join(', ')}) and stops ${cm(20 - full)} below the road beyond; filled again, one pool takes the place of both`);
+  T.sample(px, pz); const h = T.h, slope = Math.atan(Math.hypot(T.gx, T.gz)) * 57.3, was = T.pools, none = [E.fillPool(T, px, pz, h + 0.3), E.fillPool(T, 9999, 0, 50), E.fillPool(T, px, pz, NaN)], kept = T.pools === was;
+  once('pool', E.brushRect(T, px, pz, 9), () => E.digPool(T, px, pz, 5, 0.4, 0.3)); const top = T.poolLevel(px, pz), pit = T.fluid(px, pz), mud = T.fluidY, bottom = T.heightAt(px, pz), side = T.fluid(px + 4.4, pz), sideY = T.fluidY;
+  T.pools.at(-1).y = 1e3; T.rebuildPools(); const brim = T.poolLevel(px, pz); T.pools.at(-1).y = top; T.rebuildPools();
+  // In the middle of a road the ruts would let the water out, so they end at the basin's rim and go on behind it.
+  const [rx, rz] = [cx + 20, cz + 3 * Math.sin(2.4)], road = T.heightAt(rx, rz), worn = (d) => (T.surface(rx + d, cz + 3 * Math.sin((20 + d) * 0.12) + 0.8), T.rut), ran = worn(0); once('pool in a road', E.brushRect(T, rx, rz, 6), () => E.digPool(T, rx, rz, 2.5, 0.3)); const inRoad = T.poolLevel(rx, rz) - road;
+  check(ran > 0.4 && worn(0) === 0 && worn(-4) > 0.4 && Math.abs(inRoad + 0.07) < 1e-6, `pool: dug in the middle of a rutted road it holds its water, 7 cm under the crown (${cm(-inRoad)}): the ruts end at its rim and go on behind it`);
+  check(slope > 3 && none.every((y) => y === null) && kept && Math.abs(top - h + 0.07) < 1e-6 && Math.abs(brim - h + 0.01) < 1e-4 && pit === 2 && Math.abs(top - mud - 0.4) < 1e-6 && Math.abs(mud - bottom - 0.3) < 0.01 && side === 1 && sideY === top && T.surface(px, pz) === SURF.MUD,
+    `pool: a slope of ${slope.toFixed(0)}° holds no water, and nothing is changed by trying; a basin dug there has its rim ${cm(brim + 0.01 - top)} over the water all round, and in the middle ${cm(top - mud)} of water over ${cm(mud - bottom)} of mud: there a wheel feels the mud, nearer the rim the water`);
+  const drained = once('drain', null, () => E.drainPool(T, px + 3, pz)), dry = E.drainPool(T, px, pz), left = [deep(spots[3]), T.fluid(px, pz)], undone = [], redone = [];
+  for (let i = log.length - 1; i > 0; i--) undone.unshift(settled(hist.undo())); for (let i = 1; i < log.length; i++) redone.push(settled(hist.redo()));
+  check(drained && !dry && left.join() === '0,2' && undone.join('|') === log.slice(0, -1).join('|') && redone.join('|') === log.slice(1).join('|') && new Set(log).size === log.length, `pools: drained, the water goes and the mud stays; undo and redo bring back each of the ${log.length - 1} steps with its ground and its water`);
+  settled(hist.undo());   // the pool stays for the checks below: it goes into the record, and is undone with everything else
+}
+
+// digPool leaves no pool behind that holds no water, and no old mud over the new water. A pool that ran dry later can be taken out, though nothing shows where it is.
+{
+  const pad = (cell = 0.5) => { const t = Terrain.flat({ size: 64, cell, level: 10, surface: SURF.DIRT }); E.settle(t); return t; }, dug = (t, ...a) => { const rc = E.digPool(t, ...a); if (rc) E.settle(t, rc); return rc; }, cm = (m) => `${(m * 100).toFixed(0)} cm`, water = (t, x, z) => { const f = t.fluid(x, z); return [f, t.fluidY - t.heightAt(x, z)]; };
+  const refused = {}, fine = {};
+  for (const [name, x, z, r, y] of [['in the outermost cells', 31.9, 0, 3, 10], ['off the ground', 34, 0, 3, 10], ['over the edge', 0, -30, 3, 10], ['narrower than the grid', 0.2, 0.3, 0.3, 10], ['too wide', 0, 0, 28.5, 10], ['no number', NaN, 0, 3, 10], ['in the water at 0 m', 0, 0, 3, 0.05]]) {
+    const t = pad(), add = y - 10; for (let k = 0; k < t.heights.length; k++) t.heights[k] += add; E.settle(t); const was = hash(t.heights), list = t.pools; if (dug(t, x, z, r, 0.4) !== null || hash(t.heights) !== was || t.pools !== list) refused[name] = t.pools.length; }
+  for (const cell of [0.25, 0.5, 1]) for (const [i, r] of [1.5 * cell, 2 * cell, 5, Math.sqrt(2500 / Math.PI) - cell * Math.SQRT1_2 - 1e-6].entries()) for (const at of [0, 0.31, 0.77]) { const t = pad(cell); dug(t, at * cell, (1 - at) * cell, r, 0.1); if (Math.abs(t.poolLevel(at * cell, (1 - at) * cell) - 9.93) > 1e-5) fine[`${r.toFixed(2)} m on a grid of ${cell} m`] = t.poolLevel(at * cell, (1 - at) * cell); }
+  check(!Object.keys(refused).length && !Object.keys(fine).length, `pool: where its water could not stand none is dug and the ground stays as it is${Object.keys(refused).length ? `, but one was: ${Object.keys(refused).join(', ')}` : ''}; from the narrowest to the widest it may be, each holds its water 7 cm under the rim${Object.keys(fine).length ? `, but not ${JSON.stringify(fine)}` : ''}`);
+  const pits = [[0, 0, 3, 5, 0], [0, 0, 10, 3, 6], [3, 0, 2, 5, 0]].map(([px, pz, pr, r, x]) => { const t = pad(); E.settle(t, E.digMudPit(t, px, pz, pr, 0.6)); E.settle(t, E.digMudPit(t, -20, -20, 3, 0.6)); dug(t, x, 0, r, 0.6); return [...water(t, x, 0), ...water(t, px || x, pz), t.mudPits.length, t.fluid(-20, -20)]; });
+  const twice = pad(); dug(twice, 0, 0, 5, 0.4, 0.3); dug(twice, 0, 0, 5, 0.4, 0.3); const under = twice.fluid(0, 0) === 2 && twice.mudPits.length === 1 ? twice.poolLevel(0, 0) - twice.fluidY : 0;
+  check(pits.every(([f, d, g, , n, other]) => f === 1 && Math.abs(d - 0.6) < 0.02 && g === 1 && n === 1 && other === 2) && under > 0.39, `pool: dug where a mud pit is, it takes the place of that pit: ${pits.map(([f, d]) => `${cm(d)} of ${f === 1 ? 'water' : 'mud'}`).join(', ')} where 60 cm of water were asked for; a pit elsewhere stays. Dug twice with mud, only the new mud is left, ${cm(under)} under the water`);
+  const t = pad(), hist2 = new History(t), bank = E.segmentRect(t, 0, 0, 32, 0, 1); dug(t, 0, 0, 3, 0.4); dug(t, -15, 0, 3, 0.4); E.block(t, 0, 0, 32, 0, 2, 9); E.settle(t, bank); const cut = t.poolLevel(0, 0), pools = t.pools;
+  const far = E.drainPool(t, 5, 0, 4), kept = t.pools === pools; hist2.begin('drain'); const near = E.drainPool(t, 3, 0, 4), left = t.pools.map((p) => p.x).join(), wet = t.poolLevel(-15, 0); hist2.commit(); hist2.undo(); t.rebuildFluid(); const back = t.pools.length, own = E.drainPool(t, 0, 0), beside = E.drainPool(t, -15, 1), none = t.pools.length;
+  t.pools = Array.from({ length: 255 }, (_, i) => ({ x: i / 10 - 12, z: 20, y: 9.9 })); t.rebuildPools(); const full = [E.digPool(t, 0, -15, 3, 0.4), E.drainPool(t, 0, 20, 1), t.pools.length, !!dug(t, 0, -15, 3, 0.4), t.poolLevel(0, -15) > 9];
+  const old = pad(); old.pools = [{ x: 0.5, z: 0, y: 12 }, { x: 20, z: 0, y: 12 }]; old.rebuildPools(); dug(old, 0, 0, 3, 0.4);
+  check(cut === -Infinity && !far && kept && near && left === '-15' && wet > 9 && back === 2 && own && beside && none === 0 && full[0] === null && full[1] && full[2] < 240 && full[3] && full[4] && old.pools.length === 2 && Math.abs(old.poolLevel(0, 0) - 9.93) < 1e-5,
+    `drain: a pool whose rim was cut holds no water (${cut}) and is taken out from 3 m away with a reach of 4 m (${near}), not from 5 m (${far}), and from its own spot without any (${own}); the full one beside it stays (${left}), and undo brings it back (${back}). With 255 dry ones no pool can be dug until some are taken out (${full.join(', ')}), and one in the way of a new basin goes (${old.pools.length} left, water at ${old.poolLevel(0, 0).toFixed(2)} m)`);
+}
+
+// Water alone is a change: a hollow of the generated ground filled, and nothing else touched. A record that counted as empty would not be saved, and the water would be gone the next time.
+{
+  const make = () => { const t = Terrain.flat({ size: 64, cell: 0.5, level: 10, surface: SURF.DIRT }); E.raise(t, 5, 5, 4, 0.3, -0.5); E.settle(t); return t; }, t = make(), base = E.snapshotBase(t), before = E.isEmpty(E.collectEdits(t, base)), level = E.fillPool(t, 5, 5, 9.8);
+  const edits = E.collectEdits(t, base), empty = E.isEmpty(edits), again = make(); E.applyEdits(again, E.decode(E.encode(edits)));
+  check(before && level === 9.8 && edits.tiles.length === 0 && !empty && again.poolLevel(5, 5) === 9.8, `save: a hollow filled and no ground changed (${edits.tiles.length} tiles) is ${empty ? 'taken for no change at all, so it would not be saved. See isEmpty in src/terrainEdit.js' : 'a change'}, and its water is back from the file at ${again.poolLevel(5, 5)} m`);
+}
+
 // The saved record, written out and laid over a freshly generated world, gives the same world.
 {
   const edits = E.collectEdits(T, base), file = E.encode(edits), back = E.decode(file);
@@ -215,8 +264,9 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   const treesSame = T.trees.length === T2.trees.length && T.trees.every((o, i) => Math.abs(o.x - T2.trees[i].x) < 1e-3 && Math.abs(o.y - T2.trees[i].y) < 1e-3 && o.kind === T2.trees[i].kind);
   let fluidSame = true; for (let k = 0; k < T.fmask.length; k++) if (T.fmask[k] !== T2.fmask[k]) { fluidSame = false; break; }
   const roadsSame = T2.roads.length === T.roads.length && T2.roads.every((P, i) => P.length === T.roads[i].length && P.every((p, j) => Math.hypot(p[0] - T.roads[i][j][0], p[1] - T.roads[i][j][1]) < 0.01));
-  check(!stale && worst < 1e-4 && surfSame && treesSame && fluidSame && roadsSame && T2.mudPits.length === T.mudPits.length,
-    `save: ${edits.tiles.length} of ${E.tilesAcross(T) ** 2} tiles, ${(file.byteLength / 1024).toFixed(0)} KB; reloaded world differs by at most ${(worst * 1e6).toFixed(1)} micrometres, same surfaces, ruts, ${T2.roads.length} roads, trees, water and mud`);
+  const poolsSame = T.pools.length === 3 && T2.pools.length === 3 && T.pools.every((p, i) => p.x === T2.pools[i].x && p.y === T2.pools[i].y && Math.abs(T2.poolLevel(p.x, p.z) - T.poolLevel(p.x, p.z)) < 1e-4);
+  check(!stale && worst < 1e-4 && surfSame && treesSame && fluidSame && roadsSame && poolsSame && T2.mudPits.length === T.mudPits.length,
+    `save: ${edits.tiles.length} of ${E.tilesAcross(T) ** 2} tiles, ${(file.byteLength / 1024).toFixed(0)} KB; reloaded world differs by at most ${(worst * 1e6).toFixed(1)} micrometres, same surfaces, ruts, ${T2.roads.length} roads, trees, water, ${T2.pools.length} pools and mud`);
   check(edits.roads.length === 3 && E.collectEdits(T2, E.snapshotBase(T2)).roads === null, 'save: the roads go into the record when they differ from the generated ones, and only then');
   const other = E.snapshotBase(await new Terrain({ seed: 77 }).generate());
   check(E.isStale(back, other), 'save: a record made on another generated world is recognised as such');

@@ -8,6 +8,7 @@ import { SURF, FLUID, RUTS } from './surfaces.js';
 import { mudBelow, mudHole, mudThin } from './rutMud.js';
 import { PROP, PROPS } from './props.js';
 import { layDown, over, HEAP } from './lying.js';
+import { flood, POOLS } from './pools.js';
 import { ruts, lying, carveRoads } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
@@ -74,6 +75,10 @@ export class Terrain {
     this.laid = null;           // what lies on the ground (lying.js), by squares of 4 x 4 grid cells: a list for each, or null. null when nothing lies anywhere
     this.laidN = Math.ceil(this.n / 4);
     this.heaped = null;         // the first thing for which a square was full (HEAP in lying.js), or null
+    this.pools = [];            // water that stands at any height, { x, z, y } each: a point and the level asked for (pools.js). What becomes of it on this ground is in the next three
+    this.pooled = null;         // for each ground point the pool whose water covers it, its place in `pools` plus one, or 0; null when no pool holds water
+    this.poolY = new Float64Array(POOLS + 1).fill(-Infinity);   // by the same number the level it stands at, -Infinity for none
+    this.poolWork = 0;          // how many ground points were looked at to find that
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
@@ -171,7 +176,10 @@ export class Terrain {
     return s & 7;
   }
 
-  /** What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to out[0]; out[1] says how thin the mud in a rut is, -1 for any other fluid. */
+  /**
+   * What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to out[0]; out[1] says how thin the mud in a rut is, -1 for any other fluid.
+   * A mud pit answers before all else, then the highest of a pool, the mud in a rut and the water at 0 m.
+   */
   fluidAt(x, z, out) {
     const m = this.fmask[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)];
     if (!m) return FLUID.NONE;
@@ -179,10 +187,34 @@ export class Terrain {
     if (m & 2) {
       for (const p of this.mudPits) { const a = (x - p.x) / p.rx, b = (z - p.z) / p.rz; if (a * a + b * b < 1) { out[0] = p.y; return FLUID.MUD; } }
     }
+    if (m & 16) { const f = this._inPool(m, x, z, out); if (f !== 0) return f; }
     if (m & 8 && this._rutMud(x, z, out) && !(m & 1 && out[0] < this.waterY)) return FLUID.MUD;
     if (m & 1) { out[0] = this.waterY; out[1] = -1; return FLUID.WATER; }
     return FLUID.NONE;
   }
+
+  /** What fluidAt answers under the water of a pool: that water, or the mud in a rut that stands higher. NONE beside it. (A function of its own, or fluidAt would be too long for the engine to build it into the step.) */
+  _inPool(m, x, z, out) {
+    const level = this.poolLevel(x, z);
+    if (level === -Infinity) return FLUID.NONE;
+    if (m & 8 && this._rutMud(x, z, out) && out[0] >= level) return FLUID.MUD;
+    out[0] = level; out[1] = -1;
+    return FLUID.WATER;
+  }
+
+  /**
+   * Which pool has its water at (x, z), as its place in `pools` plus one; 0 for none. It is there where it covers a corner of the ground's
+   * triangle: as with the water at 0 m, the ground may still come out of it at the point itself.
+   */
+  poolAt(x, z) {
+    const P = this.pooled;
+    if (P === null) return 0;
+    const n = this.n, nv = this.nv, fx = clamp((x + this.half) * this.inv, 0, n - 0.001), fz = clamp((z + this.half) * this.inv, 0, n - 0.001), ix = fx | 0, iz = fz | 0, i = iz * nv + ix;
+    return P[fx - ix + fz - iz <= 1 ? i : i + nv + 1] || P[i + 1] || P[i + nv];
+  }
+
+  /** The level of the pool water at (x, z), also over a mud pit; -Infinity where there is none. */
+  poolLevel(x, z) { return this.poolY[this.poolAt(x, z)]; }
 
   /**
    * The mud standing in a rut at (x, z): its level to out[0], how thin it is to out[1]. False where the ground is dry
@@ -317,7 +349,7 @@ export class Terrain {
     return this;
   }
 
-  /** Where there is water (1), a mud pit (2) or mud in ruts (8), on an 8 m grid. Run again after the ground, the mud pits or that mud change. */
+  /** Where there is water at 0 m (1), a mud pit (2), mud in ruts (8) or a pool (16), on an 8 m grid. Run again after the ground, the mud pits, that mud or the pools change. */
   rebuildFluid() {
     const nv = this.nv, c = this.cell, half = this.half, H = this.heights, M = this.mud, gn = this.gridN, level = this.waterY + 0.02;
     this.changes++; this.fmask.fill(0);
@@ -340,6 +372,18 @@ export class Terrain {
         const gx = (x + half) >> 3, gz = (z + half) >> 3;
         if (gx >= 0 && gz >= 0 && gx < gn && gz < gn) this.fmask[gz * gn + gx] |= 2;
       }
+    }
+    this.rebuildPools();
+  }
+
+  /** The water of the pools alone: enough when only `pools` changed. */
+  rebuildPools() {
+    const { fmask: F, nv, cell: c, gridN: gn } = this, { on, levels, wet, looked } = flood(this, this.pools);
+    this.pooled = on; this.poolY = levels; this.poolWork = looked;
+    for (let i = 0; i < F.length; i++) F[i] &= ~16;
+    for (const k of wet) {   // as with the mud: the cells round a ground point, which may lie in the next square
+      const ix = k % nv, iz = (k - ix) / nv;
+      for (let a = -0.5; a < 1; a++) for (let b = -0.5; b < 1; b++) F[(((iz + b) * c) >> 3) * gn + (((ix + a) * c) >> 3)] |= 16;
     }
   }
 

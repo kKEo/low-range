@@ -5,10 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { checkLab, buildLab, unpack, SIZES, CELLS } from '../src/lab.js';
 import { clean } from '../src/online.js';
 import { PROPS, sizeOf } from '../src/props.js';
+import { POOLS } from '../src/pools.js';
 import { World } from '../src/world.js';
 import { driveStart } from '../tools/bench.mjs';
 
-export const LIMITS = { bytes: 1e6, trees: 4000, pits: 64, roads: 100, roadPoints: 20000, height: 200, seconds: 10, slow: 60 };
+// flood: ground points looked at to find the water of all pools (pools.js). A game that is made holds up the others on its core meanwhile: 250,000 take less than 0.1 s.
+export const LIMITS = { bytes: 1e6, trees: 4000, pits: 64, pools: POOLS, flood: 250e3, roads: 100, roadPoints: 20000, height: 200, seconds: 10, slow: 60 };
 /** ms this thread has been computing. By the clock on the wall, a track would cost more the more games run beside the check. */
 const computed = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
 const no = (text) => { throw Object.assign(new Error(text), { friendly: true }); };
@@ -21,9 +23,10 @@ export async function checkTrack(raw) {
   for (const s of def.starts) { s.name = clean(s.name, 40) || 'Start'; s.tip = clean(s.tip, 200); }
   if (!SIZES.includes(def.size) || !CELLS.includes(def.cell)) no(`A shared track needs a pad of ${SIZES.join(', ')} m with a grid of ${CELLS.join(' or ')} m.`);
   const edits = def.data ? await unpack(def.data, def.name) : { tiles: [], trees: null, mudPits: null, roads: null };
-  const trees = edits.trees ? edits.trees.length / 6 : 0, pits = edits.mudPits ? edits.mudPits.length : 0, roads = edits.roads || [];
+  const trees = edits.trees ? edits.trees.length / 6 : 0, pits = edits.mudPits ? edits.mudPits.length : 0, pools = edits.pools || [], roads = edits.roads || [];
   if (trees > L.trees) no(`The track has ${trees} trees, posts, rocks and the like. Take some out: a shared track may have ${L.trees}.`);
   if (pits > L.pits) no(`The track has ${pits} mud pits. Take some out: a shared track may have ${L.pits}.`);
+  if (pools.length > L.pools) no(`The track has ${pools.length} pools. Take some out: a shared track may have ${L.pools}.`);
   if (roads.length > L.roads || roads.reduce((n, r) => n + r.length, 0) > L.roadPoints) no('The track has too many roads. Take some out, or draw them again with longer strokes.');
   if (new Set(edits.tiles.map((t) => t.id)).size !== edits.tiles.length) no('The track\'s file is damaged. Save it again in the lab editor.');
   const half = def.size / 2;
@@ -36,9 +39,12 @@ export async function checkTrack(raw) {
   }
   if (roads.some((P) => P.some(([x, z]) => !(Math.abs(x) <= half && Math.abs(z) <= half)))) no('A road of the track runs off the pad, so its file is damaged. Open the track in the lab editor and save it again: the road is cut off at the edge.');
   for (const p of edits.mudPits || []) if (!(Math.abs(p.x) <= half && Math.abs(p.z) <= half && p.rx <= half && p.rz <= half && Math.abs(p.y) <= L.height)) no('A mud pit of the track is damaged. Make the pits again in the lab editor.');
+  // The numbers as they are in the file: rounded, one that is a little outside would look allowed.
+  for (const p of pools) if (!(Math.abs(p.x) <= half && Math.abs(p.z) <= half && p.y >= -L.height && p.y <= 2 * L.height)) no(`A pool of the track is out of place: at x ${p.x} m, z ${p.z} m, with its water at ${p.y} m. Take it out, or move it onto the pad: x and z go from -${half} to ${half} m there, and water stands between -${L.height} and ${2 * L.height} m.`);
   const { terrain } = await buildLab(def), H = terrain.heights;
   // The lanes are driven below to see what the track costs, but a player may leave them: a heap beside one would hold up a whole game.
   if (terrain.heaped) no(`Too many rocks, logs or the like lie on one spot, near x ${terrain.heaped.x.toFixed(0)} m, z ${terrain.heaped.z.toFixed(0)} m. Take some out there, or spread them out.`);
+  if (terrain.poolWork > L.flood) no('The water of the track\'s pools spreads or runs off over too much ground. Take some pools out, or make them smaller.');
   let low = Infinity, high = -Infinity;
   for (let i = 0; i < H.length; i++) { const h = H[i]; if (!(h >= low)) low = h; if (!(h <= high)) high = h; }
   if (!(high - low <= L.height && low >= -L.height && high <= 2 * L.height)) no(`The ground goes up and down by more than ${L.height} m. Make it flatter.`);

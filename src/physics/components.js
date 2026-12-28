@@ -160,7 +160,7 @@ export class Tyres {
       if (sub > 0) {
         const F = FLUIDS[ft];
         const st = stir(F, _G[1]);
-        w.fluid = ft; w.sub = sub; w.thin = _G[1];
+        w.fluid = ft; w.sub = sub; w.level = _G[0]; w.thin = _G[1];
         b.velAt(cx, cy, cz, _VA);
         const vx = _VA[0], vy = _VA[1], vz = _VA[2], sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
         // (drag + dragV * speed) * sub either way. A fluid without the constant part is multiplied in the order the

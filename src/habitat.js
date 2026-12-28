@@ -9,8 +9,8 @@ const ROAD = 2;                 // the road grid, metres
 const LAB_TREES = 12;           // a lab pad with this many trees counts as country; a bare test pad stays bare
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-/** The kinds of country, as flora.js and fauna.js name them. */
-export const COUNTRY = ['forest', 'edge', 'meadow', 'dirt', 'gravel', 'rock', 'sand', 'mud', 'shore', 'water', 'built'];
+/** The kinds of country, as flora.js and fauna.js name them. 'water' is the water at 0 m, 'pool' the water of a pool (pools.js): no plant or animal is at home in that. */
+export const COUNTRY = ['forest', 'edge', 'meadow', 'dirt', 'gravel', 'rock', 'sand', 'mud', 'shore', 'water', 'pool', 'built'];
 
 export class Habitat {
   constructor(terrain) {
@@ -76,6 +76,8 @@ export class Habitat {
     out.y = p[0]; out.slope = Math.hypot(p[1], p[2]); out.wood = 0; out.depth = 0;
     const surface = t.surfaceAt(x, z, p);
     out.wear = p[0];
+    const pool = t.poolLevel(x, z);
+    if (pool > out.y) { out.depth = pool - out.y; out.country = 'pool'; return out; }
     const fluid = t.fluidAt(x, z, this._f);
     if (fluid === FLUID.WATER && this._f[0] > out.y) { out.depth = this._f[0] - out.y; out.country = 'water'; return out; }
     if (this.built(x, z) || surface === SURF.ASPHALT) { out.country = 'built'; return out; }
@@ -91,13 +93,13 @@ export class Habitat {
     return out;
   }
 
-  /** Is there water within about 6 m? */
+  /** Is there water at 0 m within about 6 m? A pool has no shore: reeds round every puddle would hide the trail. */
   nearWater(x, z) {
     const t = this.t, f = this._f, h = this._out;
     for (let k = 0; k < 8; k++) {
       const r = k & 1 ? 6 : 3, a = k * Math.PI / 4, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
       if (Math.abs(px) >= t.half || Math.abs(pz) >= t.half) continue;
-      if (t.fluidAt(px, pz, f) === FLUID.WATER) { t.probe(px, pz, h); if (f[0] > h[0] + 0.05) return true; }
+      if (t.fluidAt(px, pz, f) === FLUID.WATER && f[0] === t.waterY) { t.probe(px, pz, h); if (f[0] > h[0] + 0.05) return true; }
     }
     return false;
   }

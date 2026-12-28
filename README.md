@@ -507,7 +507,7 @@ The rules get the `world` (`src/world.js`), in the page as on the bench and in a
 | `'edge'` | A truck went off the map and was put back at the first start: `e.car`, `e.zone` |
 | `'start'` | A truck was put at a start: `e.car`, `e.zone` |
 | `'moved'` | A truck was put somewhere without being driven there, as by the server's correction in an online game: `e.car`. Its speed may jump with it |
-| `'ground'` | The ground or its starts were changed under the trucks, as in the editor: what the rules worked out from the ground is out of date |
+| `'ground'` | The ground, the water on it or its starts were changed under the trucks, as in the editor: what the rules worked out from the ground is out of date |
 
 Two functions of `src/lanes.js` go with the lanes, and a mod may import them. `where(lane, x, z, from, out)` writes into
 `out` how far along a lane a truck at `x`, `z` is and how far off it; `from` is how far along it was the last time, and it
@@ -742,11 +742,19 @@ host each keep their own. **Export** writes a `.lrt` file you can keep or move; 
 save prompt and writes the same data as a `.json` file; Import reads both.)
 
 A saved terrain is not a copy of the world but the difference from the generated one: the 64 × 64 vertex
-tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits and roads if those were touched
+tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits, pools and roads if those were touched
 (`src/terrainEdit.js`). If the world generator in `src/terrain.js` is changed later, old edits are laid over
 the new ground and the simulator says so.
 
-The water level is one plane at 0 m for the whole world, so a pond on high ground means digging down to it.
+**Water** stands at 0 m in the whole world: ground dug below that fills by itself. Puddles and pools stand at any height besides.
+A pool is a point and a level, and its water finds its own way from there (`src/pools.js`): over all ground that is joined to the
+point and lies lower than the level, or, where that would run off, up to a centimetre below its lowest rim. So water cannot hang on
+a slope or spread over an open plain, and one pool covers 2,500 m² at most. It is worked out again whenever the ground changes: cut
+the rim and the water is gone, undo that and it is back. The truck wades in a pool as it does at 0 m. Where a mud pit lies under one,
+the wheels feel the mud alone. Nothing grows in a pool, and ducks and trout keep to the water at 0 m. Terrain and lab files with pools
+say version 4, so an older copy of the simulator asks to be updated instead of showing dry hollows. For now pools are made from code
+only, with `fillPool`, `digPool` and `drainPool` in `src/terrainEdit.js`: the editor has no tool for them, and they are not drawn yet.
+
 The obstacle names and jump points (`1` … `0`) are fixed in `src/terrain.js`.
 
 ## How the physics works
@@ -842,10 +850,10 @@ make test            # or: npm test
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
 to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle, and
 follows both trails from end to end, there and back.
-`test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
+`test/editor.test.mjs` checks every brush, ruts and roads, pools, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
-Block tool, surface ids in files, how ruts steer the truck, the timed lanes, straight ones and one that follows a road in
-a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
+Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands and what it does to the truck, the
+timed lanes, straight ones and one that follows a road in a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
 `test/trail.test.mjs` checks the trail maps: that a recipe always gives the same ground, that no trail is too steep, bends too
 sharply, leans or has a tree in the way, that the road shows in the snow, that a saved map stays as it is when the generator
 changes, and that the stock truck gets to the finish.
@@ -949,6 +957,7 @@ src/nature.js           brings those together for the page
 src/graphics.js         the graphics levels, and the watch on slow frames (runs under Node)
 src/terrain.js          world generation and ground queries
 src/rutMud.js           how a ground point holds the mud in a rut
+src/pools.js            puddles and pools: how far the water of each spreads, and how high it holds
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/trail.js            trail maps: a lab grown from a recipe (no drawing, runs under Node)
