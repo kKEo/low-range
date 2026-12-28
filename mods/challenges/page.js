@@ -1,10 +1,10 @@
 // The page's part: the eggs and the result in a panel, low poles along the lane, and the medals in the Game mods sheet of the start card.
 
 import { EGGS, PER_EGG, MEDALS, medal, total, inWords } from './score.js';
-import { lineOf } from './lane.js';
+import { Poles, POLES } from './poles.js';
 import gold from './gold.js';
 import { matchView, STYLE as MATCH_STYLE } from './matchView.js';
-import { groundHash } from '../../src/together.js';
+import { stands } from './said.js';
 
 const STYLE = `
 .ch-side { position: absolute; top: 64px; right: 16px; width: 268px; display: flex; flex-direction: column; gap: 8px; }
@@ -53,12 +53,11 @@ function crack(ctx, out) {
 export default (game) => {
   // The starts are asked of the game (game.zones) wherever they are used, and no copy is kept: the editor makes a new list of them.
   const { rules, terrain, lab } = game, lanes = [];   // the timed lanes, by their place among the starts. One list for good, emptied and filled again: matchView holds it too
-  let measured = {};                                  // the results to beat for gold, by the lane's name: only those that were measured on the ground as it is now
+  let measured = {};                                  // the results to beat for gold, by the lane's name: only those that were measured on the ground and the lanes as they are now
   /** Read the timed lanes and the results to beat off the starts and the ground as they are now: at the start, and whenever the editor may have changed them (ground). */
   const read = () => {
-    const zones = game.zones;
-    lanes.length = 0; if (lab) lanes.push(...[...zones.keys()].filter((i) => zones[i].goal));
-    measured = lanes.length && gold[lab.id] && gold[lab.id].ground === groundHash(terrain) ? gold[lab.id].lanes : {};
+    lanes.length = 0; lanes.push(...game.lanes.map((l) => l.index));
+    measured = lanes.length && gold[lab.id] && stands(gold[lab.id], terrain, game.lanes) ? gold[lab.id].lanes : {};
   };
   const none = () => el('p', '', `Challenges are driven on lab tracks with timed lanes. ${lab ? 'This lab has none: give a start a finish in the lab editor (L). Or pick' : 'Pick'} a lab under Track, for example Steps, and press the main button, which then loads it.`);
   read();
@@ -97,26 +96,17 @@ export default (game) => {
   // --- low poles along both sides of the lane being driven ------------------------------------------
   const { THREE } = game, stick = new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6).translate(0, 0.35, 0), red = new THREE.MeshStandardMaterial({ color: 0xe8e2cf, roughness: 0.8 }), cap = new THREE.CylinderGeometry(0.034, 0.034, 0.2, 6).translate(0, 0.62, 0), hot = new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.8 });
   const _b = new Float64Array(3), floor = (x, z) => { terrain.bare(x, z, _b); return _b[0]; };   // the poles stand on the ground, not on a rock or a log that lies there
-  let poled = -1;   // the lane whose poles stand, -1 for none; null once the ground changed, so that they are stood afresh whichever lane it is
-  const setPoles = (lane) => {
-    if (lane === poled) return;
-    poled = lane; for (const m of [...game.scene.children]) { game.scene.remove(m); m.dispose?.(); }
-    if (lane < 0) return;
-    const { x, z, ux, uz, length } = lineOf(game.zones[lane]), out = rules.side(lane) + 1, n = Math.max(2, Math.round(length / 3) + 1), m = new THREE.Matrix4();   // the truck is about 2 m wide, and its middle is what counts
-    for (const [geo, mat] of [[stick, red], [cap, hot]]) {
-      const all = new THREE.InstancedMesh(geo, mat, n * 2);
-      for (let i = 0; i < n * 2; i++) { const s = (i >> 1) * length / (n - 1), o = i % 2 ? out : -out, px = x + ux * s + uz * o, pz = z + uz * s - ux * o; all.setMatrixAt(i, m.makeTranslation(px, floor(px, pz) - 0.03, pz)); }
-      all.instanceMatrix.needsUpdate = true; all.computeBoundingSphere(); game.scene.add(all);
-    }
-  };
+  const drawn = [[stick, red], [cap, hot]].map(([geo, mat]) => { const all = new THREE.InstancedMesh(geo, mat, POLES); all.frustumCulled = all.visible = false; game.scene.add(all); return all; }), m = new THREE.Matrix4();
+  const poles = new Poles((i, x, z) => { if (x === undefined) m.makeScale(0, 0, 0); else m.makeTranslation(x, floor(x, z) - 0.03, z); for (const all of drawn) all.setMatrixAt(i, m); });
+  const setPoles = (a) => { if (poles.stand(a.way, a.at)) for (const all of drawn) { all.visible = !!a.way; all.instanceMatrix.needsUpdate = true; } };
 
   const match = matchView(game, { el, rules, side, lanes });
 
   let slow = 0;
   const show = () => {
     const a = rules.attempt(game.car);
-    panel.hidden = a.lane < 0 || !game.driving; setPoles(a.lane);
-    for (const m of game.scene.children) m.castShadow = !game.light;   // the graphics may change while the poles stand
+    panel.hidden = a.lane < 0 || !game.driving; setPoles(a);
+    for (const all of drawn) all.castShadow = !game.light;   // the graphics may change while the poles stand
     if (panel.hidden) return;
     const had = medals[keyOf(a.lane)];
     set(title, game.zones[a.lane].name);
@@ -128,8 +118,8 @@ export default (game) => {
   return {
     message(m) { if (m.view) match.take(m.view); },
     line(online) { match.line(online); },
-    /** The driver is back from the editor, and the ground or its starts may be other ones. The rules were told first, so the poles get the width that holds now. */
-    ground() { read(); fillCard(); poled = null; show(); },
+    /** The driver is back from the editor, and the ground or its starts may be other ones. The rules were told first, so the poles are stood afresh along a lane of the ground as it is now. */
+    ground() { read(); fillCard(); show(); },
     frame(dt) {
       let broke = false;
       for (const n of rules.news.splice(0)) {

@@ -4,7 +4,7 @@
 import * as THREE from '../../vendor/three.module.js';
 import { simplex } from '../terrain.js';
 import { RUT } from '../physics/config.js';
-import { SURFACES } from '../surfaces.js';
+import { SURFACES, SURF } from '../surfaces.js';
 import { mudBelow, mudThin } from '../rutMud.js';
 import { dugDepth } from '../terrainEdit.js';
 
@@ -20,6 +20,11 @@ export const rutShow = (wear) => Math.min(1, 1.8 * wear / RUT.levels);
 /** The mud in ruts, from stiff to thin. */
 export const MUD_TONES = [new THREE.Color(0x5e432b), new THREE.Color(0x4a3320)];
 const PAINT = new THREE.Color(0xd8d2bd), SNOW = new THREE.Color(0xeef1f2);
+
+/** How much snow lies at (x, z) on ground more than 70 m high, 0 .. 1. up: how far its normal points up. */
+const snow = (noise, x, z, h, up) => clamp((h - 70 + 25 * noise(x * 0.02, z * 0.02)) / 45, 0, 1) * clamp(up * 2.4 - 0.9, 0, 1);
+/** Does snow stay on this surface? On the country, grass and rock, it does. A road is of something else and is driven clear, or one could not see where it goes. */
+export const snowy = (surface) => surface === SURF.GRASS || surface === SURF.ROCK;
 
 function detailTexture(renderer) {
   const c = document.createElement('canvas'); c.width = c.height = 512;
@@ -112,7 +117,7 @@ export class TerrainView {
       this.chunks.push({ cx, cz, mesh, lod: -1, geos: [null, null, null, null], wx: (cx + 0.5) * CH * terrain.cell - terrain.half, wz: (cz + 0.5) * CH * terrain.cell - terrain.half });
     }
 
-    if (terrain.lab) this.group.add(this._apron(terrain.lab));
+    this.apron = terrain.lab ? this._apron(terrain.lab) : null; if (this.apron) this.group.add(this.apron);
 
     const water = new THREE.Mesh(new THREE.PlaneGeometry(terrain.size, terrain.size), new THREE.MeshStandardMaterial({ color: 0x2c6a70, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.78, depthWrite: false }));
     water.rotation.x = -Math.PI / 2; water.position.y = terrain.waterY; water.renderOrder = 2; scene.add(water);
@@ -122,19 +127,35 @@ export class TerrainView {
     this.syncMud();
   }
 
-  // A lab pad is small, so its edge would be in plain view: level ground at the pad's height carries on to the horizon.
+  // A lab pad is small, so its edge would be in plain view: level ground at the pad's height carries on to the horizon. Where the pad's
+  // edge is at another height, as on a trail map, the country goes on beyond it and comes down (or up) to that level in the distance.
   _apron(lab) {
-    const h = this.t.half, R = 3000, y = lab.level, a = TONES[lab.surface][0], b = TONES[lab.surface][1];
-    const rects = [[-R, -R, R, -h], [-R, h, R, R], [-R, -h, -h, h], [h, -h, R, h]];   // x0, z0, x1, z1
-    const pos = [], nor = [], col = [], uv = [];
-    for (const [x0, z0, x1, z1] of rects) for (const [x, z] of [[x0, z0], [x0, z1], [x1, z0], [x1, z0], [x0, z1], [x1, z1]]) {
-      pos.push(x, y, z); nor.push(0, 1, 0); col.push((a.r + b.r) / 2, (a.g + b.g) / 2, (a.b + b.b) / 2); uv.push(x / 6, z / 6);
-    }
+    const { half: h, n: N, nv, heights: H } = this.t, R = 3000, y = lab.level, a = TONES[lab.surface][0], b = TONES[lab.surface][1];
+    const pos = [], col = [], idx = [], rim = [];   // rim: the pad's border, all the way round; edge: those of its grid points that every level of detail has
+    for (const [x, z, dx, dz] of [[0, 0, 0, 1], [0, N, 1, 0], [N, N, 0, -1], [N, 0, -1, 0]]) for (let i = 0; i < N; i++) rim.push([x + dx * i, z + dz * i]);
+    const edge = rim.filter((_, i) => i % 8 === 0);
+    const off = edge.map(([x, z]) => H[z * nv + x] - y), most = Math.max(...off.map(Math.abs)), far = most > 0.01 ? clamp(3.5 * most, 60, 450) : 0, m = edge.length;
+    const soft = off.map((_, i) => { let s = 0; for (let j = -12; j <= 12; j++) s += off[(i + j + m) % m]; return s / 25; });   // further out the bumps of the edge are gone, or they would run away from it as spokes
+    const rings = far ? [0, 0.05, 0.1, 0.17, 0.25, 0.35, 0.47, 0.6, 0.75, 1].map((q) => q * far) : [0];
+    for (const d of [...rings, R]) edge.forEach(([x, z], i) => {
+      const s = (h + d) / h, wx = (x * this.t.cell - h) * s, wz = (z * this.t.cell - h) * s, q = far ? clamp(d / far, 0, 1) : 1, fade = 1 - q * q * (3 - 2 * q), k = clamp(q * 6, 0, 1);
+      const tone = d < far ? clamp(0.5 + 0.42 * this.noise(wx * 0.03, wz * 0.03), 0, 1) : 0.5;
+      pos.push(wx, y + (off[i] + (soft[i] - off[i]) * k) * fade * (1 + 0.12 * k * this.noise(wx * 0.013, wz * 0.013)), wz);
+      col.push(a.r + (b.r - a.r) * tone, a.g + (b.g - a.g) * tone, a.b + (b.b - a.b) * tone);
+    });
+    for (let r = 0; r < rings.length; r++) for (let i = 0; i < m; i++) { const p = r * m + i, q = r * m + (i + 1) % m; idx.push(p, p + m, q, q, p + m, q + m); }
+    // Between those points the pad's edge is up to some centimetres off the apron's. Where the pad is the lower one the sky would show through, so a strip hangs from the apron there, down to below the pad.
+    if (far) edge.forEach(([x, z], i) => { let low = Infinity; for (let j = -8; j <= 8; j++) { const [a, b] = rim[(i * 8 + j + rim.length) % rim.length]; low = Math.min(low, H[b * nv + a]); } pos.push(x * this.t.cell - h, low - 0.5, z * this.t.cell - h); col.push(0, 0, 0); });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(pos.flatMap((v, i) => (i % 3 === 0 ? [v / 6, pos[i + 2] / 6] : [])), 2));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    for (let i = 0, up = geo.attributes.normal; i < pos.length; i += 3) if (pos[i + 1] > 70) { const sn = snow(this.noise, pos[i], pos[i + 2], pos[i + 1], up.getY(i / 3)); col[i] += (SNOW.r - col[i]) * sn; col[i + 1] += (SNOW.g - col[i + 1]) * sn; col[i + 2] += (SNOW.b - col[i + 2]) * sn; }
+    if (far) {   // the strip is lit and coloured like the edge it hangs from
+      const n = geo.attributes.normal, p = pos.length / 3 - m, hang = []; for (let i = 0; i < m; i++) { const j = (i + 1) % m; n.setXYZ(p + i, n.getX(i), n.getY(i), n.getZ(i)); for (let c = 0; c < 3; c++) col[(p + i) * 3 + c] = col[i * 3 + c]; hang.push(p + i, i, p + j, p + j, i, j); }
+      geo.setIndex([...idx, ...hang]);
+    }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     const mesh = new THREE.Mesh(geo, this.material);
     mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.frustumCulled = false;
     return mesh;
@@ -170,6 +191,7 @@ export class TerrainView {
    */
   invalidate(rc) {
     if (this.onChange) this.onChange(rc);
+    if (this.apron && (rc[0] <= 0 || rc[1] <= 0 || rc[2] >= this.t.n || rc[3] >= this.t.n)) { const old = this.apron; this.group.remove(old); old.geometry.dispose(); this.group.add(this.apron = this._apron(this.t.lab)); }   // the edge it goes on from has moved
     const reach = 9, nc = this.nc;   // a vertex's shading looks up to 8 cells to each side at the coarsest detail
     const cx0 = Math.max(0, Math.floor((rc[0] - reach) / CH)), cx1 = Math.min(nc - 1, Math.floor((rc[2] + reach) / CH));
     const cz0 = Math.max(0, Math.floor((rc[1] - reach) / CH)), cz1 = Math.min(nc - 1, Math.floor((rc[3] + reach) / CH));
@@ -290,7 +312,8 @@ export class TerrainView {
           r += (c.r + (d.r - c.r) * th - r) * m; g += (c.g + (d.g - c.g) * th - g) * m; bl += (c.b + (d.b - c.b) * th - bl) * m;
         }
         if (sf === 6 && !t.lab && Math.abs(wz + 80) < 0.3 && (Math.floor(wx / 6) & 1) === 0) { r = PAINT.r; g = PAINT.g; bl = PAINT.b; }
-        if (h > 70) { const sn = clamp((h - 70 + 25 * noise(wx * 0.02, wz * 0.02)) / 45, 0, 1) * clamp(il * 2.4 - 0.9, 0, 1); r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
+        if (h > 70 && snowy(sf)) { const sn = snow(noise, wx, wz, h, il) * (1 - rutShow(wear));   // none lies in ruts
+          r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
         if (h < 0.2) { const wet = 1 - 0.5 * clamp((0.2 - h) / 0.5, 0, 1); r *= wet; g *= wet; bl *= wet; }
         col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl;
       }

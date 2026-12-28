@@ -35,6 +35,9 @@ function checkStart(raw, i, half) {
   const lim = half - EDGE - 2, s = { name: clean(raw.name, 40) || `Start ${i + 1}`, x: clamp(raw.x, -lim, lim), z: clamp(raw.z, -lim, lim), heading: Number.isFinite(raw.heading) ? raw.heading : 0, tip: clean(raw.tip, 200) };
   const g = raw.goal;
   if (Array.isArray(g) && g.length === 3 && g.every(Number.isFinite)) s.goal = [clamp(g[0], -lim, lim), clamp(g[1], -lim, lim), clamp(g[2], 1, 20)];
+  // How far the truck may stray from the way to that finish, metres, and whether the way is a road that leads there (lanes.js). A start without them has the straight line, as wide as the ground suggests.
+  if (Number.isFinite(raw.side)) s.side = clamp(raw.side, 1, 10);
+  if (raw.follow === true) s.follow = true;
   const r = raw.run;
   if (r && typeof r === 'object') {
     s.run = {};
@@ -51,6 +54,9 @@ function checkStart(raw, i, half) {
   }
   return s;
 }
+
+/** The recipe a trail map was grown from (trail.js), as a clean copy; null for anything that is not one. It is a note, and nothing is built from it: so it is kept also when it names a biome this version does not have. */
+const checkTrail = (r) => (r && typeof r === 'object' && Number.isInteger(r.v) && r.v >= 1 && r.v <= 99 && Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff && [r.biome, r.ground, r.profile].every((id) => typeof id === 'string' && ID.test(id)) ? { v: r.v, seed: r.seed, biome: r.biome, ground: r.ground, profile: r.profile } : null);
 
 /** What a lab start expects of a vehicle: true (it gets to the finish), false, or undefined when the lab does not say. */
 export const expected = (zone, car = 'stock') => (typeof zone.expect === 'boolean' ? (car === 'stock' ? zone.expect : undefined) : zone.expect ? zone.expect[car] : undefined);
@@ -75,6 +81,8 @@ export function checkLab(raw) {
   if (raw.data != null && (typeof raw.data !== 'string' || !/^[A-Za-z0-9+/=]*$/.test(raw.data))) fail(`The lab file "${name}" ${DAMAGED}`);
   const def = { format: FORMAT, version: raw.version === MUD_VERSION ? MUD_VERSION : FILE_VERSION, id, name, tip: clean(raw.tip, 300) };
   if (Number.isFinite(raw.order)) def.order = raw.order;
+  const trail = checkTrail(raw.trail);
+  if (trail) def.trail = trail;
   return Object.assign(def, { size, cell, level, surface, surfaces: surfaceTable(), starts, data: raw.data || '' });
 }
 
@@ -126,7 +134,7 @@ export async function unpack(text, name = 'lab') {
 export function labZones(lab) {
   const half = lab.size / 2;
   const list = lab.starts.length ? lab.starts : [{ name: 'Start', x: 0, z: -Math.max(half - 20, half / 2), heading: 0, tip: '' }];
-  return list.map((s) => ({ name: s.name, x: s.x, z: s.z, heading: s.heading, at: [s.x, s.z, 0], tip: s.tip || '', goal: s.goal || null, run: s.run || null, expect: s.expect }));
+  return list.map((s) => ({ name: s.name, x: s.x, z: s.z, heading: s.heading, at: [s.x, s.z, 0], tip: s.tip || '', goal: s.goal || null, side: s.side ?? null, follow: !!s.follow, run: s.run || null, expect: s.expect }));
 }
 
 /**
@@ -135,8 +143,8 @@ export function labZones(lab) {
  */
 export async function buildLab(def) {
   const terrain = Terrain.flat(def);
-  const { id, name, tip, order, size, cell, level, surface } = def;
-  terrain.lab = { id, name, tip, order, size, cell, level, surface, starts: def.starts.map((s) => ({ ...s })) };
+  const { id, name, tip, order, trail, size, cell, level, surface } = def;
+  terrain.lab = { id, name, tip, order, trail, size, cell, level, surface, starts: def.starts.map((s) => ({ ...s })) };
   terrain.zones = labZones(terrain.lab);
   const base = snapshotBase(terrain);
   if (def.data) {

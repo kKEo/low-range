@@ -34,6 +34,7 @@ export async function checkTrack(raw) {
     const [r1, h1] = sizeOf(kind, r, h);   // what it would be cut down to
     if (r1 !== r || h1 !== h) no(`One of the track's things, "${kind.name}", is of a size it cannot have. Take it out in the lab editor and put it down again: ${kind.size.r[0] * 2} to ${kind.size.r[1] * 2} m ${kind.id === 'log' ? 'long' : 'wide'}, ${kind.size.h[0] * 100} to ${kind.size.h[1] * 100} cm high, and at most ${Math.round(kind.ratio * 50)} cm high for every metre of that.`);
   }
+  if (roads.some((P) => P.some(([x, z]) => !(Math.abs(x) <= half && Math.abs(z) <= half)))) no('A road of the track runs off the pad, so its file is damaged. Open the track in the lab editor and save it again: the road is cut off at the edge.');
   for (const p of edits.mudPits || []) if (!(Math.abs(p.x) <= half && Math.abs(p.z) <= half && p.rx <= half && p.rz <= half && Math.abs(p.y) <= L.height)) no('A mud pit of the track is damaged. Make the pits again in the lab editor.');
   const { terrain } = await buildLab(def), H = terrain.heights;
   // The lanes are driven below to see what the track costs, but a player may leave them: a heap beside one would hold up a whole game.

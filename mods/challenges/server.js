@@ -1,10 +1,10 @@
 // The server's part: one match a track. It keeps the referee's clock going and tells every page what to show.
 import { Match } from './match.js';
-import { lineOf } from './lane.js';
+import gold from './gold.js';
 
 export default async (room) => {
-  const lab = await room.lab(), starts = lab ? lab.starts : [];
-  const lanes = starts.map((s, index) => ({ index, name: s.name, goal: s.goal, length: s.goal ? lineOf(s).length : 0 })).filter((l) => l.goal);
+  // The result to beat goes by the lab's id and the lane's name. A player's track may have those of one of the project's labs and be another: such a result makes a round longer at most (ROUND in match.js).
+  const id = (await room.lab())?.id, lanes = (await room.lanes()).map((l) => ({ ...l, best: gold[id]?.lanes?.[l.name]?.best }));
   if (!lanes.length) return {};
   const find = (key) => { for (const d of room.drivers) if (d.key === key) return d; return null; };
   let due = false;
@@ -12,7 +12,7 @@ export default async (room) => {
   const match = new Match({
     lanes, now: () => performance.now() / 1000, changed: () => { due = true; },
     // The last place the page told of has to be near the finish: a pose is up to a twentieth of a second old, and may be late.
-    at: (key, lane) => { const p = find(key)?.pose; return !!p && Math.hypot(p[1] - lane.goal[0], p[3] - lane.goal[1]) < lane.goal[2] + 12; },
+    at: (key, { path, reach }) => { const p = find(key)?.pose, [x, z] = path.at(-1); return !!p && Math.hypot(p[1] - x, p[3] - z) < reach + 12; },
   });
   // For the record of whoever runs the server: a match began, and how it ended.
   let phase = match.phase;

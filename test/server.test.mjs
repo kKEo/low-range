@@ -19,10 +19,12 @@ import { Robot, newGame } from '../server/load.mjs';
 import { admin } from '../server/admin.mjs';
 import { pages } from '../server/pages.mjs';
 import { readLab } from '../tools/labs.mjs';
-import { newLab, pack, checkLab } from '../src/lab.js';
+import { newLab, pack, checkLab, buildLab } from '../src/lab.js';
+import { lanesOf } from '../src/lanes.js';
 import { fingerprint } from '../server/activity.mjs';
 import { ActivityStore } from '../server/activityStore.mjs';
 import { SECONDS } from '../mods/challenges/match.js';
+import { serpentine } from './serpentine.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const why = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
@@ -161,6 +163,12 @@ const lab = async (more = {}) => ({ ...(await readLab(ROOT, 'surfaces')), id: 'm
   for (const e of [{ trees }, { trees: wild }, { mudPits: Array.from({ length: LIMITS.pits + 1 }, () => ({ x: 0, z: 0, rx: 1, rz: 1, y: 10 })) }, { tiles: [tall] }]) { const def = { ...level, data: await edits(e) }; said.push(await why(() => checker.check(def))); }
   said.push(await why(() => checker.check({ ...level, data: 'AAAA' })), await why(() => checker.check(null)));
   check(said.every(Boolean) && new Set(said).size >= 5, `tracks: too many trees or pits, a tree beyond the pad, a wall of ground and a damaged file are refused, each with a word why (${said[0]})`);
+  // A road goes no further than the pad, not even by a little: one point far out makes a lane so long that the numbers run out. Up to the edge itself the editor lays them.
+  const far = []; for (const x of [1.5e16, 1e200, level.size / 2 + 0.01, -level.size / 2]) { const def = { ...level, data: await edits({ roads: [[[0, -20], [x, 0], [0, 20]]] }) }; far.push(await why(() => checker.check(def))); }
+  check(far.slice(0, 3).every((w) => /road of the track runs off the pad.*lab editor/.test(w)) && !/road/.test(far[3]), `tracks: a road with a point off the pad is refused, with a word what to do (${far[0]}); one that comes to its edge is not${/road/.test(far[3]) ? `. It was: ${far[3]}` : ''}`);
+  // What a start says of its lane goes through the check like the rest of it.
+  const lane = (x, o) => ({ name: 'Lane', x, z: -20, goal: [x, 20, 3], ...o }), { def } = await checker.check({ ...level, starts: [lane(0, { side: 1.5 }), lane(9, { side: 40, follow: true }), lane(18, {})] });
+  check(def.starts.map((x) => `${x.side ?? '-'} ${x.follow ?? '-'}`).join() === '1.5 -,10 true,- -', `tracks: a start that says how wide its lane is, or that it follows a road, still says so after the check (${def.starts.map((x) => `${x.side ?? '-'} ${x.follow ?? '-'}`).join(', ')})`);
 }
 let id;
 {
@@ -348,6 +356,15 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   const id = s.online.get(g.code).id, r = await recorded('game', { id }, (x) => x?.events.some((e) => e.type === 'match over')), begun = r.events.find((e) => e.type === 'match begun'), over = r.events.find((e) => e.type === 'match over');
   check(begun?.data.players === 2 && over?.data.rounds === 3 && over.data.table.length === 2 && over.data.table.every((x) => r.drives.some((y) => y.id === x.drive) && x.key === undefined), 'record: a match that began and its table, which names the drives');
   Object.assign(SECONDS, was); a.close(); b.close();
+}
+{
+  // The lanes of a game's track are worked out in the worker, which has the ground, and handed over once. A match on a start that follows a road gets its time by the road.
+  const was = SECONDS.count; SECONDS.count = 0.1;
+  const { def } = await serpentine(), here = lanesOf((await buildLab(def)).terrain), track = { kind: 'lab', id: def.id, name: def.name }, g = s.online.open({ track, def, drivers: 2, contact: true, listed: false, mods: ['challenges'] }), a = join(g.code, { key: 'windingroad1' }), b = join(g.code, { key: 'windingroad2' }), say = (r, m) => r.say({ t: 'mod', mod: 'challenges', m });
+  await Promise.all([a, b].map((r) => r.hear((m) => m.t === 'mod'))); const given = await s.online.mods.lanesOf(g.code); say(a, { do: 'open', rounds: 3, lane: 0 }); await sleep(300); say(b, { do: 'join' }); await sleep(300); say(a, { do: 'begin' });
+  const { left } = (await a.hear((m) => m.t === 'mod' && m.m.view.phase === 'drive')).m.view, none = s.online.open({ track, def, drivers: 2, contact: true, listed: false, mods: [] }), c = join(none.code); await c.hear((m) => m.t === 'welcome');
+  check(JSON.stringify(given) === JSON.stringify(here) && given[0].path.length > 700 && left > 200 && left < 400 && (await s.online.mods.lanesOf(none.code)).length === 0, `lanes: the server part of a mod gets them from the worker, the same as a page works out (${given.length} lane, ${given[0]?.length.toFixed(0)} m along its road); a round of a match on it lasts ${left?.toFixed(0)} s; for a game without mods none are worked out`);
+  SECONDS.count = was; for (const r of [a, b, c]) r.close();
 }
 
 // What a page tells of itself and of a drive the server did not see (its side of it: test/report.test.mjs).

@@ -19,6 +19,7 @@ import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { readBaseline } from '../../tools/baseline.mjs';
 import { Rules } from './rules.js';
 import { PACES, paceOf } from './pace.js';
+import { saidOf, stands } from './said.js';
 
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gold.js'), DT = ENV.substep;
 
@@ -41,7 +42,7 @@ export function attempt(terrain, zone, pace) {
 /**
  * What gold.js keeps for a lab: { ground, drove, lanes: { '20 cm step': { best, pace } } }. best: null when no pace
  * clears it. ground and drove mark the ground the results were measured on and how the truck drove then: when either
- * is another now, they are out of date (outOfDate).
+ * is another now, they are out of date (outOfDate). A lab whose lanes say something of themselves has a third mark, said.
  */
 export async function measureLab(id) {
   const { terrain } = await buildLab(await readLab(ROOT, id)), lanes = {};
@@ -51,7 +52,8 @@ export async function measureLab(id) {
     for (const p of PACES) { const a = attempt(terrain, zone, p); if (a.cleared && (best === null || a.total < best)) { best = a.total; pace = p; } }
     lanes[zone.name] = { best: best === null ? null : Math.round(best * 10) / 10, pace };
   }
-  return { ground: groundHash(terrain), drove: droveOf(id, await benchRows()), lanes };
+  const said = saidOf(terrain);
+  return { ground: groundHash(terrain), drove: droveOf(id, await benchRows()), ...(said && { said }), lanes };
 }
 
 /** The bench rows of test/baseline.json, the project's record of how the truck drives: { 'steps/20 cm step': { hash, ... } }. {} when there is no baseline. */
@@ -68,12 +70,12 @@ export function droveOf(id, bench) {
 
 /**
  * Why the results kept for a lab are out of date, or '' when they stand: 'new' when there are none, 'ground' when its
- * ground or its timed lanes have changed, 'drove' when the truck drives it differently, going by the baseline.
+ * ground or its timed lanes have changed, or what those say of themselves (saidOf in said.js), 'drove' when the truck drives it differently, going by the baseline.
  * `was`: the lab's entry in gold.js; terrain: the lab as it is built now. A lab without rows goes by its ground alone.
  */
 export function outOfDate(was, terrain, bench) {
   if (!was) return 'new';
-  if (was.ground !== groundHash(terrain) || terrain.zones.filter((z) => z.goal).map((z) => z.name).join('|') !== Object.keys(was.lanes).join('|')) return 'ground';
+  if (!stands(was, terrain) || terrain.zones.filter((z) => z.goal).map((z) => z.name).join('|') !== Object.keys(was.lanes).join('|')) return 'ground';
   const drove = droveOf(terrain.lab.id, bench);
   return drove !== null && was.drove !== drove ? 'drove' : '';
 }

@@ -151,6 +151,55 @@ speed `cap` in km/h, `seconds`) and `"expect"` (`true`: the truck clears it; `fa
 fail when a start no longer does what its lab expects, so a change to the truck that costs it a climb shows
 up at once. Starts made in the editor have no `"expect"` and are only reported.
 
+**Lanes.** The timed run does not mind how the truck gets to the finish. Challenges and other game mods do (see Game
+mods), and for them a start with a finish begins a lane. It is the straight line between the two, and as wide as the
+ground suggests: so narrow that nobody drives round the obstacle. A start may say otherwise, in the lab's file:
+
+- `"side"` is how far the middle of the truck may stray from the line, 1 to 10 m. The starter labs say it where holding
+  a line is the point, as over the stumps to straddle, and where there has to be room to pick one, as between boulders.
+- `"follow": true` makes the lane the road that leads from the start to the finish, one laid with the Ruts tool (below).
+  The road may begin before the start, run on past the finish and have others branching off it, and it does not matter
+  from which end it was laid. The start and the finish belong on it, or within 10 m of it. A road in pieces counts as one
+  where their ends meet, or point at each other over a gap of 30 m at most, as a mud pit dug on it leaves one. Where no
+  road leads from the start to the finish, the lane is the straight line after all, and the lab editor says so. On a
+  level pad say `"side"` too: the ground beside a road is as easy as the road there, so what it suggests is narrow.
+
+  The lane is that one road: whoever takes another one that branches off it is out as soon as it is further away than
+  `"side"`, also when it comes back later. And where two legs of the road run closer together than twice `"side"`, a truck
+  that crosses from one to the other may be called out or not, so give such a road a smaller `"side"`.
+
+**Trail maps.** `src/trail.js` grows a lab from a recipe: one trail that winds from one edge of the pad to the other, with
+hairpins and with forks that join it again, through country that fits it. There is no button for it yet, so it is for
+developers. From the project's folder, this puts one under **Track**:
+
+```sh
+node --input-type=module -e "
+import { newTrailDef } from './src/trail.js';
+import { ROOT, writeLab, rebuildIndex } from './tools/labs.mjs';
+await writeLab(ROOT, await newTrailDef({ name: 'My trail', size: 256, seed: 7, profile: 'uphill' }));
+await rebuildIndex(ROOT);"
+```
+
+| In the recipe | What it can be |
+| --- | --- |
+| `size` | 256, 384 or 512 m, for about 0.6, 1.7 and 3 km of trail |
+| `seed` | A whole number from 0 to 4294967295. Another one gives another map |
+| `biome` | `pine-forest`: conifers on grass and dirt |
+| `ground` | `hardpack`: dirt with light ruts, 9° at the steepest |
+| `profile` | `uphill`, `downhill`, or `mix`: up and down by turns |
+
+The same recipe gives the same ground every time, as long as the generator is the same. The map itself does not depend on it:
+its file holds the ground, 0.6 MB of it at 256 m and 2.3 MB at 512 m, like any lab's, and opens in simulators from before there
+were trail maps. So it can be edited like any lab, and a later change to the generator leaves it alone. The recipe stays in the
+file as a note, `"trail"`, of where the map came from.
+
+A timed run may take either way at a fork. The lane that Challenges and other game mods hold a truck to is the trail itself,
+and its forks lead out of it (see Lanes). The start's tip says so. A large map climbs high: from some 70 m up the country is
+white, there as anywhere else, and the road is clear of snow.
+
+Where the edge of a pad is not at the pad's level, as on a trail map, the hills are drawn on beyond it and come down to the
+plain. As on any lab, the truck is put back before it gets there.
+
 ## Nature
 
 **Nature**, under **Set-up** on the start card, or `V` while driving, says how much of the living world is drawn. The choice is kept
@@ -387,15 +436,17 @@ The dev server names a mod that is not there and starts without it. The game ser
 no mod, and says which mods there are: a slip of the pen would otherwise switch a mod off without a word.
 
 **Challenges.** Ten eggs ride along on every timed lane. A knock harder than 1.5 g breaks one, and each further g
-another; every broken egg adds 5 seconds to the time. Low poles mark the sides of the lane: leave it and the attempt
-does not count. `R` goes back to the start with ten fresh eggs. There is a bronze medal for getting through, silver for
-ten whole eggs, and gold for beating the best result of the bench driver. On the three lanes that it cannot clear,
-getting through is gold. Medals are kept in the browser, and stay there while the mod is off.
+another; every broken egg adds 5 seconds to the time. Low poles mark the sides of the lane, which is a straight line or a
+road (see Lab tracks, Lanes): leave it and the attempt does not count. `R` goes back to the start with ten fresh eggs.
+There is a bronze medal for getting through, silver for ten whole eggs, and gold for beating the best result of the bench
+driver. On the three lanes that it cannot clear, getting through is gold. Medals are kept in the browser, and stay there
+while the mod is off.
 
 **Matches.** On the dev server, `J`, or **Match** on a touch screen, opens a match on the lab you are on, and the others
 who have Challenges on press the same to join, also while it is on; the one who opened it begins. A match has 3, 5 or 7
 rounds. In each round everyone drives the same lane at
-the same time for 90 seconds, as often as they like, and the best attempt counts; trucks close to yours are drawn
+the same time for 90 seconds, as often as they like, and the best attempt counts. A lane that takes longer, by its length
+or by the result to beat, gets as much more time, up to a quarter of an hour. Trucks close to yours are drawn
 see-through. The best three get 5, 3 and 2 points, everyone else who tried gets 1, and whoever is last picks the next
 lane. Reloading the page, to fit other upgrades for example, keeps your place and your points. To play without company,
 start a robot or two:
@@ -409,7 +460,8 @@ its own attempts: only what cannot be true is refused. That will do among friend
 
 Without the eggs, full throttle is the quickest way over 21 of the 23 lanes that have an obstacle; with them, over
 none. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
-`make gold` measures the labs that are new or have changed, your own ones too. Until then a lab has no gold to win.
+`make gold` measures the labs that are new or have changed, your own ones too; another `"side"` for a lane is a change
+as well. Until then a lab has no gold to win, and neither has a copy of a starter lab with other lanes.
 After `make baseline`, `make gold` also measures again the labs that the truck now drives differently, and `make test`
 fails until it has.
 
@@ -446,6 +498,7 @@ The rules get the `world` (`src/world.js`), in the page as on the bench and in a
 | `runs` | For each truck the timed run it is on, or `null`: its `zone` (the start it began at), its `state` (`'ready'`, `'running'` or `'done'`) and its `time` in seconds |
 | `ground` | The ground, which is asked (see the first rule below), and `ground.zones`, the starts: each has a `name`, `x`, `z` and `heading`, and where a timed lane begins a `goal` (`[x, z, radius]`) |
 | `lab` | The lab track that is driven on, with its `id` and `name`, or `null` in the open world |
+| `lanes` | The timed lanes as they are now, one for every start with a finish; none in the open world. Each is plain data, in metres: `index` (the start's place in `ground.zones`), `name`, `path` (the way as points `[x, z]` from the start to the finish: two for a straight lane, more for one that follows a road), `road` (whether it is a road), `far` (how far along the way each of those points is), `length`, `side` (how far the middle of the truck may stray from the way) and `reach` (how near to the finish the run ends) |
 | `time` | Seconds the world has run |
 
 | `e.type` | When `event(e)` of the rules is told |
@@ -455,6 +508,11 @@ The rules get the `world` (`src/world.js`), in the page as on the bench and in a
 | `'start'` | A truck was put at a start: `e.car`, `e.zone` |
 | `'moved'` | A truck was put somewhere without being driven there, as by the server's correction in an online game: `e.car`. Its speed may jump with it |
 | `'ground'` | The ground or its starts were changed under the trucks, as in the editor: what the rules worked out from the ground is out of date |
+
+Two functions of `src/lanes.js` go with the lanes, and a mod may import them. `where(lane, x, z, from, out)` writes into
+`out` how far along a lane a truck at `x`, `z` is and how far off it; `from` is how far along it was the last time, and it
+is made to be asked on every step. `spot(lane, s, out)` writes the place `s` metres along a lane, and which way it runs
+there.
 
 The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and only of the driver's own truck.
 
@@ -466,6 +524,7 @@ The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and
 | `terrain` | The ground: `world.ground` under another name |
 | `lab` | The lab track that is driven on, or `null` in the open world |
 | `zones` | The starts as they are now. Ask each time: the editor makes a new list |
+| `lanes` | The timed lanes as they are now, as the rules get them (`world.lanes`). Ask each time: the editor changes the ground they are on, and their starts |
 | `driving` | Is the driver at the wheel just now, and not on the start card or in the editor? |
 | `driver` | The driver's name as it is now |
 | `light` | Are the graphics light just now? The driver can change them at any time, and the page turns them down by itself where full is too slow, so ask each time. What a mod draws should be plain then, and cast no shadow where it is small |
@@ -497,6 +556,7 @@ The server part gets a `room`: the drivers on one track who have the mod on.
 | `name` | The track: `'lab-steps'` or `'world'` on the dev server, the game's code on the game server |
 | `drivers` | A Set of `{ id, key, name, car, kit, pose }`. `key` stays the same when a driver reloads the page; `pose` is the newest one (`src/together.js`), or `null` |
 | `lab()` | Resolves to the lab as its file has it, or to `null` in the open world and for a lab that is only in a browser |
+| `lanes()` | Resolves to the timed lanes of that lab, the same as `world.lanes` of a page on it, or to an empty list. On the game server they come from where the ground is: to build it once more would hold up everybody's game |
 | `send(driver, m)` | A message to one driver's page part |
 | `tell(m, except)` | The same to all of them, or to all but one |
 | `note(what, data)` | Something for the game server's record of activity, for example that a match is over; the dashboard shows it among the events of the game. A list `table` in the data may name drivers by their `key`, and the record gets the drive of each in its place, so give no names. On the dev server it does nothing |
@@ -515,7 +575,7 @@ The robot part gets a `bot`:
 Three rules go with the tables:
 
 1. **The ground is asked, not read.** `probe`, `surfaceAt`, `fluidAt` and `propsNear` (`src/physics/ground.js`) answer
-   for everything that is on the ground, and the starts say where the lanes are. The arrays behind them are the
+   for everything that is on the ground, and `lanes` says where the timed lanes run. The arrays behind them are the
    simulator's own: what is put on the ground later may not be in them.
 2. **A mod's `.js` files are published.** The game server and `make site` hand them to whoever asks, all but
    `server.js` and `robot.js`; a file that ends in `.mjs` is held back too (`server/files.mjs`, `tools/site.mjs`). What
@@ -784,7 +844,11 @@ to the step, and the two tyre models against each other. `test/world.test.mjs` g
 follows both trails from end to end, there and back.
 `test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
-Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.
+Block tool, surface ids in files, how ruts steer the truck, the timed lanes, straight ones and one that follows a road in
+a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
+`test/trail.test.mjs` checks the trail maps: that a recipe always gives the same ground, that no trail is too steep, bends too
+sharply, leans or has a tree in the way, that the road shows in the snow, that a saved map stays as it is when the generator
+changes, and that the stock truck gets to the finish.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
 the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.
 `test/upgrades.test.mjs` checks the upgrades: what fits, that each one changes the driving the way it should, and
@@ -887,6 +951,8 @@ src/terrain.js          world generation and ground queries
 src/rutMud.js           how a ground point holds the mud in a rut
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
+src/trail.js            trail maps: a lab grown from a recipe (no drawing, runs under Node)
+src/lanes.js            the timed lanes of a lab as data: the way from a start to its finish, its length and its width (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list
 vehicles/               the vehicles besides the stock truck, one module each, and their list

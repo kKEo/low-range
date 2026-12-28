@@ -10,6 +10,7 @@ import { Vehicle } from './physics/vehicle.js';
 import { VEHICLE, ENV } from './physics/config.js';
 import { applyCommand, REFUSED } from './commands.js';
 import { Run, EDGE } from './lab.js';
+import { lanesOf } from './lanes.js';
 
 const MAP_EDGE = 12;   // metres from the edge of the open world at which a truck is put back at the first start
 
@@ -28,6 +29,7 @@ export class World {
     this.events = [];
     this.mods = [];       // the rules of the game mods that are on: { id, rules, failed }, in the order they were added
     this.said = '';       // what a mod had to say about the last command it refused or replaced
+    this._lanes = null;   // the lanes as they were last worked out, and what for (see lanes)
   }
 
   /**
@@ -62,6 +64,16 @@ export class World {
   /** The lab track this ground is, or null in the open world. */
   get lab() { return this.ground.lab || null; }
   get time() { return this.step * this.dt; }
+
+  /**
+   * The timed lanes of the ground as it is now, one for every start with a finish: { index, name, path, road, far, length, side, reach }, see lanes.js. They are worked out
+   * when they are asked for, and it is the same list until the ground or its starts are others, as after a stroke in the editor.
+   */
+  get lanes() {
+    const { ground, _lanes: had } = this;
+    if (!had || had.zones !== ground.zones || had.changes !== ground.changes) this._lanes = { zones: ground.zones, changes: ground.changes, list: lanesOf(ground) };
+    return this._lanes.list;
+  }
 
   /** Put a new vehicle on the ground at a start (the first one by default). Its place in `vehicles` is its `id`. */
   add(cfg = VEHICLE, zone = this.ground.zones[0]) {
@@ -162,7 +174,7 @@ export class World {
    * every mod are told 'ground', or they would go on with what they worked out from the ground as it was. It names no truck,
    * and it does not go into `events`: whoever changed the ground knows of it already.
    */
-  groundChanged() { if (this.mods.length) this._mods('event', { type: 'ground' }); }
+  groundChanged() { this._lanes = null; if (this.mods.length) this._mods('event', { type: 'ground' }); }
 
   // On a lab, driving from a start to its finish is a timed run.
   _arm(car, zone) { this.runs[car] = this.lab && zone && zone.goal ? new Run(zone) : null; }

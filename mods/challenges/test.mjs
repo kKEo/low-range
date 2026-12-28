@@ -1,15 +1,20 @@
-// Checks the challenges mod: the scoring, the eggs, the sides of the lanes, starting again, the results to
-// beat for gold, the referee, what the page says when it has no line to it, a round on a lane the page does not have, what the button "Match" and the panels do on a touch screen, and the poles of the page part. Run: node mods/challenges/test.mjs   (make test runs it too)
+// Checks the challenges mod: the scoring, the eggs, the sides of the lanes, a lane that is a road, the poles, starting again, the results to beat
+// for gold, the referee, how long a round lasts, what the page says when it has no line to it, a round on a lane the page does not have, and what
+// the button "Match" and the panels do on a touch screen. Run: node mods/challenges/test.mjs   (make test runs it too)
 import { World } from '../../src/world.js';
 import { buildLab, labZones } from '../../src/lab.js';
+import { lanesOf, laneSide } from '../../src/lanes.js';
 import { groundHash } from '../../src/together.js';
 import { flatten } from '../../src/terrainEdit.js';
 import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
+import { serpentine, driveAlong, lengthOf } from '../../test/serpentine.mjs';
 import { EGGS, total, better, medal, inWords } from './score.js';
 import { Rules } from './rules.js';
-import { laneSide, lineOf } from './lane.js';
+import { Poles } from './poles.js';
 import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
+import { saidOf, stands } from './said.js';
+import serverPart from './server.js';
 import gold from './gold.js';
 import { Match, SECONDS, POINTS } from './match.js';
 import { hints, matchView, STYLE } from './matchView.js';
@@ -73,18 +78,22 @@ const steps = await ground('steps');
 // The sides: narrow enough that every obstacle has to be driven, wide enough for the bench driver to stay inside.
 {
   const { labs } = await rebuildIndex(ROOT, false), odd = [], widths = []; let lanes = 0;
-  for (const { id } of labs) { const t = await ground(id); for (const z of t.zones) if (z.goal) { const w = laneSide(t, z); lanes++; widths.push(w); if (!(w >= 1.25 && w <= 6)) odd.push(`${id}/${z.name}: ${w}`); } }
+  for (const { id } of labs) { const t = await ground(id); for (const { index, name, side: w } of lanesOf(t)) { const own = t.zones[index].side !== null; lanes++; widths.push(w); if (!(w >= (own ? 1 : 1.25) && w <= (own ? 10 : 6))) odd.push(`${id}/${name}: ${w}`); } }   // own: the lab says it
   check(lanes >= 50 && !odd.length, `sides: ${lanes} lanes, the truck's middle may stray ${Math.min(...widths)} to ${Math.max(...widths)} m${odd.length ? `: ${odd.join(', ')}` : ''}`);
   // The widths that are right for the labs as they are, metres to either side of the middle: one for a lab whose lanes are all alike, otherwise one for each lane in turn.
   // The results to beat for gold were driven inside them, so another way of asking the ground has to give the same. A lab that is not in the table, such as one of your own, is held to nothing.
-  const SIDES = { steps: 3, climbs: 3, breakover: 3, mud: 3, rocks: 3, surfaces: 3, twist: 1.25, 'side-slopes': 2.5, wading: 2.5, ruts: [3, 2, 2, 2, 2, 2, 6, 6], 'muddy-ruts': [2, 2, 2, 2, 2, 6], logs: [3, 3, 3, 2.5, 3, 3], roots: [3, 3, 3, 1.5], boulders: [1.25, 1.25, 1.25, 3], 'forest-trail': 3 }, moved = []; let held = 0;
+  const SIDES = { steps: 3, climbs: 3, breakover: 3, mud: 3, rocks: 3, surfaces: 3, twist: 1.25, 'side-slopes': 2.5, wading: 2.5, ruts: [3, 2, 2, 2, 2, 2, 6, 6], 'muddy-ruts': [2, 2, 2, 2, 2, 6], logs: [3, 3, 3, 2.5, 3, 3], roots: [3, 3, 3, 1.25], boulders: [3, 3, 3, 1.25], 'forest-trail': 3 }, moved = [], bent = []; let held = 0;
   for (const [id, wide] of Object.entries(SIDES)) {
     if (!labs.some((l) => l.id === id)) { moved.push(`the lab ${id} is not there (make starter-labs puts it back)`); continue; }
-    const t = await ground(id), timed = t.zones.filter((z) => z.goal), was = Array.isArray(wide) ? wide : timed.map(() => wide);
+    const t = await ground(id), timed = lanesOf(t), was = Array.isArray(wide) ? wide : timed.map(() => wide);
     if (was.length !== timed.length) { moved.push(`the lab ${id} has ${timed.length} timed lanes and the table ${was.length} widths for it`); continue; }
-    timed.forEach((z, i) => { const w = laneSide(t, z); held++; if (w !== was[i]) moved.push(`${id}/${z.name} is ${w} m and was ${was[i]} m`); });
+    timed.forEach((l, i) => {
+      const z = t.zones[l.index]; held++; if (l.side !== was[i]) moved.push(`${id}/${l.name} is ${l.side} m and was ${was[i]} m`);
+      if (l.name !== z.name || JSON.stringify(l.path) !== JSON.stringify([[z.x, z.z], z.goal.slice(0, 2)]) || l.length !== Math.hypot(z.goal[0] - z.x, z.goal[1] - z.z) || l.reach !== z.goal[2]) bent.push(`${id}/${z.name}`);
+    });
   }
-  check(!moved.length, moved.length ? `sides: ${moved.join('; ')}. If a lab was changed on purpose, put its new widths into the table SIDES in mods/challenges/test.mjs; if none was, laneSide in mods/challenges/lane.js now reads the ground differently, and that is what to put right` : `sides: the ${held} timed lanes of ${Object.keys(SIDES).length} labs are each as wide as the table of this test says`);
+  check(!moved.length, moved.length ? `sides: ${moved.join('; ')}. If a lab was changed on purpose, put its new widths into the table SIDES in mods/challenges/test.mjs; if none was, laneSide in src/lanes.js now reads the ground differently, and that is what to put right` : `sides: the ${held} timed lanes of ${Object.keys(SIDES).length} labs are each as wide as the table of this test says`);
+  check(!bent.length, `lanes: ${bent.length ? `no longer straight from the start to the finish: ${bent.join(', ')}. See lanesOf in src/lanes.js` : `the way of each of those ${held} is the straight line from its start to its finish, two points and as long as they are apart`}`);
   // Something that lies on the ground without being in its grid, so that only probe answers for it: a patch 30 cm high and 1 m wide in the middle of a lane.
   // The grass lane, because of the five it alone runs over bare pad: on the others the strip of another surface is the obstacle already, with a patch or without.
   const surfaces = await ground('surfaces'), grass = surfaces.zones.find((z) => z.name === 'Grass, 100 m'), mx = (grass.x + grass.goal[0]) / 2, mz = (grass.z + grass.goal[1]) / 2, over = Object.create(surfaces);
@@ -103,18 +112,79 @@ const steps = await ground('steps');
 }
 // The ground changed under the rules, as the editor changes it. The 50 cm step of the Steps lab is 8 m wide; here it is graded away beside the lane's middle (flatten in
 // src/terrainEdit.js), so that level pad runs from end to end 2 m from the middle, and the lane has to be narrower or the step could be driven round.
-// The rules keep the width they once worked out, so they have to be told. On a ground of the check's own: `steps` above is shared by other checks.
+// The world keeps the lanes it once worked out (`get lanes` in src/world.js), and the rules the attempts on them, so both have to be told. On a ground of the check's own: `steps` above is shared by other checks.
 {
   const pad = await ground('steps'), zone = pad.zones[3], world = new World(pad); world.add(); const rules = world.use('challenges', new Rules(world));
   world.send({ type: 'start', value: 3 }); const first = rules.attempt(0), wide = laneSide(pad, zone), there = zone.name === '50 cm step' && first.lane === 3 && first.side === wide;
   for (let z = -1; z <= 18; z++) flatten(pad, zone.x + 3, z, 1.2, 1, pad.lab.level, 1);
-  const narrow = laneSide(pad, zone), untold = rules.side(3);
+  const narrow = laneSide(pad, zone), untold = world.lanes[3].side;
   world.groundChanged();
-  const told = rules.side(3), a = rules.attempt(0), on = world.mods.length === 1, fresh = a !== first && a.lane === 3 && !a.on && a.eggs === EGGS && !rules.news.length;   // rules that throw are taken off, and would keep the old width
+  const told = world.lanes[3].side, a = rules.attempt(0), on = world.mods.length === 1, fresh = a !== first && a.lane === 3 && !a.on && a.eggs === EGGS && !rules.news.length;   // rules that throw are taken off, and would keep the old width
   const todo = !there || wide !== 3 || !(narrow < wide) ? '. The fourth start of the Steps lab is no longer a lane 3 m wide that grading beside its middle narrows: give this check such a lane'
-    : untold !== wide ? '. Before they were told, the rules gave another width than the one they began with: if they keep no widths any more, they need not be told, and this check can go'
-      : !on || told !== narrow || !fresh || a.side !== narrow ? ". On 'ground' the rules have to forget the widths and the attempts, say nothing of it in `news`, and throw nothing (event in mods/challenges/rules.js)" : '';
-  check(there && wide === 3 && narrow < wide && untold === wide && on && told === narrow && fresh && a.side === narrow, `sides: with the 50 cm step of the Steps lab graded away beside the lane's middle, the lane is ${narrow} m to either side where it was ${wide} m; the rules keep ${untold} m until they are told that the ground changed, and then give ${told} m, and a fresh attempt ${a.side} m wide${todo}`);
+    : untold !== wide ? '. Before it was told, the world gave another width than the one it began with: if it keeps no lanes any more, it need not be told, and this check can go'
+      : !on || told !== narrow || !fresh || a.side !== narrow ? ". On 'ground' the world has to forget its lanes, and the rules the attempts, say nothing of it in `news`, and throw nothing (groundChanged in src/world.js, event in mods/challenges/rules.js)" : '';
+  check(there && wide === 3 && narrow < wide && untold === wide && on && told === narrow && fresh && a.side === narrow, `sides: with the 50 cm step of the Steps lab graded away beside the lane's middle, the lane is ${narrow} m to either side where it was ${wide} m; the world keeps ${untold} m until it is told that the ground changed, and then gives ${told} m, and the rules a fresh attempt ${a.side} m wide${todo}`);
+}
+
+// A lane that is a road: the serpentine of test/serpentine.mjs, whose start says that it follows it. The truck is driven by the points of the road and not by those of the lane, as test/world.test.mjs drives the trails of the open world.
+const { terrain: winding } = await serpentine();
+{
+  const road = winding.roads[0].slice(12, -17), LEG = 131, drive = (line, done = () => false) => {   // the road from the start to the finish; from one leg to the next there are 131 points
+    const world = new World(winding); world.add(); const failed = [], rules = world.use('challenges', new Rules(world), (e) => failed.push(e.message)), a = rules.attempt(0); let back = 0, was = 0;
+    world.send({ type: 'transfer', value: '4H' });
+    driveAlong(world, line, { done: () => world.runs[0].state === 'done' || done(a), each() { back = Math.max(back, was - a.at); was = a.at; } });
+    return { back, failed, over: world.runs[0].state === 'done', said: rules.news.map((n) => (n.type === 'end' ? `${n.type} ${n.how}` : n.type)).filter((n) => n !== 'egg').join(), end: rules.news.find((n) => n.type === 'end') };
+  };
+  const through = drive(road), across = drive([...road.slice(0, 51), ...road.slice(LEG + 50)], (a) => a.out), narrow = drive([...road.slice(0, 2 * LEG + 51), ...road.slice(3 * LEG + 50)]);
+  check(!through.failed.length && through.over && through.said === 'end cleared' && through.end.along === 1 && through.end.time > 100 && through.back < 0.01, `a road: a truck that is driven along a serpentine of ${lengthOf(road).toFixed(0)} m by its points stays in the lane and clears it, in ${through.end?.time.toFixed(0)} s, and gets further all the way (it was told: ${through.said || 'nothing'}, with the truck ${(through.end?.along * 100).toFixed(0)} % along)`);
+  check(across.said === 'out,end out' && Math.abs(across.end.along - 50 / lengthOf(road)) < 0.02 && narrow.over && narrow.said === 'out,end out,void' && !narrow.end.cleared && Math.abs(narrow.end.along - (2 * LEG + 50) / lengthOf(road)) < 0.04,
+    `a road: one that cuts across from the first leg to the second is out, ${(across.end?.along * 100).toFixed(0)} % along; and so is one that does it where two legs come within 8 m of each other, ${(narrow.end?.along * 100).toFixed(0)} % along, also when it drives on to the finish (it was told: ${narrow.said || 'nothing'})`);
+  // How far it got counts to where the run ends, and that is the finish's edge and not its middle: on a short lane that is much of the way.
+  {
+    const world = new World(steps), v = world.add(undefined, steps.zones[0]), rules = world.use('challenges', new Rules(world)), a = rules.attempt(0), { length, reach } = a.way; world.send({ type: 'transfer', value: '4H' });
+    let end = 0; driveAlong(world, a.way.path, { cap: 10, done: () => world.runs[0].state === 'done', each() { if (world.runs[0].state === 'running') end = a.along; } });
+    check(world.runs[0].state === 'done' && end > 0.98 && (length - reach) / length < 0.9, `along: a truck that comes to the edge of a finish is ${(end * 100).toFixed(1)} % along, though that is ${reach} m before the end of a lane of ${length.toFixed(0)} m`);
+  }
+  // Put somewhere else on its way without driving there, as by the server's correction after the line of an online game stood still: that is no way out of the lane.
+  const world = new World(winding), v = world.add(), rules = world.use('challenges', new Rules(world)), a = rules.attempt(0); world.send({ type: 'transfer', value: '4H' });
+  driveAlong(world, road, { done: () => a.at > 60 }); const from = a.at, [x, z] = road[Math.round(from) + 45], c = v.chassis, dx = x - c.px, dz = z - c.pz;   // 45 m on, past the first hairpin
+  for (const b of [c, ...v.axles.map((q) => q.body)]) { b.px += dx; b.pz += dz; } world.moved(0); world.tick();
+  check(!a.out && Math.abs(a.at - from - 45) < 3 && world.mods.length === 1, `a road: a truck that the server puts ${(a.at - from).toFixed(0)} m further along its way, past a hairpin, is still in the lane, and at ${a.at.toFixed(0)} m of it`);
+  // The same where the road crosses the line behind its own start: it is the road the truck was put on.
+  {
+    const g = Object.create(winding), knot = [[0, 0], [0, 60], [60, 60], [60, -12], [-60, -12], [-60, 60]]; g.roads = [knot]; g.zones = labZones({ ...winding.lab, starts: [{ name: 'Knot', x: 0, z: 0, heading: 0, tip: '', goal: [-60, 50, 3], side: 3, follow: true }] });
+    const world = new World(g), v = world.add(), rules = world.use('challenges', new Rules(world)), a = rules.attempt(0), put = (x, z) => { const c = v.chassis, dx = x - c.px, dz = z - c.pz; for (const b of [c, ...v.axles.map((q) => q.body)]) { b.px += dx; b.pz += dz; } world.moved(0); }, on = [];
+    put(60, 20); on.push(a.at); put(0, -12); on.push(a.at); a.at = 160; put(0, -5); on.push(a.at);
+    check(Math.abs(on[0] - 160) < 0.01 && Math.abs(on[1] - 252) < 0.01 && on[2] === 0 && world.mods.length === 1, `a road: put down where it crosses the line behind its own start, the truck is ${on[1].toFixed(0)} m along the road and not behind the start; put behind the start it is at ${on[2]} m`);
+  }
+}
+
+// The poles along the lane (poles.js). On the labs of today they stand as they always have: a pair every 3 m or so from the start to the finish, 1 m outside of the way the truck's middle has.
+{
+  const stand = new Map(); let moves = 0; const poles = new Poles((slot, x, z) => { moves++; if (x === undefined) stand.delete(slot); else stand.set(slot, [x, z]); }), wrong = []; let lanes = 0;
+  const { labs } = await rebuildIndex(ROOT, false), key = (list) => [...list].map(([x, z]) => `${x.toFixed(6)} ${z.toFixed(6)}`).sort().join();
+  for (const { id } of labs) for (const l of lanesOf(await ground(id))) if (l.path.length === 2) {
+    const [[x, z], [gx, gz]] = l.path, ux = (gx - x) / l.length, uz = (gz - z) / l.length, n = Math.max(2, Math.round(l.length / 3) + 1), was = Array.from({ length: n * 2 }, (_, i) => { const s = (i >> 1) * l.length / (n - 1), o = (l.side + 1) * (i % 2 ? 1 : -1); return [x + ux * s + uz * o, z + uz * s - ux * o]; });
+    lanes++; poles.stand(l, 0); if (l.length < 300 && key(stand.values()) !== key(was)) wrong.push(`${id}/${l.name}`);
+  }
+  check(lanes >= 60 && !wrong.length, `poles: along each of the ${lanes} straight lanes there are they stand in pairs from the start to the finish, 1 m outside of its width${wrong.length ? `. Not so on ${wrong.slice(0, 5).join(', ')}` : ''}`);
+  // Along the road only those near the truck, and none in the way: on the inside of a bend, or where the next leg is close, there is no room for one.
+  const [lane] = lanesOf(winding), off = (list, [x, z]) => Math.min(...list.map(([a, b]) => Math.hypot(a - x, b - z))), far = (list) => { let least = 99, most = 0; for (const p of stand.values()) { least = Math.min(least, off(lane.path, p)); most = Math.max(most, off(list, p)); } return [least, most]; };
+  moves = 0; poles.stand(lane, 0); const first = moves, few = [], many = [], room = []; let same = 0;
+  for (let at = 0; at <= lane.length; at += 1) { moves = 0; poles.stand(lane, at); many.push(moves); if (at % 25 === 0) { const near = lane.path.filter((_, i) => Math.abs(lane.far[i] - at) < 156), [least, most] = far(near); few.push(stand.size); room.push(least); if (most > lane.side + 1.6) wrong.push(`${at} m along, one ${most.toFixed(1)} m from the way there`); } }
+  moves = 0; poles.stand(lane, lane.length); same = moves; const wide = { ...lane, side: 5 }; poles.stand(wide, lane.length / 2); const [clear] = far(lane.path), left = 202 - stand.size; poles.stand(null, 0); const gone = stand.size;
+  check(!wrong.length && Math.max(...few) <= 202 && Math.min(...few) >= 100 && Math.min(...room) > lane.side + 0.5 && Math.max(...many) <= 4 && first <= 404 && same === 0 && gone === 0,
+    `poles: along a road of ${lane.length.toFixed(0)} m ${Math.min(...few)} to ${Math.max(...few)} stand at a time, within 150 m of the truck along the way, none nearer to it than ${Math.min(...room).toFixed(1)} m; and for each metre the truck drives ${Math.max(...many) / 2} are moved at most${wrong.length ? `. Not so ${wrong[0]}` : ''}`);
+  check(clear > wide.side + 0.5 && left > 4 && left < 60, `poles: with the lane ${wide.side} m wide, ${left} that would stand in the way of another leg are left out, and none is nearer than ${clear.toFixed(1)} m`);
+}
+// A lane may say it is as long as it likes: a lab file was found that made it 3e16 m, where adding 1 to a number changes nothing, and the page hung. No more is done than there are poles.
+{
+  const told = [];
+  for (const far of [1.5e16, 1e200, 1e308]) {
+    const path = [[0, 0], [far, 0], [0, 10]], lane = { path, far: [0, far, 2 * far], length: 2 * far, side: 3 }; let n = 0; const poles = new Poles(() => { if (++n > 5000) throw new Error('it does not end'); });
+    for (const at of [0, far, 2 * far, 2 * far - 9, far / 3]) { n = 0; try { poles.stand(lane, at); } catch (e) { told.push(`${far} m out, at ${at} m: ${e.message}`); break; } if (n > 808) told.push(`${far} m out: ${n} poles were moved`); }
+  }
+  check(!told.length, told.length ? `poles: on a lane far too long for its numbers ${told.join('; ')}. See stand in mods/challenges/poles.js` : 'poles: on a lane so long that adding 1 to its length changes nothing, no more are moved at a time than there are');
 }
 
 // Gold: there for every timed lane, not out of date for the ground or for the way the truck drives, and never for flooring it where there is something to drive over.
@@ -128,9 +198,9 @@ const steps = await ground('steps');
   };
   for (const { id } of labs) {
     const t = await ground(id), g = gold[id], timed = t.zones.filter((z) => z.goal);
-    if (timed.length && g && g.ground !== groundHash(t)) old.push(id);
+    if (timed.length && g && outOfDate(g, t, rows) === 'ground') old.push(id);
     if (timed.length && outOfDate(g, t, rows) === 'drove') drove.push(id);
-    if (timed.length) fresh.push([t, { ground: groundHash(t), drove: droveOf(id, rows), lanes: Object.fromEntries(timed.map((z) => [z.name, {}])) }]);
+    if (timed.length) fresh.push([t, { ground: groundHash(t), drove: droveOf(id, rows), said: saidOf(t), lanes: Object.fromEntries(timed.map((z) => [z.name, {}])) }]);
     for (const z of timed) { if (!g || !g.lanes[z.name]) { missing.push(`${id}/${z.name}`); continue; } if (OBSTACLES.includes(id) || OBSTACLES.includes(`${id}/${z.name}`)) { n++; if (g.lanes[z.name].pace === 250) floored.push(`${id}/${z.name}`); } }
   }
   check(!missing.length && !old.length && !drove.length, says(old, missing, drove));
@@ -153,7 +223,37 @@ const steps = await ground('steps');
       && says([], [], ['rocks']) === 'gold: out of date for rocks: the truck drives them differently since they were measured. Measure again with: make gold' && says(['mud'], ['ruts/Mud ruts, 30 cm'], []) === 'gold: out of date for mud, ruts/Mud ruts, 30 cm. Measure again with: make gold'
       && says(['mud'], [], ['steps', 'rocks']) === 'gold: out of date for mud; and for steps, rocks: the truck drives them differently since they were measured. Measure again with: make gold',
       'gold: a lab without results is new, changed ground or lanes come before changed driving, results from before the driving was marked are out of date, and what the tool measures now stands; the check names the labs that the truck drives differently and says how to measure them again');
+    // What a lane says of itself is not in the ground's fingerprint, and changes the result all the same: a narrower lane has fewer ways through it.
+    const [b, had] = lab('boulders'), with1 = (change) => { const g = Object.create(b); g.zones = b.zones.map((z, i) => (i ? z : { ...z, ...change })); return outOfDate(had, g, rows); }, silent = fresh.filter(([, w]) => w.said === undefined).map(([g]) => g.lab.id);
+    check(with1({}) === '' && with1({ side: 2.5 }) === 'ground' && with1({ side: null }) === 'ground' && with1({ follow: true }) === 'ground' && outOfDate({ ...had, said: undefined }, b, rows) === 'ground' && silent.includes('steps') && !silent.includes('boulders') && silent.every((id) => !gold[id] || !('said' in gold[id])) && gold.boulders?.said === had.said,
+      `gold: a lane that is given another width, none any more, or a road to follow puts its lab out of date; what the lanes of the lab boulders say is kept with its results ("${had.said}"), and nothing with those of a lab whose lanes say nothing, such as ${silent.slice(0, 3).join(', ')}`);
   }
+}
+
+// The page offers the results of gold.js only for the lanes they were measured on. The page's part needs a window, so its wiring is read.
+{
+  const b = await ground('boulders'), was = gold.boulders, wide = Object.create(b); wide.zones = b.zones.map((z) => ({ ...z, side: 10 })); const bare = Object.create(b); bare.zones = b.zones.map((z) => ({ ...z, side: null }));
+  const asks = [stands(was, b, lanesOf(b)), stands(gold.steps, steps, lanesOf(steps)), groundHash(wide) === was.ground, stands(was, wide, lanesOf(wide)), stands(was, bare, lanesOf(bare)), stands(was, steps, lanesOf(steps))], page = await fs.readFile(new URL('./page.js', import.meta.url), 'utf8');
+  check(asks.join() === 'true,true,true,false,false,false', `gold: the results of a lab stand for it as it is, and not for a copy of it with other widths, though that has the same ground (${asks.join(', ')})`);
+  const kept = /stands\(gold\[lab\.id\], terrain, game\.lanes\)/.test(page), poles = /poles\.stand\(a\.way, a\.at\)/.test(page);
+  check(kept && poles, kept && poles ? 'page: read as text, it offers a result only where it stands, and its poles go along with the truck' : `page: ${kept ? '' : 'read in mods/challenges/page.js offers results without asking stands of said.js. '}${poles ? '' : 'setPoles in mods/challenges/page.js does not stand the poles by how far along the truck is (a.at), so they stay behind on a long road.'}`.trim());
+}
+
+// The server's part gives a round the time of the result to beat, where the lab has one. No lab of the project has a slow enough one, so this check puts one into the list for itself.
+{
+  gold['slow-lab'] = { lanes: { Slow: { best: 120 } } };
+  const lanes = ['Slow', 'New'].map((name, index) => ({ index, name, path: [[0, 0], [0, 20]], far: [0, 20], length: 20, side: 3, road: false, reach: 3 })), left = [];
+  for (const { index } of lanes) {
+    const views = [], ticks = [], drivers = ['a', 'b'].map((key) => ({ key, name: key })), clock = performance.now; let now = 0; performance.now = () => now;
+    try {
+      const part = await serverPart({ drivers, lab: async () => ({ id: 'slow-lab' }), lanes: async () => lanes, send: (d, m) => views.push(m.view), every: (ms, fn) => ticks.push(fn), note() {} });
+      part.message(drivers[0], { do: 'open', rounds: 3, lane: index }); part.message(drivers[1], { do: 'join' }); part.message(drivers[0], { do: 'begin' });
+      for (let i = 0; i < 40 && views.at(-1).phase !== 'drive'; i++) { now += 200; for (const f of ticks) f(); }
+    } finally { performance.now = clock; }
+    left.push(views.at(-1).phase === 'drive' ? Math.round(views.at(-1).left) : views.at(-1).phase);
+  }
+  delete gold['slow-lab'];
+  check(left.join() === `${2 * SECONDS.drive},${SECONDS.drive}`, `rounds: on the server a lane with a result to beat of 120 s gets ${left[0]} s, and one as short without a result ${left[1]} s`);
 }
 
 // The referee, with a clock of the test's own: a match from opening to podium.
@@ -179,6 +279,17 @@ const steps = await ground('steps');
   check(end === 'podium' && v.me === 1 && v.table.length === 4 && v.table.find((p) => p.name === 'Ann').whole === 10 && m.phase === 'idle' && m.open('b', 'Ben', 5, 0), 'match: after the last round comes the podium, and then another match can be opened');
   m.join('r', 'Robot', true); m.leave('b'); pass(70); const deserted = m.phase; m.open('c', 'Cy', 3, 0); m.leave('c', true);
   check(deserted === 'idle' && m.phase === 'idle', 'match: one with nobody but robots left ends by itself');
+}
+
+// How long a round lasts: as long as its lane needs, and never under the time there has always been.
+{
+  let t = 0; const begin = (length, best) => { const m = new Match({ lanes: [{ index: 0, name: 'Lane', length, best }], now: () => t }); m.open('a', 'Ann', 3, 0); m.join('b', 'Ben'); m.begin('a'); t += SECONDS.count; m.tick(); return m; }, round = (length, best) => begin(length, best).view('a').left;
+  const today = []; for (const { id } of (await rebuildIndex(ROOT, false)).labs) for (const l of lanesOf(await ground(id))) today.push(round(l.length, gold[id]?.lanes[l.name]?.best));
+  const km = round(1000), slow = round(1000, 500), trail = round(2600), endless = round(80000), stuck = round(1000, null);
+  check(today.length >= 60 && today.every((s) => s === SECONDS.drive) && SECONDS.drive === 90 && km >= 1000 / (15 / 3.6) && slow >= 1.2 * 500 && stuck === km && trail >= 2600 / (15 / 3.6) && endless <= 1200 && endless >= trail,
+    `rounds: on the ${today.length} lanes there are a round lasts ${[...new Set(today)].join(', ')} s as ever; on a lane 1 km long ${km.toFixed(0)} s, time to drive it at 15 km/h, and ${slow.toFixed(0)} s when the bench driver needs 500 s for it; on a trail of 2.6 km ${trail.toFixed(0)} s, and never more than ${endless.toFixed(0)} s`);
+  const m = begin(1000), clear = (time) => m.report('a', { round: 1, cleared: true, time, eggs: 10, along: 1 }); t += 250; m.tick(); const claimed = clear(10), honest = clear(245); t += km - 251; m.tick(); const still = m.phase; t += 2; m.tick();
+  check(claimed === 'finish' && honest === '' && still === 'drive' && m.phase === 'pick' && m.players.get('a').points === POINTS[0], `rounds: on that lane a finish after 245 s counts, one that is claimed after 10 s cannot be true of a way of 1 km (${claimed}), and the bell rings when the ${km.toFixed(0)} s are over`);
 }
 
 // What the page says of matches while it has no line to the referee, by where the page is (game.server): in an online game on the game server neither
@@ -207,7 +318,7 @@ const steps = await ground('steps');
   const words = (n) => [n.textContent, ...n.kids.map(words)].join(' '), sent = [], toasts = [], tried = () => sent.filter((x) => x.do === 'attempt');
   const game = { car: 0, server: 'dev', lab: pad.lab, layer: el('div'), card: el('div'), driving: true, get zones() { return pad.zones; }, net: { online: true, send: (x) => { sent.push(x); return true; } },
     send: (cmd) => world.send(cmd), toast: (text) => { toasts.push(text); }, key() {}, listen() {}, lockEditor() {}, fadeOthers() {}, behind() {}, drive() {} };
-  let t = 0; const m = new Match({ lanes: saved.starts.map((s, index) => ({ index, name: s.name, goal: s.goal, length: s.goal ? lineOf(s).length : 0 })).filter((l) => l.goal), now: () => t, random: () => 0 });
+  let t = 0; const m = new Match({ lanes: lanesOf(steps), now: () => t, random: () => 0 });
   const pass = (s) => { for (let i = 0; i < s * 5; i++) { t += 0.2; m.tick(); } }, to = (phase) => { for (let i = 0; i < 1000 && m.phase !== phase; i++) pass(0.2); }, out = {}, on = {}; let threw = null;
   try {
     const view = matchView(game, { el, rules, side: el('div'), lanes: [...pad.zones.keys()].filter((i) => pad.zones[i].goal) }), [big, board] = game.layer.kids;
@@ -288,7 +399,7 @@ const steps = await ground('steps');
 {
   const node = () => ({ children: [], classList: { toggle() {} }, append() {}, replaceChildren() {}, setAttribute() {}, querySelector: () => null }); globalThis.document = { createElement: node };
   const world = new World(steps), scene = new THREE.Group(), keys = []; world.add(); let light = false;
-  const part = pagePart({ THREE, scene, rules: world.use('challenges', new Rules(world)), terrain: steps, zones: steps.zones, lab: steps.lab, car: 0, server: 'dev', driving: true, get light() { return light; }, layer: node(), card: node(),
+  const part = pagePart({ THREE, scene, rules: world.use('challenges', new Rules(world)), terrain: steps, zones: steps.zones, lanes: world.lanes, lab: steps.lab, car: 0, server: 'dev', driving: true, get light() { return light; }, layer: node(), card: node(),
     net: { online: false }, store: { get: (name, otherwise) => otherwise }, key: (code, fn, options) => { keys.push(`${code} ${options?.label}`); }, listen() {}, toast() {}, lockEditor() {} });
   const shadows = (now, lane) => { light = now; if (lane !== undefined) world.send({ type: 'start', value: lane }); part.frame(0.1); return scene.children.map((m) => m.castShadow).join(); };
   const got = [shadows(false, 0), shadows(true), shadows(true, 1), shadows(false)], follows = got.join(' ') === 'true,true false,false false,false true,true';

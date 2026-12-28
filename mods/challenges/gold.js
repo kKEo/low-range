@@ -299,6 +299,7 @@ export default {
  "roots": {
   "ground": "68c2b6d2baef3f6c",
   "drove": "9b570dbadaf56379",
+  "said": "Stumps to straddle: 1.25 m to either side",
   "lanes": {
    "8 cm roots": {
     "best": 3.4,
@@ -321,6 +322,7 @@ export default {
  "boulders": {
   "ground": "522fd8efe927c9c9",
   "drove": "6d6b390404df5467",
+  "said": "Rocks to 20 cm: 3 m to either side; Rocks to 35 cm: 3 m to either side; Rocks to 50 cm: 3 m to either side; Left, right, left: 1.25 m to either side",
   "lanes": {
    "Rocks to 20 cm": {
     "best": 3.8,

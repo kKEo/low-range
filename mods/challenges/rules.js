@@ -2,7 +2,7 @@
 // and add nothing to its forces, so the trucks drive as they always do.
 
 import { EGGS, KNOCK, total } from './score.js';
-import { laneSide, lineOf } from './lane.js';
+import { where } from '../../src/lanes.js';
 
 const G = 9.81, SMOOTH = 60;   // the chassis' acceleration is smoothed over 1/60 s: what the load feels, not the solver's noise
 const QUIET = 0.2;             // seconds under 1 g that end a knock; what comes after is the next one
@@ -14,22 +14,18 @@ export class Rules {
     this.news = [];        // for whoever shows it: { type: 'egg' | 'out' | 'end', car, ... }; empty it when read
     this.only = null;      // the one lane that may be driven, by its place in the starts, during a round
     this.held = false;     // true: everyone is held at the start on the handbrake
-    this.sides = new Map();   // per start: its lane's width, once it was worked out (see side); forgotten when the ground changes
+    this._at = new Float64Array(2);   // for where: how far along its lane a truck is, and how far off
   }
 
-  /** The attempt vehicle `car` is on: { lane, on, eggs, time, along, out, side, ... }. `lane` is -1 off the timed lanes. */
+  /**
+   * The attempt vehicle `car` is on: { lane, way, at, on, eggs, time, along, out, side, ... }. `lane` is the start's place among the starts, -1 off the timed lanes; `way` the lane itself, one
+   * of world.lanes; `at` how far along it the truck is, metres; `along` how far it has got at most, as a share of the way to where the run ends.
+   */
   attempt(car) { return this.cars[car] || this._fresh(car, this.world.runs[car] ? this.world.ground.zones.indexOf(this.world.runs[car].zone) : -1); }
 
-  /** The sides of a lane, metres from its middle. */
-  side(lane) {
-    const zone = this.world.ground.zones[lane];
-    if (!this.sides.has(zone)) this.sides.set(zone, laneSide(this.world.ground, zone));
-    return this.sides.get(zone);
-  }
-
   _fresh(car, lane) {
-    const zone = this.world.ground.zones[lane], timed = !!(this.world.lab && zone && zone.goal), c = this.world.vehicles[car].chassis;
-    return this.cars[car] = { lane: timed ? lane : -1, line: timed ? lineOf(zone) : null, side: timed ? this.side(lane) : 0, reach: timed ? zone.goal[2] : 0,
+    const way = this.world.lanes.find((l) => l.index === lane) || null, c = this.world.vehicles[car].chassis;
+    return this.cars[car] = { lane: way ? lane : -1, way, side: way ? way.side : 0, at: 0,
       on: false, eggs: EGGS, time: 0, along: 0, out: false, vx: c.vx, vy: c.vy, vz: c.vz, ax: 0, ay: 0, az: 0, peak: 0, broke: 0, quiet: 0 };
   }
 
@@ -40,10 +36,11 @@ export class Rules {
       if (run && a.lane >= 0 && run.state === 'running') {
         a.on = true; a.time = run.time;
         this._knock(i, a, c, dt);
-        const px = c.px - a.line.x, pz = c.pz - a.line.z, along = (px * a.line.ux + pz * a.line.uz) / Math.max(1, a.line.length - a.reach);
+        where(a.way, c.px, c.pz, a.at, this._at); a.at = this._at[0];
         if (!a.out) {
+          const along = a.at / Math.max(1, a.way.length - a.way.reach);
           if (along > a.along) a.along = Math.min(1, along);
-          if (Math.abs(px * a.line.uz - pz * a.line.ux) > a.side) { a.out = true; this._say({ type: 'out', car: i }); this._end(i, a, false, 'out'); }
+          if (this._at[1] > a.side) { a.out = true; this._say({ type: 'out', car: i }); this._end(i, a, false, 'out'); }
         }
       }
       a.vx = c.vx; a.vy = c.vy; a.vz = c.vz;
@@ -63,15 +60,19 @@ export class Rules {
   }
 
   event(e) {
-    // The ground or its starts were changed under the trucks, as in the editor. That names no truck, so it comes first. What was worked out from the ground as it
-    // was is forgotten: the widths, and the attempts with their lines, without a word in `news`. `only` and `held` stay: a match keeps the editor closed.
-    if (e.type === 'ground') { this.sides.clear(); this.cars.length = 0; return; }
+    // The ground or its starts were changed under the trucks, as in the editor. That names no truck, so it comes first. The attempts were on lanes of the ground as
+    // it was, so they are forgotten, without a word in `news`. `only` and `held` stay: a match keeps the editor closed.
+    if (e.type === 'ground') { this.cars.length = 0; return; }
     const a = this.attempt(e.car);
     if (e.type === 'run') { a.time = e.run.time; if (!a.out) this._end(e.car, a, e.outcome === 'cleared', e.outcome === 'cleared' ? 'cleared' : 'over'); else this._say({ type: 'void', car: e.car }); } else if (e.type === 'start') {
       this._end(e.car, a, false, 'left');
       this._fresh(e.car, this.world.ground.zones.indexOf(e.zone));
     } else if (e.type === 'moved') {   // put there, not driven: the jump in speed is no knock, so the next step measures from the speed the truck has now. A knock that only the server saw is forgiven with it.
       const c = this.world.vehicles[e.car].chassis; a.vx = c.vx; a.vy = c.vy; a.vz = c.vz;
+      if (!a.way) return;
+      where(a.way, c.px, c.pz, a.at, this._at);
+      if (this._at[1] > a.side) where(a.way, c.px, c.pz, 0, this._at, Infinity);   // not near where it was: after the line of an online game stood still, the server may have it a leg further on, or back
+      a.at = this._at[0];
     }
   }
 

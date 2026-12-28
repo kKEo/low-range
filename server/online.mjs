@@ -40,7 +40,7 @@ export class Online {
     this.games = new Map(); this.lines = new Set(); this.nextId = 1; this.draining = false; this.closed = false;
     this.contact = true;
     this.ending = new Map(); this.ended = null;   // games that are over, but whose worker has yet to say how the drives in them ended
-    this.mods = new ModRooms({ root, allowed: mods, say, labOf: async (name) => this.games.get(name)?.def ?? null, note: (name, mod, what, data) => this._noted(name, what, data), called: (code) => this._called(code) });
+    this.mods = new ModRooms({ root, allowed: mods, say, labOf: async (name) => this.games.get(name)?.def ?? null, lanesOf: async (name) => this.games.get(name)?.lanes ?? [], note: (name, mod, what, data) => this._noted(name, what, data), called: (code) => this._called(code) });
     this.workers = [];
     this.ready = Promise.all(Array.from({ length: config.workers }, (_, i) => this._hire(i)));
     this.sweeper = setInterval(() => this.sweep(), 20000); this.sweeper.unref();
@@ -128,6 +128,7 @@ export class Online {
       g.drives.delete(e.id);
       if (d?.drive) { this._event('left', { drive: d.drive, data: { why: e.why } }); this.activity.note('driveover', { drive: d.drive, why: e.why }); }
     }
+    else if (e.type === 'lanes') g.lanes = e.lanes;
     else if (e.type === 'poses') { for (const [id, p] of e.list) { const me = g.drivers.get(id); if (me) me.pose = p; } }
     else if (e.type === 'run') {
       this.count(`run ${e.outcome}`); const me = g.drivers.get(e.id), d = g.drives.get(e.id);
@@ -210,11 +211,11 @@ export class Online {
     let code; do code = newCode(6); while (this.games.has(code) || this.ending.has(code));
     const g = {
       code, track, def, worker, limit: Math.max(1, Math.min(MAX_DRIVERS, drivers)), contact: contact && this.contact, wanted: contact, listed,
-      mods: mods.filter((id) => this.offered.includes(id)), drivers: new Map(), coming: new Map(), made: Date.now(), emptySince: Date.now(), seen: 0,
+      mods: mods.filter((id) => this.offered.includes(id)), lanes: [], drivers: new Map(), coming: new Map(), made: Date.now(), emptySince: Date.now(), seen: 0,
       id: newId(), drives: new Map(), keys: new Map(), most: 0, noted: 0,   // for the record: its name there, the drives by driver, each with the address it comes from ('' for one that is not on record), and by the key of the tab with the account
     };
     this.games.set(code, g);
-    worker.thread.postMessage({ open: code, track: def, contact: g.contact, drivers: g.limit, poses: g.mods.length > 0, record: this.activity.on });
+    worker.thread.postMessage({ open: code, track: def, contact: g.contact, drivers: g.limit, mods: g.mods.length > 0, record: this.activity.on });
     this.activity.note('game', { id: g.id, code, kind: track.kind, track: track.id, version: track.version, name: track.name, places: g.limit, contact: g.contact, listed: g.listed, mods: g.mods, visit: maker.visit, account: maker.account, guest: maker.guest });
     this.count('games');
     return g;
