@@ -2,6 +2,9 @@
 node_modules/
 npm-debug.log*
 
+# What an interrupted save leaves behind (tools/labs.mjs, tools/vehicles.mjs)
+*.tmp
+
 # The built site (make site)
 _site/
 
