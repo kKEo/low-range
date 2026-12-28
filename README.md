@@ -693,7 +693,8 @@ Everything in `src/physics/` is plain JavaScript with no dependency on the rende
 - **Torque reactions.** Drive and brake torque react on the axle housings, and prop-shaft torque twists
   axle against chassis, so the body leans and a rear wheel unloads under power as on a real live axle.
 - **Contacts.** The body shell, axle housings and tyre sidewalls touch the ground through penalty contacts
-  with bristle friction, so the truck can high-centre, slide on its sills and come to rest on its side.
+  with bristle friction, so the truck can high-centre, slide on its sills and come to rest on its side. They touch
+  it at points: along the axle housings one every 10 to 14 cm, so a narrow rock between the wheels is felt too.
 
 The terrain (`src/terrain.js`) is a seeded 2049 × 2049 heightfield on a 0.5 m grid. The physics samples the
 exact triangles the renderer draws at the closest level of detail.
