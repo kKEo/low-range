@@ -4,7 +4,7 @@ import { Terrain, simplex } from '../src/terrain.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import { RUT, ENV } from '../src/physics/config.js';
 import { SURF, RUTS } from '../src/surfaces.js';
-import { MIXED } from '../src/props.js';
+import { MIXED, PROP, PROPS, lookOf } from '../src/props.js';
 import * as E from '../src/terrainEdit.js';
 import { History } from '../src/editor/history.js';
 
@@ -115,6 +115,33 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   hist.undo(); hist.undo();
   check(T.trees.length === n0 && !T.treesEdited, 'trees: two undos restore the wood');
   hist.redo(); hist.redo();
+}
+
+// Rocks, logs and the like: put down one by one or scattered, cleared, undone and redone. The list and the squares that the ground query looks in go together.
+{
+  let seed = 9; const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const x = -300, z = 230, n0 = T.trees.length, out = new Float64Array(3);
+  /** What lies there, as the ground query finds it: which things are in the squares, and what they do to the ground. */
+  const state = () => { const seen = new Set(); if (T.laid) for (const l of T.laid) if (l) for (const o of l) seen.add(o.of); let sum = 0; for (let i = -40; i <= 40; i++) for (let j = -40; j <= 40; j++) { T.probe(x + i / 4, z + j / 4, out); sum = (sum * 31 + Math.round(out[0] * 1e5)) % 1e9; } return `${T.trees.length} ${seen.size} ${[...seen].reduce((a, o) => a + o.x + o.z + o.r, 0).toFixed(3)} ${sum}`; };
+  const steps = [state()], once = (label, fn, rc = null) => { hist.begin(label); if (rc) hist.touch(rc); fn(); const e = hist.commit(); if (e?.rect) E.settle(T, e.rect); steps.push(state()); };
+  once('log', () => E.layThing(T, PROP.LOG, ...E.aimThing(PROP.LOG, x - 1, z - 2, x + 2, z + 2, { r: 1, h: 0.3 })));
+  const log = T.trees.at(-1);
+  once('rock', () => E.layThing(T, PROP.ROCK, ...E.aimThing(PROP.ROCK, x + 4, z, x + 4, z, { r: 0.5, h: 0.3, look: 3 })));
+  const rock = T.trees.at(-1);
+  once('scatter', () => E.plantTrees(T, x - 6, z, 4, 60, PROP.ROCK, rand, { r: [0.15, 0.3], h: [0.1, 0.2] }));
+  const strewn = T.trees.slice(n0 + 2);
+  once('dig', () => E.raise(T, x, z, 9, 0.4, -0.7), E.brushRect(T, x, z, 9));
+  once('clear the log by its end', () => E.removeTrees(T, x + 1.9, z + 1.9, 0.3));
+  once('clear', () => E.removeTrees(T, x - 6, z, 5));
+  const back = [], again = []; for (let i = steps.length - 1; i > 0; i--) { const e = hist.undo(); if (e.rect) E.settle(T, e.rect); back.unshift(state()); }
+  for (let i = 1; i < steps.length; i++) { const e = hist.redo(); if (e.rect) E.settle(T, e.rect); again.push(state()); }
+  const changes = steps.every((s, i) => i === 0 || s !== steps[i - 1]), gone = !T.trees.includes(log) && T.trees.includes(rock) && !T.trees.some((o) => strewn.includes(o) && Math.hypot(o.x - x + 6, o.z - z) < 5);
+  check(changes && gone && back.join() === steps.slice(0, -1).join() && again.join() === steps.slice(1).join(), `things: a log, a rock and ${strewn.length} strewn rocks put down, dug under and cleared; every undo and redo brings back the list and the ground query with it`);
+  const [ax, az, turn, r, h] = E.aimThing(PROP.LOG, 0, 0, 3, 4, { r: 1, h: 0.3 }), across = E.aimThing(PROP.LOG, 7, 8, 7.1, 8, { r: 1.2, h: 0.3, heading: 1 }), stone = [0, 1, 2, 3, 4, 5].map((look) => E.aimThing(PROP.ROCK, 1, 2, 1, 5, { r: 0.4, h: 0.3, look })), far = E.aimThing(PROP.LOG, 0, 0, 0, 40, { r: 1, h: 0.3 });
+  check(Math.abs(ax - 1.5) < 1e-6 && Math.abs(az - 2) < 1e-6 && Math.abs(Math.sin(turn) - 0.6) < 1e-4 && Math.abs(Math.cos(turn) - 0.8) < 1e-4 && Math.abs(r - 2.5) < 1e-6 && Math.abs(h - 0.3) < 1e-6 && across[0] === 7 && Math.abs(across[3] - 1.2) < 1e-6 && Math.abs(Math.sin(across[2]) - Math.cos(1)) < 1e-4
+    && stone.every((s, look) => s[0] === 1 && s[1] === 2 && Math.abs(Math.sin(s[2])) < 1e-3 && lookOf(PROPS[PROP.ROCK], s[2]) === look) && Math.abs(far[3] - PROPS[PROP.LOG].size.r[1]) < 1e-6 && strewn.length > 8 && strewn.every((o) => o.r > 0.149 && o.r < 0.451 && o.h > 0.099 && o.h < 0.301),
+    `things: a log follows the drag and is as long as it, ${(2 * far[3]).toFixed(0)} m at most; a click lays one across the view; a rock can be turned and stays the same rock; scattered ones keep to the sizes asked for`);
+  for (let i = 1; i < steps.length; i++) { const e = hist.undo(); if (e.rect) E.settle(T, e.rect); }
 }
 
 // Ruts: wear on the surface, laid along a path, as deep as each surface makes them.

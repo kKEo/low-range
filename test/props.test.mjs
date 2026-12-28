@@ -1,12 +1,23 @@
-// Checks what is planted on the ground: the list of kinds, planting them, their ids in files, and what the
-// truck meets when it drives into one.
+// Checks what is on the ground: the list of kinds, planting them, their ids in files, what the truck meets when it
+// drives into a post, and the rocks, slabs, logs, stumps and roots that it drives over.
 // Run: node test/props.test.mjs
-import { PROPS, PROP, MIXED, LEGACY_PROPS, propTable, propMap } from '../src/props.js';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { PROPS, PROP, MIXED, STEEP, LEGACY_PROPS, propTable, propMap, sizeOf, lookOf, turnFor } from '../src/props.js';
+import { bake, stampOf, HEAP } from '../src/lying.js';
+import { SURF } from '../src/surfaces.js';
+import { groundHash } from '../src/together.js';
+import { analyticGround } from '../src/physics/ground.js';
+import { checkTrack } from '../server/check.mjs';
+import * as THREE from '../vendor/three.module.js';
+import { meshesOf, placeOf } from '../src/render/lying.js';
 import { ENV } from '../src/physics/config.js';
 import { World } from '../src/world.js';
 import { buildLab, newLab, labDef, labToText, labFromText } from '../src/lab.js';
 import * as E from '../src/terrainEdit.js';
-import { ROOT } from '../tools/labs.mjs';
+import { ROOT, readLab, writeLab } from '../tools/labs.mjs';
+import { driveStart } from '../tools/bench.mjs';
 import { listModels } from '../tools/models.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
@@ -18,8 +29,9 @@ const pad = async () => buildLab(newLab('props', 'Props', { size: 64, cell: 0.5 
 {
   const models = (await listModels(ROOT)).map((m) => m.id), bad = [];
   for (const p of PROPS) {
-    const ok = /^[a-z][a-z0-9-]*$/.test(p.id) && p.name && (typeof p.shape === 'string') !== (typeof p.model === 'string') && [p.r, p.h, p.drawn].every((v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) && p.solid >= 0 && p.solid <= 1 && p.apart > 0;
-    if (!ok) bad.push(`"${p.id}" lacks one of: a name, a shape or a model (one of the two), r, h, drawn, solid, apart`);
+    const ok = /^[a-z][a-z0-9-]*$/.test(p.id) && p.name && [p.shape, p.model, p.lies].filter((v) => typeof v === 'string').length === 1 && [p.r, p.h, ...(p.lies ? [p.size.r, p.size.h] : [p.drawn])].every((v) => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) && p.solid >= 0 && p.solid <= 1 && p.apart > 0
+      && (!p.lies || (p.solid === 0 && p.ratio > 0 && p.looks >= 1 && SURF[p.of?.toUpperCase()] !== undefined && [p.r, p.h].every((v, i) => { const [a, b] = i ? p.size.h : p.size.r; return v[0] >= a && v[0] + v[1] <= b; })));
+    if (!ok) bad.push(`"${p.id}" lacks one of: a name, a shape, a model or lies (one of the three), r, h, drawn, solid, apart; and if it lies, of, size, ratio and looks, with r and h inside size`);
     else if (p.model && !models.includes(p.model)) bad.push(`"${p.id}" is drawn from models/${p.model}.glb, which is not there. Run: make built-in-models`);
   }
   check(!bad.length && new Set(propTable()).size === PROPS.length && LEGACY_PROPS.every((id, i) => PROPS[i].id === id) && PROP.POST === propTable().indexOf('post'), bad.length ? `kinds: ${bad.join('; ')}` : `kinds: ${propTable().join(', ')}; the first ${LEGACY_PROPS.length} are where older files expect them`);
@@ -74,4 +86,172 @@ const pad = async () => buildLab(newLab('props', 'Props', { size: 64, cell: 0.5 
   };
   const post = await run(PROP.POST), sapling = await run(PROP.CONIFER);
   check(Math.abs(post.nose) < 0.15 && Math.abs(post.kmh) < 1 && sapling.nose > 1 && sapling.kmh > 3, `collider: driven at it at 4 km/h, the truck is held with its nose ${Math.abs(post.nose * 100).toFixed(0)} cm from the middle of a post, and rolls on over a sapling of the same size (its nose ${sapling.nose.toFixed(1)} m past it at ${sapling.kmh.toFixed(0)} km/h)`);
+}
+
+// --- what lies on the ground ---
+
+const LYING = PROPS.map((p, i) => i).filter((i) => PROPS[i].lies), deg = (g) => (Math.atan(g) * 180 / Math.PI).toFixed(0);
+/** A turn that gives a kind the look `k`. */
+const turnOf = (kind, k) => turnFor(PROPS[kind], 0, k);
+
+// Every look of every kind bakes, and bakes the same each time. None has a face too steep to hold a tyre, even as high as the kind may be, and its rim is under the ground.
+{
+  const bad = []; let looks = 0, steepest = 0;
+  for (const kind of LYING) for (let k = 0; k < PROPS[kind].looks; k++) {
+    const p = PROPS[kind], s = bake(p.lies, k, p.ratio), again = bake(p.lies, k, p.ratio), { n, H } = s, w = n + 1, step = 2 * s.reach / n;
+    let g = 0, rim = -Infinity; looks++;
+    if (s.beam) { for (let i = 0; i < n; i++) g = Math.max(g, Math.abs(H[i + 1] - H[i]) / step); rim = Math.max(H[0], H[n]); } else {
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * w + i, b = a + w + 1; g = Math.max(g, Math.hypot(H[a + 1] - H[a], H[a + w] - H[a]) / step * p.ratio, Math.hypot(H[a + w] - H[b], H[a + 1] - H[b]) / step * p.ratio); }
+      for (let i = 0; i < w; i++) rim = Math.max(rim, H[i], H[n * w + i], H[i * w], H[i * w + n]);
+    }
+    steepest = Math.max(steepest, g);
+    if (!H.every((h, i) => h === again.H[i])) bad.push(`${p.id} ${k} comes out another way the second time`);
+    if (!(g <= STEEP * 1.001)) bad.push(`${p.id} ${k} has a face of ${deg(g)}°`);
+    if (!(rim <= -0.2)) bad.push(`${p.id} ${k} has its rim at ${rim.toFixed(2)} of its height, not under the ground`);
+    if (Math.max(...H) !== 1) bad.push(`${p.id} ${k} is ${Math.max(...H)} high, not 1`);
+    if (stampOf(kind, turnOf(kind, k)).H.some((h, i) => h !== H[i])) bad.push(`${p.id} ${k} is not the one its turn gives`);
+  }
+  check(!bad.length, bad.length ? `stamps: ${bad.join('; ')}. See RECIPES in src/lying.js` : `stamps: ${looks} looks of ${LYING.length} kinds bake, twice the same; no face is steeper than ${deg(steepest)}°, and every rim is under the ground`);
+}
+
+// On a pad with one of each: bare ground beyond them, the height they say on top, no jump on the way over, and what they are made of.
+const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return E.layThing(t, kind, -20 + i * 9, 3, 0.4 + i, (p.r[0] + p.r[1]), (p.h[0] + p.h[1])); });
+{
+  const { terrain: t } = await pad(), level = t.heightAt(0, 0), all = oneOfEach(t), out = new Float64Array(3), bad = [];
+  for (const o of all) {
+    const p = PROPS[o.kind], far = 1.4 * o.r + 0.5, step = 0.002; let top = -Infinity, jump = 0, wrong = 0;
+    for (let a = 0; a < 12; a++) for (let off = -0.6; off <= 0.61; off += 0.3) {   // straight lines across it, from bare ground to bare ground
+      const ux = Math.sin(a * Math.PI / 12), uz = Math.cos(a * Math.PI / 12); let last = null, g = 0;
+      for (let s = -far; s <= far; s += step) {
+        const x = o.x + ux * s + uz * off * o.r, z = o.z + uz * s - ux * off * o.r; t.probe(x, z, out);
+        const h = out[0], slope = Math.hypot(out[1], out[2]);
+        if (last !== null) jump = Math.max(jump, Math.abs(h - last) - step * Math.max(g, slope));   // what neither slope accounts for
+        last = h; g = slope; top = Math.max(top, h - level);
+        if (Math.hypot(x - o.x, z - o.z) > 1.05 * Math.hypot(o.r, o.h) && (h !== level || t.surface(x, z) === SURF.WOOD || t.lyingAt(x, z))) wrong++;
+      }
+    }
+    for (let a = 0; a < 40; a++) for (let q = 0; q < 1; q += 0.02) top = Math.max(top, t.heightAt(o.x + Math.cos(a) * q * o.r, o.z + Math.sin(a) * q * o.r) - level);
+    const made = t.surface(o.x, o.z), bare = (t.bare(o.x, o.z, out), out[0]);
+    if (Math.abs(top - o.h) > 0.05 * o.h || jump > 1e-3 || wrong || made !== SURF[p.of.toUpperCase()] || t.lyingAt(o.x, o.z) !== o || bare !== level) bad.push(`${p.id}: top ${(top * 100).toFixed(1)} cm for ${(o.h * 100).toFixed(1)}, a jump of ${(jump * 1000).toFixed(1)} mm, ${wrong} points beyond it that are not bare ground, made of surface ${made}`);
+  }
+  check(!bad.length, bad.length ? `ground query: ${bad.join('; ')}` : `ground query: ${all.map((o) => `${PROPS[o.kind].id} ${(o.h * 100).toFixed(0)} cm`).join(', ')}: each has its height on top, the ground goes over it without a jump, and it is bare beyond`);
+}
+
+// Things take the slope of the ground: a log on a ramp of 15 degrees lies along it, whichever way it points. Raised ground carries them along.
+{
+  const { terrain: t } = await pad(), g = Math.tan(15 * Math.PI / 180), c = t.cell;
+  for (let iz = 0; iz < t.nv; iz++) for (let ix = 0; ix < t.nv; ix++) t.heights[iz * t.nv + ix] = 20 + g * (iz * c - t.half);
+  t.rebuildFluid();
+  const up = E.layThing(t, PROP.LOG, -5, 0, 0, 2, 0.3), over = E.layThing(t, PROP.LOG, 5, 0, Math.PI / 2, 2, 0.3), out = new Float64Array(3), above = (x, z) => t.heightAt(x, z) - (t.bare(x, z, out), out[0]);
+  const along = [-1.6, 0, 1.6].map((s) => above(-5, s)), across = [-1.6, 0, 1.6].map((s) => above(5 + s, 0)), even = (a) => a.every((h) => Math.abs(h - 0.3) < 0.005);
+  const before = t.heightAt(-5, 0), rc = [0, 0, t.n, t.n]; for (let i = 0; i < t.heights.length; i++) t.heights[i] += 0.5; E.settle(t, rc);
+  check(even(along) && even(across) && Math.abs(up.gz - g) < 1e-5 && Math.abs(up.gx) < 1e-5 && Math.abs(over.gz - g) < 1e-5 && Math.abs(t.heightAt(-5, 0) - before - 0.5) < 1e-5,
+    `on a slope: logs of 30 cm on a ramp of 15°, one along it and one across, stand ${along.concat(across).map((h) => (h * 100).toFixed(1)).join(', ')} cm out of it from end to end, and ride along when the ground is raised`);
+}
+
+// What is drawn is what the tyres feel: every corner of the near meshes that is above the ground lies on the ground query, on the level and on a slope. So do points inside the faces. The far ones are coarser, and stay near it.
+{
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(), out = new Float64Array(3), bad = []; let corners = 0, most = 0, off = 0, tris = 0;
+  for (const g of [0, Math.tan(15 * Math.PI / 180)]) {
+    const { terrain: t } = await pad(), c = t.cell;
+    for (let iz = 0; iz < t.nv; iz++) for (let ix = 0; ix < t.nv; ix++) t.heights[iz * t.nv + ix] = 20 + g * (iz * c - t.half) - 0.5 * g * (ix * c - t.half);
+    t.rebuildFluid();
+    for (const kind of LYING) for (let look = 0; look < PROPS[kind].looks; look++) {
+      const q = PROPS[kind], o = E.layThing(t, kind, (look - 2) * 8, -20 + (kind - LYING[0]) * 10, turnOf(kind, look) + 270 * look, (q.r[0] + q.r[1]) * 1.1, q.h[0] + q.h[1]);
+      if (lookOf(q, o.rot) !== look && !bad.length) o.rot = Math.fround(turnOf(kind, look));
+      t.indexTrees();
+      for (const { near, far, ends } of meshesOf(kind, look)) for (const end of ends) {
+        placeOf(o, end, m); tris = Math.max(tris, near.attributes.position.count / 3);
+        if (far.attributes.position.count * 3 > near.attributes.position.count || !far.attributes.position.count) bad.push(`${q.id} has a far shape of ${far.attributes.position.count / 3} triangles, for ${near.attributes.position.count / 3} near`);
+        const P = near.attributes.position, seen = (x, y, z, what) => { p.set(x, y, z).applyMatrix4(m); t.bare(p.x, p.z, out); if (p.y < out[0] + 0.002) return; const d = Math.abs(p.y - t.heightAt(p.x, p.z)); corners++; if (d > most) most = d; if (d > 1e-3) { off++; if (bad.length < 4) bad.push(`${q.id} ${look}: ${what} is ${(d * 1000).toFixed(1)} mm off`); } };
+        for (let i = 0; i < P.count; i += 3) {
+          for (let k = 0; k < 3; k++) seen(P.getX(i + k), P.getY(i + k), P.getZ(i + k), 'a corner');
+          seen((P.getX(i) + P.getX(i + 1) + P.getX(i + 2)) / 3, (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3, (P.getZ(i) + P.getZ(i + 1) + P.getZ(i + 2)) / 3, 'the middle of a face');
+        }
+        const e = m.elements; if (new THREE.Matrix3().setFromMatrix4(m).determinant() <= 0 || !e.every(Number.isFinite)) bad.push(`${q.id} is drawn inside out`);
+      }
+    }
+  }
+  check(!bad.length && corners > 10000, bad.length ? `drawing: ${bad.join('; ')} (${off} of ${corners} points). See src/render/lying.js` : `drawing: ${corners} corners and faces of what is drawn lie on the ground query to within ${(most * 1000).toFixed(2)} mm, on the level and on a slope; ${tris} triangles at most`);
+}
+
+// The truck meets them. Speeds are held as a driver would; "whole" is every number finite and the truck on its wheels.
+{
+  const go = async (lay, { kmh, mode = '4L', seconds = 12, to = 9 }) => {
+    const { terrain: t } = await pad(); lay(t);
+    const world = new World(t), v = world.add(undefined, { x: 0, z: -9, heading: 0 }), seen = { wood: false, housing: false, belly: false, hop: 0 };
+    world.send({ type: 'transfer', value: mode }); for (const axle of ['front', 'rear']) world.send({ type: 'lock', axle, value: true });
+    for (let i = 0; i < seconds / ENV.substep && v.chassis.pz < to; i++) {
+      if (i % 16 === 0) world.send({ type: 'drive', fwd: v.kmh < kmh ? 0.45 : 0, back: 0, steer: 0, hand: 0, dt: 0.016 });
+      world.tick();
+      for (const w of v.wheels) if (w.contact && w.surf === SURF.WOOD) seen.wood = true;
+      for (const a of v.axles) if (a.bristle.some(Boolean)) seen.housing = true;
+      if (v.hullB.some(Boolean)) seen.belly = true;
+    }
+    return { ...seen, z: v.chassis.pz, whole: Number.isFinite(v.chassis.px + v.chassis.py + v.chassis.pz + v.axles[0].body.py + v.axles[1].body.py) && v.chassis.r11 > 0.9 };
+  };
+  const log = (h) => (t) => E.layThing(t, PROP.LOG, 0, 0, Math.PI / 2, 3, h);
+  const crawl = await go(log(0.2), { kmh: 4, seconds: 25 }), fast = await go(log(0.3), { kmh: 20, mode: '4H' });
+  check(crawl.z >= 9 && crawl.whole && crawl.wood && fast.z >= 9 && fast.whole, `logs: at a crawl in 4L the truck gets over one of 20 cm, with its tyres on wood, and at 20 km/h it is whole and upright past one of 30 cm`);
+  const rock = (h) => (t) => E.layThing(t, PROP.ROCK, 0, 0, turnOf(PROP.ROCK, 2), Math.max(0.2, h * 0.8), h);
+  const low = await go(rock(0.14), { kmh: 5, seconds: 20 }), high = await go(rock(0.3), { kmh: 5, seconds: 20 });
+  check(low.z >= 9 && !low.housing && !low.belly && low.whole && high.housing && high.whole, `rocks: one of 14 cm on the centre line passes under the axles; one of 30 cm touches ${high.housing ? 'a housing' : 'nothing'}`);
+}
+
+// Through a file they come back as they were, to the last bit. A size out of range is cut down to what the kind may have.
+{
+  const { terrain: t, base } = await pad(); oneOfEach(t); E.plantTrees(t, 10, -15, 5, 20, PROP.ROCK, rnd(8)); E.plantTrees(t, -15, -15, 6, 8, MIXED, rnd(9));
+  const { terrain: back } = await buildLab(labFromText(labToText(await labDef(t, base)))), a = new Float64Array(3), b = new Float64Array(3); let same = groundHash(t) === groundHash(back) && t.trees.length === back.trees.length;
+  for (let x = -25; x < 25; x += 0.13) for (let z = -20; z < 8; z += 0.17) { t.probe(x, z, a); back.probe(x, z, b); if (a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2]) same = false; }
+  const edits = E.collectEdits(t, base); edits.trees[2] = 80; edits.trees[3] = 9;   // the first one, a rock, as a damaged or a made-up file might have it
+  const { terrain: cut } = await pad(); E.applyEdits(cut, edits); const o = cut.trees[0], p = PROPS[PROP.ROCK], [small, flat] = sizeOf(p, 0, NaN), rocks = t.trees.filter((q) => q.kind === PROP.ROCK).length;
+  check(same && rocks > 8 && Math.abs(o.r - p.size.r[1]) < 1e-6 && Math.abs(o.h - p.size.h[1]) < 1e-6 && Math.abs(small - p.size.r[0]) < 1e-6 && Math.abs(flat - p.size.h[0]) < 1e-6 && sizeOf(p, 0.1, 1)[1] <= 0.1601,
+    `files: a lab with ${t.trees.length} trees and lying things comes back the same, to the last bit of the ground query; a rock 160 m wide in a file becomes one of ${(2 * o.r).toFixed(1)} m`);
+}
+
+// They are ground, so their size and turn are in its fingerprint. A ground without any keeps the one it had.
+{
+  const mark = async (turn, r, h, kind = PROP.ROCK) => { const { terrain: t } = await pad(); E.layThing(t, kind, 1, 2, turn, r, h); return groundHash(t); };
+  const was = await mark(0.5, 0.5, 0.3), others = await Promise.all([mark(0.51, 0.5, 0.3), mark(0.5, 0.51, 0.3), mark(0.5, 0.5, 0.31), mark(0.5, 0.5, 0.3, PROP.SLAB)]);
+  const gold = (await import('../mods/challenges/gold.js')).default, moved = [];
+  for (const id of ['steps', 'rocks', 'ruts']) if (groundHash((await buildLab(await readLab(ROOT, id))).terrain) !== gold[id].ground) moved.push(id);
+  check(was === await mark(0.5, 0.5, 0.3) && !others.includes(was) && new Set(others).size === 4 && !moved.length, moved.length ? `fingerprint: ${moved.join(', ')} have another than in mods/challenges/gold.js, though nothing lies there` : 'fingerprint: a rock turned, wider, higher or of another kind makes another ground; the starter labs keep the fingerprints that the gold times go by');
+}
+
+// Mud in a rut does not cover a log that lies across it: its tyres grip wood.
+{
+  const { terrain: t } = await pad(); E.layThing(t, PROP.LOG, 0, 0, Math.PI / 2, 3, 0.3);
+  const out = new Float64Array(3), flat = analyticGround();
+  check(t.surfaceAt(0, 0, out) === SURF.WOOD && out[0] === 0 && t.surfaceAt(0, 5, out) !== SURF.WOOD && t.propsNear(0, 0).length === 0 && flat.surfaceAt(0, 0, out) === 0 && said(() => E.layThing(t, PROP.CONIFER, 0, 0, 0, 1, 1)).includes('plantTrees') && E.layThing(t, PROP.ROCK, 500, 0, 0, 0.3, 0.2) === null,
+    'surface: wood on a log and the pad beside it; a log stops no bumper; a tree cannot be laid down, and nothing can be put down off the map');
+}
+
+// The game server drives on them, and turns down a track with one of a size no kind has, saying what to do.
+{
+  const { terrain: t, base } = await pad(); E.layThing(t, PROP.LOG, 0, 0, Math.PI / 2, 3, 0.25); E.layThing(t, PROP.ROCK, 6, 6, 1, 0.4, 0.3);
+  t.zones = [{ name: 'Over', x: 0, z: -10, heading: 0, goal: [0, 9, 3] }]; t.lab.starts = t.zones;
+  const text = labToText(await labDef(t, base)), good = await checkTrack(JSON.parse(JSON.stringify(labFromText(text)))).catch((e) => ({ error: e.message }));
+  const edits = E.collectEdits(t, base); edits.trees[6 + 3] = 3; const { pack } = await import('../src/lab.js'), bad = await checkTrack({ ...labFromText(text), data: await pack(edits) }).then(() => 'taken', (e) => e.message);
+  check(good.facts?.cleared === 1 && /"Rock", is of a size it cannot have\. Take it out in the lab editor/.test(bad), `game server: a track with a log and a rock is taken${good.error ? ` (but: ${good.error})` : ''}; with a rock 3 m high it is turned down: "${bad}"`);
+}
+
+// A lane with a log, rocks and a stump, as the editor puts them down: after Save lab and a reload, after Export and Import, and as a shared track, the bench drives it exactly as it did before.
+{
+  const { terrain: t, base } = await pad(); t.lab.starts = [{ name: 'Lane', x: 0, z: -14, heading: 0, tip: '', goal: [0, 13, 3], run: { mode: '4L', locks: true, throttle: 0.5, cap: 8, seconds: 40 } }];
+  E.layThing(t, PROP.LOG, ...E.aimThing(PROP.LOG, -2.5, -5, 2.5, -4.6, { r: 1, h: 0.25 })); E.plantTrees(t, 0, 1, 3, 25, PROP.ROCK, rnd(21), { r: [0.12, 0.12], h: [0.06, 0.1] }); E.layThing(t, PROP.STUMP, ...E.aimThing(PROP.STUMP, 0.8, 6, 0.8, 6, { r: 0.4, h: 0.2 }));
+  const def = await labDef(t, base), dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lr-things-')), drive = async (d) => { const { terrain } = await buildLab(d), r = driveStart(terrain, terrain.zones[0]); return `${r.cleared} ${r.time.toFixed(3)} ${r.roll} ${r.pitch} ${r.hash}`; };
+  await fs.mkdir(path.join(dir, 'labs')); await writeLab(dir, def);
+  const runs = [await drive(def), await drive(await readLab(dir, def.id)), await drive(labFromText(labToText(def))), await drive((await checkTrack(JSON.parse(JSON.stringify(def)))).def)], live = driveStart(t, { ...t.lab.starts[0] });
+  await fs.rm(dir, { recursive: true, force: true });
+  check(new Set(runs).size === 1 && runs[0].startsWith('true') && live.time.toFixed(3) === runs[0].split(' ')[1] && t.trees.length > 8, `a lane with ${t.trees.length} things on it is cleared in ${live.time.toFixed(1)} s, and drives the same once saved, exported and imported, or shared`);
+}
+
+// A heap of thousands on one spot, away from the lanes, does not hold up a game: the ground query goes through a few of them at most, and the game server turns the track down.
+{
+  const { terrain: t, base } = await pad(); t.zones = [{ name: 'Aside', x: -20, z: -20, heading: 0, goal: [-20, 0, 3] }]; t.lab.starts = t.zones;
+  const heap = []; for (let i = 0; i < 3500; i++) heap.push({ x: Math.fround(20 + (i % 7) * 0.01), z: 20, y: 0, r: 0.5, h: Math.fround(0.3), kind: PROP.ROCK, rot: Math.fround(i * 0.01) });
+  t.trees = heap; t.treesEdited = true; t.indexTrees();
+  const deepest = t.laid.reduce((n, l) => Math.max(n, l ? l.length : 0), 0), told = await checkTrack(JSON.parse(JSON.stringify(await labDef(t, base)))).then(() => 'taken', (e) => e.message);
+  t.trees = heap.slice(0, HEAP); t.indexTrees(); const few = t.heaped === null;
+  check(deepest === HEAP && few && /lie on one spot, near x 20 m, z 20 m\. Take some out there/.test(told), `heaps: of ${heap.length} rocks on one spot the ground query looks at ${deepest} at most; the game server says: "${told}"`);
 }

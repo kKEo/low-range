@@ -404,6 +404,142 @@
    "pitch": 3.5,
    "left": 2.5,
    "hash": "a9a9a71ab082606e"
+  },
+  "logs/20 cm log": {
+   "cleared": true,
+   "time": 13.399,
+   "roll": 1,
+   "pitch": 6.2,
+   "left": 2.5,
+   "hash": "71e8eacc5f36d6b4"
+  },
+  "logs/30 cm log": {
+   "cleared": true,
+   "time": 13.516,
+   "roll": 1.3,
+   "pitch": 8.9,
+   "left": 2.5,
+   "hash": "3db297ee13b47910"
+  },
+  "logs/40 cm log": {
+   "cleared": true,
+   "time": 13.712,
+   "roll": 1.6,
+   "pitch": 11,
+   "left": 2.5,
+   "hash": "359396838b7b5bd1"
+  },
+  "logs/30 cm log at 45°": {
+   "cleared": true,
+   "time": 13.628,
+   "roll": 10.5,
+   "pitch": 4.4,
+   "left": 2.5,
+   "hash": "2bd204645592483e"
+  },
+  "logs/Two 30 cm logs": {
+   "cleared": true,
+   "time": 14.095,
+   "roll": 1.6,
+   "pitch": 9.1,
+   "left": 2.5,
+   "hash": "7a0ce1f6592b1dfe"
+  },
+  "logs/Ten 15 cm logs": {
+   "cleared": true,
+   "time": 13.421,
+   "roll": 0.9,
+   "pitch": 4.6,
+   "left": 2.5,
+   "hash": "2e93a51eb2b3e186"
+  },
+  "roots/8 cm roots": {
+   "cleared": true,
+   "time": 19.885,
+   "roll": 1.2,
+   "pitch": 1.1,
+   "left": 2.5,
+   "hash": "dec453372ad39a5d"
+  },
+  "roots/15 cm roots": {
+   "cleared": true,
+   "time": 19.88,
+   "roll": 2.3,
+   "pitch": 1.8,
+   "left": 2.5,
+   "hash": "e615f53ea6f9f0e0"
+  },
+  "roots/22 cm roots": {
+   "cleared": true,
+   "time": 19.942,
+   "roll": 3.6,
+   "pitch": 2.5,
+   "left": 2.5,
+   "hash": "ae3bd22afc037b88"
+  },
+  "roots/Stumps to straddle": {
+   "cleared": true,
+   "time": 19.855,
+   "roll": 0.7,
+   "pitch": 1.1,
+   "left": 2.5,
+   "hash": "bda5a01a67c0f9e2"
+  },
+  "boulders/Rocks to 20 cm": {
+   "cleared": true,
+   "time": 25.941,
+   "roll": 5.2,
+   "pitch": 3,
+   "left": 3,
+   "hash": "ee6912ff8ac8265b"
+  },
+  "boulders/Rocks to 35 cm": {
+   "cleared": false,
+   "time": 58.792,
+   "roll": 5.8,
+   "pitch": 3.1,
+   "left": 10.99,
+   "hash": "1bf7f82587215385"
+  },
+  "boulders/Rocks to 50 cm": {
+   "cleared": false,
+   "time": 58.792,
+   "roll": 15.7,
+   "pitch": 7,
+   "left": 22.54,
+   "hash": "95d69b96509502ee"
+  },
+  "boulders/Left, right, left": {
+   "cleared": true,
+   "time": 26.312,
+   "roll": 9.6,
+   "pitch": 4.9,
+   "left": 3,
+   "hash": "d555bae9a63e0b47"
+  },
+  "forest-trail/Fallen logs": {
+   "cleared": true,
+   "time": 22.693,
+   "roll": 12,
+   "pitch": 11.5,
+   "left": 3,
+   "hash": "5a5784f7038a0a3b"
+  },
+  "forest-trail/Between the trees": {
+   "cleared": true,
+   "time": 22.373,
+   "roll": 4.6,
+   "pitch": 2.7,
+   "left": 3,
+   "hash": "500d9bb2bac6f7a4"
+  },
+  "forest-trail/Rocks and stumps": {
+   "cleared": true,
+   "time": 29.51,
+   "roll": 8.7,
+   "pitch": 3.8,
+   "left": 3,
+   "hash": "748b49cd255bd99f"
   }
  },
  "mixed": [
@@ -874,6 +1010,142 @@
      "pitch": 4.1,
      "left": 2.5,
      "hash": "d3d038ad5bf48561"
+    },
+    "logs/20 cm log": {
+     "cleared": true,
+     "time": 13.338,
+     "roll": 1.6,
+     "pitch": 7.7,
+     "left": 2.5,
+     "hash": "5dc22adf9b70fe6b"
+    },
+    "logs/30 cm log": {
+     "cleared": true,
+     "time": 13.464,
+     "roll": 1.3,
+     "pitch": 11.1,
+     "left": 2.5,
+     "hash": "b224e3b6f767b76a"
+    },
+    "logs/40 cm log": {
+     "cleared": true,
+     "time": 13.727,
+     "roll": 1.6,
+     "pitch": 13.5,
+     "left": 2.5,
+     "hash": "657bcba8e259651c"
+    },
+    "logs/30 cm log at 45°": {
+     "cleared": true,
+     "time": 13.662,
+     "roll": 12,
+     "pitch": 5.7,
+     "left": 2.5,
+     "hash": "89bba8300d3f55d8"
+    },
+    "logs/Two 30 cm logs": {
+     "cleared": true,
+     "time": 13.563,
+     "roll": 1.3,
+     "pitch": 11.3,
+     "left": 2.5,
+     "hash": "45628438a3c2a6fe"
+    },
+    "logs/Ten 15 cm logs": {
+     "cleared": true,
+     "time": 13.287,
+     "roll": 0.9,
+     "pitch": 7.1,
+     "left": 2.5,
+     "hash": "4df6478767abf0e7"
+    },
+    "roots/8 cm roots": {
+     "cleared": true,
+     "time": 19.82,
+     "roll": 1.2,
+     "pitch": 1.7,
+     "left": 2.5,
+     "hash": "b542e37c2af01d8c"
+    },
+    "roots/15 cm roots": {
+     "cleared": true,
+     "time": 19.857,
+     "roll": 2.6,
+     "pitch": 2.6,
+     "left": 2.5,
+     "hash": "98a1fa65fcaaf1a3"
+    },
+    "roots/22 cm roots": {
+     "cleared": true,
+     "time": 19.908,
+     "roll": 4.8,
+     "pitch": 3.7,
+     "left": 2.5,
+     "hash": "39acc3ab74cf6481"
+    },
+    "roots/Stumps to straddle": {
+     "cleared": true,
+     "time": 19.785,
+     "roll": 0.7,
+     "pitch": 1.7,
+     "left": 2.5,
+     "hash": "3948b71298ff1c8e"
+    },
+    "boulders/Rocks to 20 cm": {
+     "cleared": true,
+     "time": 25.87,
+     "roll": 5.2,
+     "pitch": 3.7,
+     "left": 3,
+     "hash": "4c1c21743947e596"
+    },
+    "boulders/Rocks to 35 cm": {
+     "cleared": true,
+     "time": 26.632,
+     "roll": 11.9,
+     "pitch": 6.5,
+     "left": 3,
+     "hash": "af94eaa72cf57759"
+    },
+    "boulders/Rocks to 50 cm": {
+     "cleared": false,
+     "time": 58.797,
+     "roll": 15.3,
+     "pitch": 8.5,
+     "left": 22.77,
+     "hash": "83f627879d81db2d"
+    },
+    "boulders/Left, right, left": {
+     "cleared": true,
+     "time": 26.227,
+     "roll": 11.3,
+     "pitch": 6.4,
+     "left": 3,
+     "hash": "6061f6473cc510b1"
+    },
+    "forest-trail/Fallen logs": {
+     "cleared": true,
+     "time": 22.422,
+     "roll": 12.3,
+     "pitch": 14.9,
+     "left": 3,
+     "hash": "956aeded8aba6a4f"
+    },
+    "forest-trail/Between the trees": {
+     "cleared": true,
+     "time": 22.289,
+     "roll": 5.5,
+     "pitch": 3.8,
+     "left": 3,
+     "hash": "e6c52b3b0dc204db"
+    },
+    "forest-trail/Rocks and stumps": {
+     "cleared": true,
+     "time": 29.466,
+     "roll": 8.4,
+     "pitch": 4.9,
+     "left": 3,
+     "hash": "385f88cd4ac8f07d"
     }
    },
    "mixed": [
@@ -1344,6 +1616,142 @@
      "pitch": 3.5,
      "left": 2.5,
      "hash": "dda2b15d4ebbb7f9"
+    },
+    "logs/20 cm log": {
+     "cleared": true,
+     "time": 13.4,
+     "roll": 1,
+     "pitch": 6.2,
+     "left": 2.5,
+     "hash": "e573343a8bbaec32"
+    },
+    "logs/30 cm log": {
+     "cleared": true,
+     "time": 13.517,
+     "roll": 1.3,
+     "pitch": 8.9,
+     "left": 2.5,
+     "hash": "5a6c8491f9a507bb"
+    },
+    "logs/40 cm log": {
+     "cleared": true,
+     "time": 13.71,
+     "roll": 1.6,
+     "pitch": 11,
+     "left": 2.5,
+     "hash": "7c87683370f3b11f"
+    },
+    "logs/30 cm log at 45°": {
+     "cleared": true,
+     "time": 13.627,
+     "roll": 10.5,
+     "pitch": 4.4,
+     "left": 2.5,
+     "hash": "4dd03656dc39d352"
+    },
+    "logs/Two 30 cm logs": {
+     "cleared": true,
+     "time": 14.095,
+     "roll": 1.6,
+     "pitch": 9.1,
+     "left": 2.5,
+     "hash": "68adb7dc650681ba"
+    },
+    "logs/Ten 15 cm logs": {
+     "cleared": true,
+     "time": 13.41,
+     "roll": 0.9,
+     "pitch": 4.6,
+     "left": 2.5,
+     "hash": "d45eba1bbee71901"
+    },
+    "roots/8 cm roots": {
+     "cleared": true,
+     "time": 19.885,
+     "roll": 1.2,
+     "pitch": 1.1,
+     "left": 2.5,
+     "hash": "6023999c800af002"
+    },
+    "roots/15 cm roots": {
+     "cleared": true,
+     "time": 19.936,
+     "roll": 2.3,
+     "pitch": 1.8,
+     "left": 2.5,
+     "hash": "876b6b6854008a4c"
+    },
+    "roots/22 cm roots": {
+     "cleared": true,
+     "time": 19.93,
+     "roll": 3.6,
+     "pitch": 2.5,
+     "left": 2.5,
+     "hash": "216ee04a3e3a8844"
+    },
+    "roots/Stumps to straddle": {
+     "cleared": true,
+     "time": 19.855,
+     "roll": 0.7,
+     "pitch": 1.1,
+     "left": 2.5,
+     "hash": "d2a1b1af94c2cac7"
+    },
+    "boulders/Rocks to 20 cm": {
+     "cleared": true,
+     "time": 25.946,
+     "roll": 5.2,
+     "pitch": 3.1,
+     "left": 3,
+     "hash": "45aa1d321f00f334"
+    },
+    "boulders/Rocks to 35 cm": {
+     "cleared": false,
+     "time": 58.792,
+     "roll": 5.8,
+     "pitch": 3.1,
+     "left": 11,
+     "hash": "75df0aed719289cb"
+    },
+    "boulders/Rocks to 50 cm": {
+     "cleared": false,
+     "time": 58.792,
+     "roll": 15.7,
+     "pitch": 7,
+     "left": 22.54,
+     "hash": "f9ddf88c485c783e"
+    },
+    "boulders/Left, right, left": {
+     "cleared": true,
+     "time": 26.311,
+     "roll": 9.6,
+     "pitch": 4.9,
+     "left": 3,
+     "hash": "4a30c2f6ccb93134"
+    },
+    "forest-trail/Fallen logs": {
+     "cleared": true,
+     "time": 22.692,
+     "roll": 12,
+     "pitch": 11.5,
+     "left": 3,
+     "hash": "fc8301f028c193e4"
+    },
+    "forest-trail/Between the trees": {
+     "cleared": true,
+     "time": 22.374,
+     "roll": 4.6,
+     "pitch": 2.7,
+     "left": 3,
+     "hash": "3a6161c7bbce9c7d"
+    },
+    "forest-trail/Rocks and stumps": {
+     "cleared": true,
+     "time": 29.509,
+     "roll": 8.7,
+     "pitch": 3.8,
+     "left": 3,
+     "hash": "fa78c383c765d29d"
     }
    },
    "mixed": [
@@ -1816,6 +2224,142 @@
      "pitch": 3.8,
      "left": 2.5,
      "hash": "62202d2a428f82aa"
+    },
+    "logs/20 cm log": {
+     "cleared": true,
+     "time": 13.389,
+     "roll": 1.1,
+     "pitch": 6.4,
+     "left": 2.5,
+     "hash": "fb9c930dc6a8c01d"
+    },
+    "logs/30 cm log": {
+     "cleared": true,
+     "time": 13.443,
+     "roll": 1.2,
+     "pitch": 9.5,
+     "left": 2.5,
+     "hash": "641aacd8ab9cb37a"
+    },
+    "logs/40 cm log": {
+     "cleared": true,
+     "time": 13.655,
+     "roll": 1.5,
+     "pitch": 11.6,
+     "left": 2.5,
+     "hash": "25f990b4d245f0e8"
+    },
+    "logs/30 cm log at 45°": {
+     "cleared": true,
+     "time": 13.489,
+     "roll": 10.3,
+     "pitch": 5,
+     "left": 2.5,
+     "hash": "9c96f09e30eaa64c"
+    },
+    "logs/Two 30 cm logs": {
+     "cleared": true,
+     "time": 14.287,
+     "roll": 1.9,
+     "pitch": 9.3,
+     "left": 2.5,
+     "hash": "5e2a267fbf84ccb9"
+    },
+    "logs/Ten 15 cm logs": {
+     "cleared": true,
+     "time": 13.441,
+     "roll": 0.9,
+     "pitch": 5,
+     "left": 2.5,
+     "hash": "131d73036ddc253d"
+    },
+    "roots/8 cm roots": {
+     "cleared": true,
+     "time": 19.865,
+     "roll": 1.1,
+     "pitch": 1.3,
+     "left": 2.5,
+     "hash": "d399c6722ebb0fc4"
+    },
+    "roots/15 cm roots": {
+     "cleared": true,
+     "time": 19.913,
+     "roll": 2.3,
+     "pitch": 1.9,
+     "left": 2.5,
+     "hash": "0d2f25bffa9c2d45"
+    },
+    "roots/22 cm roots": {
+     "cleared": true,
+     "time": 19.855,
+     "roll": 3.6,
+     "pitch": 2.4,
+     "left": 2.5,
+     "hash": "6390204e0b4c5750"
+    },
+    "roots/Stumps to straddle": {
+     "cleared": true,
+     "time": 19.825,
+     "roll": 0.8,
+     "pitch": 1.3,
+     "left": 2.5,
+     "hash": "822b5e2e1dcc391c"
+    },
+    "boulders/Rocks to 20 cm": {
+     "cleared": true,
+     "time": 25.985,
+     "roll": 5.1,
+     "pitch": 3,
+     "left": 3,
+     "hash": "e6d67d84beadbd40"
+    },
+    "boulders/Rocks to 35 cm": {
+     "cleared": true,
+     "time": 26.493,
+     "roll": 12.2,
+     "pitch": 5.7,
+     "left": 3,
+     "hash": "8387d597b4b32601"
+    },
+    "boulders/Rocks to 50 cm": {
+     "cleared": false,
+     "time": 58.785,
+     "roll": 15.8,
+     "pitch": 7.1,
+     "left": 22.53,
+     "hash": "187a7367a71191eb"
+    },
+    "boulders/Left, right, left": {
+     "cleared": true,
+     "time": 26.489,
+     "roll": 9.7,
+     "pitch": 5.1,
+     "left": 3,
+     "hash": "99c7aa8faf50c849"
+    },
+    "forest-trail/Fallen logs": {
+     "cleared": true,
+     "time": 22.785,
+     "roll": 11.4,
+     "pitch": 11.6,
+     "left": 3,
+     "hash": "fb1ed7930ff49413"
+    },
+    "forest-trail/Between the trees": {
+     "cleared": true,
+     "time": 22.348,
+     "roll": 4.6,
+     "pitch": 2.7,
+     "left": 3,
+     "hash": "853c459aed5ebe78"
+    },
+    "forest-trail/Rocks and stumps": {
+     "cleared": true,
+     "time": 29.489,
+     "roll": 8.5,
+     "pitch": 4,
+     "left": 3,
+     "hash": "079589660cd12b56"
     }
    },
    "mixed": [
@@ -2286,6 +2830,142 @@
      "pitch": 4.5,
      "left": 2.5,
      "hash": "8e1b2400842632c2"
+    },
+    "logs/20 cm log": {
+     "cleared": true,
+     "time": 13.312,
+     "roll": 2.3,
+     "pitch": 6.9,
+     "left": 2.5,
+     "hash": "3a436687187beba3"
+    },
+    "logs/30 cm log": {
+     "cleared": true,
+     "time": 13.397,
+     "roll": 2.1,
+     "pitch": 10.4,
+     "left": 2.5,
+     "hash": "3237486c7f88caa0"
+    },
+    "logs/40 cm log": {
+     "cleared": true,
+     "time": 13.666,
+     "roll": 2.4,
+     "pitch": 12.7,
+     "left": 2.5,
+     "hash": "fdbfb749b909e5bf"
+    },
+    "logs/30 cm log at 45°": {
+     "cleared": true,
+     "time": 13.506,
+     "roll": 15.1,
+     "pitch": 5.5,
+     "left": 2.5,
+     "hash": "fbad250cae4c021c"
+    },
+    "logs/Two 30 cm logs": {
+     "cleared": true,
+     "time": 13.893,
+     "roll": 4.2,
+     "pitch": 10.4,
+     "left": 2.5,
+     "hash": "4aca70356a9ec85b"
+    },
+    "logs/Ten 15 cm logs": {
+     "cleared": true,
+     "time": 13.409,
+     "roll": 1.7,
+     "pitch": 5.5,
+     "left": 2.5,
+     "hash": "6b3f28ff5afea7c5"
+    },
+    "roots/8 cm roots": {
+     "cleared": true,
+     "time": 19.859,
+     "roll": 1.6,
+     "pitch": 2.1,
+     "left": 2.5,
+     "hash": "4873db95d889771f"
+    },
+    "roots/15 cm roots": {
+     "cleared": true,
+     "time": 19.837,
+     "roll": 2.4,
+     "pitch": 2.1,
+     "left": 2.5,
+     "hash": "0c168ff435325882"
+    },
+    "roots/22 cm roots": {
+     "cleared": true,
+     "time": 19.799,
+     "roll": 3.4,
+     "pitch": 2.6,
+     "left": 2.5,
+     "hash": "79929bbdd80c2c8b"
+    },
+    "roots/Stumps to straddle": {
+     "cleared": true,
+     "time": 19.824,
+     "roll": 1.6,
+     "pitch": 2.1,
+     "left": 2.5,
+     "hash": "c913a37dbbbfdd3f"
+    },
+    "boulders/Rocks to 20 cm": {
+     "cleared": true,
+     "time": 25.927,
+     "roll": 5.1,
+     "pitch": 3.4,
+     "left": 3,
+     "hash": "edd6b35beab1094d"
+    },
+    "boulders/Rocks to 35 cm": {
+     "cleared": true,
+     "time": 25.923,
+     "roll": 12.4,
+     "pitch": 6.3,
+     "left": 3,
+     "hash": "0edc0a262d736154"
+    },
+    "boulders/Rocks to 50 cm": {
+     "cleared": false,
+     "time": 58.768,
+     "roll": 12.8,
+     "pitch": 7.2,
+     "left": 22.49,
+     "hash": "90596e384ad373e0"
+    },
+    "boulders/Left, right, left": {
+     "cleared": true,
+     "time": 26.21,
+     "roll": 10.4,
+     "pitch": 5.6,
+     "left": 3,
+     "hash": "937687d30b123ebd"
+    },
+    "forest-trail/Fallen logs": {
+     "cleared": true,
+     "time": 22.28,
+     "roll": 11.9,
+     "pitch": 13.5,
+     "left": 3,
+     "hash": "1fb80786a271371e"
+    },
+    "forest-trail/Between the trees": {
+     "cleared": true,
+     "time": 22.258,
+     "roll": 4.5,
+     "pitch": 3,
+     "left": 3,
+     "hash": "f5424315ad89c941"
+    },
+    "forest-trail/Rocks and stumps": {
+     "cleared": true,
+     "time": 29.475,
+     "roll": 9.3,
+     "pitch": 4.4,
+     "left": 3,
+     "hash": "b7ae3eda6d550e90"
     }
    },
    "mixed": [
@@ -2756,6 +3436,142 @@
      "pitch": 4.8,
      "left": 2.5,
      "hash": "603d2071626affb1"
+    },
+    "logs/20 cm log": {
+     "cleared": true,
+     "time": 13.28,
+     "roll": 1.7,
+     "pitch": 7.9,
+     "left": 2.5,
+     "hash": "fa8c3186f2458c54"
+    },
+    "logs/30 cm log": {
+     "cleared": true,
+     "time": 13.449,
+     "roll": 1.6,
+     "pitch": 11.8,
+     "left": 2.5,
+     "hash": "4e82d5d1ae7af475"
+    },
+    "logs/40 cm log": {
+     "cleared": true,
+     "time": 13.75,
+     "roll": 1.7,
+     "pitch": 14.1,
+     "left": 2.5,
+     "hash": "3ed7a74cb3544c62"
+    },
+    "logs/30 cm log at 45°": {
+     "cleared": true,
+     "time": 13.635,
+     "roll": 12.4,
+     "pitch": 6.2,
+     "left": 2.5,
+     "hash": "f097e56d6313ebb7"
+    },
+    "logs/Two 30 cm logs": {
+     "cleared": true,
+     "time": 13.325,
+     "roll": 1.6,
+     "pitch": 11.8,
+     "left": 2.5,
+     "hash": "62174001db6e988d"
+    },
+    "logs/Ten 15 cm logs": {
+     "cleared": true,
+     "time": 13.326,
+     "roll": 1,
+     "pitch": 6.7,
+     "left": 2.5,
+     "hash": "2e6d36fbd036ef3f"
+    },
+    "roots/8 cm roots": {
+     "cleared": true,
+     "time": 19.777,
+     "roll": 1.1,
+     "pitch": 2,
+     "left": 2.5,
+     "hash": "0f6788a66c316830"
+    },
+    "roots/15 cm roots": {
+     "cleared": true,
+     "time": 19.773,
+     "roll": 2.6,
+     "pitch": 2.5,
+     "left": 2.5,
+     "hash": "d50f45004e29b7ca"
+    },
+    "roots/22 cm roots": {
+     "cleared": true,
+     "time": 19.982,
+     "roll": 4.7,
+     "pitch": 3.7,
+     "left": 2.5,
+     "hash": "af3fdeda0d781386"
+    },
+    "roots/Stumps to straddle": {
+     "cleared": true,
+     "time": 19.797,
+     "roll": 0.8,
+     "pitch": 2,
+     "left": 2.5,
+     "hash": "fcbcaf762a32e544"
+    },
+    "boulders/Rocks to 20 cm": {
+     "cleared": true,
+     "time": 25.835,
+     "roll": 5.2,
+     "pitch": 3.8,
+     "left": 3,
+     "hash": "ce7560296504c9d1"
+    },
+    "boulders/Rocks to 35 cm": {
+     "cleared": true,
+     "time": 26.328,
+     "roll": 11.9,
+     "pitch": 6.7,
+     "left": 3,
+     "hash": "388dddd07890dca4"
+    },
+    "boulders/Rocks to 50 cm": {
+     "cleared": false,
+     "time": 58.788,
+     "roll": 15.4,
+     "pitch": 8.7,
+     "left": 22.34,
+     "hash": "5a41167a2c049fea"
+    },
+    "boulders/Left, right, left": {
+     "cleared": true,
+     "time": 26.018,
+     "roll": 12.7,
+     "pitch": 6.3,
+     "left": 3,
+     "hash": "d62a2f835068676d"
+    },
+    "forest-trail/Fallen logs": {
+     "cleared": true,
+     "time": 22.322,
+     "roll": 11.8,
+     "pitch": 15.3,
+     "left": 3,
+     "hash": "c3c2f3b1929729af"
+    },
+    "forest-trail/Between the trees": {
+     "cleared": true,
+     "time": 22.242,
+     "roll": 5.8,
+     "pitch": 3.8,
+     "left": 3,
+     "hash": "9cef6eb1472b8985"
+    },
+    "forest-trail/Rocks and stumps": {
+     "cleared": true,
+     "time": 29.385,
+     "roll": 8.4,
+     "pitch": 5.2,
+     "left": 3,
+     "hash": "b1ef796b252a00df"
     }
    },
    "mixed": [
@@ -3226,6 +4042,142 @@
      "pitch": 6.1,
      "left": 2.5,
      "hash": "a58acdbac9214044"
+    },
+    "logs/20 cm log": {
+     "cleared": true,
+     "time": 13.08,
+     "roll": 3,
+     "pitch": 8.7,
+     "left": 2.5,
+     "hash": "8e013b638a34c4b1"
+    },
+    "logs/30 cm log": {
+     "cleared": true,
+     "time": 13.121,
+     "roll": 3.3,
+     "pitch": 12.9,
+     "left": 2.5,
+     "hash": "275054037d537ee5"
+    },
+    "logs/40 cm log": {
+     "cleared": true,
+     "time": 13.338,
+     "roll": 2.3,
+     "pitch": 15.7,
+     "left": 2.5,
+     "hash": "0d12952c221ab008"
+    },
+    "logs/30 cm log at 45°": {
+     "cleared": true,
+     "time": 13.433,
+     "roll": 15.7,
+     "pitch": 7,
+     "left": 2.5,
+     "hash": "cfddbb8b7509da51"
+    },
+    "logs/Two 30 cm logs": {
+     "cleared": true,
+     "time": 13.234,
+     "roll": 3.6,
+     "pitch": 12.9,
+     "left": 2.5,
+     "hash": "0acd2b0a9c2ce5da"
+    },
+    "logs/Ten 15 cm logs": {
+     "cleared": true,
+     "time": 13.325,
+     "roll": 1.8,
+     "pitch": 6.8,
+     "left": 2.5,
+     "hash": "30f327effbcf68c3"
+    },
+    "roots/8 cm roots": {
+     "cleared": true,
+     "time": 19.738,
+     "roll": 1.8,
+     "pitch": 3,
+     "left": 2.5,
+     "hash": "8e40207820a25cae"
+    },
+    "roots/15 cm roots": {
+     "cleared": true,
+     "time": 19.749,
+     "roll": 2.4,
+     "pitch": 3,
+     "left": 2.5,
+     "hash": "b13eef106589c0dc"
+    },
+    "roots/22 cm roots": {
+     "cleared": true,
+     "time": 19.824,
+     "roll": 4.2,
+     "pitch": 3.7,
+     "left": 2.5,
+     "hash": "a6f50c3acc8c24ce"
+    },
+    "roots/Stumps to straddle": {
+     "cleared": true,
+     "time": 19.805,
+     "roll": 1.8,
+     "pitch": 3,
+     "left": 2.5,
+     "hash": "0550c4eb23020d6b"
+    },
+    "boulders/Rocks to 20 cm": {
+     "cleared": true,
+     "time": 25.892,
+     "roll": 5.1,
+     "pitch": 4.2,
+     "left": 3,
+     "hash": "f010184e6ae2b804"
+    },
+    "boulders/Rocks to 35 cm": {
+     "cleared": true,
+     "time": 25.72,
+     "roll": 14.4,
+     "pitch": 8.3,
+     "left": 3,
+     "hash": "2893b7bb43a49ca9"
+    },
+    "boulders/Rocks to 50 cm": {
+     "cleared": false,
+     "time": 58.767,
+     "roll": 15.2,
+     "pitch": 9.1,
+     "left": 20.03,
+     "hash": "1b0b76770ac3a49b"
+    },
+    "boulders/Left, right, left": {
+     "cleared": true,
+     "time": 25.679,
+     "roll": 11.7,
+     "pitch": 8,
+     "left": 3,
+     "hash": "d5592513a3d3c565"
+    },
+    "forest-trail/Fallen logs": {
+     "cleared": true,
+     "time": 22.401,
+     "roll": 13.1,
+     "pitch": 16.3,
+     "left": 3,
+     "hash": "0e94ededdc517199"
+    },
+    "forest-trail/Between the trees": {
+     "cleared": true,
+     "time": 22.139,
+     "roll": 5,
+     "pitch": 4.5,
+     "left": 3,
+     "hash": "57827e17f9158541"
+    },
+    "forest-trail/Rocks and stumps": {
+     "cleared": true,
+     "time": 29.11,
+     "roll": 11.6,
+     "pitch": 6.3,
+     "left": 3,
+     "hash": "00b039c9ed821a99"
     }
    },
    "mixed": [

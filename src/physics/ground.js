@@ -7,6 +7,9 @@
 //                          out[1] for mud in a rut how thin it is, 0 stiff .. 1 slippery, and -1 for any other fluid
 //   propsNear(x, z)        the trees and posts near (x, z): a list of { x, z, y, r, h, solid } (see props.js)
 //
+// What lies on the ground, such as a rock or a log, is part of these answers (see lying.js): probe gives its top and its
+// slopes, surfaceAt what it is made of.
+//
 // Every answer is returned or written into the caller's own array. The ground keeps nothing between calls,
 // so one ground can serve many vehicles, in any order.
 

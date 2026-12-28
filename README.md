@@ -105,6 +105,10 @@ takes a moment, because no world is generated.
 | Rocks | Rock fields with rocks up to 25, 40 and 60 cm |
 | Ruts | Rutted tracks on grass, dirt, sand and mud, 7 to 30 cm deep, to follow and to steer out of |
 | Muddy ruts | Dirt ruts with mud in them: shallow or deep, slippery or sticky, and one track with holes hidden under the mud |
+| Logs | Logs of 20, 30 and 40 cm across the way, one at 45°, two a wheelbase apart, and ten small ones side by side |
+| Roots | Lanes between trees with roots 8, 15 and 22 cm high, and stumps to keep between the wheels |
+| Boulders | Single rocks up to 20, 35 and 50 cm to pick a line through, and a rock under each wheel track in turn |
+| Forest trail | A rutted track through the woods with logs across it, roots, rocks and stumps; three straights of it are timed |
 | Wildlife | Woods, a lake, crags and a wallow, with the animals of each. Nothing is timed here. |
 
 Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving
@@ -155,7 +159,7 @@ in the browser.
 | --- | --- |
 | Trees only | The trees, as plain shapes. The lightest. |
 | Bushes | Bushes, junipers and saplings too |
-| Undergrowth | Ferns, tall grass, heather, wild flowers, reeds, mushrooms, stones, stumps and fallen branches too. The default. |
+| Undergrowth | Ferns, tall grass, heather, wild flowers, reeds, mushrooms, small stones and fallen branches too. The default. |
 | Realistic | Everything with leaves, needles and bark, moving in the wind; oaks, birches, spruces and pines instead of two kinds of tree; thicker undergrowth, and finer animals with fur |
 
 In a wood in the open world, that is about 0.8, 1.2, 1.4 and 2.4 million triangles a frame, shadows included.
@@ -576,8 +580,17 @@ shapes and the start card says why.
 
 What is planted on the ground is a list as well, `src/props.js`: conifers and broadleaves drawn from built-in
 shapes, a post drawn from `models/post.glb`, and a bush, which the truck drives through. Each kind says how large planting makes it and how much of
-its height stops the truck. The Trees tool of the editor offers every kind in the list, and saved terrains
+its height stops the truck. The Objects tool of the editor offers every kind in the list, and saved terrains
 name the kinds by id.
+
+Rocks, slabs, logs, stumps and roots are in the same list, but they lie on the ground and are ground to the truck: it
+drives over them, and grounds on them. Each kind is a recipe in `src/lying.js`, baked once into a fine grid of heights,
+a stamp. Where such a thing lies, `probe` answers the higher of the ground and the stamp, and `surfaceAt` what it is made of, so
+the tyres, the axle housings, the belly and the camera meet it with no code of their own. A thing takes its height and its
+tilt from the ground under it, and rides along when that is changed. The generated world has them on its trails, every 45 to
+110 m, small enough for the stock truck in low range, and larger ones beside them (`_strew` in `src/terrain.js`). Their sizes are held to what each kind allows, so
+that no face is steeper than 76°. They are drawn from the same stamps (`src/render/lying.js`), triangle for triangle near the
+eye, so the tyres sit on what you see, and at every level of Nature, since they are solid. To place one from code: `layThing` in `src/terrainEdit.js`.
 
 The model loader is three.js's own (`vendor/addons/`). It asks for `three` by name, so `index.html` carries
 an import map that points that name at `vendor/three.module.js`.
@@ -596,7 +609,7 @@ drops the truck at the spot you are looking at, with no reload.
 | Ramp | `5` | Drag from the foot to the top: an evenly graded strip as wide as the brush. The readout shows length, rise and gradient. |
 | Roughen | `6` | Lumps and hollows of a chosen size: rocks at 1 m, swells at 10 m |
 | Surface | `7` | Paints grass, dirt, gravel, rock, mud, sand or asphalt; grip and sinkage follow. `Shift`-click picks up a surface. |
-| Trees | `8` | Plants conifers, broadleaves or a mix, posts, or bushes; `Shift` clears. Trunks and posts are solid. |
+| Objects | `8` | Conifers, broadleaves or a mix, posts and bushes: drag to plant. Trunks and posts are solid. Rocks, slabs, logs, stumps and roots, which the truck drives over: **One at a time** puts one down with a click, of exactly the size and height set, and a drag turns it; a log follows the drag and is as long as it. **Scatter** strews them under the brush, from a third of that size up to all of it. `Shift` clears. They ride along when the ground under them is graded. |
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
 | Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
 | Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. **Muddy** lays them with mud inside; **Mud only** puts mud into ruts that are already there, and with `Shift` drains it. |
@@ -727,7 +740,8 @@ drives the same at speed but cannot hold a parked truck on a slope. Try it with 
 
 **The ground is a contract** (`src/physics/ground.js`): anything that answers `probe`, `surfaceAt`, `fluidAt`
 and `propsNear` can be driven on. Every answer goes into the caller's own array and the ground keeps nothing
-between calls, so one ground can serve many vehicles. The ground has its own list,
+between calls, so one ground can serve many vehicles. What lies on it, such as a rock, is part of the answer; `bare` on the
+terrain gives the ground without it. The ground has its own list,
 `src/surfaces.js`: one entry per surface (grip, rolling resistance, ruts, colours, dust) and per fluid (water,
 mud). To add a surface, add an entry at the end of that list; the physics, the editor, the dash and the drawing
 all read it. Saved labs and terrains name their surfaces by id, so the list can change without breaking them.
@@ -759,7 +773,8 @@ make test            # or: npm test
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
-to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world and drives every obstacle.
+to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world and drives every obstacle,
+and past everything that lies on the trails.
 `test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
 Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.
@@ -781,7 +796,8 @@ stock truck's model loaded by the three.js loader and moved by the rig, against 
 `test/nature.test.mjs` checks the undergrowth and the animals: that each is where it belongs, that the animals get out of a
 truck's way, that a bush leaves the driving alone, and that every shape is sound.
 `test/graphics.test.mjs` checks which graphics level is drawn when, and what counts as slow.
-`test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck.
+`test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
+the ground its shapes, that the ground query goes over them without a jump, and how the truck gets over logs and rocks.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
 poses, the ground's fingerprint, and two pages' worth of it through a real server.
 `test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
@@ -848,7 +864,8 @@ src/report.js           what the page tells the game server's record: how it run
 src/mods.js             game mods: what a mod's description holds (runs under Node)
 src/modHost.js          game mods in the page: loading them, what they may use, and taking out one that fails
 src/model.js            model files (.glb): reading, writing, the rig's part names, the size budget (runs under Node)
-src/props.js            what is planted on the ground: trees and posts, and their ids in files
+src/props.js            what is on the ground: trees, posts, rocks, logs and the like, and their ids in files
+src/lying.js            the shapes of rocks, slabs, logs, stumps and roots, and how the ground query meets them
 src/habitat.js          what kind of country a spot is: woods, meadow, bank, rock
 src/flora.js            the undergrowth: the plants, where they grow, the levels of detail (runs under Node)
 src/fauna.js            the animals: where each lives, how fast and how shy it is

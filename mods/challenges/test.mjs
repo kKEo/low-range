@@ -73,7 +73,7 @@ const steps = await ground('steps');
   check(lanes >= 50 && !odd.length, `sides: ${lanes} lanes, the truck's middle may stray ${Math.min(...widths)} to ${Math.max(...widths)} m${odd.length ? `: ${odd.join(', ')}` : ''}`);
   // The widths that are right for the labs as they are, metres to either side of the middle: one for a lab whose lanes are all alike, otherwise one for each lane in turn.
   // The results to beat for gold were driven inside them, so another way of asking the ground has to give the same. A lab that is not in the table, such as one of your own, is held to nothing.
-  const SIDES = { steps: 3, climbs: 3, breakover: 3, mud: 3, rocks: 3, surfaces: 3, twist: 1.25, 'side-slopes': 2.5, wading: 2.5, ruts: [3, 2, 2, 2, 2, 2, 6, 6], 'muddy-ruts': [2, 2, 2, 2, 2, 6] }, moved = []; let held = 0;
+  const SIDES = { steps: 3, climbs: 3, breakover: 3, mud: 3, rocks: 3, surfaces: 3, twist: 1.25, 'side-slopes': 2.5, wading: 2.5, ruts: [3, 2, 2, 2, 2, 2, 6, 6], 'muddy-ruts': [2, 2, 2, 2, 2, 6], logs: [3, 3, 3, 2.5, 3, 3], roots: [3, 3, 3, 1.5], boulders: [1.25, 1.25, 1.25, 3], 'forest-trail': 3 }, moved = []; let held = 0;
   for (const [id, wide] of Object.entries(SIDES)) {
     if (!labs.some((l) => l.id === id)) { moved.push(`the lab ${id} is not there (make starter-labs puts it back)`); continue; }
     const t = await ground(id), timed = t.zones.filter((z) => z.goal), was = Array.isArray(wide) ? wide : timed.map(() => wide);
@@ -115,7 +115,8 @@ const steps = await ground('steps');
 
 // Gold: there for every timed lane, not out of date for the ground or for the way the truck drives, and never for flooring it where there is something to drive over.
 {
-  const { labs } = await rebuildIndex(ROOT, false), rows = await benchRows(), fresh = [], missing = [], old = [], drove = [], floored = [], OBSTACLES = ['breakover', 'climbs', 'rocks', 'steps', 'twist', 'wading']; let n = 0;
+  const { labs } = await rebuildIndex(ROOT, false), rows = await benchRows(), fresh = [], missing = [], old = [], drove = [], floored = [], OBSTACLES = ['breakover', 'climbs', 'rocks', 'steps', 'twist', 'wading',   // a lab, or one lane of a lab whose others are easy enough to floor
+    'logs/20 cm log', 'logs/30 cm log', 'logs/40 cm log', 'logs/Two 30 cm logs', 'boulders/Rocks to 35 cm', 'forest-trail/Fallen logs']; let n = 0;
   // What the first check says of the labs on other ground, the lanes without a result and the labs that the truck drives differently.
   const says = (o, m, d) => {
     const parts = [[...o, ...m].slice(0, 5).join(', '), d.length ? `${d.join(', ')}: the truck drives them differently since they were measured` : ''].filter((p) => p);
@@ -126,10 +127,10 @@ const steps = await ground('steps');
     if (timed.length && g && g.ground !== groundHash(t)) old.push(id);
     if (timed.length && outOfDate(g, t, rows) === 'drove') drove.push(id);
     if (timed.length) fresh.push([t, { ground: groundHash(t), drove: droveOf(id, rows), lanes: Object.fromEntries(timed.map((z) => [z.name, {}])) }]);
-    for (const z of timed) { if (!g || !g.lanes[z.name]) { missing.push(`${id}/${z.name}`); continue; } if (OBSTACLES.includes(id)) { n++; if (g.lanes[z.name].pace === 250) floored.push(`${id}/${z.name}`); } }
+    for (const z of timed) { if (!g || !g.lanes[z.name]) { missing.push(`${id}/${z.name}`); continue; } if (OBSTACLES.includes(id) || OBSTACLES.includes(`${id}/${z.name}`)) { n++; if (g.lanes[z.name].pace === 250) floored.push(`${id}/${z.name}`); } }
   }
   check(!missing.length && !old.length && !drove.length, says(old, missing, drove));
-  check(n === 23 && !floored.length, floored.length ? `gold: flat out is best on ${floored.join(', ')}, so eggs are too cheap there` : `gold: flat out is best on none of the ${n} lanes with an obstacle`);
+  check(n === 29 && !floored.length, floored.length ? `gold: flat out is best on ${floored.join(', ')}, so eggs are too cheap there` : `gold: flat out is best on none of the ${n} lanes with an obstacle`);
   const again = await measureLab('steps'), off = Object.entries(again.lanes).filter(([k, l]) => l.pace === 250 || Math.abs(l.best - gold.steps.lanes[k].best) > Math.max(5.1, l.best * 0.1));   // another JavaScript engine may break an egg more or less
   check(!off.length, 'gold: measured again, the steps lab gives what the file says');
   // What other rows would do, asked of `fresh`: every lab as the tool would mark it now, not as gold.js has it, so that a gold.js that is out of date fails the first check alone.

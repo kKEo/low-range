@@ -6,10 +6,10 @@
 // pits and the roads if those were touched. Loading generates the world from its seed and lays the record on top.
 
 import { RUT } from './physics/config.js';
-import { SURF, SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
+import { SURF, GROUND_SURFACES, RUTS, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
 import { packMud, mudHole, MUD } from './rutMud.js';
 import { simplex } from './terrain.js';
-import { PROPS, PROP, MIXED, propTable, propMap, oldKind } from './props.js';
+import { PROPS, PROP, MIXED, sizeOf, turnFor, propTable, propMap, oldKind } from './props.js';
 
 export const TILE = 64;
 export const LIMITS = { lo: -30, hi: 260 };   // metres: how deep and how high the ground may be pushed
@@ -142,7 +142,7 @@ export function block(t, ax, az, bx, bz, width, level) {
 
 /** Dig a round basin of deep mud. Returns the rectangle changed; the pit is added to terrain.mudPits. */
 export function digMudPit(t, x, z, r, depth) {
-  const H = t.heights, S = t.surf, y = t.heightAt(x, z);
+  const H = t.heights, S = t.surf, y = bareHeight(t, x, z);
   const rc = each(t, x, z, r * 1.5, (k, q15) => {
     const q = q15 * 1.5;   // distance in pit radii
     const rut = dugDepth(t, k), g = q < 1 ? y - depth * Math.pow(1 - q * q, 0.7) : y + (H[k] + rut - y) * smooth(1, 1.5, q);
@@ -375,17 +375,50 @@ export function pruneRoads(t, rc) {
   return changed;
 }
 
-/** Try to plant `count` trees, or posts, inside the brush. kind: a place in PROPS (props.js), or MIXED for conifers and broadleaves. Returns how many took. */
-export function plantTrees(t, x, z, r, count, kind, rand = Math.random) {
+const _B = new Float64Array(3);
+/** The height of the ground at (x, z), without what lies on it. */
+const bareHeight = (t, x, z) => { t.bare(x, z, _B); return _B[0]; };
+
+/** An entry of terrain.trees that lies on the ground, of a size its kind may have. Its numbers are as a file stores them, so it comes back from one the same. y and the tilt are found when it is laid down. */
+export const lying = (kind, x, z, turn, r, h) => { const [r1, h1] = sizeOf(PROPS[kind], r, h); return { x: Math.fround(x), z: Math.fround(z), y: 0, r: r1, h: h1, kind, rot: Math.fround(turn) }; };
+
+/**
+ * Put one rock, slab, log, stump or roots down at an exact place. turn: the way it lies, radians, as a truck's heading: a
+ * log lies along it. r, h: its radius (for a log half its length) and its height, clamped to what its kind may have.
+ * Returns the entry in terrain.trees, or null when it would lie off the map.
+ */
+export function layThing(t, kind, x, z, turn, r, h) {
+  if (!PROPS[kind]?.lies) throw new Error(`"${PROPS[kind]?.name ?? kind}" does not lie on the ground. Plant it with plantTrees.`);
+  if (!(Math.abs(x) <= t.half - 1 && Math.abs(z) <= t.half - 1 && Number.isFinite(turn))) return null;
+  const o = lying(kind, x, z, turn, r, h);
+  t.trees = t.trees.concat([o]); t.treesEdited = true; t.indexTrees();
+  return o;
+}
+
+/**
+ * Where a thing goes that is put down with one stroke from (ax, az) to (bx, bz). A log follows the stroke, from one end to
+ * the other; anything else stays where the stroke starts, and looks where it goes. A stroke too short to say puts it
+ * across `heading`. look: which of its variants it is. Returns [x, z, turn, r, h], as layThing takes them.
+ */
+export function aimThing(kind, ax, az, bx, bz, { r, h, heading = 0, look = 0 }) {
+  const p = PROPS[kind], dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz), log = p.lies === 'log', short = d < 0.3, turn = turnFor(p, short ? heading + Math.PI / 2 : Math.atan2(dx, dz), look);
+  if (!log || short) return [ax, az, turn, ...sizeOf(p, r, h)];
+  const half = Math.min(Math.max(d / 2, p.size.r[0]), p.size.r[1]);
+  return [ax + dx / d * half, az + dz / d * half, turn, ...sizeOf(p, half, h)];
+}
+
+/** Try to plant `count` trees, posts, or things that lie on the ground, inside the brush. kind: a place in PROPS (props.js), or MIXED for conifers and broadleaves. sizes: { r: [smallest, how much more at most], h: the same } in place of the kind's own. Returns how many took. */
+export function plantTrees(t, x, z, r, count, kind, rand = Math.random, sizes = null) {
   const near = t.trees.filter((o) => Math.abs(o.x - x) < r + 3 && Math.abs(o.z - z) < r + 3), added = [];
-  const size = PROPS[kind === MIXED ? PROP.CONIFER : kind], apart = size.apart * size.apart;
+  const own = PROPS[kind === MIXED ? PROP.CONIFER : kind], size = sizes ? { ...own, ...sizes, apart: Math.min(3, Math.max(1.2 * (sizes.r[0] + sizes.r[1]), 0.3)) } : own, apart = size.apart * size.apart;
   for (let i = 0; i < count; i++) {
     const a = rand() * Math.PI * 2, d = r * Math.sqrt(rand()), tx = x + Math.cos(a) * d, tz = z + Math.sin(a) * d;
     if (Math.abs(tx) > t.half - 4 || Math.abs(tz) > t.half - 4) continue;
-    t.sample(tx, tz);
-    if (t.h < t.waterY + 0.4 || t.gx * t.gx + t.gz * t.gz > 0.36) continue;   // not in water, not on a cliff
+    t.bare(tx, tz, _B);
+    if (_B[0] < t.waterY + 0.4 || _B[1] * _B[1] + _B[2] * _B[2] > 0.36) continue;   // not in water, not on a cliff
     if (near.some((o) => (o.x - tx) * (o.x - tx) + (o.z - tz) * (o.z - tz) < apart)) continue;
-    const tree = { x: tx, z: tz, y: t.h - 0.3, r: size.r[0] + rand() * size.r[1], h: size.h[0] + rand() * size.h[1], kind: kind === MIXED ? (rand() < 0.7 ? PROP.CONIFER : PROP.BROADLEAF) : kind, rot: rand() * 40 };
+    let tree = { x: tx, z: tz, y: _B[0] - 0.3, r: size.r[0] + rand() * size.r[1], h: size.h[0] + rand() * size.h[1], kind: kind === MIXED ? (rand() < 0.7 ? PROP.CONIFER : PROP.BROADLEAF) : kind, rot: rand() * 40 };
+    if (size.lies) tree = lying(kind, tx, tz, tree.rot, tree.r, tree.h);
     near.push(tree); added.push(tree);
   }
   if (!added.length) return 0;
@@ -393,8 +426,18 @@ export function plantTrees(t, x, z, r, count, kind, rand = Math.random) {
   return added.length;
 }
 
+/** How far (x, z) is from a planted thing: from its middle, or for what lies on the ground from the thing itself. */
+function away(o, x, z) {
+  const dx = x - o.x, dz = z - o.z, p = PROPS[o.kind];
+  if (!p?.lies) return Math.hypot(dx, dz);
+  if (p.lies !== 'log') return Math.max(0, Math.hypot(dx, dz) - 0.8 * o.r);
+  const sn = Math.sin(o.rot), cs = Math.cos(o.rot), a = dx * sn + dz * cs, along = Math.max(0, Math.abs(a) - o.r);
+  return Math.max(0, Math.hypot(along, dx * cs - dz * sn) - 0.5 * o.h);
+}
+
+/** Take away the trees and things within r of (x, z). Returns how many. */
 export function removeTrees(t, x, z, r) {
-  const keep = t.trees.filter((o) => (o.x - x) * (o.x - x) + (o.z - z) * (o.z - z) >= r * r), gone = t.trees.length - keep.length;
+  const keep = t.trees.filter((o) => away(o, x, z) >= r), gone = t.trees.length - keep.length;
   if (!gone) return 0;
   t.trees = keep; t.treesEdited = true; t.indexTrees();
   return gone;
@@ -404,7 +447,13 @@ export function removeTrees(t, x, z, r) {
 export function settle(t, rc) {
   const x0 = rc ? rc[0] * t.cell - t.half - 1 : -Infinity, x1 = rc ? rc[2] * t.cell - t.half + 1 : Infinity;
   const z0 = rc ? rc[1] * t.cell - t.half - 1 : -Infinity, z1 = rc ? rc[3] * t.cell - t.half + 1 : Infinity;
-  for (const o of t.trees) if (o.x >= x0 && o.x <= x1 && o.z >= z0 && o.z <= z1) o.y = t.heightAt(o.x, o.z) - 0.3;
+  let again = false;
+  for (const o of t.trees) {
+    const lies = PROPS[o.kind]?.lies, far = lies ? o.r : 0;   // a log may lie on the changed ground with one end alone
+    if (!(o.x >= x0 - far && o.x <= x1 + far && o.z >= z0 - far && o.z <= z1 + far)) continue;
+    if (lies) again = true; else o.y = bareHeight(t, o.x, o.z) - 0.3;
+  }
+  if (again) t.layAll();
   t.rebuildFluid();
 }
 
@@ -419,8 +468,8 @@ export function tileSpan(t, id) {
 }
 
 // A few heights at fixed spots. If a saved record was made on a different generated world, they differ.
-// GENERATOR goes last: raise it when the generator builds something new that the spots may miss (2: ruts on the trails).
-const GENERATOR = 2;
+// GENERATOR goes last: raise it when the generator builds something new that the spots may miss (2: ruts on the trails; 3: logs, roots and rocks on them).
+const GENERATOR = 3;
 function probe(t) {
   const out = [], len = t.heights.length;
   for (let i = 0; i < 48; i++) out.push(Math.round(t.heights[(i * 86243 + 4099) % len] * 1000) / 1000);
@@ -482,13 +531,17 @@ export function applyEdits(t, edits) {
     for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) {
       const k = iz * nv + ix, j = (iz - z0) * TILE + ix - x0;
       H[k] = bound(H[k] + tile.dh[j]);
-      if ((tile.s[j] & 7) < SURFACES.length) S[k] = tile.s[j];
+      if ((tile.s[j] & 7) < GROUND_SURFACES.length) S[k] = tile.s[j];
       t.mud[k] = tile.m ? tile.m[j] : 0;
     }
   }
   if (edits.trees) {
     const a = edits.trees; t.trees = [];
-    for (let i = 0; i + 5 < a.length; i += 6) { const k = Math.round(a[i + 4]); t.trees.push({ x: a[i], z: a[i + 1], y: 0, r: a[i + 2], h: a[i + 3], kind: k > 0 && k < PROPS.length ? k : 0, rot: a[i + 5] }); }
+    for (let i = 0; i + 5 < a.length; i += 6) {
+      const k = Math.round(a[i + 4]), kind = k > 0 && k < PROPS.length ? k : 0;
+      if (!PROPS[kind].lies) t.trees.push({ x: a[i], z: a[i + 1], y: 0, r: a[i + 2], h: a[i + 3], kind, rot: a[i + 5] });
+      else if (Number.isFinite(a[i] + a[i + 1] + a[i + 5])) t.trees.push(lying(kind, a[i], a[i + 1], a[i + 5], a[i + 2], a[i + 3]));
+    }
     t.treesEdited = true;
   }
   if (edits.mudPits) t.mudPits = edits.mudPits.map(copyPit);

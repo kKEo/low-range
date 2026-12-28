@@ -6,8 +6,9 @@
 import { RUT } from './physics/config.js';
 import { SURF, FLUID, RUTS } from './surfaces.js';
 import { mudBelow, mudHole, mudThin } from './rutMud.js';
-import { PROPS } from './props.js';
-import { ruts } from './terrainEdit.js';
+import { PROP, PROPS } from './props.js';
+import { layDown, over, HEAP } from './lying.js';
+import { ruts, lying } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
 const DEG = Math.PI / 180;
@@ -67,7 +68,10 @@ export class Terrain {
     this.mud = new Uint16Array(this.nv * this.nv);   // the mud in the ruts (see rutMud.js)
     this.waterY = WORLD.waterY;
     this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0; this.thin = -1; this.rut = 0;
-    this._out = new Float64Array(3);
+    this._out = new Float64Array(3); this._at = new Float64Array(2); this._top = new Float64Array(3);
+    this.laid = null;           // what lies on the ground (lying.js), by squares of 4 x 4 grid cells: a list for each, or null. null when nothing lies anywhere
+    this.laidN = Math.ceil(this.n / 4);
+    this.heaped = null;         // the first thing for which a square was full (HEAP in lying.js), or null
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
@@ -102,7 +106,11 @@ export class Terrain {
 
   // --- what the physics asks (the contract in physics/ground.js): every answer goes to the caller's array ---
 
-  /** The ground at (x, z): out[0] its height, out[1] and out[2] its slope along x and z. */
+  /**
+   * The ground at (x, z), or what lies on it there, whichever is higher: out[0] its height, out[1] and out[2] its slope
+   * along x and z. The physics asks this some 400 times a step, so it has to stay small enough for the engine to build
+   * it into the tyre loop: 460 bytecodes on V8 (node --trace-turbo-inlining tells). Hence the point goes to over() in an array.
+   */
   probe(x, z, out) {
     const n = this.n, nv = this.nv, inv = this.inv, H = this.heights;
     let fx = (x + this.half) * inv, fz = (z + this.half) * inv;
@@ -119,10 +127,40 @@ export class Terrain {
       out[1] = (h11 - h01) * inv; out[2] = (h11 - h10) * inv;
       out[0] = h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
     }
+    const laid = this.laid;
+    if (laid === null) return;
+    const list = laid[(iz >> 2) * this.laidN + (ix >> 2)];
+    if (list !== null) { const at = this._at; at[0] = fx; at[1] = fz; over(list, at, out); }
   }
 
-  /** The surface at (x, z), as a place in SURFACES. How worn into ruts it is there, 0 .. 1, goes to out[0]. */
+  /** As probe, but the bare ground, without what lies on it: for whatever is to be stood or laid on it. */
+  bare(x, z, out) {
+    const laid = this.laid;
+    this.laid = null; this.probe(x, z, out); this.laid = laid;
+  }
+
+  /** The same for the surface: what the bare ground at (x, z) is made of, without what lies on it. */
+  bareSurface(x, z) {
+    const laid = this.laid;
+    this.laid = null; const s = this.surface(x, z); this.laid = laid;
+    return s;
+  }
+
+  /** What lies on the ground at (x, z) and comes out of it there, as an entry of `trees`; null where the ground is bare. */
+  lyingAt(x, z) { const l = this._lying(x, z); return l && l.of; }
+
+  _lying(x, z) {
+    if (this.laid === null) return null;
+    const n = this.n, ix = clamp(((x + this.half) * this.inv) | 0, 0, n - 1), iz = clamp(((z + this.half) * this.inv) | 0, 0, n - 1);
+    const list = this.laid[(iz >> 2) * this.laidN + (ix >> 2)];
+    if (list === null) return null;
+    this.bare(x, z, this._top); this._at[0] = (x + this.half) * this.inv; this._at[1] = (z + this.half) * this.inv;
+    return over(list, this._at, this._top);
+  }
+
+  /** The surface at (x, z), as a place in SURFACES: of the ground, or of what lies on it there. How worn into ruts it is there, 0 .. 1, goes to out[0]. */
   surfaceAt(x, z, out) {
+    if (this.laid !== null) { const l = this._lying(x, z); if (l !== null) { out[0] = 0; return l.surf; } }
     const n = this.n;
     const ix = clamp(Math.round((x + this.half) * this.inv), 0, n), iz = clamp(Math.round((z + this.half) * this.inv), 0, n);
     const s = this.surf[iz * this.nv + ix];
@@ -166,7 +204,7 @@ export class Terrain {
     return true;
   }
 
-  /** The trees and posts near (x, z). */
+  /** The trees and posts near (x, z): what stops the bumper. What lies on the ground is in probe. */
   propsNear(x, z) {
     return this.treeCells[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)] || NONE;
   }
@@ -271,6 +309,7 @@ export class Terrain {
     this.rebuildFluid();
 
     this._plantTrees(rand, nA);
+    this._strew(mulberry32(this.seed + 909));   // a stream of its own, so the trees stay where they are
     await tick(1);
     return this;
   }
@@ -301,7 +340,7 @@ export class Terrain {
     }
   }
 
-  /** The 8 m grid the truck uses to find trunks near it. Run again after trees are planted or removed. */
+  /** The 8 m grid the truck uses to find trunks near it, and the squares of what lies on the ground. Run again after `trees` has changed. */
   indexTrees() {
     const half = this.half, gn = this.gridN;
     this.treeCells = new Array(gn * gn);
@@ -316,6 +355,22 @@ export class Terrain {
         if (!list.includes(t)) list.push(t);
       }
     }
+    this.layAll();
+  }
+
+  /** Lay the rocks, logs and the like down on the ground as it is now, and sort them into the squares that probe looks in. */
+  layAll() {
+    const n = this.laidN, bare = (x, z, out) => this.bare(x, z, out);
+    let laid = null; this.heaped = null;
+    for (const t of this.trees) {
+      if (!PROPS[t.kind]?.lies) continue;
+      if (laid === null) laid = new Array(n * n).fill(null);
+      const l = layDown(t, bare, this);
+      const x0 = Math.max(0, Math.floor((l.fx - l.ex) / 4)), x1 = Math.min(n - 1, Math.floor((l.fx + l.ex) / 4));
+      const z0 = Math.max(0, Math.floor((l.fz - l.ez) / 4)), z1 = Math.min(n - 1, Math.floor((l.fz + l.ez) / 4));
+      for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) { const k = iz * n + ix; if (laid[k] === null) laid[k] = [l]; else if (laid[k].length < HEAP) laid[k].push(l); else if (this.heaped === null) this.heaped = t; }
+    }
+    this.laid = laid;
   }
 
   // Trails: smooth the ground along a spline and level it across.
@@ -453,5 +508,59 @@ export class Terrain {
       }
     }
     this.indexTrees();
+  }
+
+  /** Lay logs, roots, stumps and rocks on the trails, each small enough for the stock truck in low range, and larger ones beside them. Run after the trees. */
+  _strew(rand) {
+    const things = [], gn = this.gridN, half = this.half, lim = half - 40, b = new Float64Array(3);
+    const ends = this.roads.flatMap((P) => [P[0], P[P.length - 1]]);
+    /** Kept clear: the proving ground, the asphalt strip, the fords, and where a trail ends or meets another. room: how far the thing itself reaches. */
+    const clear = (x, z, room) => Math.hypot(x, z) > 172 + room && !(Math.abs(z + 80) < 14 + room && Math.abs(x) < 185 + room) && WORLD.fords.every((f) => Math.hypot(x - riverX(f), z - f) > 32 + room) && ends.every(([a, c]) => Math.hypot(a - x, c - z) > 24 + room) && Math.max(Math.abs(x), Math.abs(z)) < lim;
+    const put = (kind, x, z, turn, r, h) => { if (clear(x, z, r)) things.push(lying(kind, x, z, turn, r, h)); };
+    /** The trees within about 20 m. None stand within 8 m of a trail, so by a trail 3 of them are a wood; in the thick of one there are 14 and more. */
+    const wood = (x, z) => {
+      const gx = (x + half) >> 3, gz = (z + half) >> 3; let n = 0;
+      for (let j = Math.max(0, gz - 2); j <= Math.min(gn - 1, gz + 2); j++) for (let i = Math.max(0, gx - 2); i <= Math.min(gn - 1, gx + 2); i++) n += (this.treeCells[j * gn + i] || NONE).length;
+      return n;
+    };
+    const stony = (x, z) => { const s = this.surface(x, z); return s === ROCK || s === GRAVEL; };
+
+    // 1. On the trails: something every 45 to 110 m, as the country beside it has it.
+    for (const P of this.roads) {
+      let next = 30 + rand() * 40, gone = 0;
+      for (let i = 1; i < P.length; i++) {
+        const [x, z] = P[i], dx = x - P[i - 1][0], dz = z - P[i - 1][1], l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
+        gone += l;
+        if (gone < next) continue;
+        next = gone + 45 + rand() * 65;
+        const way = Math.atan2(ux, uz), side = rand() < 0.5 ? 1 : -1, pick = rand(), at = (s, o) => [x + ux * s + uz * o, z + uz * s - ux * o];   // s along the trail, o across it
+        const beside = [9, -9, 13, -13].filter((o) => stony(...at(0, o))).length;
+        if (wood(x, z) >= 3) {
+          if (pick < 0.6) put(PROP.LOG, ...at(0, (rand() - 0.5) * 1.6), way + Math.PI / 2 + (rand() - 0.5) * 0.7, 3 + rand() * 1.5, 0.16 + rand() * 0.14);
+          else {   // where a tree was cut at the edge of the trail: its stump, and for some of them the roots, which run out under the wheels
+            const spot = at(0, side * (2.7 + rand() * 0.4));
+            put(PROP.STUMP, ...spot, rand() * 40, 0.4 + rand() * 0.2, 0.25 + rand() * 0.15);
+            if (pick < 0.9) put(PROP.ROOTS, ...spot, rand() * 40, 2.3 + rand() * 0.2, 0.12 + rand() * 0.09);
+          }
+        } else if (beside >= 2) {
+          const n = 8 + Math.floor(rand() * 13);
+          for (let k = 0; k < n; k++) { const h = 0.07 + 0.15 * rand() * rand(); put(PROP.ROCK, ...at((rand() - 0.5) * 12, (rand() - 0.5) * 5), rand() * 40, Math.max(0.1, h * (0.9 + 0.7 * rand())), h); }
+        } else for (let k = pick < 0.5 ? 1 : 2; k > 0; k--) { const h = 0.18 + rand() * 0.1; put(PROP.ROCK, ...at(k * 3 - 4, side * (0.7 + rand() * 0.9) * (k > 1 ? -1 : 1)), rand() * 40, h * (1 + 0.4 * rand()), h); }
+      }
+    }
+
+    // 2. Beside them: boulders where the ground is rock, and fallen logs in thick woods.
+    const road = (x, z) => this.roads.some((P) => P.some(([a, c]) => Math.abs(a - x) < 11 && Math.abs(c - z) < 11));
+    for (let i = 0, rocks = 0, logs = 0; i < 6000 && (rocks < 90 || logs < 110); i++) {
+      const x = (rand() - 0.5) * 2 * lim, z = (rand() - 0.5) * 2 * lim, turn = rand() * 40, big = rand(), tall = rand();
+      this.bare(x, z, b);
+      if (b[0] < 2.2 || b[1] * b[1] + b[2] * b[2] > 0.2 || road(x, z)) continue;
+      if (rocks < 90 && this.surface(x, z) === ROCK) { rocks++; put(big < 0.3 ? PROP.SLAB : PROP.ROCK, x, z, turn, 0.7 + big * 0.8, 0.35 + tall * 0.65); } else if (logs < 110 && wood(x, z) >= 14) {
+        const r = 1.6 + big * 2.6, sn = Math.sin(turn), cs = Math.cos(turn);
+        let free = true; for (let s = -r; s <= r && free; s += 0.7) free = !this.propsNear(x + sn * s, z + cs * s).some((o) => Math.hypot(o.x - x - sn * s, o.z - z - cs * s) < 1);
+        if (free) { logs++; put(PROP.LOG, x, z, turn, r, 0.2 + tall * 0.35); }
+      }
+    }
+    this.trees = this.trees.concat(things); this.indexTrees();
   }
 }
