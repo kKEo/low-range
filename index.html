@@ -24,12 +24,15 @@
   --amber: #ffb320;
   --signal: #ff5a36;
   --moss: #9bbf6a;
+  --line: rgba(236, 229, 208, 0.18);
   --display: 'Saira Stencil One', 'Arial Narrow', Impact, sans-serif;
   --body: 'Saira Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
   --mono: 'B612 Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --panel: rgba(20, 20, 15, 0.64);
   /* What a notch or a home bar takes from each side. */
   --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px);
+  /* The start card keeps its top where it is when it grows, so that nothing moves under the pointer. */
+  --card-top: max(24px, calc(50% - 320px));
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -44,7 +47,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 #zone { font: 700 15px/1.2 var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--amber); }
 .keys { top: 16px; right: 16px; padding: 6px 12px; font: 600 14px/1.3 var(--body); letter-spacing: 0.04em; color: var(--khaki); display: flex; gap: 14px; }
 .keys b { font: 700 12px var(--mono); color: var(--bone); margin-right: 5px; }
-#toast { top: 68px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(600px, calc(100% - 32px)); padding: 9px 16px; font-size: 17px; line-height: 1.3; background: var(--panel); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border-left: 3px solid var(--amber); opacity: 0; transition: opacity 0.25s; }
+#toast { z-index: 3; top: 68px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(600px, calc(100% - 32px)); padding: 9px 16px; font-size: 17px; line-height: 1.3; background: var(--panel); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border-left: 3px solid var(--amber); opacity: 0; transition: opacity 0.25s; }
 #toast.on { opacity: 1; }
 
 .dash { left: 16px; right: 16px; bottom: calc(16px + var(--safe-b)); display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 16px; }
@@ -63,31 +66,163 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 #flags { display: flex; gap: 5px; }
 #flags span { padding: 2px 6px 1px; border: 1px solid var(--khaki); font: 700 11px/1.2 var(--body); letter-spacing: 0.12em; color: var(--bone); }
 
-#card { position: fixed; left: calc(24px + var(--safe-l)); top: 50%; transform: translateY(-50%); width: min(460px, calc(100% - 48px)); max-height: calc(100% - 120px); overflow: auto; padding: 24px 28px 22px; background: rgba(20, 20, 15, 0.88); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-left: 4px solid var(--amber); }
+/* The start card (src/startCard.js): what is about to be driven, where and with whom, and one main button. */
+#card { position: fixed; z-index: 2; left: calc(24px + var(--safe-l)); top: var(--card-top); width: min(400px, calc(100% - 48px)); max-height: calc(100% - var(--card-top) - 24px); overflow: auto; display: flex; flex-direction: column; padding: 20px 24px 18px; background: rgba(20, 20, 15, 0.88); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-left: 4px solid var(--amber); }
 #card.hidden { display: none; }
-#full { position: absolute; top: 14px; right: 14px; width: 44px; height: 44px; padding: 0; }
-#full-note { margin: 10px 0 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
 #card.error { border-left-color: var(--signal); }
-#card h1 { margin: 0; font: 400 50px/0.9 var(--display); letter-spacing: 0.05em; text-transform: uppercase; text-wrap: balance; }
-.lede { margin: 12px 0 16px; max-width: 48ch; font-size: 16px; line-height: 1.36; }
-.start { display: flex; align-items: center; gap: 18px; margin-bottom: 6px; }
-.progress { flex: 1; min-width: 0; }
-.controls { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid rgba(236, 229, 208, 0.18); font-size: 15px; line-height: 1.25; }
+#card.error :is(.rows, .bottom) { display: none; }
+:is(#card, #sheet) button { border-radius: 0; cursor: pointer; }
+:is(#card, #sheet) a { color: var(--khaki); }
+:is(#card, #sheet) :focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+#card h1 { margin: 0; padding-top: 5px; font: 400 44px/0.9 var(--display); letter-spacing: 0.05em; text-transform: uppercase; }
+.icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--khaki); color: var(--bone); background: none; }
+.icon:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
+.icon svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+.icon[aria-pressed="true"] { color: var(--soot); background: var(--amber); border-color: var(--amber); }
+
+/* One place for notes: under the title. Amber for a note, signal for what went wrong. */
+.note { margin: 12px 0 0; padding: 1px 0 1px 10px; border-left: 3px solid var(--amber); font: 14px/1.3 var(--body); color: var(--bone); }
+.note.wrong { padding: 6px 10px 5px; border-left-color: var(--signal); background: rgba(255, 90, 54, 0.12); }
+#detail { margin: 8px 0 0; font: 11px/1.4 var(--mono); color: var(--khaki); word-break: break-word; }
+#detail:empty { display: none; }
+
+/* The rows: each is one button, and opens its sheet. A choice that is not loaded yet is amber. */
+.rows { position: relative; display: grid; margin: 14px -24px 0; }
+.rows::after { content: ''; position: absolute; left: 24px; right: 24px; bottom: 0; height: 1px; background: var(--line); }
+.row { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 9px 24px 10px; border: 0; text-align: left; font: inherit; color: var(--bone); background: none; }
+.row::before { content: ''; position: absolute; left: 24px; right: 24px; top: 0; height: 1px; background: var(--line); }
+.row:hover:not(:disabled) { background: rgba(236, 229, 208, 0.07); }
+.row:active:not(:disabled) { background: rgba(236, 229, 208, 0.14); }
+.row[aria-expanded="true"] { background: rgba(236, 229, 208, 0.11); }
+#card .row:focus-visible { outline-offset: -2px; }
+#card .row:disabled { color: var(--bone); cursor: default; }
+.row-in { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row-label { display: flex; align-items: center; gap: 8px; font: 600 13px/1.25 var(--body); color: var(--khaki); }
+.row-value { padding: 3px 0 1px; font: 400 26px/1 var(--display); letter-spacing: 0.03em; text-transform: uppercase; text-wrap: balance; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.row-sub { font: 14px/1.3 var(--body); color: var(--khaki); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub b { font-weight: 600; color: var(--amber); }
+.row.pending .row-value { color: var(--amber); }
+.row-go { flex: none; width: 8px; height: 8px; margin-right: 3px; border-top: 2px solid var(--khaki); border-right: 2px solid var(--khaki); transform: rotate(45deg); }
+.row:hover .row-go, .row[aria-expanded="true"] .row-go { border-color: var(--bone); }
+.row.locked .row-go { visibility: hidden; }
+.mark { flex: none; padding: 1px 6px 0; border: 1px solid var(--khaki); font: 600 12px/1.3 var(--body); color: var(--bone); white-space: nowrap; }
+
+/* The one main button. While the page loads it fills up, and says what is being done. */
+.bottom { display: flex; flex-direction: column; margin-top: 16px; }
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+#go { position: relative; max-width: 100%; padding: 11px 22px 7px; border: 0; font: 400 22px/1 var(--display); letter-spacing: 0.08em; text-transform: uppercase; text-align: left; text-wrap: balance; color: var(--soot); background: var(--amber); }
+#go.long { font-size: 19px; }
+#go:hover { background: var(--bone); }
+#go:focus-visible { outline-offset: 3px; }
+#go:disabled { color: var(--khaki); background: rgba(236, 229, 208, 0.18); cursor: progress; }
+.go-fill { position: absolute; inset: 0; padding: inherit; text-wrap: balance; color: var(--soot); background: var(--amber); clip-path: inset(0 calc(100% - var(--p, 0%)) 0 0); transition: clip-path 0.2s; }
+#go:not(.loading) .go-fill { display: none; }
+#status { font: 12px/1.5 var(--mono); color: var(--khaki); }
+.link { padding: 0; border: 0; font: 14px/1.3 var(--body); color: var(--khaki); background: none; text-decoration: underline; text-underline-offset: 2px; }
+.link:hover { color: var(--bone); }
+.keyline { margin: 10px 0 0; font: 14px/1.3 var(--body); color: var(--khaki); }
+.keyline kbd { margin-right: 2px; font: 700 12px/1 var(--mono); color: var(--amber); }
+.foot { display: flex; gap: 4px; margin-top: 14px; }
+.chip { padding: 8px 9px 7px; border: 0; font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; text-align: center; color: var(--bone); background: rgba(236, 229, 208, 0.1); }
+.chip:hover, .chip[aria-expanded="true"] { background: rgba(236, 229, 208, 0.22); }
+.chip:active { background: rgba(236, 229, 208, 0.32); }
+#card .chip:disabled { color: rgba(165, 157, 131, 0.5); background: rgba(236, 229, 208, 0.05); cursor: default; }
+.foot .chip { flex: 1; }
+
+/* A sheet: where a choice is made, beside the card. */
+#sheet { --pad: 22px; position: fixed; z-index: 2; left: calc(432px + var(--safe-l)); top: 24px; width: min(440px, calc(100% - 456px - var(--safe-l))); max-height: calc(100% - 48px); display: flex; flex-direction: column; background: rgba(20, 20, 15, 0.88); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-top: 2px solid rgba(236, 229, 208, 0.22); }
+.sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 8px var(--pad); }
+.sheet-head h2 { margin: 0; padding-top: 4px; font: 400 26px/1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; }
+#sheet:not([hidden]) { animation: sheet-in 0.14s ease-out; }
+@keyframes sheet-in { from { opacity: 0; transform: translateX(-8px); } }
+#sheet-close .for-phone { display: none; }
+#sheet-note { display: none; }
+.sheet-scroll { min-height: 0; display: flex; flex-direction: column; }
+#sheet-body { min-height: 0; overflow: auto; padding: 2px var(--pad) 20px; }
+#sheet-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 var(--pad); padding: 9px 0 12px; border-top: 1px solid var(--line); }
+#sheet-foot > div { display: contents; }
+.sheet-scroll:has(#sheet-foot:not([hidden])) #sheet-body { padding-bottom: 6px; }
+#sheet-foot .hint { margin: 0; flex: 1 1 200px; }
+#sheet fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.sec:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.sec > :first-child { margin-top: 0; }
+#sheet legend, .legend { display: block; margin: 0; padding: 0 0 5px; font: 600 13px/1.25 var(--body); color: var(--khaki); }
+.hint { margin: 5px 0 0; font: 14px/1.3 var(--body); color: var(--khaki); }
+.hint:empty { display: none; }
+#sheet .gap { margin-top: 12px; }
+#animals-row { margin-top: 6px; }
+.say { margin: 0; font: 15px/1.3 var(--body); }
+
+/* Choices as segments, as in the workshop. */
+.seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg label { position: relative; flex: 1 1 auto; }
+.seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.seg span { display: block; padding: 8px 9px 7px; border: 0; text-align: center; font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; color: var(--bone); background: rgba(236, 229, 208, 0.1); }
+.seg label:hover span { background: rgba(236, 229, 208, 0.22); }
+.seg input:checked + span { color: var(--soot); background: var(--amber); }
+.seg input:focus-visible + span { outline: 2px solid var(--bone); outline-offset: 2px; }
+#sheet fieldset:disabled .seg span { color: var(--khaki); background: rgba(236, 229, 208, 0.05); }
+#sheet fieldset:disabled .seg input { cursor: default; }
+
+/* A list to pick one from. */
+.pick { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--pad)); }
+.pick .legend { padding: 8px var(--pad) 2px; }
+.pick .say { padding: 8px var(--pad) 2px; }
+.opt { flex: none; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 4px var(--pad) 3px; cursor: pointer; }
+.opt:hover { background: rgba(236, 229, 208, 0.07); }
+.opt:has(input:checked) { background: rgba(236, 229, 208, 0.11); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--bone); outline-offset: -2px; }
+#sheet .opt input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--amber); outline: none; }
+.opt-text { flex: 1; min-width: 0; }
+.opt-name { display: flex; align-items: center; gap: 8px; font: 600 16px/1.25 var(--body); }
+.opt small { display: block; font: 14px/1.25 var(--body); color: var(--khaki); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A switch: what is on is amber. */
+.switch { display: flex; align-items: center; gap: 14px; width: calc(100% + 2 * var(--pad)); margin: 0 calc(-1 * var(--pad)); padding: 8px var(--pad); border: 0; text-align: left; font: inherit; color: var(--bone); background: none; }
+button.switch:hover { background: rgba(236, 229, 208, 0.07); }
+#sheet .switch:focus-visible { outline-offset: -2px; }
+.switch > span:first-child { flex: 1; min-width: 0; }
+.switch b { display: block; font: 600 16px/1.25 var(--body); }
+.switch small { display: block; font: 14px/1.3 var(--body); color: var(--khaki); }
+.sw { flex: none; display: flex; align-items: center; gap: 8px; font: 600 13px/1 var(--body); color: var(--khaki); }
+.sw i { position: relative; width: 44px; height: 24px; border: 1px solid var(--khaki); }
+.sw i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; background: var(--khaki); transition: transform 0.12s; }
+.switch[aria-checked="true"] .sw { color: var(--bone); }
+.switch[aria-checked="true"] .sw i { border-color: var(--amber); background: var(--amber); }
+.switch[aria-checked="true"] .sw i::after { background: var(--soot); transform: translateX(20px); }
+.switch:hover .sw i, .switch[aria-checked="true"]:hover .sw i { border-color: var(--bone); }
+
+/* Fields and the lesser buttons. */
+.field { display: flex; flex-direction: column; gap: 4px; font: 600 13px/1.25 var(--body); color: var(--khaki); }
+.text { min-width: 0; padding: 7px 8px 5px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; color: var(--bone); background: var(--soot); }
+.text::placeholder { color: var(--khaki); opacity: 0.7; }
+.btn { padding: 8px 12px 7px; border: 1px solid var(--khaki); font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; white-space: nowrap; color: var(--bone); background: none; }
+.btn:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
+#sheet .btn:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); background: none; cursor: default; }
+.btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.check { display: flex; align-items: center; gap: 8px; padding: 3px 0; font: 15px/1.2 var(--body); cursor: pointer; }
+.check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--amber); }
+.list { margin: 0; padding: 0; list-style: none; }
+.list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(236, 229, 208, 0.12); font: 15px/1.25 var(--body); }
+.list li:first-child { border-top: 0; padding-top: 0; }
+.list li > span { flex: 1; min-width: 0; }
+
+/* The keys, and the thumbs on a touch screen. */
+.controls { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: 15px; line-height: 1.25; }
 .controls dt { padding-top: 2px; font: 700 12px/1.4 var(--mono); color: var(--amber); white-space: nowrap; }
 .controls dd { margin: 0; }
-.load { height: 3px; margin-bottom: 8px; background: rgba(236, 229, 208, 0.18); }
-#bar { width: 0; height: 100%; background: var(--amber); transition: width 0.2s; }
-#status { min-height: 1.5em; font: 12px/1.5 var(--mono); color: var(--khaki); }
-#card.error #status { color: var(--bone); font: 16px/1.4 var(--body); }
-#detail { font: 11px/1.4 var(--mono); color: var(--khaki); word-break: break-word; }
-#go { padding: 11px 26px 7px; border: 0; font: 24px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--soot); background: var(--amber); cursor: pointer; }
-#go:hover { background: var(--bone); }
-#go:disabled { background: rgba(236, 229, 208, 0.18); color: var(--khaki); cursor: progress; }
-#go:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
-#card.error #go, #card.error .load { display: none; }
+
+/* What a game mod puts on the card stands under its line in the Game mods sheet (src/modHost.js). The look inside is the mod's own. */
+.mod-card:empty { display: none; }
+.mod-card { margin: 0 0 6px; padding: 0 0 10px; }
+.mod-layer { position: fixed; inset: 0; pointer-events: none; }
+body.editing .mod-layer { display: none; }
 
 /* Light graphics: blurring what is behind a panel costs a phone a good part of every frame. */
-body.light :is(.panel, #toast, #card) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.light :is(.panel, #toast, #card, #sheet) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* The workshop: the truck on the left, what can be fitted to it on the right. */
 #workshop { position: fixed; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); background: var(--soot); }
@@ -172,57 +307,37 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 #editor #ed-drive:hover { background: var(--bone); }
 #ed-map { right: 16px; bottom: 16px; width: 208px; height: 208px; cursor: pointer; touch-action: none; }
 #ed-status { left: 50%; bottom: 16px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 560px); padding: 7px 14px 6px; font: 12px/1.4 var(--mono); white-space: pre-wrap; font-variant-numeric: tabular-nums; border-top: 0; border-left: 3px solid var(--amber); }
-#edit, .ghost { padding: 9px 14px 7px; border: 1px solid var(--khaki); font: 700 14px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bone); background: none; cursor: pointer; white-space: nowrap; }
-#edit:hover, .ghost:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
-#edit:disabled, .ghost:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); cursor: progress; }
-#edit:focus-visible, .ghost:focus-visible, .labs select:focus-visible, .labs input:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
-#card.error #edit, #card.error .labs { display: none; }
+.ghost { padding: 9px 14px 7px; border: 1px solid var(--khaki); font: 700 14px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bone); background: none; cursor: pointer; white-space: nowrap; }
+.ghost:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
+.ghost:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); cursor: progress; }
+.ghost:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
 
-/* Lab tracks on the start card: pick one, or start a new one. */
-.labs { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(236, 229, 208, 0.18); display: flex; flex-direction: column; gap: 10px; }
-.labs-row { display: flex; align-items: center; gap: 8px; }
-.labs label { font: 700 12px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--khaki); }
-.labs select, .labs input[type="text"] { min-width: 0; padding: 7px 8px 5px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; color: var(--bone); background: var(--soot); }
-.labs-row select { flex: 1; }
-.labs-row > label { min-width: 68px; }
-#animals-row { font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); }
-#driver-name { flex: 0 1 150px; }
-#together { flex: 1; font: 500 14px/1.3 var(--body); color: var(--khaki); }
-#lab-form { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-#lab-form label { display: flex; flex-direction: column; gap: 4px; }
-#lab-form .wide { grid-column: 1 / -1; }
-#lab-form .ed-check { flex-direction: row; font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); }
-/* online games */
-#online { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(236, 229, 208, 0.18); border-bottom: 0; }
-#online[hidden], #online [hidden] { display: none; }
+/* The game server's parts (src/onlineCard.js) stand in the Company sheet as they were on the card before, until each has its own place there and in the Track sheet. */
+#online { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 #online p { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
+#online p:empty { display: none; }
 #online p.warn, #online-notice { color: var(--bone); }
 #game-in, #game-out, #game-form, #report-form { display: flex; flex-direction: column; gap: 10px; }
+.labs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#online label { font: 600 13px/1.25 var(--body); color: var(--khaki); }
+#online .labs-row > label { min-width: 68px; }
+#online select, #online input[type="text"] { min-width: 0; padding: 7px 8px 5px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; color: var(--bone); background: var(--soot); }
+#online .labs-row select { flex: 1; }
+#online .ghost { padding: 8px 12px 7px; font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; text-transform: none; }
+#online .ghost.small { padding: 5px 8px 4px; font-size: 13px; }
 #follow { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-left: 3px solid var(--khaki); background: rgba(236, 229, 208, 0.06); }
 #online #follow-ask { color: var(--bone); font-size: 15px; }
 #follow button { flex: 0 1 110px; }
 #follow-text { flex: 1; }
 #game-code { font: 700 22px/1 var(--mono); letter-spacing: 0.12em; color: var(--amber); }
 #join-code { width: 9ch; text-transform: uppercase; }
-#online a { color: var(--khaki); }
-.small { padding: 6px 8px 4px; font-size: 12px; letter-spacing: 0.08em; }
-#online summary { font: 700 12px/1.6 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--khaki); cursor: pointer; }
-#online summary:focus-visible, #online .ed-check:focus-within { outline: 2px solid var(--bone); outline-offset: 3px; }
-#online .ed-check { font: 15px/1.2 var(--body); letter-spacing: 0; text-transform: none; color: var(--bone); cursor: pointer; }
+#online summary { font: 600 14px/1.6 var(--body); color: var(--bone); cursor: pointer; }
+#online .ed-check { font: 15px/1.2 var(--body); color: var(--bone); cursor: pointer; }
 #online ul { margin: 6px 0 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
 #online li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid rgba(236, 229, 208, 0.12); font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
 #online li span { flex: 1 1 170px; } #online li i { color: var(--khaki); font-style: normal; }
 #game-mods { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 #mine-account { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--khaki); }
-#lab-note { margin: 0; min-height: 1.3em; font-size: 14px; line-height: 1.3; color: var(--khaki); }
-#mods-list { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-#mods-list .ed-check { font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; text-transform: none; color: var(--bone); cursor: pointer; }
-#mods-note { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
-#mods-note:empty, #mods-cards:empty, .mod-card:empty { display: none; }
-.mod-layer { position: fixed; inset: 0; pointer-events: none; }
-body.editing .mod-layer { display: none; }
-#kit-note, #nature-note, #graphics-note { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
-#lab-note.warn { color: var(--bone); }
 .ed-lab { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); }
 .ed-lab b { font: 700 13px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
 .ed-lab small { font-size: 12px; line-height: 1.25; color: var(--khaki); }
@@ -239,16 +354,26 @@ body.editing .mod-layer { display: none; }
   #speed { font-size: 68px; }
   #tach { width: 250px; }
 }
-@media (max-height: 640px) {
-  #card { padding: 18px 22px 16px; }
-  #card h1 { font-size: 38px; }
-  .lede, .controls { font-size: 14px; }
+/* A window too narrow for a sheet beside the card: the sheet lies over the card. */
+@media (max-width: 880px) and (min-height: 501px) {
+  #sheet { left: calc(24px + var(--safe-l)) !important; top: 24px !important; width: min(440px, calc(100% - 48px)); background: var(--soot); border-left: 4px solid var(--amber); }
+}
+/* A low window: the card draws in a little, so that it still shows whole. */
+@media (max-height: 640px) and (min-height: 501px) {
+  #card { padding: 14px 24px 12px; }
+  #card h1 { font-size: 36px; }
+  .rows { margin-top: 10px; }
+  .row { padding: 6px 24px 7px; }
+  .bottom { margin-top: 12px; }
+  .keyline { display: none; }
+  .foot { margin-top: 10px; }
 }
 /* Driving on a touch screen (src/touch.js): the dash top left, a joystick to steer below it, on the right the
    pedals under the thumb with the truck's switches above them, and the page's own buttons in the top corner.
    body.touching: this driver uses the fingers; body.at-wheel: driving, with neither the start card nor the editor open. */
 .for-touch, body.touching .for-keys { display: none; }
-body.touching .for-touch { display: grid; }
+body.touching .for-touch { display: block; }
+body.touching dl.for-touch { display: grid; }
 body.touching .keys, body.touching #driveline { display: none; }
 body.touching .brand { display: none; }
 body.touching .top { top: calc(8px + var(--safe-t)); left: calc(10px + var(--safe-l)); max-width: calc(100% - 310px - var(--safe-l) - var(--safe-r)); }
@@ -299,17 +424,49 @@ body.touching.at-wheel #toast { top: calc(30px + var(--safe-t)); left: calc(182p
 #turn { display: none; position: fixed; inset: 0; z-index: 10; place-content: center; justify-items: center; gap: 18px; padding: 24px; text-align: center; font: 400 28px/1.1 var(--display); letter-spacing: 0.04em; background: var(--soot); }
 #turn i { width: 92px; height: 50px; border: 3px solid var(--amber); border-radius: 8px; }
 @media (pointer: coarse) and (orientation: portrait) { #turn { display: grid; } }
-body.touching #card :is(button, select, input[type="text"]), body.touching #workshop button, body.touching .ws-choices span { min-height: 44px; }
-body.touching .ws-choices span { display: grid; place-items: center; }
-body.touching #card :is(select, input[type="text"]) { font-size: 16px; }   /* smaller, and iOS zooms in on it */
-body.touching .start { flex-wrap: wrap; gap: 8px 14px; }
-body.touching .progress { min-width: 130px; }
-body.touching #card .ed-check { min-height: 44px; }
-body.touching #card .ed-check input { width: 22px; height: 22px; }
+/* What a finger presses is 44 px high at least. */
+body.touching :is(#card, #sheet) :is(button, select, input[type="text"], .opt, .check, .ed-check), body.touching #workshop button { min-height: 44px; }
+body.touching .icon { width: 44px; }
+body.touching .link { display: inline-flex; align-items: center; min-width: 44px; }
+body.touching :is(.seg span, .ws-choices span) { display: grid; place-items: center; min-height: 44px; }
+body.touching #sheet :is(select, input[type="text"]) { font-size: 16px; }   /* smaller, and iOS zooms in on it */
+body.touching #sheet :is(.opt input, .check input, .ed-check input) { width: 22px; height: 22px; }
+body.touching .opt { align-items: center; }
+body.touching #sheet .opt input { margin: 0; }
 
 /* A phone held sideways: little height, so the dash shrinks to fit between the hands. */
 @media (max-height: 500px) {
-  #card { top: 0; bottom: 0; left: 0; transform: none; max-height: none; width: min(520px, 100%); padding: calc(14px + var(--safe-t)) 22px calc(14px + var(--safe-b)) calc(22px + var(--safe-l)); }
+  /* The card stands at the left edge, its rows two by two, and the 3D view takes the rest while the card is up, so the truck stays in sight.
+     A sheet takes the place of the rows, and the main button stays under it. */
+  :root { --cardw: min(540px, 64%); }
+  body.card-up #view { left: var(--cardw); width: calc(100% - var(--cardw)); }
+  #card { top: 0; bottom: 0; left: 0; width: var(--cardw); max-height: none; padding: calc(10px + var(--safe-t)) 18px calc(10px + var(--safe-b)) calc(18px + var(--safe-l)); background: var(--soot); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  #card h1 { padding-top: 8px; font-size: 32px; }
+  .note { margin-top: 4px; }
+  .rows { flex: 1 1 auto; grid-template-columns: 1fr 1fr; margin: 6px 0 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .rows::after, .row::before { content: none; }
+  .row { padding: 7px 12px 8px 0; gap: 10px; }
+  .row:nth-child(even) { padding-left: 14px; padding-right: 0; border-left: 1px solid var(--line); }
+  .row:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .row-value { font-size: 21px; letter-spacing: 0.02em; }
+  .row-go { margin-right: 6px; }
+  .bottom { flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: auto; padding-top: 10px; }   /* at the foot also before the rows are known */
+  .act { display: contents; }   /* the button, what stands beside it and the foot share their lines */
+  .keyline { display: none !important; }
+  .foot { margin: 0 0 0 auto; }
+  .foot .chip { flex: 0 0 auto; padding-left: 12px; padding-right: 12px; }
+  #sheet { --pad: 18px; animation: none !important; left: 0 !important; top: 0 !important; bottom: var(--act-h, 64px); width: var(--cardw); max-height: none; padding-left: var(--safe-l); background: var(--soot); -webkit-backdrop-filter: none; backdrop-filter: none; border-top: 0; border-left: 4px solid var(--amber); border-bottom: 1px solid var(--line); }
+  .sheet-head { padding: calc(8px + var(--safe-t)) 18px 6px; }
+  .sheet-head h2 { font-size: 24px; }
+  #sheet-close { width: auto; padding: 0 14px; }
+  #sheet-close svg { display: none; }
+  #sheet-close .for-phone { display: inline; font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; }
+  #sheet-note:not(:empty) { display: block; margin: 0 18px 8px; }
+  .sheet-scroll { display: block; flex: 1; overflow: auto; }
+  #sheet-body { overflow: visible; padding: 0 var(--pad) 12px; }
+  #sheet-foot { padding: 10px 0 12px; }
+  body.sheet-open #card > :not(.bottom) { visibility: hidden; }
+  body.sheet-open #card :is(.foot, #keep) { display: none; }
   body.touching #attitude { display: none; }
   #workshop { grid-template-columns: minmax(0, 1fr) minmax(320px, 48%); grid-template-rows: none; }
   .ws-facts { display: none; }
@@ -318,10 +475,10 @@ body.touching #card .ed-check input { width: 22px; height: 22px; }
   .ws-views { padding: 8px 12px calc(8px + var(--safe-b)) calc(12px + var(--safe-l)); }
   .ws-end { bottom: -14px; padding-bottom: calc(14px + var(--safe-b)); margin-bottom: -14px; }
 }
-@media (prefers-reduced-motion: reduce) { #toast, #bar { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #toast, .go-fill, .sw i::after { transition: none; } #sheet { animation: none !important; } }
 </style>
 </head>
-<body>
+<body class="card-up">
 <canvas id="view" tabindex="0" aria-label="3D view of the truck and the terrain"></canvas>
 
 <div class="hud top"><div class="brand">LOW RANGE</div><div id="zone">Base camp</div></div>
@@ -367,136 +524,171 @@ body.touching #card .ed-check input { width: 22px; height: 22px; }
 </div>
 
 <section id="card" aria-labelledby="title">
-  <button id="full" type="button" class="ghost" aria-label="Full screen" title="Full screen (X)" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg></button>
-  <h1 id="title">Low Range</h1>
-  <p class="lede" id="lede">A four-wheel-drive truck on live axles, simulated a thousand times a second: link suspension, tyres that grip, slide and sink, a torque converter, a two-speed transfer case and locking differentials. Pick an obstacle and get across it.</p>
-  <div class="start">
-    <button id="go" type="button" disabled>Drive</button>
-    <button id="edit" type="button" disabled>Edit terrain</button>
-    <div class="progress"><div class="load"><div id="bar"></div></div><div id="status">Starting</div></div>
+  <header class="head">
+    <h1 id="title">Low Range</h1>
+    <button id="full" type="button" class="icon" aria-label="Full screen" title="Full screen (X)" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/></svg></button>
+  </header>
+  <p id="note" class="note" role="status" hidden></p>
+  <p id="detail" hidden></p>
+  <div id="rows" class="rows" hidden>
+    <button type="button" class="row" id="row-track" data-sheet="track" aria-haspopup="dialog" aria-expanded="false">
+      <span class="row-in"><span class="row-label"><span data-r="label">Track</span><span class="mark" data-r="mark" hidden></span></span><span class="row-value" data-r="value"></span><span class="row-sub" data-r="sub"></span></span><span class="row-go" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="row" id="row-truck" data-sheet="truck" aria-haspopup="dialog" aria-expanded="false">
+      <span class="row-in"><span class="row-label"><span data-r="label">Truck</span><span class="mark" data-r="mark" hidden></span></span><span class="row-value" data-r="value"></span><span class="row-sub" data-r="sub"></span></span><span class="row-go" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="row" id="row-mods" data-sheet="mods" aria-haspopup="dialog" aria-expanded="false">
+      <span class="row-in"><span class="row-label"><span data-r="label">Game mods</span><span class="mark" data-r="mark" hidden></span></span><span class="row-value" data-r="value">Off</span><span class="row-sub" data-r="sub"></span></span><span class="row-go" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="row" id="row-company" data-sheet="company" aria-haspopup="dialog" aria-expanded="false">
+      <span class="row-in"><span class="row-label"><span data-r="label">Company</span><span class="mark" data-r="mark" hidden></span></span><span class="row-value" data-r="value">Alone</span><span class="row-sub" data-r="sub"></span></span><span class="row-go" aria-hidden="true"></span>
+    </button>
   </div>
-  <div id="detail"></div>
-  <p id="full-note" hidden>For full screen on an iPhone, use Share, then Add to Home Screen, and open the game from there.</p>
-  <div class="labs" id="online" hidden>
-    <p id="online-notice" hidden></p>
-    <div id="game-in" hidden>
-      <div class="labs-row"><label>Game</label><b id="game-code"></b><button id="game-copy" type="button" class="ghost small">Copy link</button><button id="game-leave" type="button" class="ghost small">Leave</button></div>
-      <p id="game-name"></p>
-      <p id="game-company" role="status"></p>
-      <ul id="game-results" aria-label="Best times" hidden></ul>
+  <div class="bottom" id="bottom">
+    <div class="act">
+      <button id="go" type="button" class="loading" disabled><span class="go-text">Starting</span><span class="go-fill" aria-hidden="true">Starting</span></button>
+      <span id="status" role="status">0 %</span>
+      <button id="keep" type="button" class="link" hidden>Keep what is loaded</button>
     </div>
-    <div id="game-out" hidden>
-      <form id="join-form" class="labs-row">
-        <label for="join-code">Online</label>
-        <button id="game-new" type="button" class="ghost">New game</button>
-        <input id="join-code" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Code of the game to join">
-        <button type="submit" class="ghost">Join</button>
-      </form>
-      <form id="game-form" hidden>
-        <div class="labs-row"><label for="game-track">On</label><select id="game-track"></select></div>
-        <div class="labs-row"><label for="game-drivers">For</label><select id="game-drivers"></select></div>
-        <label class="ed-check" id="game-contact-row"><input id="game-contact" type="checkbox" checked>Trucks can push each other</label>
-        <label class="ed-check"><input id="game-listed" type="checkbox">Anyone may join: show it under Open games</label>
-        <div id="game-mods" role="group" aria-label="Game mods"></div>
-        <div class="labs-row" id="game-invite-row" hidden><label for="game-invite">Invite code</label><input id="game-invite" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div>
-        <div class="labs-row"><button id="game-create" type="submit" class="ghost">Create and join</button></div>
-      </form>
-      <div class="labs-row" id="track-save-row" hidden><button id="track-save" type="button" class="ghost">Save this track</button><p>on the server, to share it or make games on it</p></div>
-      <details id="games-more"><summary>Open games</summary><ul id="games-list"></ul></details>
-      <details id="library-more"><summary>Player tracks</summary>
-        <form id="library-form" class="labs-row"><input id="library-q" type="text" maxlength="40" placeholder="Name or maker" aria-label="Search the player tracks"><select id="library-sort" aria-label="Order"><option value="new">Newest</option><option value="played">Most played</option></select><button type="submit" class="ghost small">Search</button></form>
-        <ul id="library-list"></ul>
-        <form id="report-form" hidden>
-          <p>What is wrong with <b id="report-name"></b>?</p>
-          <div class="labs-row"><select id="report-why" aria-label="Reason"></select></div>
-          <div class="labs-row"><input id="report-said" type="text" maxlength="1000" placeholder="More about it, if you like" aria-label="More about it" style="flex:1"></div>
-          <div class="labs-row"><button type="submit" class="ghost small">Send report</button><button id="report-cancel" type="button" class="ghost small">Cancel</button></div>
-        </form>
-      </details>
-      <details id="mine-more"><summary>My tracks</summary><ul id="mine-list"></ul><div id="mine-account"></div></details>
+    <p class="keyline for-keys"><kbd>W A S D</kbd> drive, <kbd>T</kbd> is low range, <kbd>H</kbd> the rest</p>
+    <p class="keyline for-touch">Left thumb steers, right thumb has the pedals, <kbd>Menu</kbd> the rest</p>
+    <div class="foot">
+      <button id="edit" type="button" class="chip" disabled>Edit terrain</button>
+      <button id="open-controls" type="button" class="chip" data-sheet="controls" aria-haspopup="dialog" aria-expanded="false">Controls</button>
+      <button id="open-setup" type="button" class="chip" data-sheet="setup" aria-haspopup="dialog" aria-expanded="false" disabled>Set-up</button>
     </div>
-    <p id="online-note" role="status"></p>
-    <div id="follow" role="group" aria-labelledby="follow-ask" aria-describedby="follow-why" hidden>
-      <p id="follow-ask">May this server recognise this browser when you come back?</p>
-      <p id="follow-why">Whoever runs it would like to see whether players come back: a cookie marks this browser for up to 180 days, and what is noted of its visits is deleted after <span id="follow-days"></span> (<a id="follow-more" target="_blank" rel="noopener">Privacy</a>).</p>
-      <div class="labs-row"><button id="follow-yes" type="button" class="ghost">Yes</button><button id="follow-no" type="button" class="ghost">No</button></div>
-    </div>
-    <div id="follow-state" class="labs-row" hidden><p id="follow-text" tabindex="-1"></p><button id="follow-change" type="button" class="ghost small" aria-describedby="follow-text"></button></div>
-    <p id="online-legal"></p>
   </div>
-  <div class="labs" id="labs" hidden>
-    <div class="labs-row">
-      <label for="car-pick">Vehicle</label>
-      <select id="car-pick"></select>
-      <button id="ws-open" type="button" class="ghost">Upgrades</button>
-    </div>
-    <p id="kit-note" hidden></p>
-    <div class="labs-row" id="driver-row" hidden>
-      <label for="driver-name">Driver</label>
-      <input id="driver-name" type="text" maxlength="24" autocomplete="off" spellcheck="false">
-      <span id="together" role="status"></span>
-    </div>
-    <div class="labs-row" id="lab-row">
-      <label for="lab-pick">Track</label>
-      <select id="lab-pick"></select>
-      <button id="lab-load" type="button" class="ghost">Load</button>
-      <button id="lab-new" type="button" class="ghost">New lab</button>
-    </div>
-    <div class="labs-row">
-      <label for="nature-pick">Nature</label>
-      <select id="nature-pick" aria-describedby="nature-note"></select>
-      <label class="ed-check" id="animals-row"><input id="animals-pick" type="checkbox" checked>Animals</label>
-    </div>
-    <p id="nature-note"></p>
-    <div class="labs-row">
-      <label for="graphics-pick">Graphics</label>
-      <select id="graphics-pick" aria-describedby="graphics-note"></select>
-    </div>
-    <p id="graphics-note"></p>
-    <div class="labs-row" id="mods-row" role="group" aria-labelledby="mods-name" hidden>
-      <label id="mods-name">Game mods</label>
-      <div id="mods-list"></div>
-    </div>
-    <p id="mods-note" role="status"></p>
-    <div id="mods-cards"></div>
-    <form id="lab-form" hidden>
-      <label class="wide">Name of the new lab<input id="lab-name" type="text" maxlength="60" autocomplete="off" placeholder="Logs, 30 cm"></label>
-      <label>Pad<select id="lab-size"></select></label>
-      <label>Grid<select id="lab-cell"></select></label>
-      <label>Ground<select id="lab-surface"></select></label>
-      <label class="ed-check wide" id="lab-copy-row" hidden><input id="lab-copy" type="checkbox">Start as a copy of the lab that is open</label>
-      <div class="labs-row wide"><button id="lab-create" type="submit" class="ghost">Create and edit</button><button id="lab-cancel" type="button" class="ghost">Cancel</button></div>
-    </form>
-    <p id="lab-note" role="status"></p>
-  </div>
-  <dl class="controls for-touch">
-    <dt>Left thumb</dt><dd>Steer: the joystick comes to wherever it lands on the left. Tip it sideways, and let go to straighten up.</dd>
-    <dt>Right thumb</dt><dd>Throttle and brake: the higher on the pedal, the harder. Hold the brake at a standstill for reverse.</dd>
-    <dt>4H</dt><dd>Transfer case: 2H, 4H, 4L</dd>
-    <dt>Front, rear lock</dt><dd>Lock the front or rear differential</dd>
-    <dt>Air down</dt><dd>Air the tyres down, or back up</dd>
-    <dt>View</dt><dd>Next camera. Drag the picture to look round, pinch to zoom.</dd>
-    <dt>Next</dt><dd id="help-next">Go to the next obstacle</dd>
-    <dt>Recover</dt><dd>Back on your wheels</dd>
-  </dl>
-  <dl class="controls for-keys">
-    <dt>W S · ↑ ↓</dt><dd>Throttle and brake. Hold the brake at a standstill for reverse.</dd>
-    <dt>A D · ← →</dt><dd>Steer</dd>
-    <dt>Shift</dt><dd>Gentle pedal, for crawling</dd>
-    <dt>Space</dt><dd>Handbrake</dd>
-    <dt>T</dt><dd>Transfer case: 2H, 4H, 4L</dd>
-    <dt>F · G</dt><dd>Lock the front or rear differential</dd>
-    <dt>B</dt><dd>Air the tyres down, or back up</dd>
-    <dt>M, then E Q</dt><dd>Manual gearbox, shift up and down</dd>
-    <dt>1 … 9, 0</dt><dd id="help-jump">Jump to an obstacle</dd>
-    <dt>C</dt><dd>Camera: from behind, the driver's seat, the bonnet, the axles, above. Drag to look round, scroll to zoom.</dd>
-    <dt>R</dt><dd>Recover: back on your wheels</dd>
-    <dt>L</dt><dd>Terrain editor: reshape the land, then drive it</dd>
-    <dt>V</dt><dd>Nature: from trees only to realistic</dd>
-    <dt>X</dt><dd>Full screen</dd>
-    <dt>K · N · P</dt><dd>ABS, sound, pause. A gamepad works too.</dd>
-  </dl>
 </section>
+
+<section id="sheet" role="dialog" aria-labelledby="sheet-title" hidden>
+  <header class="sheet-head">
+    <h2 id="sheet-title"></h2>
+    <button id="sheet-close" type="button" class="icon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16"/></svg><span class="sr for-wide">Close</span><span class="for-phone">Back</span></button>
+  </header>
+  <p id="sheet-note" class="note" aria-hidden="true"></p>
+  <div class="sheet-scroll">
+    <div id="sheet-body">
+      <div class="pane" id="pane-track" hidden>
+        <div id="track-list" class="pick" role="radiogroup" aria-label="Track"></div>
+        <form id="lab-form" novalidate hidden>
+          <label class="field">Name of the new lab<input id="lab-name" class="text" type="text" maxlength="60" autocomplete="off" placeholder="Logs, 30 cm"></label>
+          <fieldset class="gap"><legend>Pad</legend><div class="seg" id="lab-size"></div></fieldset>
+          <fieldset class="gap"><legend>Grid</legend><div class="seg" id="lab-cell"></div></fieldset>
+          <fieldset class="gap"><legend>Ground</legend><div class="seg" id="lab-surface"></div></fieldset>
+          <label class="check gap" id="lab-copy-row" hidden><input id="lab-copy" type="checkbox">Start as a copy of the lab that is open</label>
+          <div class="btns gap"><button id="lab-create" type="submit" class="btn">Create and edit</button><button id="lab-cancel" type="button" class="btn">Cancel</button></div>
+        </form>
+      </div>
+      <div class="pane" id="pane-truck" hidden>
+        <div id="car-list" class="pick" role="radiogroup" aria-label="Vehicle"></div>
+      </div>
+      <div class="pane" id="pane-mods" hidden>
+        <p class="hint" id="mods-game" hidden>These are the game's: whoever made it picked them.</p>
+        <div id="mods-cards"></div>
+      </div>
+      <div class="pane" id="pane-company" hidden>
+        <div class="sec" id="driver-row">
+          <label class="field">Driver<input id="driver-name" class="text" type="text" maxlength="24" autocomplete="off" spellcheck="false"></label>
+          <p class="hint" id="driver-note" hidden>In this game the others see a new name from your next visit on.</p>
+        </div>
+        <div class="sec" id="together-sec" hidden>
+          <p class="legend" id="together-head" hidden>On this track with you</p>
+          <ul class="list" id="together-list"></ul>
+          <p class="say" id="together" role="status"></p>
+        </div>
+        <div id="online" hidden>
+          <p id="online-notice" hidden></p>
+          <div id="game-in" hidden>
+            <div class="labs-row"><label>Game</label><b id="game-code"></b><button id="game-copy" type="button" class="ghost small">Copy link</button><button id="game-leave" type="button" class="ghost small">Leave</button></div>
+            <p id="game-name"></p>
+            <p id="game-company" role="status"></p>
+            <ul id="game-results" aria-label="Best times" hidden></ul>
+          </div>
+          <div id="game-out" hidden>
+            <form id="join-form" class="labs-row">
+              <label for="join-code">Online</label>
+              <button id="game-new" type="button" class="ghost">New game</button>
+              <input id="join-code" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Code of the game to join">
+              <button type="submit" class="ghost">Join</button>
+            </form>
+            <form id="game-form" hidden>
+              <div class="labs-row"><label for="game-track">On</label><select id="game-track"></select></div>
+              <div class="labs-row"><label for="game-drivers">For</label><select id="game-drivers"></select></div>
+              <label class="ed-check" id="game-contact-row"><input id="game-contact" type="checkbox" checked>Trucks can push each other</label>
+              <label class="ed-check"><input id="game-listed" type="checkbox">Anyone may join: show it under Open games</label>
+              <div id="game-mods" role="group" aria-label="Game mods"></div>
+              <div class="labs-row" id="game-invite-row" hidden><label for="game-invite">Invite code</label><input id="game-invite" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div>
+              <div class="labs-row"><button id="game-create" type="submit" class="ghost">Create and join</button></div>
+            </form>
+            <div class="labs-row" id="track-save-row" hidden><button id="track-save" type="button" class="ghost">Save this track</button><p>on the server, to share it or make games on it</p></div>
+            <details id="games-more"><summary>Open games</summary><ul id="games-list"></ul></details>
+            <details id="library-more"><summary>Player tracks</summary>
+              <form id="library-form" class="labs-row"><input id="library-q" type="text" maxlength="40" placeholder="Name or maker" aria-label="Search the player tracks"><select id="library-sort" aria-label="Order"><option value="new">Newest</option><option value="played">Most played</option></select><button type="submit" class="ghost small">Search</button></form>
+              <ul id="library-list"></ul>
+              <form id="report-form" hidden>
+                <p>What is wrong with <b id="report-name"></b>?</p>
+                <div class="labs-row"><select id="report-why" aria-label="Reason"></select></div>
+                <div class="labs-row"><input id="report-said" type="text" maxlength="1000" placeholder="More about it, if you like" aria-label="More about it" style="flex:1"></div>
+                <div class="labs-row"><button type="submit" class="ghost small">Send report</button><button id="report-cancel" type="button" class="ghost small">Cancel</button></div>
+              </form>
+            </details>
+            <details id="mine-more"><summary>My tracks</summary><ul id="mine-list"></ul><div id="mine-account"></div></details>
+          </div>
+          <p id="online-note" role="status"></p>
+          <div id="follow" role="group" aria-labelledby="follow-ask" aria-describedby="follow-why" hidden>
+            <p id="follow-ask">May this server recognise this browser when you come back?</p>
+            <p id="follow-why">Whoever runs it would like to see whether players come back: a cookie marks this browser for up to 180 days, and what is noted of its visits is deleted after <span id="follow-days"></span> (<a id="follow-more" target="_blank" rel="noopener">Privacy</a>).</p>
+            <div class="labs-row"><button id="follow-yes" type="button" class="ghost">Yes</button><button id="follow-no" type="button" class="ghost">No</button></div>
+          </div>
+          <div id="follow-state" class="labs-row" hidden><p id="follow-text" tabindex="-1"></p><button id="follow-change" type="button" class="ghost small" aria-describedby="follow-text"></button></div>
+          <p id="online-legal"></p>
+        </div>
+      </div>
+      <div class="pane" id="pane-setup" hidden>
+        <div class="sec"><fieldset><legend>Graphics</legend><div class="seg" id="graphics-pick"></div><p class="hint" id="graphics-note"></p></fieldset></div>
+        <div class="sec"><fieldset><legend>Nature</legend><div class="seg" id="nature-pick"></div><p class="hint" id="nature-note"></p></fieldset><div id="animals-row"></div></div>
+        <div class="sec" id="full-sec"><p class="hint" id="full-note" hidden>For full screen on an iPhone, use Share, then Add to Home Screen, and open the game from there.</p></div>
+      </div>
+      <div class="pane" id="pane-controls" hidden>
+        <dl class="controls for-touch">
+          <dt>Left thumb</dt><dd>Steer: the joystick comes to wherever it lands on the left. Tip it sideways, and let go to straighten up.</dd>
+          <dt>Right thumb</dt><dd>Throttle and brake: the higher on the pedal, the harder. Hold the brake at a standstill for reverse.</dd>
+          <dt>4H</dt><dd>Transfer case: 2H, 4H, 4L</dd>
+          <dt>Front, rear lock</dt><dd>Lock the front or rear differential</dd>
+          <dt>Air down</dt><dd>Air the tyres down, or back up</dd>
+          <dt>View</dt><dd>Next camera. Drag the picture to look round, pinch to zoom.</dd>
+          <dt>Next</dt><dd id="help-next">Go to the next obstacle</dd>
+          <dt>Recover</dt><dd>Back on your wheels</dd>
+          <dt>Menu</dt><dd>Back to this card</dd>
+        </dl>
+        <dl class="controls for-keys">
+          <dt>W S · ↑ ↓</dt><dd>Throttle and brake. Hold the brake at a standstill for reverse.</dd>
+          <dt>A D · ← →</dt><dd>Steer</dd>
+          <dt>Shift</dt><dd>Gentle pedal, for crawling</dd>
+          <dt>Space</dt><dd>Handbrake</dd>
+          <dt>T</dt><dd>Transfer case: 2H, 4H, 4L</dd>
+          <dt>F · G</dt><dd>Lock the front or rear differential</dd>
+          <dt>B</dt><dd>Air the tyres down, or back up</dd>
+          <dt>M, then E Q</dt><dd>Manual gearbox, shift up and down</dd>
+          <dt>1 … 9, 0</dt><dd id="help-jump">Jump to an obstacle</dd>
+          <dt>C</dt><dd>Camera: from behind, the driver's seat, the bonnet, the axles, above. Drag to look round, scroll to zoom.</dd>
+          <dt>R</dt><dd>Recover: back on your wheels</dd>
+          <dt>L</dt><dd>Terrain editor: reshape the land, then drive it</dd>
+          <dt>V</dt><dd>Nature: from trees only to realistic</dd>
+          <dt>X</dt><dd>Full screen</dd>
+          <dt>H · Esc</dt><dd>This card, and back to the truck</dd>
+          <dt>K · N · P</dt><dd>ABS, sound, pause. A gamepad works too.</dd>
+        </dl>
+      </div>
+    </div>
+    <div id="sheet-foot" hidden>
+      <div data-foot="track"><button id="lab-new" type="button" class="btn">New lab</button><p class="hint" id="lab-hint"></p></div>
+      <div data-foot="truck"><button id="ws-open" type="button" class="btn">Upgrades</button><p class="hint" id="kit-note"></p></div>
+    </div>
+  </div>
+</section>
+
+<p id="said" class="sr" role="status" aria-live="polite"></p>
 
 <div id="turn" role="status"><i></i>Turn your phone sideways to drive</div>
 

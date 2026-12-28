@@ -26,7 +26,7 @@ import { Editor } from './editor/editor.js';
 import { buildLab, checkLab, labDef, newLab, slug, SIZES, CELLS, NEW_LAB } from './lab.js';
 import { listLabs, loadLab, keepLab, openLab, freeId, hosted, askServer } from './editor/labs.js';
 import { listVehicles, loadVehicle } from './garage.js';
-import { kitText, parseKit, OPTIONS } from './upgrades.js';
+import { kitText, parseKit } from './upgrades.js';
 import { Workshop } from './workshop.js';
 import { NATURE } from './flora.js';
 import { Nature } from './nature.js';
@@ -38,10 +38,11 @@ import { Predictor } from './predict.js';
 import { GameLine } from './gameLine.js';
 import { pageKey } from './online.js';
 import { OnlineCard, askOnline, loadOnline, tell } from './onlineCard.js';
+import { StartCard, addressOf } from './startCard.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const canvas = $('view'), card = $('card'), go = $('go'), edit = $('edit'), bar = $('bar'), status = $('status');
+const canvas = $('view'), card = new StartCard(), go = card.go;   // the start card says how the loading goes, and takes the choices afterwards (startCard.js)
 
 // What the page tells the game server's record of activity (report.js). It is loaded only when a server that keeps one
 // handed this page out; otherwise `report` stays null. What goes wrong before that is known waits in `faults`.
@@ -63,9 +64,7 @@ async function startReport(online, about = {}) {
 
 function fail(what, err, file, line) {
   console.error(err); fault(err, file, line);
-  status.textContent = `${what} Reload the page. If it happens again, use a current Chrome, Edge, Firefox or Safari with hardware acceleration switched on.`;
-  $('detail').textContent = String(err && err.message ? err.message : err);
-  card.classList.remove('hidden'); card.classList.add('error');
+  card.fail(`${what} Reload the page. If it happens again, use a current Chrome, Edge, Firefox or Safari with hardware acceleration switched on.`, String(err && err.message ? err.message : err));
 }
 
 const mods = new Mods();   // the game mods that are on; without any, nothing of them is loaded
@@ -99,22 +98,22 @@ async function boot() {
   });
   let game = null, shared = null;   // the online game this page is in, and the shared track it is on
   if (route.get('game') || route.get('track')) {
-    status.textContent = 'Fetching the track';
+    card.loading('Fetching the track');
     try {
       if (!online) throw new Error('Online games and shared tracks are on the game server only, and this page is served by something else.');
       const got = await loadOnline(route);
       if (got.def) ({ terrain, base } = await buildLab(checkLab(got.def)));
       ({ game, track: shared } = got);
-      bar.style.width = '85%';
+      card.progress(0.85);
     } catch (e) { console.warn('Not loaded from the game server:', e); terrain = null; labError = `${e instanceof Error ? e.message : 'The game could not be loaded.'} You are driving alone.`; }
   } else if (route.get('lab')) {
-    status.textContent = 'Setting out the lab';
+    card.loading('Setting out the lab');
     try {
       const got = await loadLab(route.get('lab'));
       ({ terrain, base } = await buildLab(got.def));
       labSaved = got.saved; labDraft = got.draft;
       if (labDraft) terrainNote = labSaved ? `${got.def.name} has changes that are kept in this browser only. To put them into the project, open the editor (L) and press Save lab.` : `${got.def.name} is kept in this browser only. To put it into the project, open the editor (L) and press Save lab.`;
-      bar.style.width = '85%';
+      card.progress(0.85);
     } catch (e) {
       console.warn('Lab not loaded:', e);
       terrain = null; labError = `${e instanceof Error ? e.message : 'The lab could not be loaded.'} The open world is loaded instead.`;
@@ -122,10 +121,29 @@ async function boot() {
   }
   const lab = terrain ? terrain.lab : null;
 
+  let car = stockVehicle(), carError = '';
+  if (route.get('car')) {
+    try { car = await loadVehicle(route.get('car')); } catch (e) { console.warn('Vehicle not loaded:', e); carError = `${e instanceof Error ? e.message : 'The vehicle could not be loaded.'} The stock truck is loaded instead.`; }
+  }
+  if (route.get('kit') && !carError) {
+    try { car = await loadVehicle(car.cfg.id, route.get('kit')); } catch (e) { console.warn('Upgrades not fitted:', e); carError = `${e instanceof Error ? e.message : 'The upgrades could not be fitted.'} The vehicle is loaded without upgrades.`; }
+  }
+  const kit = kitText(car.pick);
+  await mods.load(game ? modsText(game.mods) : route.get('mods'), game ? online.mods.filter((m) => game.mods.includes(m.id)) : null);
+
+  // The start card shows what is being loaded from here on, while the ground and the scene are made (startCard.js).
+  const where = game ? game.track : shared ? { kind: 'shared', id: shared.id, name: shared.name, author: shared.author } : lab ? { kind: 'lab', id: lab.id, name: lab.name } : { kind: 'world' };
+  const about = {
+    loaded: { track: where.kind === 'shared' ? `shared:${where.id}` : where.kind === 'lab' ? where.id : '', car: car.cfg.id, kit, mods: mods.ids },
+    track: { kind: where.kind, name: where.name || (lab ? lab.name : ''), tip: lab ? lab.tip : '', by: where.author || '', mark: labDraft ? (labSaved ? 'Unsaved changes' : 'This browser only') : '' },
+    truck: { id: car.cfg.id, name: car.cfg.name }, lab, game, server: online ? 'game' : '', mods: mods.offered,
+  };
+  card.expect(about);
+
   if (!terrain) {
-    status.textContent = 'Shaping the terrain';
+    card.loading('Shaping the terrain');
     terrain = new Terrain();
-    await terrain.generate((f) => { bar.style.width = `${Math.round(f * 85)}%`; });
+    await terrain.generate((f) => card.progress(f * 0.85));
 
     // Lay the terrain edited earlier in this browser over the generated one.
     base = snapshotBase(terrain);
@@ -142,16 +160,6 @@ async function boot() {
       if (e instanceof Error && /terrain file/i.test(e.message)) terrainNote = 'The terrain saved in this browser could not be read, so the generated one is shown. If you exported it, open the editor (L) and use Import.';
     }
   }
-
-  let car = stockVehicle(), carError = '';
-  if (route.get('car')) {
-    try { car = await loadVehicle(route.get('car')); } catch (e) { console.warn('Vehicle not loaded:', e); carError = `${e instanceof Error ? e.message : 'The vehicle could not be loaded.'} The stock truck is loaded instead.`; }
-  }
-  if (route.get('kit') && !carError) {
-    try { car = await loadVehicle(car.cfg.id, route.get('kit')); } catch (e) { console.warn('Upgrades not fitted:', e); carError = `${e instanceof Error ? e.message : 'The upgrades could not be fitted.'} The vehicle is loaded without upgrades.`; }
-  }
-  const kit = kitText(car.pick);
-  await mods.load(game ? modsText(game.mods) : route.get('mods'), game ? online.mods.filter((m) => game.mods.includes(m.id)) : null);
 
   let saved = game ? null : window.claude?.hot?.data;
   if (saved && ((saved.lab || null) !== (lab ? lab.id : null) || (saved.car || 'stock') !== car.cfg.id || (saved.kit || '') !== kit)) saved = null;   // a position kept from another track, another truck or other upgrades means nothing here
@@ -192,7 +200,7 @@ async function boot() {
   }
   window.claude?.hot?.snapshot?.(() => ({ x: vehicle.chassis.px, z: vehicle.chassis.pz, heading: vehicle.heading, transfer: vehicle.drive.transfer, lockF: vehicle.drive.lockF, lockR: vehicle.drive.lockR, aired: vehicle.aired, lab: lab ? lab.id : null, car: car.cfg.id, kit, state: Array.from(vehicle.getState()) }));
 
-  status.textContent = 'Building the scene';
+  card.loading('Building the scene');
   const atmosphere = buildAtmosphere(scene, renderer);
   const ground = new TerrainView(terrain, scene, renderer);
   const trees = buildTrees(scene, terrain), markers = buildMarkers(scene, terrain);
@@ -217,17 +225,11 @@ async function boot() {
   const focus = new THREE.Vector3(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz);
   for (let i = 0; i < 40; i++) {   // build the ground in view before the first frame
     if (ground.update(focus, 40) === 0) break;
-    bar.style.width = `${85 + i}%`; await pause();
+    card.progress((85 + i) / 100); await pause();
   }
-  bar.style.width = '100%'; status.textContent = `${lab ? `Ready: ${lab.name}` : terrainNote ? 'Ready, edited terrain' : 'Ready'}${car.def ? ` · ${car.cfg.name}` : ''}`; go.disabled = false; edit.disabled = false; go.focus();
+  card.progress(1);
   const loaded = performance.now(); reporting.then(() => { if (report) report.ready(loaded, graphics.id); });
-  if (lab) {
-    const n = terrain.zones.length;
-    $('lede').textContent = `Lab track: ${lab.name}. ${lab.tip}`.trim();
-    edit.textContent = 'Edit lab'; $('key-edit').textContent = 'edit lab'; $('key-jump').textContent = 'starts';
-    $('help-next').textContent = n > 1 ? 'Go to the next start. A run from a start to its green poles is timed.' : 'Back to the start';
-    $('help-jump').textContent = n > 1 ? `Jump to one of the ${n} starts. A run from a start to its green poles is timed.` : 'Back to the start';
-  }
+  if (lab) { $('key-edit').textContent = 'edit lab'; $('key-jump').textContent = 'starts'; }
 
   // --- driving ------------------------------------------------------------------------------
   const input = new Input();
@@ -238,14 +240,13 @@ async function boot() {
   /** Put the truck at start i of the ground. On a lab the world times the run from there. */
   let at = 0;   // the start the truck was last put at
   const jump = (i) => { const z = terrain.zones[i]; if (!z) return; at = i; if (send({ type: 'start', value: i }) !== null) { if (world.said) hud.toast(world.said, 4); return; } rig.behind(vehicle.heading); if (world.said) { hud.toast(world.said, 4); return; } hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
-  const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.classList.add('hidden'); driving = true; paused = false; canvas.focus(); if (!started) { started = true; rig.yaw = 0; hud.toast(terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5); } };
-  go.addEventListener('click', begin);
+  const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.hide(); driving = true; paused = false; canvas.focus(); if (!started) { started = true; rig.yaw = 0; hud.toast(terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5); } };
 
   // --- terrain editor ----------------------------------------------------------------------
   const editor = new Editor({
     terrain, base, ground, trees: woods, markers, atmosphere, scene, camera, canvas, hud,
     saved: labSaved, draft: labDraft,
-    onLabs: () => fillLabs(),
+    onLabs: () => card.tracks(),
     // A lab file was imported: keep it under a name of its own, then open it.
     async onOpenLab(def) {
       try {
@@ -274,100 +275,53 @@ async function boot() {
   else if (shared) noEditor.set('shared track', 'This is a player\'s shared track. To change ground, open the world or a lab of your own.');
   const openEditor = () => {
     if (noEditor.size) { hud.toast([...noEditor.values()][0], 5); return; }
-    card.classList.add('hidden'); driving = false; paused = false; sound.quiet(true);
+    card.hide(); driving = false; paused = false; sound.quiet(true);
     editor.enter(vehicle.chassis.px, vehicle.chassis.pz, vehicle.heading);
     hud.toast(lab ? 'Lab editor. Build the obstacle, add a start and a finish, then press Save lab.' : 'Terrain editor. Shape the ground, then press Drive here.', 4);
   };
-  edit.addEventListener('click', openEditor);
 
-  // --- lab tracks: the list on the start card -------------------------------------------------
-  const pick = $('lab-pick'), form = $('lab-form'), note = $('lab-note');
-  const say = (text, warn = false) => { note.textContent = text; note.classList.toggle('warn', warn); };
-  let labList = [];
-  async function fillLabs() {
-    try {
-      const { labs, writable } = await listLabs();
-      labList = labs;
-      const opt = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
-      pick.replaceChildren(opt('', 'Open world, 1 km²'), ...labs.map((l) => opt(l.id, `Lab: ${l.name}${!l.inProject ? ' (this browser only)' : l.draft ? ' (unsaved changes)' : ''}`)));
-      if (shared && !labs.some((l) => l.id === lab.id)) pick.prepend(opt(lab.id, `Shared: ${shared.name}`));
-      pick.value = lab ? lab.id : '';
-      $('labs').hidden = false;
-      if (!labError && !note.textContent) say(labs.length ? (writable ? '' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.') : 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.');
-    } catch (e) { console.warn('Lab list not loaded:', e); }
-  }
-  if (labError || carError || modelError) say([labError, carError, modelError].filter(Boolean).join(' '), true);
-  // The vehicles: the stock truck and the files in vehicles/. Load brings up the picked track with the picked vehicle.
-  const carPick = $('car-pick');
-  listVehicles().then((list) => {
-    const opt = (v) => Object.assign(document.createElement('option'), { value: v.id, textContent: v.name, title: v.tip || '' });
-    carPick.replaceChildren(...list.map(opt));
-    carPick.value = car.cfg.id; tellKit();
-    carPick.addEventListener('change', () => { tellKit(); const v = list.find((x) => x.id === carPick.value); say(v && v.id !== car.cfg.id ? `${v.name}. ${v.tip || ''} Press Load to drive it.`.replace(/\s+/g, ' ') : ''); });
-  }).catch((e) => console.warn('Vehicle list not loaded:', e));
-  for (const m of SIZES) $('lab-size').append(Object.assign(document.createElement('option'), { value: m, textContent: `${m} m`, selected: m === NEW_LAB.size }));
-  for (const c of CELLS) $('lab-cell').append(Object.assign(document.createElement('option'), { value: c, textContent: `${c} m`, selected: c === NEW_LAB.cell }));
-  SURFACES.forEach((sf, i) => $('lab-surface').append(Object.assign(document.createElement('option'), { value: i, textContent: sf.name, selected: i === NEW_LAB.surface })));
-  $('lab-copy-row').hidden = !lab;
-  $('lab-copy').addEventListener('change', (e) => { for (const id of ['lab-size', 'lab-cell', 'lab-surface']) $(id).disabled = e.target.checked; });
-  /** In an online game a change of vehicle keeps the game; the truck comes back at the first start. */
-  const sameGame = (id, parts) => { location.hash = `game=${game.code}${id && id !== 'stock' ? `&car=${id}` : ''}${parts ? `&kit=${parts}` : ''}`; location.reload(); };
-  $('lab-load').addEventListener('click', async () => { $('lab-load').disabled = true; if (game) { sameGame(carPick.value, nextKit); return; } await editor.flush(); openLab(pick.value, false, carPick.value || 'stock', nextKit, pickedMods()); });
-  // The workshop: upgrades for the picked vehicle. What was picked last goes along with Load.
-  let nextKit = kit;
-  const tellKit = () => {
-    const p = parseKit(nextKit), parts = OPTIONS.filter((o) => p[o.id] !== o.choices[0].id).map((o) => `${o.name.toLowerCase()} ${o.choices.find((c) => c.id === p[o.id]).name.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}`);
-    $('kit-note').hidden = !parts.length;
-    $('kit-note').textContent = `${nextKit === kit && (carPick.value || car.cfg.id) === car.cfg.id ? 'Fitted' : 'Picked, press Load to fit them'}: ${parts.join(', ')}.`;
-  };
+  // --- the start card: what it shows, and what it may do (startCard.js) -----------------------------
+  // The track, the vehicle with its upgrades and the game mods are picked there, and loaded by loading the page again at the choice's address.
+  // In an online game a change of vehicle keeps the game, and the truck comes back at the first start.
   const workshop = new Workshop($('workshop'), {
-    carId: () => carPick.value || car.cfg.id, pick: car.pick,
-    onPick: (text) => { nextKit = text; tellKit(); },
-    onTake: async (id, text) => { await editor.flush(); if (id === car.cfg.id && text === kit) { workshop.close(); $('ws-take').disabled = false; return; } if (game) { sameGame(id, text); return; } openLab(pick.value, false, id, text, pickedMods()); },
+    carId: () => card.picked.car, pick: car.pick,
+    onPick: (text) => card.pick({ kit: text }),
+    onTake: (id, text) => { card.pick({ car: id, kit: text }); if (card.waits.length) card.load(); else { workshop.close(); $('ws-take').disabled = false; } },
   });
-  workshop.onClose = () => { card.inert = false; $('ws-open').focus(); };
-  $('ws-open').addEventListener('click', () => { card.inert = true; workshop.show(); });
-  tellKit();
-  // The game mods there are to pick. Like the vehicle, a change takes effect with Load.
-  const modBoxes = mods.offered.map((m) => {
-    const box = Object.assign(document.createElement('input'), { type: 'checkbox', value: m.id, checked: mods.ids.includes(m.id) }), label = document.createElement('label');
-    label.className = 'ed-check'; label.title = m.tip; label.append(box, m.name); $('mods-list').append(label);
-    box.addEventListener('change', () => { $('mods-note').textContent = `${box.checked ? `${m.name}. ${m.tip}` : `${m.name} will be off.`} Press Load.`; });
-    return box;
-  });
-  const pickedMods = () => modsText(modBoxes.filter((b) => b.checked).map((b) => b.value));
-  if (game) { for (const id of ['lab-pick', 'lab-new']) $(id).hidden = true; $('lab-row').firstElementChild.textContent = 'Vehicle'; for (const b of modBoxes) b.disabled = true; edit.hidden = true; }
-  $('mods-row').hidden = !modBoxes.length;
-  $('mods-note').textContent = mods.notes.join(' ');
-  $('lab-new').addEventListener('click', () => { form.hidden = !form.hidden; if (!form.hidden) $('lab-name').focus(); });
-  $('lab-cancel').addEventListener('click', () => { form.hidden = true; say(''); });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = $('lab-name').value.trim();
-    if (!name) { say('Give the new lab a name first, for example "Logs, 30 cm".', true); $('lab-name').focus(); return; }
-    $('lab-create').disabled = true;
-    try {
+  workshop.onClose = () => card.cover(false);
+  card.begin({
+    ...about, track: { ...about.track, mark: about.track.mark || (!lab && editor.own ? 'Edited' : '') },
+    starts: terrain.zones.length, notes: [labError, carError, modelError, ...mods.notes].filter(Boolean),
+    tracks: listLabs, vehicles: listVehicles,
+    nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], sizes: SIZES, cells: CELLS, surfaces: SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
+    /** To the wheel. On a phone Drive fills the screen by itself, until the driver leaves full screen. */
+    drive: () => { begin(); if (handheld.matches && wantFull && canFill && !installed()) setFull(true); },
+    load: async (pick) => { await editor.flush(); location.hash = addressOf(pick, { game: game ? game.code : '' }); location.reload(); },
+    edit: () => openEditor(),
+    /** The workshop: upgrades for the picked vehicle. What is picked there is the card's choice from then on. */
+    garage: () => { card.cover(true); workshop.set(parseKit(card.picked.kit)); workshop.show(); },
+    async makeLab({ name, size, cell, surface, copy }) {
       const { labs } = await listLabs(), id = freeId(slug(name), labs);
       let def;
-      if (lab && $('lab-copy').checked) { def = { ...(await labDef(terrain, base)), id, name }; delete def.order; }
-      else def = newLab(id, name, { size: Number($('lab-size').value), cell: Number($('lab-cell').value), surface: Number($('lab-surface').value) });
+      if (lab && copy) { def = { ...(await labDef(terrain, base)), id, name }; delete def.order; }
+      else def = newLab(id, name, { size, cell, surface });
       await keepLab(def);
       await editor.flush();
       openLab(id, true);
-    } catch (err) { console.warn(err); say(err instanceof Error ? err.message : 'The lab could not be created. Reload the page and try again.', true); $('lab-create').disabled = false; }
+    },
+    setNature: (level, animals) => setNature(level, animals),
+    setGraphics: (id) => { graphicsPick = id; tooSlow = false; keepGraphics(graphicsPick); setGraphics(); },
+    setFull: (on) => fillScreen(on),
+    /** The driver typed another name: keep it, and tell the others on the dev server. In an online game they see it from the next visit on. */
+    rename: (text) => { driver = text.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; try { localStorage.setItem('low-range-driver', driver); } catch { /* no storage */ } rejoin(); return driver; },
   });
-  fillLabs();
 
-  // --- nature: how much of it is drawn, on the start card and on the V key ----------------------
-  const naturePick = $('nature-pick'), animalsPick = $('animals-pick');
-  const setNature = (level, animals) => { nature.set(level, animals); naturePick.value = NATURE[level].id; animalsPick.checked = animals; $('nature-note').textContent = NATURE[level].tip; };
-  naturePick.replaceChildren(...NATURE.map((n) => Object.assign(document.createElement('option'), { value: n.id, textContent: n.name, title: n.tip })));
-  naturePick.addEventListener('change', () => setNature(NATURE.findIndex((n) => n.id === naturePick.value), nature.on));
-  animalsPick.addEventListener('change', () => setNature(nature.level, animalsPick.checked));
+  // --- nature: how much of it is drawn, in Set-up on the start card and on the V key ------------
+  const setNature = (level, animals) => { nature.set(level, animals); card.nature(nature.level, nature.on); };
   setNature(nature.level, nature.on);
 
-  // --- graphics: full or light, on the start card. Automatic is light on a phone, and wherever full turns out too slow -----
-  const graphicsPicker = $('graphics-pick'), pace = new Pace();
+  // --- graphics: full or light, in Set-up on the start card. Automatic is light on a phone, and wherever full turns out too slow -----
+  const pace = new Pace();
   let warned = false;   // that the game runs slow: said once at each level
   const setGraphics = () => {
     const now = levelFor(graphicsPick, phone, tooSlow);
@@ -375,22 +329,20 @@ async function boot() {
       graphics = now; warned = false; pace.reset();
       applyGraphics(); nature.setLight(graphics.light); setNature(nature.level, nature.on);
     }
-    graphicsPicker.value = graphicsPick;
-    $('graphics-note').textContent = graphicsPick === AUTO ? `Now ${graphics.name.toLowerCase()}. ${graphics.tip}` : graphics.tip;
+    card.graphics(graphicsPick, graphicsPick === AUTO ? `Now ${graphics.name.toLowerCase()}. ${graphics.tip}` : graphics.tip);
   };
-  graphicsPicker.replaceChildren(...[{ id: AUTO, name: 'Automatic' }, ...GRAPHICS].map((g) => Object.assign(document.createElement('option'), { value: g.id, textContent: g.name })));
-  graphicsPicker.addEventListener('change', () => { graphicsPick = graphicsPicker.value; tooSlow = false; keepGraphics(graphicsPick); setGraphics(); });
   setGraphics();
   /** A frame at the wheel took ms milliseconds. */
   const watchPace = (ms) => {
     const average = pace.frame(ms);
     if (average > SLOW && graphicsPick === AUTO && graphics === FULL) {
       tooSlow = true; setGraphics();
-      hud.toast('The picture was slow, so the graphics are now light. To change that, pick Graphics on the start card.', 7);
+      hud.toast('The picture was slow, so the graphics are now light. To change that, open Set-up on the start card.', 7);
+      card.note('The picture was slow, so the graphics are now light. To change that, open Set-up.');
     } else if (average > LATE && !warned) {
       warned = true;
       const less = graphics !== LIGHT ? 'pick Light under Graphics' : nature.level > 0 ? 'pick Trees only under Nature' : nature.wildlife.animals.length ? 'switch Animals off' : '';
-      hud.toast(`This device cannot keep up, so the game runs slower than real time.${less ? ` It may help to ${less} on the start card.` : ''}`, 8);
+      hud.toast(`This device cannot keep up, so the game runs slower than real time.${less ? ` It may help to ${less}, in Set-up on the start card.` : ''}`, 8);
     }
   };
 
@@ -398,26 +350,29 @@ async function boot() {
   // Served by the dev server, the page tells it where this truck is, and draws the trucks of everyone else who
   // is on the same track with the same ground (see together.js). Hosted elsewhere there is nobody to tell.
   const others = new Others(scene, terrain, (id, parts) => loadVehicle(id, parts).catch(() => loadVehicle(id)).then((v) => v.cfg, () => stockVehicle().cfg));
-  const nameBox = $('driver-name'), company = $('together');
   try { driver = localStorage.getItem('low-range-driver') || `Driver ${100 + Math.floor(Math.random() * 900)}`; } catch { /* no storage: the name lasts for this visit */ }
-  nameBox.value = driver;
-  const tellCompany = (text) => { company.textContent = text; };
-  const whoIsHere = () => tellCompany(others.size ? `On this track with you: ${others.names().join(', ')}.` : 'Nobody else is on this track yet. Open this address in another window, or on another computer, to drive together.');
+  card.driver(driver);
+  // Who else is here stands in the Company row of the start card and in its sheet. What went wrong with the line says what to do about it.
+  const tellCompany = (text) => card.together([], text, true);
+  const whoIsHere = () => card.together(others.names(), 'Nobody else is on this track yet. Open this address in another window, or on another computer, to drive together.');
   const meet = (p) => others.add(p).catch((e) => { console.warn('Another driver\'s truck could not be drawn:', e); others.remove(p.id); });
   const fades = new Map();   // mod id -> how near another truck is drawn see-through
   let net = null, rejoin = () => {};
   let onlineCard = null;
-  if (online) onlineCard = new OnlineCard(online, { game, track: shared, lab, truck: () => ({ car: carPick.value || car.cfg.id, kit: nextKit }), driver: () => driver, def: () => labDef(terrain, base), leave: () => { predictor.stop(); if (line) line.leave(); line = null; }, erased: () => { if (report) report.forget(); } });
+  if (online) onlineCard = new OnlineCard(online, { game, track: shared, lab, truck: () => ({ car: card.picked.car, kit: card.picked.kit }), driver: () => driver, def: () => labDef(terrain, base), leave: () => { predictor.stop(); if (line) line.leave(); line = null; }, erased: () => { if (report) report.forget(); } });
   if (labError && online) onlineCard.say(labError, true);
-  if (online && route.get('signin')) onlineCard.say({ yes: 'You are signed in. Your tracks are under My tracks.', no: 'You were not signed in.' }[route.get('signin')] || 'Signing in did not work. Try again.', route.get('signin') !== 'yes');
+  if (online && route.get('signin')) {
+    const text = { yes: 'You are signed in. Your tracks are under My tracks.', no: 'You were not signed in.' }[route.get('signin')] || 'Signing in did not work. Try again.';
+    onlineCard.say(text, route.get('signin') !== 'yes'); card.note(text, route.get('signin') !== 'yes');
+  }
   if (game) {
     const lane = (i) => terrain.zones[i]?.name ?? 'the lane', cfgs = new Map();
     const greet = (p) => {
       meet(p); predictor.part(p.id); cfgs.set(p.id, p);
       others.loadCfg(p.car, p.kit).then((cfg) => { if (cfgs.get(p.id) === p) predictor.meet(p.id, cfg); });
     };
-    const here = () => onlineCard.company(others.size ? `With you: ${others.names().join(', ')}.` : 'Nobody else is here yet. Send a friend the link.');
-    const apart = (text) => { predictor.stop(); predictor.clear(); others.clear(); cfgs.clear(); mods.line(0); onlineCard.company(text); };
+    const here = () => { const text = others.size ? `With you: ${others.names().join(', ')}.` : 'Nobody else is here yet. Send a friend the link.'; onlineCard.company(text); card.together(others.names(), text); };
+    const apart = (text) => { predictor.stop(); predictor.clear(); others.clear(); cfgs.clear(); mods.line(0); onlineCard.company(text); card.together([], text, true); };
     others.adjust = (id, v) => predictor.bring(id, v);
     predictor.jumped = (far) => { if (far > 8) rig.behind(vehicle.heading); };
     const why = { gone: 'This game has ended. Make a new one on the start card.', full: 'This game is full.', busy: 'The server is full just now.', vehicle: 'The server does not have this vehicle. Pick another one.', malformed: 'The server did not understand this page. Reload it.', idle: 'You were away for a while, so your truck was taken off the track. Reload the page to join again.', 'taken down': 'This track is no longer shared, so the game has ended.', empty: 'This game has ended.', failed: 'The game stopped with an error on the server.', closing: 'The server is closing.' };
@@ -444,18 +399,14 @@ async function boot() {
       down(again) { if (!again) alone = true; if (line && predictor.live) apart(again ? 'The line to the server dropped. Trying again.' : 'The line to the server is gone. Reload the page to try again.'); if (again) hud.toast('The line to the server dropped. Trying again.', 3); else if (line && !line.over) hud.toast('The server cannot be reached. You are driving alone. Reload the page to try again.', 9); },
     });
   }
-  if (online) nameBox.addEventListener('change', () => {   // in a game the others see it from the next visit on
-    driver = nameBox.value.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; nameBox.value = driver;
-    try { localStorage.setItem('low-range-driver', driver); } catch { /* no storage */ }
-  });
   if (!hosted && !online && await askServer()) {
     net = new Together(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/drive`, {
-      welcome(id, peers) { others.clear(); for (const p of peers) meet(p); $('driver-row').hidden = false; whoIsHere(); mods.line(id); },
+      welcome(id, peers) { others.clear(); for (const p of peers) meet(p); whoIsHere(); mods.line(id); },
       peer(p) { meet(p); whoIsHere(); hud.toast(`${p.name} is on this track too.`, 4); },
       left(id) { const o = others.remove(id); whoIsHere(); if (o) hud.toast(`${o.name} has left.`, 3); },
       pose(id, p) { others.pose(id, p, performance.now() / 1000); },
       refused(why, drivers) {
-        others.clear(); mods.line(0); $('driver-row').hidden = false;
+        others.clear(); mods.line(0);
         tellCompany(why === 'ground' ? `${drivers === 1 ? 'Someone is' : `${drivers} drivers are`} on this track, but on other ground than yours: one of you has changes kept in one browser only. Save the lab into the project (L, then Save lab) and reload, to drive together.`
           : why === 'full' ? `This track is full (${drivers} drivers). You are driving on your own.` : 'The server is not taking more drivers just now. You are driving on your own.');
       },
@@ -466,11 +417,7 @@ async function boot() {
     let joinedAs = '';
     rejoin = () => { const as = `${groundHash(terrain)} ${driver}`; if (as !== joinedAs) { joinedAs = as; net.join(roomOf(lab), as.slice(0, 16), driver, car.cfg.id, kit, mods.ids.length ? { mods: mods.ids, key: pageKey() } : null); } };
     rejoin();
-    nameBox.addEventListener('change', () => {
-      driver = nameBox.value.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; nameBox.value = driver;
-      try { localStorage.setItem('low-range-driver', driver); } catch { /* no storage */ }
-      rejoin();
-    });
+    card.serve('dev');
   }
 
   // What the page has for every mod (see README.md, "Game mods"). What a page part is handed is put together from it name by name, in pageGame (mods.js),
@@ -517,23 +464,23 @@ async function boot() {
     KeyV() { setNature((nature.level + 1) % NATURE.length, nature.on); hud.toast(`Nature: ${NATURE[nature.level].name}. ${NATURE[nature.level].tip}`, 3); },
     KeyP() { if (line) { hud.toast('An online game does not stop: the others drive on.'); return; } paused = !paused; hud.toast(paused ? 'Paused. Press P to carry on.' : 'Running.', paused ? 1e6 : 1.5); },
     KeyX() { fillScreen(!isFull()); },
-    KeyH() { if (card.classList.contains('hidden')) { card.classList.remove('hidden'); go.textContent = 'Back to the truck'; driving = false; go.focus(); } else begin(); },
-    Escape() { actions.KeyH(); },
+    KeyH() { if (!card.shown) { driving = false; card.show(); } else begin(); },
+    Escape() { if (!card.escape()) actions.KeyH(); },   // a sheet of the start card closes first
   };
   // Full screen. On a phone Drive goes there by itself, until the driver leaves it.
   let wantFull = true;
   const fillScreen = async (on) => { if (!await setFull(on)) hud.toast(canFill ? 'The browser did not allow full screen.' : 'This browser has no full screen for a page. On an iPhone, use Share, then Add to Home Screen.', 5); };
-  onFull((full) => { wantFull = full; for (const b of fills) b.setAttribute('aria-pressed', String(full)); });
-  go.addEventListener('click', () => { if (handheld.matches && wantFull && canFill && !installed()) setFull(true); });
+  onFull((full) => { wantFull = full; for (const b of fills) b.setAttribute('aria-pressed', String(full)); card.full(full); });
   $('full').addEventListener('click', () => fillScreen(!isFull()));
 
   /** Do what a key stands for. What a mod had to say about it has the last word. */
   const act = (code) => { world.said = ''; const { px, pz } = vehicle.chassis; actions[code](); if (world.said) hud.toast(world.said, 4); if (Math.hypot(vehicle.chassis.px - px, vehicle.chassis.pz - pz) > 1) rig.behind(vehicle.heading); };
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (!editor.active && (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)) return;   // typing a lab's name, or choosing a track
+    const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement, listed = field && ['radio', 'checkbox'].includes(e.target.type);
+    if (!editor.active && field && !listed) return;   // typing a name
     if (editor.active) { if (!e.repeat && (e.code === 'KeyL' || e.code === 'Escape')) editor.onDrive(null); return; }   // the editor has its own keys
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && (driving || e.code !== 'Space' || !e.target.matches?.('button, summary'))) e.preventDefault();   // Space presses a button on the start card
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && !listed && (driving || e.code !== 'Space' || !e.target.matches?.('button, summary'))) e.preventDefault();   // Space presses a button on the start card, and the arrows move in its lists
     if (e.repeat) return;
     if (e.code === 'KeyL' && !go.disabled) { openEditor(); return; }
     input.down(e.code);
@@ -566,7 +513,7 @@ async function boot() {
     touch.mark('KeyB', { fitted: !!fit.airDown, on: vehicle.aired });
   };
   for (const b of fills) b.hidden = !canFill || installed();
-  $('full-note').hidden = canFill || installed() || !handheld.matches;
+  card.screen(canFill && !installed(), !canFill && !installed() && handheld.matches); card.full(isFull());
   // Held upright there is no room to drive: the page asks to turn the phone (index.html), and everything waits.
   let turned = false;
   const waitUpright = () => { if (upright.matches !== turned) { turned = upright.matches; touch.release(); sound.quiet(turned || editor.active); } return turned; };
@@ -628,7 +575,7 @@ async function boot() {
     if (!workshop.open) renderer.render(scene, camera);
   }
   // For the console and for tests. world.send({ type: 'transfer', value: '4L' }) is how to change the truck from there.
-  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, mods, predictor, get run() { return world.runs[me]; } };
+  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, mods, predictor, card, get run() { return world.runs[me]; } };
   requestAnimationFrame(frame);
   if (route.has('edit')) openEditor();
 }

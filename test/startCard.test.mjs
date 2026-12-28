@@ -1,0 +1,122 @@
+// Checks the start card: which choices wait to be loaded, the words of its main button and of its rows, the address a
+// choice is loaded at, and, read as text, that the page hands the card what it reads and has every element that the
+// card, the game mods and the game server's parts reach for.
+// Run: node test/startCard.test.mjs
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { WORLD, first, trackOf, aboutTrack, theName, kitLine, modNames, waiting, mainWords, addressOf, companyWords } from '../src/startCard.js';
+import { KITS, kitText, parseKit } from '../src/upgrades.js';
+import { STOCK } from '../src/physics/config.js';
+import { ROOT } from '../tools/labs.mjs';
+
+const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
+const text = (file) => fs.readFile(path.join(ROOT, file), 'utf8');
+const list = async (file) => (await import(`../${file}`)).default;
+
+// The names come from the lists the game has: the labs, the vehicles with the stock truck first (as garage.js lists them), and the mods.
+const labs = await list('labs/index.js'), vehicles = [{ id: 'stock', name: STOCK.name, tip: STOCK.tip }, ...await list('vehicles/index.js')], mods = await list('mods/index.js');
+const known = { tracks: [WORLD, ...labs.map((l) => ({ ...l, kind: 'lab' })), { id: 'shared:QUARRY', kind: 'shared', name: 'Quarry steps', by: 'Marta' }], vehicles, mods };
+const trail = kitText(KITS.find((k) => k.id === 'trail').pick), at = { track: 'steps', car: 'stock', kit: '', mods: [] }, pick = (patch) => ({ ...at, ...patch });
+
+// The main button says what it will do.
+{
+  const cases = [
+    [at, pick({}), 'Drive'],
+    [at, pick({ track: 'climbs' }), 'Load Climbs and drive'],
+    [at, pick({ track: '' }), 'Load the open world and drive'],
+    [at, pick({ track: 'shared:QUARRY' }), 'Load Quarry steps and drive'],
+    [at, pick({ track: 'not-in-the-list' }), 'Load the track and drive'],
+    [at, pick({ car: 'swb' }), 'Load the short wheelbase and drive'],
+    [at, pick({ car: 'truck-model' }), 'Load the Low Range from a model and drive'],
+    [pick({ car: 'swb' }), at, 'Load the Low Range and drive'],
+    [at, pick({ kit: trail }), 'Load the Low Range and drive'],
+    [at, pick({ mods: ['challenges'] }), 'Load Challenges and drive'],
+    [at, pick({ mods: ['horn', 'challenges'] }), 'Load Challenges and Horn and drive'],
+    [pick({ mods: ['horn'] }), at, 'Load without game mods and drive'],
+    [at, pick({ track: 'climbs', car: 'swb' }), 'Load both and drive'],
+    [at, pick({ track: 'climbs', mods: ['horn'] }), 'Load both and drive'],
+    [at, pick({ kit: trail, mods: ['horn'] }), 'Load both and drive'],
+    [at, pick({ track: '', car: 'swb', kit: trail, mods: ['challenges'] }), 'Load all three and drive'],
+  ];
+  const wrong = cases.filter(([loaded, picked, words]) => mainWords(loaded, picked, known) !== words).map(([loaded, picked, words]) => `"${mainWords(loaded, picked, known)}" where it should say "${words}"`);
+  check(!wrong.length, wrong.length ? `words: the main button says ${wrong.join(', ')}. See mainWords in src/startCard.js.` : `words: the main button says what it will do in each of ${cases.length} cases: "Drive" with nothing changed, the name of the one thing that was, "Load both and drive" and "Load all three and drive"`);
+  const named = labs.filter((l) => mainWords(at, pick({ track: l.id }), known) !== (l.id === 'steps' ? 'Drive' : `Load ${l.name} and drive`)).map((l) => l.id);
+  check(labs.length > 3 && !named.length, named.length ? `words: these labs of labs/index.js are not named by the main button: ${named.join(', ')}` : `words: each of the ${labs.length} labs in labs/index.js is loaded by its name`);
+  check(theName('Short wheelbase') === 'the short wheelbase' && theName('Low Range') === 'the Low Range' && theName('Low Range, from a model') === 'the Low Range from a model' && theName('Defender 90') === 'the Defender 90' && theName('') === 'the truck',
+    'words: a vehicle that is named by what it is loses its capital in a sentence, one with a name of its own keeps it, and one without a name is "the truck"');
+}
+
+// What waits to be loaded.
+{
+  const rows = (picked, loaded = at) => waiting(loaded, picked).join();
+  check(rows(pick({})) === '' && rows(pick({ track: 'climbs' })) === 'track' && rows(pick({ car: 'swb' })) === 'truck' && rows(pick({ kit: trail })) === 'truck' && rows(pick({ car: 'swb', kit: trail })) === 'truck' && rows(pick({ mods: ['horn'] })) === 'mods'
+    && rows(pick({ mods: ['horn'], kit: trail, track: '' })) === 'track,truck,mods', 'waiting: a track, a vehicle or its upgrades, and the mods each make their row wait, and the rows come in the order of the card');
+  check(rows(pick({ mods: ['challenges', 'horn'] }), pick({ mods: ['horn', 'challenges'] })) === '' && rows(pick({ mods: ['horn'] }), pick({ mods: ['horn', 'challenges'] })) === 'mods', 'waiting: the same mods in another order are the same choice, as an address may name them in any order');
+  const loaded = pick({ mods: ['horn'] }), before = JSON.stringify(loaded); waiting(loaded, pick({ mods: ['challenges', 'horn'] }));
+  check(JSON.stringify(loaded) === before, 'waiting: asking changes nothing in the choices it is asked about');
+}
+
+// The address of a choice means what main.js reads from it: lab, car, kit, mods, game, track and edit.
+{
+  const read = (hash) => { const q = new URLSearchParams(hash); return `${q.get('lab') || ''}|${q.get('track') || ''}|${q.get('game') || ''}|${q.get('car') || ''}|${q.get('kit') || ''}|${q.get('mods') || ''}|${q.has('edit')}`; };
+  const all = addressOf({ track: 'steps', car: 'swb', kit: trail, mods: ['challenges', 'horn'] });
+  check(all === `lab=steps&car=swb&kit=${trail}&mods=challenges,horn` && read(all) === `steps|||swb|${trail}|challenges,horn|false` && addressOf(at) === 'lab=steps' && addressOf(pick({ track: '' })) === '' && addressOf(pick({ track: '', car: 'swb' })) === 'car=swb',
+    `address: a choice is loaded at #${all}; the stock truck, no upgrades and no mods are left out, and the open world has no name`);
+  check(addressOf(pick({ track: 'shared:K7WQ3M', car: 'swb' })) === 'track=K7WQ3M&car=swb' && addressOf(pick({ car: 'swb', kit: trail, mods: ['horn'] }), { game: 'KXT4QP' }) === `game=KXT4QP&car=swb&kit=${trail}` && addressOf(at, { edit: true }) === 'lab=steps&edit' && read(addressOf(at, { edit: true })).endsWith('true'),
+    'address: a player\'s track is named by track=, an online game keeps its own track and mods and takes the vehicle along, and "edit" opens the editor');
+  check(kitText(parseKit(new URLSearchParams(all).get('kit'))) === trail, 'address: the upgrades come back from it as they went in');
+}
+
+// The rows.
+{
+  const rock = kitText(KITS.find((k) => k.id === 'rock').pick);
+  check(kitLine('') === 'Stock' && kitLine(trail) === 'Trail kit: lift +5 cm, long travel dampers, 33 inch tyres' && kitLine('tyres-33') === '33 inch tyres' && kitLine('lift-5.bars-off') === 'Lift +5 cm, anti-roll bars disconnected' && kitLine('nonsense') === 'Stock'
+    && kitLine(rock) === 'Rock crawler kit: lift +10 cm, soft springs, long travel dampers, anti-roll bars disconnected, 37 inch tyres, spacers +5 cm a side, 4.88 axle gears', `truck: the upgrades read as a line, a ready-made kit by its name: "${kitLine(trail)}"`);
+  const steps = trackOf('steps', known.tracks), bare = { kind: 'lab', name: 'Logs', tip: '', size: 96, cell: 0.25, starts: 0 };
+  check(first(steps.tip) === 'One square step per lane, 20 to 50 cm, on rock.' && first('No full stop') === 'No full stop' && first('') === '' && first('A 0.25 m grid. More.') === 'A 0.25 m grid.' && aboutTrack(steps) === first(steps.tip) && aboutTrack(WORLD) === WORLD.tip
+    && aboutTrack(bare) === '96 m pad on a 0.25 m grid, no start yet' && aboutTrack({ ...bare, starts: 2 }) === '96 m pad on a 0.25 m grid' && aboutTrack(trackOf('shared:QUARRY', known.tracks)) === 'by Marta' && trackOf('', []).name === 'Open world' && trackOf('gone', known.tracks).name === '',
+    'track: a row shows the first sentence of a tip, a lab without one its pad and grid, and a player\'s track its maker');
+  check(modNames(['horn', 'challenges'], mods).join() === 'Challenges,Horn' && modNames([], mods).length === 0, 'mods: the mods that are on are named in the order they are offered in');
+  const alone = companyWords({}), two = companyWords({ names: ['Ola', 'Driver 412'] }), one = companyWords({ names: ['Ola'] }), lost = companyWords({ text: 'The line to the server dropped. Trying again every few seconds.', problem: true }), quiet = companyWords({ text: 'Nobody else is on this track yet. Open this address in another window.' });
+  const game = companyWords({ game: 'KXT4QP', names: ['Ola', 'Driver 412'] }), empty = companyWords({ game: 'KXT4QP', text: 'Nobody else is here yet. Send a friend the link.' });
+  check(alone.value === 'Alone' && alone.sub === '' && two.value === '2 others here' && two.sub === 'Ola, Driver 412' && one.value === '1 other here' && lost.value === 'Alone' && lost.sub === 'The line to the server dropped.' && quiet.sub === ''
+    && game.value === 'Game KXT4QP' && game.sub === '3 drivers. With you: Ola, Driver 412.' && empty.sub === 'Nobody else is here yet. Send a friend the link.', 'company: "Alone", "2 others here" with their names, the first sentence of what went wrong with the line, and in an online game its code and who is in it');
+}
+
+// The page, read as text: it cannot be run under Node. What is at the top of an object that is written out in a file, as test/mods.test.mjs reads it.
+const namesIn = (code, opener) => {
+  const from = code.indexOf(opener), names = [];
+  if (from < 0) return names;
+  let depth = 0, item = '';
+  for (const ch of code.slice(from + opener.length).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '')) {
+    if (depth === 0 && (ch === ',' || ch === '}')) { const m = /^\s*(?:get\s+|async\s+)?([A-Za-z_$][\w$]*)\s*(?:[:(]|$)/.exec(item); if (m) names.push(m[1]); item = ''; if (ch === '}') break; continue; }
+    if ('({['.includes(ch)) depth++; else if (')}]'.includes(ch)) depth--;
+    item += ch;
+  }
+  return names;
+};
+{
+  const card = await text('src/startCard.js'), main = await text('src/main.js'), html = await text('index.html');
+  // What the card reads of the page is what main.js hands it: what is known early in "about", for the rows while the page loads, and the rest in card.begin({ ... }).
+  const reads = [...new Set([...card.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').matchAll(/\bpage\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]))], handed = [...namesIn(main, 'const about = {'), ...namesIn(main, 'card.begin({')].filter((n, i, all) => all.indexOf(n) === i), lost = reads.filter((n) => !handed.includes(n)), idle = handed.filter((n) => !reads.includes(n));
+  check(main.includes('new StartCard()') && main.includes('card.expect(about)') && main.includes('...about') && reads.length > 20 && !lost.length && !idle.length, lost.length || idle.length ? `page: read as text, ${[lost.length ? `"about" and card.begin({ ... }) in src/main.js do not hand over ${lost.join(', ')}, which src/startCard.js reads of the page` : '', idle.length ? `they hand over ${idle.join(', ')}, which src/startCard.js never reads` : ''].filter(Boolean).join(', and ')}. Hand the card each name it reads and no other; begin in src/startCard.js lists them.`
+    : `page: read as text, src/main.js makes the card and hands it, in "about" while the page loads and in card.begin({ ... }) afterwards, the ${reads.length} names that src/startCard.js reads of the page, and no other`);
+
+  // Every element that the page's modules reach for by its id is in index.html, once.
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]), twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))], gone = [];
+  for (const file of ['src/main.js', 'src/startCard.js', 'src/onlineCard.js', 'src/hud.js', 'src/editor/editor.js']) {
+    const code = await text(file);
+    for (const m of code.matchAll(/\$\('([\w-]+)'\)|\[((?:'[\w-]+',\s*)+'[\w-]+')\]\.map\(\$\)/g)) for (const id of m[1] ? [m[1]] : m[2].split(',').map((x) => x.trim().slice(1, -1))) if (!ids.includes(id) && !gone.includes(`${id} (${file})`)) gone.push(`${id} (${file})`);
+  }
+  check(ids.length > 150 && !twice.length && !gone.length, twice.length ? `page: index.html has these ids more than once: ${twice.join(', ')}. Give each element an id of its own.` : gone.length ? `page: these elements are asked for by id and are not in index.html: ${gone.join(', ')}. Put each back, or take the line that asks for it out.`
+    : `page: read as text, every element that src/main.js, src/startCard.js, src/onlineCard.js, src/hud.js and src/editor/editor.js ask for by id is in index.html, and none of its ${ids.length} ids is there twice`);
+
+  // What the game mods count on (src/modHost.js): #card to put their layer before, and #mods-cards for their section, which stands in the Game mods sheet.
+  const sheet = (/<section id="sheet"[\s\S]*?<\/section>/.exec(html) || [''])[0], host = await text('src/modHost.js');
+  check(ids.includes('card') && sheet.includes('id="mods-cards"') && sheet.includes('id="pane-mods"') && /\.mod-card\b[^{]*\{/.test(html) && /\.mod-layer\s*\{[^}]*pointer-events:\s*none/.test(html) && host.includes("getElementById('card')") && host.includes("getElementById('mods-cards')"),
+    'mods: the page has #card and, in the Game mods sheet, #mods-cards, where src/modHost.js puts each mod\'s section; .mod-card and .mod-layer keep their styles');
+
+  // Each sheet a row or a button opens has its pane, and the old card's rows are gone.
+  const opened = [...new Set([...html.matchAll(/data-sheet="([\w-]+)"/g)].map((m) => m[1]))], panes = opened.filter((n) => !ids.includes(`pane-${n}`)), old = ['lab-pick', 'lab-load', 'car-pick', 'lede', 'mods-list'].filter((id) => ids.includes(id));
+  check(opened.length >= 6 && !panes.length && !old.length, panes.length ? `sheets: these sheets are opened by a row and have no pane in index.html: ${panes.join(', ')}` : old.length ? `sheets: these parts of the old card are still in index.html: ${old.join(', ')}` : `sheets: each of the ${opened.length} sheets a row or a button opens has its pane in index.html: ${opened.join(', ')}`);
+}

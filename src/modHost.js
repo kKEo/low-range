@@ -114,7 +114,7 @@ export class Mods {
     const { page } = mod; mod.page = null;
     try { page?.stop?.(); } catch { /* it is going anyway */ }
     mod.layer?.remove(); mod.card?.remove(); mod.scene?.removeFromParent();
-    const text = `${mod.def.name} hit an error and was switched off. You can keep driving. Reload the page to try it again, or untick it under Game mods.`;
+    const text = `${mod.def.name} hit an error and was switched off. You can keep driving. Reload the page to try it again, or switch it off under Game mods.`;
     if (this.game) { this.game.release(mod.id); this.game.toast(text, 9); } else this.notes.push(text);
   }
 }
