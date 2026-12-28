@@ -1,4 +1,4 @@
-// The page's part: U sounds the horn here and tells the others; theirs are heard from where their trucks are.
+// The page's part: U, or its button on a touch screen, sounds the horn here and tells the others; theirs are heard from where their trucks are.
 
 /** Two notes, a little rough, as a truck's horn is. loud: 0 .. 1. */
 function honk(ctx, out, loud) {
@@ -17,7 +17,7 @@ export default (game) => {
     last = now;
     game.play((ctx, out) => honk(ctx, out, 1));
     if (!game.net.send({ honk: true })) game.toast('Only you can hear this: there is no line to the server. Start it with "make dev", then reload the page.', 4);
-  });
+  }, { label: 'Horn' });
   return {
     message(m) {
       const there = game.others.at(m.from), c = game.vehicle.chassis;

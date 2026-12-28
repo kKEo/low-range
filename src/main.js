@@ -456,6 +456,9 @@ async function boot() {
     card.serve('dev');
   }
 
+  // The controls on a touch screen are made before the mods start, since a mod may put a button among them. When they show, and what each says, is further down.
+  const touch = new Touch($('touch'), (code) => { if (code === 'Next') jump((at + 1) % terrain.zones.length); else act(code); });
+
   // What the page has for every mod (see README.md, "Game mods"). What a page part is handed is put together from it name by name, in pageGame (mods.js),
   // with a layer, a section, a scene group, keys and storage of the mod's own (modHost.js). The starts are not listed here: pageGame asks the terrain for them.
   mods.start({
@@ -467,6 +470,8 @@ async function boot() {
     drive: () => { if (!driving && !editor.active) begin(); },
     get driving() { return driving && !editor.active; },
     get driver() { return driver; },
+    /** Are the graphics light just now, by the driver's choice or because the page turned them down? */
+    get light() { return graphics.light; },
     others: { get size() { return others.size; }, at: (id) => others.at(id) },
     /** play((ctx, out) => ...) makes a sound with the Web Audio API, once the driver has the sound on. */
     play: (fn) => { if (sound.ctx && sound.ctx.state === 'running' && !sound.muted) fn(sound.ctx, sound.master); },
@@ -476,6 +481,8 @@ async function boot() {
     lockEditor: (id, why) => { if (why) noEditor.set(id, why); else noEditor.delete(id); },
     fadeOthers: (id, near) => { if (near > 0) fades.set(id, near); else fades.delete(id); others.fade = Math.max(0, ...fades.values()); },
     release: (id) => { noEditor.delete(id); fades.delete(id); others.fade = Math.max(0, ...fades.values()); },
+    /** For the host, not for the mods: a button among the touch controls, for a key with a label (game.key in modHost.js). */
+    button: (text, press) => touch.add(text, press),
   });
 
   // --- the keys: each one becomes a command to the world, and its answer a line on the dash ---
@@ -529,7 +536,6 @@ async function boot() {
 
   // --- touch: controls on the screen, for a phone or a tablet, or from the first touch on any other screen ---
   const handheld = window.matchMedia('(pointer: coarse)'), upright = window.matchMedia('(pointer: coarse) and (orientation: portrait)');
-  const touch = new Touch($('touch'), (code) => { if (code === 'Next') jump((at + 1) % terrain.zones.length); else act(code); });
   const fills = [$('full'), touch.buttons.get('KeyX')];   // the full-screen buttons: on the start card and at the wheel
   input.touch = touch.axes;
   let touching = false;
@@ -537,7 +543,7 @@ async function boot() {
   useTouch(handheld.matches);
   window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !touching) useTouch(true); }, true);
   window.addEventListener('keydown', () => { if (touching && !handheld.matches) useTouch(false); });   // back at the keyboard of a laptop with a touch screen
-  hud.wording = (text) => (touching ? text.replace(/\bPress R\b/g, 'Tap Recover') : text);
+  hud.wording = (text) => (touching ? mods.tapped(text.replace(/\bPress R\b/g, 'Tap Recover')) : text);
   if (terrain.zones.length < 2) touch.mark('Next', { text: 'Start' });
   const showTouch = () => {
     const d = vehicle.drive, on = touching && driving && !editor.active;

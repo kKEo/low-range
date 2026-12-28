@@ -1,6 +1,6 @@
 // Driving with the fingers: a joystick on the left that steers, two pedals and the handbrake on the right, and
-// buttons for what the keys do. Like input.js it knows nothing of the truck: main.js reads the axes along with the keys,
-// carries out the buttons, and says what each button should show.
+// buttons for what the keys do, also for the keys of game mods. Like input.js it knows nothing of the truck: main.js reads the axes
+// along with the keys, carries out the buttons, and says what each button should show.
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -50,16 +50,26 @@ export class Touch {
     }
     this._hold(at('hand'), { down() { a[3] = 1; }, up() { a[3] = 0; } });
 
-    for (const b of root.querySelectorAll('button[data-key]')) {
-      this.buttons.set(b.dataset.key, b);
-      // Not "click": a tap makes none while other fingers are on the pedals. A click without a pointer comes from a keyboard or a screen reader.
-      // data-lift: only when the finger lifts, for what a browser allows no sooner, such as full screen.
-      b.addEventListener('lift' in b.dataset ? 'pointerup' : 'pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); navigator.vibrate?.(8); onButton(b.dataset.key); } });
-      b.addEventListener('click', (e) => { if (e.detail === 0) onButton(b.dataset.key); });
-    }
+    this.mods = at('mods');
+    for (const b of root.querySelectorAll('button[data-key]')) { this.buttons.set(b.dataset.key, b); this._press(b, () => onButton(b.dataset.key)); }
     root.addEventListener('contextmenu', (e) => e.preventDefault());   // a long press is a held pedal
     window.addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
+  }
+
+  /** What a press of a button does. */
+  _press(b, fn) {
+    // Not "click": a tap makes none while other fingers are on the pedals. A click without a pointer comes from a keyboard or a screen reader.
+    // data-lift: only when the finger lifts, for what a browser allows no sooner, such as full screen.
+    b.addEventListener('lift' in b.dataset ? 'pointerup' : 'pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); navigator.vibrate?.(8); fn(); } });
+    b.addEventListener('click', (e) => { if (e.detail === 0) fn(); });
+  }
+
+  /** A button more, in the row of the game mods. text: what it says; press(): what it does. Returns the button, whose remove() takes it away again. */
+  add(text, press) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
+    this._press(b, press); this.mods.append(b);
+    return b;
   }
 
   /** One control, held by one finger at a time: it follows that finger wherever it goes until it is lifted. */

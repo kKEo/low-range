@@ -1,5 +1,5 @@
 // Checks the challenges mod: the scoring, the eggs, the sides of the lanes, starting again, the results to
-// beat for gold, the referee, what the page says when it has no line to it, and a round on a lane the page does not have. Run: node mods/challenges/test.mjs   (make test runs it too)
+// beat for gold, the referee, what the page says when it has no line to it, a round on a lane the page does not have, what the button "Match" and the panels do on a touch screen, and the poles of the page part. Run: node mods/challenges/test.mjs   (make test runs it too)
 import { World } from '../../src/world.js';
 import { buildLab, labZones } from '../../src/lab.js';
 import { groundHash } from '../../src/together.js';
@@ -12,8 +12,12 @@ import { laneSide, lineOf } from './lane.js';
 import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
 import gold from './gold.js';
 import { Match, SECONDS, POINTS } from './match.js';
-import { hints, matchView } from './matchView.js';
+import { hints, matchView, STYLE } from './matchView.js';
+import pagePart from './page.js';
+import * as THREE from '../../vendor/three.module.js';
 import { createServer } from '../../tools/serve.mjs';
+import { rule, always, lowOnly, px, controls, clashes } from '../../test/layout.mjs';
+import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 
@@ -231,6 +235,65 @@ const steps = await ground('steps');
     : `a round the page has no lane for: ${not(out, OUT)}. When game.zones has no timed start in the place the referee names, line in mods/challenges/matchView.js has to sit the round out, and every name of a lane has to be read with "the lane" in its place`);
   check(okOn, okOn ? `a round after it, on a lane the page has, goes as ever: the truck stands at ${pad.zones[1].name} and is held, every start leads there, its name is on the count and the board, an attempt is reported, and the match goes on to its end`
     : `a round on a lane the page has, after one it has no lane for: ${not(on, ON)}. It has to go as in a match where every lane is there (take and line in mods/challenges/matchView.js)`);
+}
+
+// The key J and its button "Match", and what the panel shows to whom: the match view with the views of a real referee, and stand-ins for the page's elements.
+{
+  const el = (tag, cls = '', inside = '') => {
+    const n = { tag, className: cls, textContent: '', hidden: false, kids: [], classList: { toggle() {} }, setAttribute() {}, blur() {}, append: (...k) => { n.kids.push(...k); }, replaceChildren: (...k) => { n.kids = k; }, querySelector: () => null };
+    if (Array.isArray(inside)) n.append(...inside); else n.textContent = inside;
+    return n;
+  };
+  /** What there is to read, without the elements of these classes. */
+  const read = (n, ...without) => (typeof n === 'string' ? n : n.hidden || without.some((c) => n.className.split(' ').includes(c)) ? '' : [n.textContent, ...n.kids.map((k) => read(k, ...without))].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim());
+  /** A page. low: what is read on a low touch screen, which leaves out "roomy" and what is for keys; J: what the button does, sent to the referee or said on the dash. */
+  const page = (server, online = true) => {
+    const p = { said: [], sent: [], label: 'no key' }, side = el('div'), layer = el('div');
+    const game = { car: 0, server, lab: steps.lab, layer, card: el('div'), driving: true, zones: steps.zones, net: { online, send: (x) => { p.sent.push(x.do); return true; } }, send() {}, toast: (t) => { p.said.push(t); }, key: (code, fn, o) => { p.label = `${code} ${o?.label}`; p.press = fn; }, listen() {}, lockEditor() {}, fadeOthers() {}, behind() {}, drive() {} };
+    p.view = matchView(game, { el, rules: { attempt: () => ({ lane: -1 }), close() {}, news: [] }, side, lanes: [0, 1] }); p.low = () => read(side, 'roomy', 'for-keys'); p.all = () => read(side); p.touch = () => read({ className: '', textContent: '', kids: [side, layer] }, 'for-keys');
+    p.J = () => { p.said.length = p.sent.length = 0; p.press(); return p.sent.length ? `sends ${p.sent}` : p.said.length ? `says ${p.said}` : 'nothing'; };
+    return p;
+  };
+  const labels = ['dev', 'game', null].map((s) => page(s).label).join(', ');
+  check(labels === 'KeyJ Match, KeyJ Match, KeyJ undefined', `button: the key J has the label "Match", so there is a button for it on a touch screen, on the dev server and in an online game; on a page with neither server, where there can be no match, it has none (in that order: ${labels})`);
+
+  let t = 0; const m = new Match({ lanes: [0, 1].map((index) => ({ index, name: steps.zones[index].name, length: 20 })), now: () => t }), to = (phase) => { for (let i = 0; i < 5000 && m.phase !== phase; i++) { t += 0.2; m.tick(); } };
+  const [ann, ben, cy, lost, away] = [page('dev'), page('game'), page('dev'), page('dev'), page('game', false)], got = {}, seen = {}, keys = [], now = () => { for (const [p, k] of [[ann, 'a'], [ben, 'b'], [cy, 'c']]) { p.view.take(m.view(k)); p.view.tick(); keys.push(p.touch()); } };
+  now(); got.idle = ann.J(); m.open('a', 'Ann', 3, 0); now(); got.alone = ann.J(); m.join('b', 'Ben'); now(); got.guest = ben.J(); got.host = ann.J(); got.late = cy.J(); seen.lobby = [cy.low(), ben.low()];
+  m.begin('a'); now(); got.count = ann.J(); to('drive'); now(); got.round = ben.J(); got.lateRound = cy.J(); seen.round = [cy.low(), ben.low()]; seen.all = [cy.all(), ben.all()];
+  to('pick'); now(); const last = m.view('a').picker === 1 ? ann : ben; got.pick = last.J(); got.others = (last === ann ? ben : ann).J(); to('podium'); now(); got.podium = ann.J(); got.lost = lost.J(); got.away = away.J();
+  const want = { idle: /^sends open$/, alone: /^says Waiting for others to join/, guest: /^says Waiting for Ann to begin/, host: /^sends begin$/, late: /^sends join$/, count: /^says You are in this match/, round: /^says You are in this match/, lateRound: /^sends join$/, pick: /^says You pick the next lane/, others: /^says You are in this match/, podium: /^sends open$/, lost: /^says A match needs a lab that is saved/, away: /^says The game server cannot be reached/ };
+  const dumb = Object.keys(want).filter((k) => !want[k].test(got[k]));
+  check(!dumb.length, dumb.length ? `button: whatever state a match is in, J and "Match" have to do something or say what is waited for (wait in mods/challenges/matchView.js). Not so: ${dumb.map((k) => `${k}: ${got[k]}`).join('; ')}` : `button: J and "Match" open, join and begin a match, and where there is nothing to do they say what is waited for: alone in the lobby, as a guest, in a round, between two, on a lab that is not in the project, and without a line (${Object.keys(want).length} states)`);
+  const join = 'Join the match', told = seen.lobby[0] === join && seen.round[0] === join, mine = /Ann.*Ben.*Waiting for Ann to begin.*Leave/.test(seen.lobby[1]) && seen.round[1] === 'Round 1 of 3', big = seen.all.every((x) => /Ann.*Ben/.test(x)) && seen.all[0].includes(join) && /Leave/.test(seen.all[1]);
+  check(told && mine && big, `panel: on a low touch screen a driver who is not in the match is offered to join it, in the lobby and in a round, also one who came after it was opened; whoever is in it sees the names in the lobby and the clock alone in a round; other screens show everything (not in it: ${seen.lobby[0]} | ${seen.round[0]}; in it: ${seen.lobby[1]} | ${seen.round[1]})`);
+  const named = keys.find((x) => /\(J\)|\bPress [A-Z]\b/.test(x)), html = await fs.readFile(path.join(ROOT, 'index.html'), 'utf8');
+  check(!named && /\(J\)/.test(seen.all[0]) && rule(html, '.for-touch, body.touching .for-keys').display === 'none', `panel: "(J)" is named to a driver with a keyboard, and to nobody who uses touch${named ? `, who reads: ${named}. What names a key belongs in an element of the class for-keys` : ''}`);
+
+  // Where the panels stand, by the styles: clear of the touch controls with four buttons of mods, as tall as they can get. Under 640 px the board between rounds may lie over the stick.
+  const wrong = [], source = await fs.readFile(new URL('./page.js', import.meta.url), 'utf8'), own = /const STYLE = `([\s\S]*?)`;/.exec(source)?.[1] || '';
+  try {
+    if (rule(lowOnly(STYLE), 'body.touching .roomy').display !== 'none') wrong.push('"roomy" is not left out on a low screen');
+    for (const [w, h] of [[640, 360], [568, 320], [667, 331], [844, 390], [932, 430], [1024, 768], [1180, 820]]) {
+      const low = h <= 700, pick = (css, s) => ({ ...rule(always(css), `body.touching ${s}`), ...(low ? rule(lowOnly(css), `body.touching ${s}`) : {}) }), s = pick(own, '.ch-side'), b = pick(STYLE, '.ch-board'), all = controls(html, w, h, 4), boxes = [];
+      const wide = px(low ? s.width : rule(always(own), '.ch-side').width, w), tall = px(s['max-height'], h), left = low ? px(s.left, w) : w - px(s.right, w) - wide, top = low ? h - px(s.bottom, h) - tall : px(s.top, h); boxes.push({ name: 'the panel', left, top, right: left + wide, bottom: top + tall });
+      const bt = px(b['max-height'], h), bl = low ? px(b.left, w) : w / 2 - 260, br = low ? w - px(b.right, w) : w / 2 + 260, y = low ? h - px(b.bottom, h) - bt : px(b.top, h); boxes.push({ name: 'the board', left: bl, top: y, right: br, bottom: y + bt });
+      wrong.push(...clashes(boxes, all).filter((x) => w >= 640 || x !== 'the board over the stick').map((x) => `${x} at ${w} x ${h}`)); if (wide < 80 || br - bl < 200) wrong.push(`no room for the panels at ${w} x ${h}`);
+    }
+  } catch (e) { wrong.push(e.message); }
+  check(!wrong.length, wrong.length ? `panels: on a touch screen those of Challenges have to keep clear of the controls. What is wrong: ${wrong.slice(0, 4).join('; ')}. See the rules for body.touching in mods/challenges/page.js and matchView.js` : 'panels: on seven touch screens, with four buttons of mods, neither the panel nor the board between rounds lies over a button, a pedal, the handbrake or the stick, but for the board over the stick on a screen narrower than 640 px');
+}
+
+// The page part as a whole, on the real rules and lab. It asks next to nothing of the page's elements here, so what stands in for one does nothing.
+{
+  const node = () => ({ children: [], classList: { toggle() {} }, append() {}, replaceChildren() {}, setAttribute() {}, querySelector: () => null }); globalThis.document = { createElement: node };
+  const world = new World(steps), scene = new THREE.Group(), keys = []; world.add(); let light = false;
+  const part = pagePart({ THREE, scene, rules: world.use('challenges', new Rules(world)), terrain: steps, zones: steps.zones, lab: steps.lab, car: 0, server: 'dev', driving: true, get light() { return light; }, layer: node(), card: node(),
+    net: { online: false }, store: { get: (name, otherwise) => otherwise }, key: (code, fn, options) => { keys.push(`${code} ${options?.label}`); }, listen() {}, toast() {}, lockEditor() {} });
+  const shadows = (now, lane) => { light = now; if (lane !== undefined) world.send({ type: 'start', value: lane }); part.frame(0.1); return scene.children.map((m) => m.castShadow).join(); };
+  const got = [shadows(false, 0), shadows(true), shadows(true, 1), shadows(false)], follows = got.join(' ') === 'true,true false,false false,false true,true';
+  check(keys.join() === 'KeyJ Match', `button: the key J has the label "Match", so a driver who uses touch gets a button for it (the page part asks for: ${keys.join(', ') || 'no key'})`);
+  check(follows, `poles: with light graphics the poles along the lane cast no shadow: those that stand when the graphics go down to light, those of another lane after that, and with full graphics again they do (their shadows in turn: ${got.join('; ')})${follows ? '' : '. See show in mods/challenges/page.js, which has to ask game.light each time'}`);
 }
 
 // A whole match through a real server: two robots, each in a process of its own, against a driver who mostly watches.

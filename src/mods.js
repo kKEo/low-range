@@ -1,8 +1,9 @@
 // Game mods: additions to the game that a driver switches on, one folder each in mods/. Nothing of a mod is
 // loaded until it is switched on. This file holds what a mod's description must look like, the names of what a mod
-// may count on (API), what its page part is handed (pageGame) and its robot part (robotBot), and the keys it cannot
-// have (KEYS_TAKEN); the page's side is in modHost.js, the server's in tools/modRooms.mjs, and what a mod may do
-// to a run is in world.js (World.use). Nothing here draws or opens a file, so the page, the tools and the tests all use it.
+// may count on (API), what its page part is handed (pageGame) and its robot part (robotBot), the keys it cannot
+// have (KEYS_TAKEN), and what a button for one of its own may say (buttonText); the page's side is in modHost.js, the
+// server's in tools/modRooms.mjs, and what a mod may do to a run is in world.js (World.use). Nothing here draws or
+// opens a file, so the page, the tools and the tests all use it.
 //
 // mods/<id>/mod.js describes the mod:
 //
@@ -35,7 +36,7 @@ export const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
  */
 export const API = {
   game: ['world', 'vehicle', 'terrain', 'lab', 'car', 'send', 'toast', 'behind', 'drive', 'others', 'play', 'line', 'release', 'server',
-    'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'driving', 'driver'],
+    'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'driving', 'driver', 'light'],
   room: ['name', 'drivers', 'lab', 'send', 'tell', 'note', 'every'],
   bot: ['world', 'truck', 'terrain', 'name', 'send'],
   events: ['run', 'edge', 'start', 'moved', 'ground'],
@@ -47,6 +48,14 @@ export const API = {
  * test/mods.test.mjs reads the game's keys off those files, so a key the game gets later has to be put in here too.
  */
 export const KEYS_TAKEN = /^(Digit\d|Arrow.*|Shift.*|Control.*|Alt.*|Meta.*|Key[WASDLTFGMEQBKCRNPHVX]|Space|Escape|Enter|Tab)$/;
+
+/**
+ * A key a mod gives a label (game.key(code, fn, { label }) in modHost.js) is a button as well while the driver uses touch. BUTTONS: how many there are at most, for all
+ * mods together, since they stand in one row between the truck's switches and the pedals. LABEL: how many characters of a label a button shows; what is over is cut off.
+ */
+export const BUTTONS = 4, LABEL = 12;
+/** What the button for a label says, as plain text; '' for a label that is no text or an empty one: the key then has no button. */
+export const buttonText = (label) => [...clean(label, 99)].slice(0, LABEL).join('');
 
 const clean = (s, max) => (typeof s === 'string' ? s.replace(/\p{Cc}+/gu, ' ').trim().slice(0, max) : '');
 const fail = (text) => { throw new Error(text); };
@@ -75,7 +84,7 @@ export const modsText = (ids) => ids.join(',');
  * modHost.js cannot be loaded without one.
  * `server` says where the page is: 'game' in an online game on the game server, 'dev' on the dev server, null otherwise. `line` and `release` are the
  * page's own, which modHost.js uses; a page part has always been handed them too, and sends with net.send.
- * The starts, and whether and who is driving, are asked of the page each time they are read. The editor makes a new list of
+ * The starts, whether and who is driving, and whether the graphics are light are asked of the page each time they are read. The editor makes a new list of
  * starts when one is added, given a finish or removed, and a page part that was handed the list itself would keep the old one.
  */
 export function pageGame(page, own) {
@@ -87,6 +96,7 @@ export function pageGame(page, own) {
     get zones() { return page.terrain.zones; },
     get driving() { return page.driving; },
     get driver() { return page.driver; },
+    get light() { return page.light; },
   };
 }
 

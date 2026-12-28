@@ -70,7 +70,8 @@ A gamepad works too: left stick steers, the triggers are the pedals.
 
 On a phone or tablet, held sideways, the controls are on the screen: a joystick comes to wherever the left thumb lands and
 steers, the right thumb works the throttle and brake (the higher on the pedal, the harder), and the truck's switches are
-above the pedals. Drag the picture to look round and pinch to zoom. Drive fills the screen; an iPhone cannot do that for a
+above the pedals. Between the two stand the buttons of the game mods that are on, where they have any (see Game mods).
+Drag the picture to look round and pinch to zoom. Drive fills the screen; an iPhone cannot do that for a
 page, so there use Share, then Add to Home Screen, and open the game from its icon. The terrain editor still needs a mouse and a keyboard. To try it from your
 own phone, serve at your computer's address, for example `make dev HOST=192.168.1.20`, and open that on the phone.
 
@@ -367,7 +368,7 @@ loaded.
 | Mod | What it adds |
 | --- | --- |
 | Challenges | Drive the timed lanes of a lab with ten eggs on board, for medals or in a match against others (see below) |
-| Horn | `U` sounds the horn, and the other drivers on the track who have the mod on hear it |
+| Horn | `U`, or **Horn** on a touch screen, sounds the horn, and the other drivers on the track who have the mod on hear it |
 
 Drivers with different mods can share a track: a driver without a mod sees the trucks of the others, and nothing
 else of it. Whoever runs the server decides which ones it offers:
@@ -387,8 +388,9 @@ does not count. `R` goes back to the start with ten fresh eggs. There is a bronz
 ten whole eggs, and gold for beating the best result of the bench driver. On the three lanes that it cannot clear,
 getting through is gold. Medals are kept in the browser, and stay there while the mod is off.
 
-**Matches.** On the dev server, `J` opens a match on the lab you are on, and the others who have Challenges on press
-`J` to join; the one who opened it begins. A match has 3, 5 or 7 rounds. In each round everyone drives the same lane at
+**Matches.** On the dev server, `J`, or **Match** on a touch screen, opens a match on the lab you are on, and the others
+who have Challenges on press the same to join, also while it is on; the one who opened it begins. A match has 3, 5 or 7
+rounds. In each round everyone drives the same lane at
 the same time for 90 seconds, as often as they like, and the best attempt counts; trucks close to yours are drawn
 see-through. The best three get 5, 3 and 2 points, everyone else who tried gets 1, and whoever is last picks the next
 lane. Reloading the page, to fit other upgrades for example, keeps your place and your points. To play without company,
@@ -462,7 +464,8 @@ The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and
 | `zones` | The starts as they are now. Ask each time: the editor makes a new list |
 | `driving` | Is the driver at the wheel just now, and not on the start card or in the editor? |
 | `driver` | The driver's name as it is now |
-| `server` | Where the page is: `'game'` in an online game on the game server, `'dev'` on the dev server, and `null` otherwise, as on a site without a server and on the game server outside a game. It says what to tell a driver who has no line |
+| `light` | Are the graphics light just now? The driver can change them at any time, and the page turns them down by itself where full is too slow, so ask each time. What a mod draws should be plain then, and cast no shadow where it is small |
+| `server` | Where the page is: `'game'` in an online game on the game server, `'dev'` on the dev server, and `null` otherwise, as on a site without a server and on the game server outside a game. It says what to tell a driver who has no line, and whether a button that needs one is of any use |
 | `send(cmd)` | Send a command for the driver's truck, as a key does (`src/commands.js`). Returns `null` when it was done, or why not |
 | `toast(text, seconds)` | A line on the dash |
 | `behind()` | The camera at once behind the truck, after it was put somewhere else |
@@ -470,12 +473,12 @@ The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and
 | `others` | The other drivers' trucks: `others.size`, and `others.at(id)` for where one is (`{ x, y, z }`), or `null` |
 | `play(fn)` | `fn(ctx, out)` makes a sound with the Web Audio API, once the driver has the sound on |
 | `THREE` | The three.js the page draws with |
-| `layer` | An element over the view, for panels |
+| `layer` | An element over the view, for panels. It lies over the touch controls as well: where the page's `body` has the class `touching` they are on the screen, and a mod's styles keep its panels clear of them, as those of Challenges do |
 | `card` | A section in the Game mods sheet of the start card, under the mod's line |
 | `scene` | A group in the scene, for what stands on the ground. It goes with `layer` and `card` when the mod stops with an error |
 | `rules` | What the mod's `rules.js` made for this page's world, or `null` |
 | `net` | The line to the mod's part on the server: `net.online`, `net.me` (this driver's `id` there, 0 without a line), and `net.send(m)`, which returns false when there is no line |
-| `key(code, fn)` | Call `fn` when this key goes down while driving. Returns false for a key that the game or another mod has |
+| `key(code, fn, { label })` | Call `fn` when this key goes down while driving. Returns false for a key that the game or another mod has. On a touch screen there are no keys: there a key with a `label`, such as `'Horn'`, is a button, and one without cannot be reached. A label is plain text, cut off after 12 characters. There is room for four buttons, for all mods together: a further key gets none, and the console says so |
 | `listen(el, type, fn)` | Listen to an element of the mod's own. An error in `fn` ends the mod, not the game |
 | `lockEditor(why)` | Keep the driver out of the editor, with a word why; `null` lets them back in |
 | `fadeOthers(near)` | Draw other trucks see-through while they are this near, in metres; 0 for never |
@@ -796,6 +799,8 @@ stock truck's model loaded by the three.js loader and moved by the rig, against 
 `test/nature.test.mjs` checks the undergrowth and the animals: that each is where it belongs, that the animals get out of a
 truck's way, that a bush leaves the driving alone, and that every shape is sound.
 `test/graphics.test.mjs` checks which graphics level is drawn when, and what counts as slow.
+`test/touch.test.mjs` checks the touch controls: how far a finger steers and presses, how keys, gamepad and fingers add up, and the
+buttons of game mods, down to a horn that another driver hears, and that none of the controls lies over another.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
 the ground its shapes, that the ground query goes over them without a jump, and how the truck gets over logs and rocks.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's

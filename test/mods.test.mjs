@@ -123,6 +123,12 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
   check(handed && told, handed && told ? 'page: read as text, src/modHost.js hands each page part what pageGame makes, and src/main.js tells the mods that the ground changed when the driver leaves the editor'
     : `page: ${handed ? '' : 'Mods.start in src/modHost.js has to hand each page part pageGame(game, { ... }) of src/mods.js, and no object made with Object.create(game). '}${told ? '' : 'onDrive in src/main.js has to call mods.ground() once the truck is put down, or the mods work on with the starts and the ground of before the editor.'}`.trim());
 
+  // The graphics change while the page runs: the driver picks others, or the page turns them down where full is too slow. Either way it is `graphics` in src/main.js that changes.
+  let light = false; const lit = pageGame({ terrain: pad, get light() { return light; } }, {}), full = lit.light; light = true;
+  const follows = full === false && lit.light === true, asks = /get light\(\) \{ return graphics\.light; \}/.test(main);
+  check(follows && asks, follows && asks ? 'page: game.light says whether the graphics are light, and follows when they change while the mod runs'
+    : `page: ${follows ? '' : 'pageGame in src/mods.js has to ask the page for `light` each time it is read, or a mod goes on drawing in full once the graphics are light. '}${asks ? '' : 'mods.start({ ... }) in src/main.js has to hand over get light() { return graphics.light; }.'}`.trim());
+
   // API: what a page part is handed has the names of API.game, each carrying what the page has under that name. Something that notes what is read of it stands in for what the
   // page has for every mod, and for what is the mod's own; the two objects the page really hands over are then read as text for the names pageGame asked for.
   const page = asked(), own = asked(), made = pageGame(page.it, own.it), got = Object.keys(made), other = got.filter((n) => n !== 'zones' && made[n]?.name !== n), d = differs(got, API.game, 'API.game');   // reading them also asks for what zones, driving and driver ask the page each time
