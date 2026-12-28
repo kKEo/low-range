@@ -1,4 +1,4 @@
-// The page's part: the eggs and the result in a panel, low poles along the lane, and the medals on the start card.
+// The page's part: the eggs and the result in a panel, low poles along the lane, and the medals in the Game mods sheet of the start card.
 
 import { EGGS, PER_EGG, MEDALS, medal, total, inWords } from './score.js';
 import { lineOf } from './lane.js';
@@ -50,7 +50,7 @@ export default (game) => {
     lanes.length = 0; if (lab) lanes.push(...[...zones.keys()].filter((i) => zones[i].goal));
     measured = lanes.length && gold[lab.id] && gold[lab.id].ground === groundHash(terrain) ? gold[lab.id].lanes : {};
   };
-  const none = () => el('p', '', `Challenges are driven on lab tracks with timed lanes. ${lab ? 'This lab has none: give a start a finish in the lab editor (L)' : 'Pick one under Track'}, for example Steps, and press Load.`);
+  const none = () => el('p', '', `Challenges are driven on lab tracks with timed lanes. ${lab ? 'This lab has none: give a start a finish in the lab editor (L). Or pick' : 'Pick'} a lab under Track, for example Steps, and press the main button, which then loads it.`);
   read();
   game.layer.append(el('style', '', STYLE + MATCH_STYLE));
   if (!lanes.length) {
@@ -71,7 +71,7 @@ export default (game) => {
   const toBeat = (i) => { const b = bestOf(i); return b === undefined ? 'No gold here yet: run "make gold" to measure this lab.' : b === null ? 'Gold: just clear it. The bench driver cannot.' : `Gold: under ${b.toFixed(1)} s`; };
 
   function fillCard() {
-    if (!lanes.length) { solo.replaceChildren(none()); return; }   // the editor took the last timed lane away: the card says what it says of a lab without one
+    if (!lanes.length) { solo.replaceChildren(none()); return; }   // the editor took the last timed lane away: the mod's section says what it says of a lab without one
     const all = Object.values(medals), n = (m) => all.filter((x) => x.medal === m).length, list = el('div', 'ch-list');
     for (const i of lanes) { const had = medals[keyOf(i)]; list.append(dot(had?.medal || 0), el('span', '', game.zones[i].name), el('span', '', had ? `${had.total.toFixed(1)} s` : toBeat(i).startsWith('Gold: under') ? `gold ${bestOf(i).toFixed(1)} s` : '')); }
     solo.replaceChildren(el('p', '', `Ten eggs on board. A hard knock breaks some, and each broken egg adds ${PER_EGG} s. Medals so far: ${n(3)} gold, ${n(2)} silver, ${n(1)} bronze.`), list);

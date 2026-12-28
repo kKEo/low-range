@@ -71,7 +71,7 @@ export class ModelView {
   near(on) { if (this.driver) this.driver.group.visible = on; }
   /** From the driver's seat the glass is clear; from outside it is as the model has it. */
   seated(on) { for (const [m, was] of this.glass) m.opacity = on ? Math.min(was, 0.10) : was; if (this.driver) this.driver.seated(on); }
-  /** Leave the seat empty: a truck that stands in the workshop. */
+  /** Leave the seat empty: a truck that stands in the garage. */
   parked() { if (this.driver) this.driver.group.removeFromParent(); }
 
   /** See TruckView. */

@@ -34,6 +34,18 @@ deployment → Source: GitHub Actions**. On the public site, terrain and labs ar
 and there is no driving together: both need `make dev`. Game mods that do without a server work there too. Nothing about
 visitors is recorded there, nor by `make dev`: only the game server keeps a record (see Online games).
 
+## The start card
+
+The page opens with a short card that says what is about to be driven, where and with whom: the rows **Track**,
+**Truck**, **Game mods** and **Company**, and one main button, **Drive**. A row opens a sheet beside the card, or in
+its place on a phone, and the choice is made there; **Truck** opens the garage. A choice that differs from what is
+loaded waits: its row turns amber and says "Not loaded yet", and the main button says what it will do, **Load Climbs
+and drive** for example. One press loads it and puts you at the wheel; **Keep what is loaded** puts the choices back.
+At the card's foot, **Edit terrain** (on a lab: **Edit lab**) opens the editor, **Controls** lists the keys, and
+**Set-up** has graphics, nature and full screen. `H` brings the card back while driving.
+
+Game mods has no row where the server offers none, and Company has none on a site without a server.
+
 ## Controls
 
 | Key | Action |
@@ -71,13 +83,14 @@ on big turns, and the right foot goes between throttle and brake. The right hand
 case and the handbrake. The driver leans with slopes, braking and bends, looks into a bend, and looks round when backing up.
 The driver is for show, and adds no weight to the truck. Of other players' drivers you see the steering, the leaning on slopes and
 the looking into bends: pedals, levers and gears are not sent between pages.
-In the workshop the seat is empty.
+In the garage the seat is empty.
 
 ## Lab tracks
 
 A lab is a level pad, 64 to 256 m across, with one obstacle or a short track on it. Pick one under **Track** on
-the start card (`H` brings the card back while driving) and press **Load**; the address then reads
-`#lab=<id>`, so a lab can be bookmarked. Loading takes a moment, because no world is generated.
+the start card (`H` brings the card back while driving) and press the main button, which then reads
+**Load Steps and drive**, for example; the address then reads `#lab=<id>`, so a lab can be bookmarked. Loading
+takes a moment, because no world is generated.
 
 | Lab | What is on it |
 | --- | --- |
@@ -98,14 +111,15 @@ Each lane has a **start** (orange pennant) on a number key and a **finish** (two
 from a start to its finish is a timed run: the name plate counts the seconds, and at the finish you are told
 the time and the most roll and pitch on the way.
 
-**Making your own.** **New lab** on the start card asks for a name, the pad size, the grid and the ground,
-and opens the lab editor on a bare pad; tick "Start as a copy" to begin from the lab that is open. The lab
-editor is the terrain editor (below) on the pad, with three additions:
+**Making your own.** **New lab**, at the foot of the Track sheet, asks for a name, the pad size, the grid and the
+ground, and **Create and edit** opens the lab editor on a bare pad; tick "Start as a copy of the lab that is open"
+to begin from that lab. The lab editor is the terrain editor (below) on the pad, with three additions:
 
 - **Add start** puts a start where the view is centred, facing the way you look; **Set finish** gives the
   start added last its finish; **Remove** takes the last start away.
-- **Save lab** writes the lab into the project as `labs/<id>.js`. From then on it is in the track list for
-  good, for every browser that opens this project. Until you press it, your work is a draft in this browser.
+- **Save lab** writes the lab into the project as `labs/<id>.js`. From then on it is under **Track** for
+  good, for every browser that opens this project. Until you press it, your work is a draft in this browser:
+  the Track sheet marks such a lab "This browser only", or "Unsaved changes" when the project has it as it was before.
 - **Reset** goes back to the lab as it is saved in the project.
 
 A 0.25 m grid gives steps and ledges faces of about 60°; 0.5 m is enough for ramps, mud and long tracks. The
@@ -134,7 +148,7 @@ up at once. Starts made in the editor have no `"expect"` and are only reported.
 
 ## Nature
 
-**Nature** on the start card, or `V` while driving, says how much of the living world is drawn. The choice is kept
+**Nature**, under **Set-up** on the start card, or `V` while driving, says how much of the living world is drawn. The choice is kept
 in the browser.
 
 | Level | What is drawn |
@@ -153,7 +167,7 @@ the water, heather on poor ground. They keep off the trails and the proving grou
 come up by themselves where trees are planted. They lie down under the truck and do not slow it. `src/flora.js` lists
 them: where each grows, how thickly, how large. They are worked out from the place, so nothing of them is saved.
 
-**Animals** live where they would (tick **Animals** off to be without):
+**Animals** live where they would (switch **Animals** off under **Set-up** to be without):
 
 | Country | Who lives there |
 | --- | --- |
@@ -172,7 +186,7 @@ its own. A lab pad has plants and animals once twelve trees stand on it; test pa
 
 ## Graphics
 
-**Graphics** on the start card says how much work the picture may be. The choice is kept in the browser.
+**Graphics**, under **Set-up** on the start card, says how much work the picture may be. The choice is kept in the browser.
 
 | Choice | What is drawn |
 | --- | --- |
@@ -185,7 +199,8 @@ with the clock and runs slower than real time; the page then says so, and what m
 
 ## Vehicles
 
-The start card has a vehicle list next to the track list. The choice is part of the address, so
+**Truck** on the start card opens the garage, which has the vehicles at its top. Pick one, and the main button
+reads **Load the short wheelbase and drive**, for example. The choice is part of the address, so
 `#lab=steps&car=swb` opens the steps lab with the short-wheelbase truck.
 
 The stock truck is built in (its spec is `STOCK` in `src/physics/config.js`). Every other vehicle is a small
@@ -229,8 +244,11 @@ The body shape itself is the stock one; other bodies wait for model loading.
 
 ## Upgrades
 
-**Upgrades** on the start card opens the workshop: pick parts for the vehicle, or a ready-made kit (Stock, Trail,
-Rock crawler), and see them on the truck at once. Drag it to look underneath. Everything is free.
+**Truck** on the start card opens the garage. Under the vehicles, pick parts for the one that is picked, or a
+ready-made kit (Stock, Trail, Rock crawler), and see them on the truck at once. Drag it to look underneath. Everything
+is free. The main button says what it will do, **Fit the Trail kit and drive** for example, and one press loads the
+truck and puts you at the wheel. **Back** keeps the choice and returns to the card, where the Truck row says what is
+fitted and the main button reads as it did in the garage.
 
 | Option | Choices | What it does |
 | --- | --- | --- |
@@ -276,7 +294,8 @@ that address. Anyone who can open the page can also save labs into the project, 
 make dev HOST=192.168.1.20          # your address; then both open http://192.168.1.20:8377/#lab=steps
 ```
 
-The start card has a field for your name and says who is on the track with you. Drivers are put together by
+**Company** on the start card has a field for your name and says who is on the track with you; its row reads
+"Alone" or, for example, "2 others here". Drivers are put together by
 track: every lab is one, the open world another. They must also be on the same ground: each page sends a
 fingerprint of its ground, and a page whose ground differs (a lab with changes kept in one browser only) is
 told so and drives alone until the lab is saved into the project. The messages are described in
@@ -309,7 +328,10 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   cannot claim a place or a time it did not drive, and trucks can **push each other** (`src/physics/contact.js`), unless the game was made
   without that.
 - **Reloading or losing the line** gives you your truck back within half a minute.
-- **Tracks.** Open a lab and press *Save this track* on the start card. It is for you alone until you copy its link. Before
+- **Games** are under **Company** on the start card: join one with its code, make one on the track that is picked under
+  **Track**, or join one of the open games. In a game the track and the mods are the game's, and their rows say so.
+- **Tracks.** The Track sheet has three tabs here: *Labs*, *Player tracks* and *My tracks*. Open a lab and press
+  *Save this track* under *My tracks*. It is for you alone until you copy its link. Before
   anyone else drives a track the server checks it: its size, how much is on it, and that a truck can be driven on it. To
   get it into the library, *Player tracks*, drive one of its lanes to the finish in a game, sign in, and press *Publish*;
   whoever runs the server looks at it first. A later change is not shown there until it has been looked at too.
@@ -319,7 +341,8 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   the ground (a point every two seconds), what drivers and players did, how the page ran on their device, and its own
   measurements and errors. What somebody drives alone, the page tells it (`src/report.js`). Players are known by the name they
   type, by their account if they have one, and by a fingerprint of a key that their tab makes up; a browser is recognised when
-  it comes back only after a yes on the start card. Network addresses are never written down. It is kept for 90 days in a file
+  it comes back only after a yes on the start card, where the question stands at the foot; the answer can be changed under
+  **Set-up**. Network addresses are never written down. It is kept for 90 days in a file
   of its own, `activity.db`; `ACTIVITY_DAYS` sets another number, and 0 switches it off and deletes what was there. The server's
   privacy page (`server/pages.mjs`) tells players all this: whoever changes what is recorded changes that page too.
 - **The dashboard** at `/admin/` shows it: now, games, players, tracks with the ways on a map, all events, and how the server
@@ -332,9 +355,10 @@ The messages are described in `src/online.js`, the settings in `deploy/low-range
 
 ## Game mods
 
-A game mod adds something to the game that a driver may want or not. Every mod is off until it is ticked under
-**Game mods** on the start card and **Load** is pressed; the address then holds it (`#lab=steps&mods=horn`), so a
-bookmark or a link brings it along. While a mod is off, nothing of it is loaded.
+A game mod adds something to the game that a driver may want or not. Every mod is off until it is switched on under
+**Game mods** on the start card and the main button, which then reads **Load Horn and drive**, is pressed; the address
+then holds it (`#lab=steps&mods=horn`), so a bookmark or a link brings it along. While a mod is off, nothing of it is
+loaded.
 
 | Mod | What it adds |
 | --- | --- |
@@ -443,7 +467,7 @@ The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and
 | `play(fn)` | `fn(ctx, out)` makes a sound with the Web Audio API, once the driver has the sound on |
 | `THREE` | The three.js the page draws with |
 | `layer` | An element over the view, for panels |
-| `card` | A section on the start card, under Game mods |
+| `card` | A section in the Game mods sheet of the start card, under the mod's line |
 | `scene` | A group in the scene, for what stands on the ground. It goes with `layer` and `card` when the mod stops with an error |
 | `rules` | What the mod's `rules.js` made for this page's world, or `null` |
 | `net` | The line to the mod's part on the server: `net.online`, `net.me` (this driver's `id` there, 0 without a line), and `net.send(m)`, which returns false when there is no line |
@@ -560,7 +584,7 @@ an import map that points that name at `vendor/three.module.js`.
 
 ## Terrain editor
 
-Press `L` while driving, or **Edit terrain** on the start card, or open <http://127.0.0.1:8377/#edit>. The
+Press `L` while driving, or **Edit terrain** at the foot of the start card, or open <http://127.0.0.1:8377/#edit>. The
 truck is parked and a free camera takes over. You work on the live ground, so **Drive here** (or `Enter`)
 drops the truck at the spot you are looking at, with no reload.
 
@@ -776,6 +800,9 @@ that nobody caught switches the mod off and one that names no mod still ends the
 changes how the trucks drive. It also holds what a mod may use in one piece: what each part is handed and the events
 the rules are told have exactly the names of `API` in `src/mods.js`, the README has a row for each, and every key the
 game answers is one a mod cannot have. `node tools/mods.mjs test` runs the mods' own tests.
+`test/startCard.test.mjs` checks the start card: which choices wait to be loaded, the words of the main button and of the
+rows, the address a choice is loaded at, when a load goes straight to the wheel and when the card stays up, and, read as
+text, that the page has every element the card, the garage, the game mods and the game server's parts reach for.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
 replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, and that the bench, the gold
 times and the robots steer by it and hold no law of their own.
@@ -806,14 +833,15 @@ manifest.webmanifest    name, icon (icons/) and full screen for the game on a ph
 src/surfaces.js         the ground surfaces and fluids, and their ids in files
 src/vehicles.js         vehicle files: the format, its checker, building a vehicle from its base and changes
 src/upgrades.js         lifts, springs, tyres and other upgrades: the options, what fits, what they do to a spec (runs under Node)
-src/workshop.js         the workshop on the start card, where upgrades are picked
+src/startCard.js        the start card: its rows and sheets, which choices wait to be loaded, and the words of the main button (that part runs under Node)
+src/workshop.js         the garage, which the Truck row of the start card opens: the vehicles, and the upgrades that are picked for one
 src/garage.js           the vehicle list and loading a vehicle in the page
 src/together.js         driving together: the messages, poses, the ground's fingerprint (runs under Node)
 src/net.js              the page's line to the dev server
 src/online.js           online games: the messages between page and game server, the ticks, the snapshots (runs under Node)
 src/predict.js          drives this page's truck ahead of the game server and corrects it (no drawing, runs under Node)
 src/gameLine.js         the page's line to the game server
-src/onlineCard.js       online games and shared tracks on the start card, and the question whether the server may recognise the browser
+src/onlineCard.js       the game server's parts of the start card: the games in the Company sheet, players' tracks and one's own in the tabs of the Track sheet, and the question whether the server may recognise the browser, at the card's foot and in Set-up
 src/tally.js            what one truck did, for the record of activity: sums, events, the way it drove (runs under Node)
 src/report.js           what the page tells the game server's record: how it runs, and driving alone (loaded only where there is one)
 src/mods.js             game mods: what a mod's description holds (runs under Node)
@@ -853,7 +881,7 @@ tools/                  the build of the public site, dev server with its WebSoc
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             terrain mesh, the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
-                        the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the workshop's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
+                        the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/

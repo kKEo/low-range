@@ -1,4 +1,4 @@
-// The page's side of the game mods (see mods.js): the list on the start card, loading the ones that are on, and
+// The page's side of the game mods (see mods.js): the list under Game mods on the start card, loading the ones that are on, and
 // a game object for each, through which it draws, listens to keys and talks to its part on the server.
 //
 // Everything a mod puts on the page goes into a layer, a section and a group of its own, and every call into
@@ -114,7 +114,7 @@ export class Mods {
     const { page } = mod; mod.page = null;
     try { page?.stop?.(); } catch { /* it is going anyway */ }
     mod.layer?.remove(); mod.card?.remove(); mod.scene?.removeFromParent();
-    const text = `${mod.def.name} hit an error and was switched off. You can keep driving. Reload the page to try it again, or untick it under Game mods.`;
+    const text = `${mod.def.name} hit an error and was switched off. You can keep driving. Reload the page to try it again, or switch it off under Game mods.`;
     if (this.game) { this.game.release(mod.id); this.game.toast(text, 9); } else this.notes.push(text);
   }
 }

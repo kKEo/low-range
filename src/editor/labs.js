@@ -40,7 +40,7 @@ export async function listLabs() {
  * `saved` is the project's file (null for a lab that is only in this browser). Throws an Error that says what to do.
  */
 export async function loadLab(id) {
-  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) throw new Error(`"${id}" is not the name of a lab track. Pick one from the track list on the start card.`);
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) throw new Error(`"${id}" is not the name of a lab track. Pick one under Track on the start card.`);
   let saved = null, draft = null;
   if ((await projectLabs()).some((l) => l.id === id)) {
     let mod;
@@ -48,7 +48,7 @@ export async function loadLab(id) {
     saved = checkLab(mod.default);
   }
   try { const d = await loadDraft(id); if (d) draft = checkLab(d); } catch (e) { console.warn('Lab draft not loaded:', e); }
-  if (!saved && !draft) throw new Error(`There is no lab track called "${id}". Pick one from the track list on the start card.`);
+  if (!saved && !draft) throw new Error(`There is no lab track called "${id}". Pick one under Track on the start card.`);
   return { def: draft || saved, saved, draft: !!draft };
 }
 

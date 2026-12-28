@@ -28,7 +28,7 @@ export const STYLE = `
 `;
 
 /**
- * What to tell a driver while the page has no line to the referee: `key` when J is pressed, `card` on the start card, and `invite` on the start card while there is a line
+ * What to tell a driver while the page has no line to the referee: `key` when J is pressed, `card` in the mod's section of the Game mods sheet on the start card, and `invite` there while there is a line
  * and no match. server: where the page is (game.server); lab: the id of the lab that is driven on. In an online game the driver runs no server and can start no robot,
  * and the page tries for a while to take a line that dropped up again (src/gameLine.js); once it has given up, reloading the page is what is left.
  */
@@ -135,7 +135,7 @@ export function matchView(game, { el, rules, side, lanes }) {
     if (!view || !game.net.online) { menu.append(el('p', '', game.net.online ? 'A match needs a lab that is saved in the project: open the editor (L), press Save lab, then reload the page.' : hint.card)); return; }
     const on = view.phase !== 'idle' && view.phase !== 'podium', drive = game.driving;
 
-    // the start card
+    // the mod's section in the Game mods sheet of the start card
     const row = el('div', 'ch-row');
     if (!on) {
       const pick = el('select'); pick.setAttribute('aria-label', 'Rounds'); for (const r of ROUNDS) { const o = el('option', '', `${r} rounds`); o.value = r; o.selected = r === rounds; pick.append(o); }

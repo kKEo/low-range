@@ -118,7 +118,7 @@ export class TruckView {
   get eye() { return driverEye(this.v.cfg); }
   /** From the driver's seat the glass is clear; from outside it is tinted. */
   seated(on) { this.glass.opacity = on ? 0.10 : LOOK.glass.opacity; this.driver.seated(on); }
-  /** Leave the seat empty: a truck that stands in the workshop. */
+  /** Leave the seat empty: a truck that stands in the garage. */
   parked() { this.driver.group.removeFromParent(); }
   /** Seen from afar, what is inside the truck is not drawn. */
   near(on) { this.works.visible = this.cab.visible = this.driver.group.visible = on; for (const [name, o] of this.nodes) if (name !== 'bonnet') o.visible = on; }

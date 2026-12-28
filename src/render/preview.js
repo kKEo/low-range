@@ -1,4 +1,4 @@
-// A small view of one vehicle by itself, for the workshop: it stands at rest and turns slowly. Drag to look round
+// A small view of one vehicle by itself, for the garage (workshop.js): it stands at rest and turns slowly. Drag to look round
 // it, from underneath too; scroll to come closer.
 
 import * as THREE from '../../vendor/three.module.js';

@@ -61,7 +61,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const s of skipped) console.log(`Left out ${s.file}: ${s.why}`);
     if (skipped.length) process.exitCode = 1;
   } else if (what === 'new') {
-    try { await newMod(ROOT, id); console.log(`Made mods/${id}, a copy of the horn. Change its name and tip in mods/${id}/mod.js, then open the simulator and tick it under Game mods.`); } catch (e) { console.log(e.message); process.exitCode = 1; }
+    try { await newMod(ROOT, id); console.log(`Made mods/${id}, a copy of the horn. Change its name and tip in mods/${id}/mod.js, then open the simulator and switch it on under Game mods on the start card.`); } catch (e) { console.log(e.message); process.exitCode = 1; }
   } else if (what === 'test') {
     for (const m of (await rebuildIndex(ROOT, false)).mods) {
       const file = path.join(ROOT, 'mods', m.id, 'test.mjs');

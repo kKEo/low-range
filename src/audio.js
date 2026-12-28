@@ -1,5 +1,6 @@
 // Synthesised sound: a V8 engine, tyre roar, wind and scraping.
-// Browsers only allow audio after a click, so start() is called from the Drive button.
+// Browsers only allow audio after a press on the page, so start() is called from the Drive button, or from the first
+// key or touch at the wheel when a load went straight there (main.js).
 //
 // The engine is not a tone. One looped buffer holds a whole engine cycle (two turns of the crank) with its
 // eight exhaust pulses, and is played faster or slower with the revs. In a cross-plane V8 the two banks do
@@ -36,7 +37,7 @@ function engineCycle(ctx) {
 }
 
 export class Sound {
-  constructor() { this.ctx = null; this.muted = false; this.live = false; }
+  constructor() { this.ctx = null; this.muted = false; this.parked = false; this.live = false; }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -49,7 +50,7 @@ export class Sound {
   /** Build the sound graph on any audio context (a live one, or an offline one for measuring). */
   build(ctx) {
     this.ctx = ctx;
-    this.master = ctx.createGain(); this.master.gain.value = VOLUME; this.master.connect(ctx.destination);
+    this.master = ctx.createGain(); this.master.gain.value = this.muted || this.parked ? 0 : VOLUME; this.master.connect(ctx.destination);   // it may be built while the truck is parked: see quiet
     const filter = (type, freq, q, gain = 0) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; f.gain.value = gain; return f; };
 
     this.cycle = ctx.createBufferSource(); this.cycle.buffer = engineCycle(ctx); this.cycle.loop = true;

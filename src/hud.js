@@ -21,16 +21,18 @@ export class Hud {
     this.el = { speed: $('speed'), gear: $('gear'), mode: $('mode'), tach: $('tach'), att: $('attitude'), drv: $('driveline'), toast: $('toast'), zone: $('zone'), flags: $('flags'), rpm: $('rpm') };
     this.col = { bone: css('--bone'), khaki: css('--khaki'), amber: css('--amber'), signal: css('--signal'), moss: css('--moss'), soot: css('--soot') };
     this.font = { mono: css('--mono'), body: css('--body') };
-    this.toastT = 0; this.slow = 0;
+    this.toastT = 0; this.next = null; this.slow = 0;
     this.wording = (text) => text;   // the page may put a message into other words (see main.js, touch)
   }
 
-  toast(text, seconds = 3.2) { this.el.toast.textContent = this.wording(text); this.el.toast.classList.add('on'); this.toastT = seconds; }
+  toast(text, seconds = 3.2) { this.el.toast.textContent = this.wording(text); this.el.toast.classList.add('on'); this.toastT = seconds; this.next = null; }
+  /** Say this once the message that shows has had its time, unless another one came meanwhile. */
+  then(text, seconds = 3.2) { this.next = [text, seconds]; }
   zone(name) { if (this.el.zone.textContent !== name) this.el.zone.textContent = name; }
 
   update(v, dt) {
     const d = v.drive, e = this.el;
-    if (this.toastT > 0 && (this.toastT -= dt) <= 0) e.toast.classList.remove('on');
+    if (this.toastT > 0 && (this.toastT -= dt) <= 0) { if (this.next) this.toast(...this.next); else e.toast.classList.remove('on'); }
     const kmh = String(Math.round(Math.abs(v.kmh)));
     if (e.speed.textContent !== kmh) e.speed.textContent = kmh;
     const gear = d.gearLabel;
