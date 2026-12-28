@@ -45,6 +45,19 @@ Linode's locks are a beta. If only `linode_lock.balancer` fails, everything else
 
 Last, `make deploy-access` in the project's folder lets the workflow `deploy-server` put new versions on the machine.
 
+## Getting onto the machine
+
+In this folder, on the computer that has the Terraform state (the address and the key come from there):
+
+```sh
+make ssh                  # a root shell on the machine
+make status               # which slot is on the air, and how busy each one is
+make logs                 # follow what it says; another container: SLOT=a, b or caddy
+make admin DO="queue"     # low-range-admin; without DO it lists its commands
+```
+
+Quotes go inside: `make admin DO='notice "Back at eight"'`.
+
 ## The balancer
 
 - **What it is for**: its address never changes, so the machine behind it can be replaced without touching the DNS records.
