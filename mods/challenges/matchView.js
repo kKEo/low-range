@@ -27,11 +27,29 @@ export const STYLE = `
 .ch-board p { margin: 8px 0 0; line-height: 1.35; } .ch-board .ch-table { font-size: 17px; gap: 5px 12px; margin: 12px 0 4px; }
 `;
 
+/**
+ * What to tell a driver while the page has no line to the referee: `key` when J is pressed, `card` on the start card, and `invite` on the start card while there is a line
+ * and no match. server: where the page is (game.server); lab: the id of the lab that is driven on. In an online game the driver runs no server and can start no robot,
+ * and the page tries for a while to take a line that dropped up again (src/gameLine.js); once it has given up, reloading the page is what is left.
+ */
+export function hints(server, lab) {
+  if (server === 'game') return {
+    key: 'The game server cannot be reached just now, and a match needs it. If the line does not come back by itself, reload the page.',
+    card: 'The game server cannot be reached just now, and matches against others need it. If the line does not come back by itself, reload the page.',
+    invite: 'Or drive a match against the others in this game.',
+  };
+  return {
+    key: 'A match needs the dev server. Start it with "make dev", then reload the page.',
+    card: 'Matches against others need the dev server ("make dev").',
+    invite: 'Or drive a match against the others on this track. A robot plays too: make robot LAB=' + lab + ' MODS=challenges.',
+  };
+}
+
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** el: makes elements; rules: the rules of this page's world; side: the column the panel goes into; lanes: the timed lanes, the page part's own list, which it fills again when the ground changed. */
 export function matchView(game, { el, rules, side, lanes }) {
-  const me = game.car;
+  const me = game.car, hint = hints(game.server, game.lab.id);
   const panel = el('section', 'ch panel ch-match'), big = el('div', 'ch-big'), board = el('section', 'ch-board'), menu = el('div');
   panel.setAttribute('aria-label', 'Match'); board.setAttribute('aria-label', 'Results'); big.setAttribute('role', 'status');
   panel.hidden = big.hidden = board.hidden = true;
@@ -52,7 +70,7 @@ export function matchView(game, { el, rules, side, lanes }) {
     if (view.phase === 'lobby' && view.host === view.me) return view.table.filter((p) => p.here).length > 1 ? ['Begin', send('begin')] : null;
     return null;
   };
-  game.key('KeyJ', () => { const n = next(); if (n) n[1](); else if (!game.net.online) game.toast('A match needs the dev server. Start it with "make dev", then reload the page.', 4); });
+  game.key('KeyJ', () => { const n = next(); if (n) n[1](); else if (!game.net.online) game.toast(hint.key, game.server === 'game' ? 6 : 4); });
 
   const release = () => { rules.only = null; rules.held = false; round = 0; game.fadeOthers(0); };
   /** Stand at the start of the round's lane, with fresh eggs. */
@@ -96,7 +114,7 @@ export function matchView(game, { el, rules, side, lanes }) {
     if (key === drawn) return;
     drawn = key;
     menu.replaceChildren(); board.replaceChildren(); panel.replaceChildren(); board.hidden = true; panel.hidden = true;
-    if (!view || !game.net.online) { menu.append(el('p', '', game.net.online ? 'A match needs a lab that is saved in the project: open the editor (L), press Save lab, then reload the page.' : 'Matches against others need the dev server ("make dev").')); return; }
+    if (!view || !game.net.online) { menu.append(el('p', '', game.net.online ? 'A match needs a lab that is saved in the project: open the editor (L), press Save lab, then reload the page.' : hint.card)); return; }
     const on = view.phase !== 'idle' && view.phase !== 'podium', drive = game.driving;
 
     // the start card
@@ -107,7 +125,7 @@ export function matchView(game, { el, rules, side, lanes }) {
     }
     if (n) row.append(button(n[0], n[1]));
     if (mine() && on) row.append(button('Leave the match', send('quit')));
-    menu.append(el('p', '', on ? `A match is on: ${view.table.map((p) => p.name).join(', ')}.` : 'Or drive a match against the others on this track. A robot plays too: make robot LAB=' + game.lab.id + ' MODS=challenges.'), row);
+    menu.append(el('p', '', on ? `A match is on: ${view.table.map((p) => p.name).join(', ')}.` : hint.invite), row);
     if (!drive) return;
 
     // the panel at the side

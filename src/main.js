@@ -488,6 +488,8 @@ async function boot() {
     /** play((ctx, out) => ...) makes a sound with the Web Audio API, once the driver has the sound on. */
     play: (fn) => { if (sound.ctx && sound.ctx.state === 'running' && !sound.muted) fn(sound.ctx, sound.master); },
     line: () => line || net,
+    /** Where the page is: 'game' in an online game on the game server, 'dev' on the dev server, null otherwise. Both lines are made above, or not at all. */
+    server: line ? 'game' : net ? 'dev' : null,
     lockEditor: (id, why) => { if (why) noEditor.set(id, why); else noEditor.delete(id); },
     fadeOthers: (id, near) => { if (near > 0) fades.set(id, near); else fades.delete(id); others.fade = Math.max(0, ...fades.values()); },
     release: (id) => { noEditor.delete(id); fades.delete(id); others.fade = Math.max(0, ...fades.values()); },

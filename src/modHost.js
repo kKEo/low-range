@@ -5,11 +5,10 @@
 // it is guarded. A mod that throws is taken out with all of that, the driver is told, and the game goes on.
 
 import * as THREE from '../vendor/three.module.js';
-import { checkMod, parseMods, pageGame, ID } from './mods.js';
+import { checkMod, parseMods, pageGame, KEYS_TAKEN, ID } from './mods.js';
 import { askServer } from './editor/labs.js';
 
 const at = (p) => new URL(`../${p}`, import.meta.url).href;
-const KEYS_TAKEN = /^(Digit\d|Arrow.*|Shift.*|Control.*|Alt.*|Meta.*|Key[WASDLTFGMEQBKCRNPHVX]|Space|Escape|Enter|Tab)$/;
 
 /** The mods a driver may switch on here: those the dev server allows, or, on a site without one, those that do without it. */
 export async function listMods() {
@@ -62,11 +61,11 @@ export class Mods {
           key: (code, fn) => { if (KEYS_TAKEN.test(code) || this.on.some((o) => o.keys.has(code))) { console.warn(`Mod ${id}: the key ${code} is taken.`); return false; } mod.keys.set(code, fn); return true; },
           /** Listen to an element of the mod's own. Errors in fn end the mod, not the game. */
           listen: (el, type, fn) => el.addEventListener(type, wrap(fn)),
-          /** What the mod keeps in this browser. It stays when the mod is switched off. */
           /** Keep the driver out of the editor, with a word why; null lets them back in. */
           lockEditor: (why) => game.lockEditor(id, why),
           /** Draw other trucks see-through while they are this near, metres; 0 for never. */
           fadeOthers: (near) => game.fadeOthers(id, near),
+          /** What the mod keeps in this browser. It stays when the mod is switched off. */
           store: {
             get: (key, otherwise = null) => { try { return JSON.parse(localStorage.getItem(box) || '{}')[key] ?? otherwise; } catch { return otherwise; } },
             set: (key, value) => { try { localStorage.setItem(box, JSON.stringify({ ...JSON.parse(localStorage.getItem(box) || '{}'), [key]: value })); return true; } catch { return false; } },

@@ -9,7 +9,7 @@ import { buildLab } from '../src/lab.js';
 import { groundHash, roomOf, packPose, POSES_PER_SECOND } from '../src/together.js';
 import { kitNamed, kitText } from '../src/upgrades.js';
 import path from 'node:path';
-import { parseMods } from '../src/mods.js';
+import { parseMods, robotBot } from '../src/mods.js';
 import { readMod, load } from './mods.mjs';
 import { ROOT, readLab } from './labs.mjs';
 import { loadVehicle } from './vehicles.mjs';
@@ -33,7 +33,7 @@ world.send({ type: 'transfer', value: cfg.features.transfer.includes('4H') ? '4H
 const ws = new WebSocket(`ws://${host}:${port}/api/drive`);
 let joined = false;
 const mods = new Map();   // mod id -> what its robot part does: { message(m), drive(dt) }
-for (const [id, make] of makes) if (make) mods.set(id, make({ world, truck, terrain, name, send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'mod', mod: id, m })); } }));
+for (const [id, make] of makes) if (make) mods.set(id, make(robotBot({ world, truck, terrain, name, send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'mod', mod: id, m })); } })));
 ws.addEventListener('open', () => ws.send(JSON.stringify({ t: 'join', room: roomOf(terrain.lab), ground: groundHash(terrain), name, car: cfg.id, kit, mods: modIds, key: `robot${process.pid}x${Date.now().toString(36)}` })));
 ws.addEventListener('message', (e) => {
   const m = JSON.parse(e.data);

@@ -2,7 +2,8 @@
 // rules may do to a run and what they cannot, that a mod that throws ends alone, what its page part is handed and
 // that the page tells the mods when the ground changed, that no mod in mods/ changes how the trucks drive, and the
 // server's part: who hears whom, how it is switched off, also for an error of its own that nobody caught, and that
-// an error that names no mod still ends the server.
+// an error that names no mod still ends the server. And what a mod may count on: that the lists of API in
+// src/mods.js, the code, the tables in README.md and the keys the game has taken say the same.
 // Run: node test/mods.test.mjs
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -12,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { World } from '../src/world.js';
 import { REFUSED } from '../src/commands.js';
 import { buildLab, labZones } from '../src/lab.js';
-import { checkMod, parseMods, pageGame } from '../src/mods.js';
+import { checkMod, parseMods, pageGame, robotBot, API, KEYS_TAKEN } from '../src/mods.js';
 import { checkJoin } from '../src/together.js';
 import { ROOT, readLab } from '../tools/labs.mjs';
 import { rebuildIndex, newMod, load } from '../tools/mods.mjs';
@@ -26,6 +27,32 @@ const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const drive = (fwd) => ({ type: 'drive', fwd, back: 0, steer: 0, hand: 0, dt: 0.016 });
 const hold = (world, seconds, fwd) => { for (let i = 0, n = Math.round(seconds * 1000); i < n; i++) { if (i % 16 === 0) world.send(drive(fwd)); world.tick(); } };
+const text = (file) => fs.readFile(path.join(ROOT, file), 'utf8');
+
+// What a mod may count on is written down once, as the lists of names in API (src/mods.js). The checks marked "API" hold each list against the code, and the README against the lists.
+const TODO = 'Change API in src/mods.js and the table in README.md, "Game mods", to what holds now; and count VERSION in src/mods.js up if a mod could have used a name that is gone or means something else now.';
+/** How the names that are there differ from the list written down for them, in words; '' when both hold the same names, each once. */
+const differs = (got, listed, list) => {
+  const more = got.filter((n) => !listed.includes(n)), less = listed.filter((n) => !got.includes(n)), twice = listed.filter((n, i) => listed.indexOf(n) !== i), be = (a) => (a.length > 1 ? 'are' : 'is');
+  return [more.length ? `${more.join(', ')} ${be(more)} there and not in ${list}` : '', less.length ? `${less.join(', ')} ${be(less)} in ${list} and not there` : '', twice.length ? `${twice.join(', ')} ${be(twice)} in ${list} twice` : ''].filter((t) => t).join('; ');
+};
+/** Something in the place of an object that notes which names are read of it, and answers each with an object that carries the name. */
+const asked = () => { const names = [], given = {}; return { names, it: new Proxy({}, { get: (_, name) => { if (!names.includes(name)) names.push(name); return given[name] || (given[name] = { name }); } }) }; };
+/**
+ * The names at the top of an object that is written out in a file, read as text: the object that begins where `opener` ends, which ends in its "{".
+ * Comments and texts are taken out first, so that a brace or a comma inside them does not count. [] when the file has no such place.
+ */
+const namesIn = (code, opener) => {
+  const at = code.indexOf(opener), names = [];
+  if (at < 0) return names;
+  let depth = 0, item = '';
+  for (const ch of code.slice(at + opener.length).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g, '')) {
+    if (depth === 0 && (ch === ',' || ch === '}')) { const m = /^\s*(?:get\s+)?([A-Za-z_$][\w$]*)\s*(?:[:(]|$)/.exec(item); if (m) names.push(m[1]); item = ''; if (ch === '}') break; continue; }
+    if ('({['.includes(ch)) depth++; else if (')}]'.includes(ch)) depth--;
+    item += ch;
+  }
+  return names;
+};
 
 // The description of a mod, and the text that names some.
 {
@@ -91,10 +118,60 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
     'page: what a page part is handed follows the page: after the editor made a new list of starts, game.zones is that list, with the start that was added; game.driving and game.driver give what the page has now, not what it had when the page part began');
 
   // The page itself cannot be run under Node (src/modHost.js needs a window), so its wiring is read: a page part gets what pageGame makes, and the mods are told when the driver leaves the editor.
-  const text = (file) => fs.readFile(path.join(ROOT, file), 'utf8'), host = await text('src/modHost.js'), main = await text('src/main.js');
+  const host = await text('src/modHost.js'), main = await text('src/main.js');
   const handed = host.includes('pageGame(') && !host.includes('Object.create(game)'), told = main.includes('mods.ground()');
   check(handed && told, handed && told ? 'page: read as text, src/modHost.js hands each page part what pageGame makes, and src/main.js tells the mods that the ground changed when the driver leaves the editor'
     : `page: ${handed ? '' : 'Mods.start in src/modHost.js has to hand each page part pageGame(game, { ... }) of src/mods.js, and no object made with Object.create(game). '}${told ? '' : 'onDrive in src/main.js has to call mods.ground() once the truck is put down, or the mods work on with the starts and the ground of before the editor.'}`.trim());
+
+  // API: what a page part is handed has the names of API.game, each carrying what the page has under that name. Something that notes what is read of it stands in for what the
+  // page has for every mod, and for what is the mod's own; the two objects the page really hands over are then read as text for the names pageGame asked for.
+  const page = asked(), own = asked(), made = pageGame(page.it, own.it), got = Object.keys(made), other = got.filter((n) => n !== 'zones' && made[n]?.name !== n), d = differs(got, API.game, 'API.game');   // reading them also asks for what zones, driving and driver ask the page each time
+  check(!d && !other.length, d ? `API: what pageGame in src/mods.js hands a page part is not what API.game lists: ${d}. ${TODO}` : other.length ? `API: pageGame in src/mods.js hands a page part ${other.join(', ')} with what the page has under another name. Give each name what the page has under the same one.`
+    : `API: what a page part is handed as \`game\` has exactly the ${API.game.length} names of API.game in src/mods.js, each with what the page has under that name`);
+  const all = namesIn(main, 'mods.start({'), mine = namesIn(host, 'pageGame(game, {'), lost = page.names.filter((n) => !all.includes(n)), lostOwn = own.names.filter((n) => !mine.includes(n));
+  check(!lost.length && !lostOwn.length, lost.length || lostOwn.length ? `API: read as text, ${[lost.length ? `mods.start({ ... }) in src/main.js does not hand over ${lost.join(', ')}` : '', lostOwn.length ? `pageGame(game, { ... }) in src/modHost.js does not hand over ${lostOwn.join(', ')}` : ''].filter((t) => t).join(', and ')}, which pageGame in src/mods.js reads there, so a page part gets nothing under that name. Put the name back into that object. If mods are to do without it, take it out of pageGame instead; then: ${TODO}`
+    : `API: read as text, the page hands over every name pageGame reads: ${page.names.length} in mods.start({ ... }) of src/main.js for what it has for every mod, ${own.names.length} in pageGame(game, { ... }) of src/modHost.js for what is the mod's own`);
+}
+
+// API: what a mod's robot part is handed as `bot`. tools/robot.mjs joins a server as soon as it is loaded, so it is read as text: it has to make the bot with robotBot, and hand it every name robotBot reads.
+{
+  const robot = asked(), got = Object.keys(robotBot(robot.it)), d = differs(got, API.bot, 'API.bot'), tool = await text('tools/robot.mjs');
+  const given = namesIn(tool, 'make(robotBot({'), lost = robot.names.filter((n) => !given.includes(n)), byHand = /\bmake\(\s*\{/.test(tool);
+  check(!d, d ? `API: what robotBot in src/mods.js hands a robot part is not what API.bot lists: ${d}. ${TODO}` : `API: what a robot part is handed as \`bot\` has exactly the ${API.bot.length} names of API.bot in src/mods.js`);
+  check(given.length > 0 && !lost.length && !byHand, !given.length || byHand ? 'API: read as text, tools/robot.mjs does not make the bot of a robot part with make(robotBot({ ... })). Make it with robotBot of src/mods.js and put no object together there, so that a robot part gets the names of API.bot and no others.'
+    : lost.length ? `API: read as text, robotBot({ ... }) in tools/robot.mjs does not hand over ${lost.join(', ')}, which robotBot in src/mods.js reads there, so a robot part gets nothing under that name. Put the name back into that object. If mods are to do without it, take it out of robotBot instead; then: ${TODO}`
+      : `API: read as text, tools/robot.mjs makes the bot with robotBot and hands it all ${robot.names.length} names robotBot reads`);
+}
+
+// API: the events the rules are told. They are made in src/world.js, each with its type written out where it is made, so the file is read as text.
+{
+  const world = await text('src/world.js'), told = [...world.matchAll(/(?:_happened\(|_mods\('event', )(\{ type: '(\w+)')?/g)], got = [...new Set(told.filter((m) => m[2]).map((m) => m[2]))], unread = told.filter((m) => !m[1]).length - 2, d = differs(got, API.events, 'API.events');   // two are _happened itself, which passes on what it is given
+  check(!d && unread === 0, unread ? `API: read as text, src/world.js tells the rules of an event in ${Math.abs(unread)} ${unread > 0 ? 'more' : 'fewer'} places than this check can read the type of. Write the type out where the event is made, as in _happened({ type: 'run', ... }), or teach this check to read it where it is now.`
+    : d ? `API: the events src/world.js tells the rules are not what API.events lists: ${d}. ${TODO}` : `API: read as text, src/world.js tells the rules exactly the ${API.events.length} events of API.events in src/mods.js: ${got.join(', ')}`);
+}
+
+// API: the README has a line on every name, in the table of its part, and on no other. The table of a part is the one whose first column is headed with it.
+{
+  const part = (/\n## Game mods\n([\s\S]*?)\n## /.exec(await text('README.md')) || [])[1] || '', tables = {}, HEADS = { game: '`game`', room: '`room`', bot: '`bot`', events: '`e.type`' }, wrong = [];
+  let rows = null;
+  for (const l of part.split('\n')) {
+    const cell = l.startsWith('|') ? l.split('|')[1].trim() : null;
+    if (cell === null) rows = null; else if (!rows) rows = tables[cell] = []; else if (!/^:?-+:?$/.test(cell)) rows.push((/^`'?([A-Za-z_$][\w$]*)/.exec(cell) || [0, cell])[1]);
+  }
+  for (const [list, head] of Object.entries(HEADS)) { const d = tables[head] ? differs(tables[head], API[list], `API.${list}`) : `there is no table whose first column is headed ${head}`; if (d) wrong.push(`the table of ${head}: ${d}`); }
+  check(!wrong.length, wrong.length ? `API: README.md, "Game mods", does not say of every name what it is. In ${wrong.join('. In ')}. Give every name of API in src/mods.js one row in the table of its part, with a line on what it is, and take out the rows of names that API does not list.`
+    : `API: README.md, "Game mods", has a row for every name of API in src/mods.js in the table of its part, and for no other: ${Object.keys(HEADS).map((l) => `${API[l].length} of ${HEADS[l]}`).join(', ')}`);
+}
+
+// The keys: what the game has for itself, a mod's page part cannot have (game.key in src/modHost.js). The game's keys are read off the page as text: every key of
+// `actions` in src/main.js, the keys src/input.js asks for, which are the texts there that begin with a capital, and L and the digits, which the page takes before it looks at `actions`.
+{
+  const acts = namesIn(await text('src/main.js'), 'const actions = {'), held = [...new Set([...(await text('src/input.js')).matchAll(/'([A-Z]\w*)'/g)].map((m) => m[1]))], DRIVING = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight'];
+  const found = acts.length >= 16 && acts.includes('KeyT') && acts.includes('Escape') && DRIVING.every((k) => held.includes(k)), free = [...new Set([...acts, ...held, 'KeyL', ...Array.from({ length: 10 }, (_, i) => `Digit${i}`)])].filter((k) => !KEYS_TAKEN.test(k)), left = ['KeyU', 'KeyJ'].filter((k) => KEYS_TAKEN.test(k));
+  check(found && !free.length && !left.length, !found ? `keys: this check found ${acts.length} keys in \`const actions = {\` of src/main.js, where the game has had 16 from KeyT to Escape, and ${DRIVING.filter((k) => held.includes(k)).length} of the 11 keys for driving in src/input.js. If the game's keys were moved, point this check at where they are now.`
+    : free.length ? `keys: the game answers ${free.join(', ')}, and a mod can still be given ${free.length > 1 ? 'them' : 'it'}: the key would then do two things at once. Add ${free.join(', ')} to KEYS_TAKEN in src/mods.js.`
+      : left.length ? `keys: KEYS_TAKEN in src/mods.js takes ${left.join(', ')}, which the game does not answer and the mods Horn (U) and Challenges (J) have. Take ${left.join(', ')} out of KEYS_TAKEN, or give the mod another key.`
+        : `keys: KEYS_TAKEN in src/mods.js holds every key the game answers, read off the page as text: the ${acts.length} of \`actions\` in src/main.js, the ${held.length} that src/input.js asks for, L and the ten digits; and it leaves U and J, which the mods have`);
 }
 
 // The mods folder: listed, and a faulty one left out with the reason. "make mod" gives a mod that works.
@@ -219,6 +296,16 @@ try {
       `server: where a server's own words go nowhere, the lines of such an error are still printed, once, before it ends with code 1 (code ${quiet.code}: ${quiet.err.split('\n')[0].slice(0, 200) || 'not a word'})`);
   }
   check(checkJoin({ room: 'world', ground: H, mods: ['a', '../b', 7, { toString: 1 }], key: 'NO' }).mods.join() === 'a' && checkJoin({ room: 'world', ground: H }).mods.length === 0, 'join: names that are no mods are dropped');
+
+  // API: what a mod's server part is handed as `room`, through a real server: a mod of the test notes the names when it is made.
+  await put('names', ['server'], 'export default (room) => { globalThis.roomNames = Object.keys(room); return {}; };');
+  const last = await open();
+  try { const a = await page(last.port); a.say(on('lab-names', 'Ann', ['names'])); await a.got('welcome'); for (let w = 0; w < 2000 && !globalThis.roomNames; w += 5) await sleep(5); } finally { await shut(last); }
+  {
+    const got = globalThis.roomNames, d = got ? differs(got, API.room, 'API.room') : '';
+    check(!!got && !d, !got ? 'API: the server part of a mod of this test was not made when a driver with the mod on joined, so what it is handed could not be read. See the checks of the server above for what else fails.'
+      : d ? `API: what _open in tools/modRooms.mjs hands a server part is not what API.room lists: ${d}. ${TODO}` : `API: what a server part is handed as \`room\`, on a real server, has exactly the ${API.room.length} names of API.room in src/mods.js`);
+  }
 } finally { await fs.rm(tmp, { recursive: true, force: true }); }
 
 // The promise of the whole thing: with the rules of every mod on, every lab start is driven exactly as without.

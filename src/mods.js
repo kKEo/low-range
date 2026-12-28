@@ -1,13 +1,14 @@
 // Game mods: additions to the game that a driver switches on, one folder each in mods/. Nothing of a mod is
-// loaded until it is switched on. This file holds what a mod's description must look like, and what its page part
-// is handed (pageGame); the page's side is in modHost.js, the server's in tools/modRooms.mjs, and what a mod may do
+// loaded until it is switched on. This file holds what a mod's description must look like, the names of what a mod
+// may count on (API), what its page part is handed (pageGame) and its robot part (robotBot), and the keys it cannot
+// have (KEYS_TAKEN); the page's side is in modHost.js, the server's in tools/modRooms.mjs, and what a mod may do
 // to a run is in world.js (World.use). Nothing here draws or opens a file, so the page, the tools and the tests all use it.
 //
 // mods/<id>/mod.js describes the mod:
 //
 //   export default {
 //     format: 'low-range-mod', version: 1,
-//     id: 'horn', name: 'Horn', tip: 'V sounds the horn.',
+//     id: 'horn', name: 'Horn', tip: 'U sounds the horn.',
 //     parts: ['page', 'server'],     // which of the files below it has
 //     needs: 'server',               // leave this out when the mod is of use without the dev server
 //   };
@@ -20,9 +21,32 @@
 // Every part and every function in it may be left out. README.md, "Game mods", describes them all.
 
 export const FORMAT = 'low-range-mod';
+// What a mod's `version` has to be. It counts two things: a change to the fields of mod.js, and every change that takes a name of API away
+// or changes what it means, since a mod that was written before may then be wrong without knowing. A name that is added to API does not count.
 export const VERSION = 1;
 export const PARTS = ['rules', 'page', 'server', 'robot'];
 export const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/**
+ * What a mod may count on, name by name: what its page part is handed as `game` (pageGame below), its server part as `room` (_open in
+ * tools/modRooms.mjs) and its robot part as `bot` (robotBot below), and the events its rules are told (`e.type` in event(e), see world.js).
+ * README.md, "Game mods", has a line on each. test/mods.test.mjs holds these lists, the code and the README together: a name that is added
+ * or taken away in one of them alone fails it. Whatever else a part can reach through these is the simulator's own, and may change.
+ */
+export const API = {
+  game: ['world', 'vehicle', 'terrain', 'lab', 'car', 'send', 'toast', 'behind', 'drive', 'others', 'play', 'line', 'release', 'server',
+    'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'driving', 'driver'],
+  room: ['name', 'drivers', 'lab', 'send', 'tell', 'note', 'every'],
+  bot: ['world', 'truck', 'terrain', 'name', 'send'],
+  events: ['run', 'edge', 'start', 'moved', 'ground'],
+};
+
+/**
+ * The keys the game has for itself, by their KeyboardEvent.code: a mod's page part is refused them (game.key in modHost.js). They are the keys of `actions` and of the
+ * keydown listener in main.js, the ones input.js reads for driving, and those a browser needs: the keys that are held with another one, Enter and Tab.
+ * test/mods.test.mjs reads the game's keys off those files, so a key the game gets later has to be put in here too.
+ */
+export const KEYS_TAKEN = /^(Digit\d|Arrow.*|Shift.*|Control.*|Alt.*|Meta.*|Key[WASDLTFGMEQBKCRNPHVX]|Space|Escape|Enter|Tab)$/;
 
 const clean = (s, max) => (typeof s === 'string' ? s.replace(/\p{Cc}+/gu, ' ').trim().slice(0, max) : '');
 const fail = (text) => { throw new Error(text); };
@@ -49,17 +73,27 @@ export const modsText = (ids) => ids.join(',');
  * a page part can read. `page` is what the page has for every mod (mods.start in main.js), `own` what is this mod's alone
  * (Mods.start in modHost.js). It is in this file because nothing here needs a page, so a test can ask what a page part gets;
  * modHost.js cannot be loaded without one.
+ * `server` says where the page is: 'game' in an online game on the game server, 'dev' on the dev server, null otherwise. `line` and `release` are the
+ * page's own, which modHost.js uses; a page part has always been handed them too, and sends with net.send.
  * The starts, and whether and who is driving, are asked of the page each time they are read. The editor makes a new list of
  * starts when one is added, given a finish or removed, and a page part that was handed the list itself would keep the old one.
  */
 export function pageGame(page, own) {
   return {
     world: page.world, vehicle: page.vehicle, terrain: page.terrain, lab: page.lab, car: page.car,
-    send: page.send, toast: page.toast, behind: page.behind, drive: page.drive, others: page.others, play: page.play, line: page.line, release: page.release,
+    send: page.send, toast: page.toast, behind: page.behind, drive: page.drive, others: page.others, play: page.play, line: page.line, release: page.release, server: page.server,
     THREE: own.THREE, layer: own.layer, card: own.card, scene: own.scene, rules: own.rules, net: own.net,
     key: own.key, listen: own.listen, lockEditor: own.lockEditor, fadeOthers: own.fadeOthers, store: own.store,
     get zones() { return page.terrain.zones; },
     get driving() { return page.driving; },
     get driver() { return page.driver; },
   };
+}
+
+/**
+ * What a mod's robot part is handed as `bot`: put together here, name by name, as pageGame does it for a page part, so that these names are all a robot part
+ * can read. `robot` is what the robot driver has (tools/robot.mjs), which is a script that joins a server when it is loaded: a test can ask here what a robot part gets.
+ */
+export function robotBot(robot) {
+  return { world: robot.world, truck: robot.truck, terrain: robot.terrain, name: robot.name, send: robot.send };
 }

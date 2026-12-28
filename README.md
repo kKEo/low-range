@@ -384,25 +384,111 @@ fails until it has.
 
 - `rules.js` runs with the simulation, under Node as well as in the page: `export default (world) => ({ step(dt),
   event(e), command(cmd) })`. It can follow every truck and its timed run, and turn a driver's command down or put
-  another in its place (`World.use` in `src/world.js`). `event(e)` gets `'run'` when a timed run ends, `'edge'` when a
-  truck went off the map, `'start'` when one was put at a start, `'moved'` when one was put somewhere without
-  being driven there, as by the server's correction in an online game, and `'ground'` when the ground or its starts
-  were changed under the trucks, as in the editor: what the rules worked out from the ground is then out of date.
+  another in its place (`World.use` in `src/world.js`).
 - `page.js` draws and listens: `export default (game) => ({ frame(dt, now), event(e), message(m), line(online), ground(),
   stop() })`. `ground()` is called when the driver comes back from the editor, after the rules were told `'ground'`:
   the ground and the starts (`game.zones`) may be other ones, so read again what was taken from them, and draw afresh
-  what stands on the ground. `game` holds a layer over the view, a section on the start card, a group in the scene,
-  keys, messages, sounds and a store in the browser. It is put together in `pageGame` in `src/mods.js`, name by name,
+  what stands on the ground. `game` is put together in `pageGame` in `src/mods.js`, name by name,
   from what the page has for every mod (`mods.start` in `src/main.js`) and what is the mod's own (`src/modHost.js`).
 - `server.js` passes messages between the drivers who have the mod on: `export default (room) => ({ join(driver),
   leave(driver), message(driver, m), close() })` (`tools/modRooms.mjs`).
-  With `room.note(what, data)` a mod puts something on the game server's record of activity, for example that a match
-  is over; the dashboard shows it among the events of the game. A list `table` in the data may name drivers by their `key`, and
-  the record gets the drive of each in its place, so give no names. On the dev server it does nothing.
-- `robot.js` is what the robot driver does with the mod (`tools/robot.mjs`).
+- `robot.js` is what the robot driver does with the mod: `export default (bot) => ({ message(m), drive(dt) })`
+  (`tools/robot.mjs`). `drive(dt)` returns true when it drove the truck for this frame.
 
 Every function may be left out. A mod may bring its own tests in `test.mjs`; `make test` runs them. After adding or
 removing a folder by hand, `make mods` rebuilds the list; the dev server does it too when it starts.
+
+**What a mod may use.** Each part is handed the simulator as it is, and can reach far into it. What a mod may count on
+is less: the names in the tables below. `API` in `src/mods.js` lists the same names, and `make test` fails when the
+code, that list and these tables do not say the same. Whatever else can be reached is the simulator's own, and changes
+without a word. `version` in `mod.js` is counted up when a name is taken away or comes to mean something else, and a
+mod of another version is not loaded; a name that is added leaves it as it is.
+
+The rules get the `world` (`src/world.js`), in the page as on the bench and in a robot:
+
+| `world` | What the rules may count on |
+| --- | --- |
+| `vehicles` | The trucks. A truck's place in the list is the `car` of the events and the commands. Each has a `chassis` with where it is (`px`, `py`, `pz`) and how fast (`vx`, `vy`, `vz`), and its `heading`, `speed` (m/s) and `kmh` |
+| `runs` | For each truck the timed run it is on, or `null`: its `zone` (the start it began at), its `state` (`'ready'`, `'running'` or `'done'`) and its `time` in seconds |
+| `ground` | The ground, which is asked (see the first rule below), and `ground.zones`, the starts: each has a `name`, `x`, `z` and `heading`, and where a timed lane begins a `goal` (`[x, z, radius]`) |
+| `lab` | The lab track that is driven on, with its `id` and `name`, or `null` in the open world |
+| `time` | Seconds the world has run |
+
+| `e.type` | When `event(e)` of the rules is told |
+| --- | --- |
+| `'run'` | A timed run ended: `e.car`, `e.outcome` (`'cleared'` or `'failed'`) and `e.run` |
+| `'edge'` | A truck went off the map and was put back at the first start: `e.car`, `e.zone` |
+| `'start'` | A truck was put at a start: `e.car`, `e.zone` |
+| `'moved'` | A truck was put somewhere without being driven there, as by the server's correction in an online game: `e.car`. Its speed may jump with it |
+| `'ground'` | The ground or its starts were changed under the trucks, as in the editor: what the rules worked out from the ground is out of date |
+
+The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and only of the driver's own truck.
+
+| `game` | What it is |
+| --- | --- |
+| `world` | The world of this page, as the rules get it |
+| `vehicle` | The driver's own truck, one of `world.vehicles` |
+| `car` | Its place in that list, to tell it from the others in what the rules say |
+| `terrain` | The ground: `world.ground` under another name |
+| `lab` | The lab track that is driven on, or `null` in the open world |
+| `zones` | The starts as they are now. Ask each time: the editor makes a new list |
+| `driving` | Is the driver at the wheel just now, and not on the start card or in the editor? |
+| `driver` | The driver's name as it is now |
+| `server` | Where the page is: `'game'` in an online game on the game server, `'dev'` on the dev server, and `null` otherwise, as on a site without a server and on the game server outside a game. It says what to tell a driver who has no line |
+| `send(cmd)` | Send a command for the driver's truck, as a key does (`src/commands.js`). Returns `null` when it was done, or why not |
+| `toast(text, seconds)` | A line on the dash |
+| `behind()` | The camera at once behind the truck, after it was put somewhere else |
+| `drive()` | Take the driver to the wheel, if the start card is still up |
+| `others` | The other drivers' trucks: `others.size`, and `others.at(id)` for where one is (`{ x, y, z }`), or `null` |
+| `play(fn)` | `fn(ctx, out)` makes a sound with the Web Audio API, once the driver has the sound on |
+| `THREE` | The three.js the page draws with |
+| `layer` | An element over the view, for panels |
+| `card` | A section on the start card, under Game mods |
+| `scene` | A group in the scene, for what stands on the ground. It goes with `layer` and `card` when the mod stops with an error |
+| `rules` | What the mod's `rules.js` made for this page's world, or `null` |
+| `net` | The line to the mod's part on the server: `net.online`, `net.me` (this driver's `id` there, 0 without a line), and `net.send(m)`, which returns false when there is no line |
+| `key(code, fn)` | Call `fn` when this key goes down while driving. Returns false for a key that the game or another mod has |
+| `listen(el, type, fn)` | Listen to an element of the mod's own. An error in `fn` ends the mod, not the game |
+| `lockEditor(why)` | Keep the driver out of the editor, with a word why; `null` lets them back in |
+| `fadeOthers(near)` | Draw other trucks see-through while they are this near, in metres; 0 for never |
+| `store` | What the mod keeps in this browser: `store.get(key, otherwise)` and `store.set(key, value)`. It stays while the mod is off |
+| `line` | The page's own: `line()` gives the line that `net` sends over. Kept for the host; a mod sends with `net.send` |
+| `release` | The page's own: `release(id)` lets the driver back into the editor and ends the fading for a mod that stopped. Kept for the host; a mod calls `lockEditor(null)` and `fadeOthers(0)` |
+
+The server part gets a `room`: the drivers on one track who have the mod on.
+
+| `room` | What it is |
+| --- | --- |
+| `name` | The track: `'lab-steps'` or `'world'` on the dev server, the game's code on the game server |
+| `drivers` | A Set of `{ id, key, name, car, kit, pose }`. `key` stays the same when a driver reloads the page; `pose` is the newest one (`src/together.js`), or `null` |
+| `lab()` | Resolves to the lab as its file has it, or to `null` in the open world and for a lab that is only in a browser |
+| `send(driver, m)` | A message to one driver's page part |
+| `tell(m, except)` | The same to all of them, or to all but one |
+| `note(what, data)` | Something for the game server's record of activity, for example that a match is over; the dashboard shows it among the events of the game. A list `table` in the data may name drivers by their `key`, and the record gets the drive of each in its place, so give no names. On the dev server it does nothing |
+| `every(ms, fn)` | A timer that ends with the room |
+
+The robot part gets a `bot`:
+
+| `bot` | What it is |
+| --- | --- |
+| `world` | The robot's own world, with nobody in it but its truck. A robot part that needs the mod's rules adds them itself (`world.use`) |
+| `truck` | Its truck, `world.vehicles[0]`, which it drives with `world.send` |
+| `terrain` | The ground: `world.ground` under another name |
+| `name` | The robot's name |
+| `send(m)` | A message to the mod's part on the server, as `net.send` of a page part |
+
+Three rules go with the tables:
+
+1. **The ground is asked, not read.** `probe`, `surfaceAt`, `fluidAt` and `propsNear` (`src/physics/ground.js`) answer
+   for everything that is on the ground, and the starts say where the lanes are. The arrays behind them are the
+   simulator's own: what is put on the ground later may not be in them.
+2. **A mod's `.js` files are published.** The game server and `make site` hand them to whoever asks, all but
+   `server.js` and `robot.js`; a file that ends in `.mjs` is held back too (`server/files.mjs`, `tools/site.mjs`). What
+   only the server may read goes into `server.js`, or into a `.mjs` beside it.
+3. **The rules of two mods do not see each other's commands.** The first that answers a command ends the round
+   (`_mods` in `src/world.js`): the mods after it in the address are not asked about that command at all, and nobody is
+   asked about the one that was put in its place. `world.log` and `world.said` are the world's own: the page shows the
+   driver the second, and in an online game it tells the server what the first holds (`src/predict.js`).
 
 A mod that throws an error is switched off, on the page or on the server, wherever it happened. The driver, or the
 terminal, is told what to do, and the game goes on. On the server that holds for what a part's functions throw, for the
@@ -687,7 +773,9 @@ These five need Node.js 24.
 `test/mods.test.mjs` checks the game mods: their descriptions, what their rules may do, that one that throws ends alone,
 what a page part is handed and that the mods are told when the ground changed, the server's part, that an error of it
 that nobody caught switches the mod off and one that names no mod still ends the server, and that none of them
-changes how the trucks drive. `node tools/mods.mjs test` runs the mods' own tests.
+changes how the trucks drive. It also holds what a mod may use in one piece: what each part is handed and the events
+the rules are told have exactly the names of `API` in `src/mods.js`, the README has a row for each, and every key the
+game answers is one a mod cannot have. `node tools/mods.mjs test` runs the mods' own tests.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
 replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, and that the bench, the gold
 times and the robots steer by it and hold no law of their own.

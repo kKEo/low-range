@@ -1,5 +1,5 @@
-// Checks the challenges mod: the scoring, the eggs, the sides of the lanes, starting again, and the results to
-// beat for gold. Run: node mods/challenges/test.mjs   (make test runs it too)
+// Checks the challenges mod: the scoring, the eggs, the sides of the lanes, starting again, the results to
+// beat for gold, the referee, and what the page says when it has no line to it. Run: node mods/challenges/test.mjs   (make test runs it too)
 import { World } from '../../src/world.js';
 import { buildLab } from '../../src/lab.js';
 import { groundHash } from '../../src/together.js';
@@ -12,6 +12,7 @@ import { laneSide } from './lane.js';
 import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
 import gold from './gold.js';
 import { Match, SECONDS, POINTS } from './match.js';
+import { hints } from './matchView.js';
 import { createServer } from '../../tools/serve.mjs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -173,6 +174,17 @@ const steps = await ground('steps');
   check(end === 'podium' && v.me === 1 && v.table.length === 4 && v.table.find((p) => p.name === 'Ann').whole === 10 && m.phase === 'idle' && m.open('b', 'Ben', 5, 0), 'match: after the last round comes the podium, and then another match can be opened');
   m.join('r', 'Robot', true); m.leave('b'); pass(70); const deserted = m.phase; m.open('c', 'Cy', 3, 0); m.leave('c', true);
   check(deserted === 'idle' && m.phase === 'idle', 'match: one with nobody but robots left ends by itself');
+}
+
+// What the page says of matches while it has no line to the referee, by where the page is (game.server): in an online game on the game server neither
+// "make dev" nor "make robot" is of any use to the driver. On the dev server, and on a page without a server, the words are the ones they have always been.
+{
+  const WAS = ['A match needs the dev server. Start it with "make dev", then reload the page.', 'Matches against others need the dev server ("make dev").', 'Or drive a match against the others on this track. A robot plays too: make robot LAB=steps MODS=challenges.'];
+  const all = (h) => [h.key, h.card, h.invite], online = hints('game', 'steps'), wrong = all(online).filter((t) => !t || /make (dev|robot)/.test(t)), down = [online.key, online.card].filter((t) => /game server cannot be reached/.test(t) && /reload the page/.test(t)).length;
+  const same = [['dev', hints('dev', 'steps')], ['no', hints(null, 'steps')]].filter(([, h]) => all(h).join('\n') !== WAS.join('\n')).map(([where]) => where);
+  check(!wrong.length && down === 2 && !same.length, wrong.length || down < 2 ? `hints: in an online game Challenges has to say that the game server cannot be reached and to reload the page, when J is pressed and on the start card, and to name neither "make dev" nor "make robot" (hints in mods/challenges/matchView.js). It says: ${all(online).join(' | ')}`
+    : same.length ? `hints: with ${same.join(' and with ')} server the three hints are no longer word for word what they were (hints in mods/challenges/matchView.js). They were: ${WAS.join(' | ')}`
+      : 'hints: in an online game, Challenges without a line says that the game server cannot be reached and to reload the page, and names neither "make dev" nor "make robot"; on the dev server and without a server its three hints are word for word what they were');
 }
 
 // A whole match through a real server: two robots, each in a process of its own, against a driver who mostly watches.
