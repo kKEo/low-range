@@ -1,16 +1,20 @@
 // Checks online games without a network: what is said over the line, trucks that push each other, a game as the server
-// runs it, what is told of each drive, a page that drives ahead of it over a slow line, and that the server's correction
-// of that page breaks no egg in the Challenges mod.
+// runs it, what is told of each drive, a page that drives ahead of it over a slow line, that the server's correction
+// of that page breaks no egg in the Challenges mod, and how the page draws another truck that is near.
 // Run: node test/online.test.mjs
 import { World } from '../src/world.js';
 import { VEHICLE } from '../src/physics/config.js';
+import { Vehicle } from '../src/physics/vehicle.js';
 import { TruckContacts } from '../src/physics/contact.js';
+import { steer } from '../src/driver.js';
+import { Terrain } from '../src/terrain.js';
 import { buildLab, newLab, unpack, MAX_UNPACKED } from '../src/lab.js';
 import { ROOT, readLab } from '../tools/labs.mjs';
+import { loadVehicle } from '../tools/vehicles.mjs';
 import { gzipSync } from 'node:zlib';
 import { TICK, TICK_STEPS, checkHello, checkInput, packTruck, packSnapshot, readSnapshot, unroll } from '../src/online.js';
-import { poseSize, checkPose } from '../src/together.js';
-import { Predictor } from '../src/predict.js';
+import { poseSize, checkPose, Ghost } from '../src/together.js';
+import { Predictor, displace } from '../src/predict.js';
 import { Game, LINGER, IDLE } from '../server/game.mjs';
 import { Tally } from '../src/tally.js';
 import { Rules } from '../mods/challenges/rules.js';
@@ -181,17 +185,21 @@ const surfaces = (await buildLab(await readLab(ROOT, 'surfaces'))).terrain;
 /**
  * Pages on a line that takes `lag` seconds each way, and up to `jitter` more. While still(now) answers true the line stands
  * still: nothing arrives, and what was held comes at once afterwards, in order. A driver may bring use(world), for the rules
- * of a game mod: it is called with the page's world once its truck is in it, before the game.
+ * of a game mod: it is called with the page's world once its truck is in it, before the game. cfg: a driver's vehicle, if it
+ * is not the stock truck. see(v, now, page, g), if a driver brings it, is called every frame with each other truck as that
+ * driver's page draws it: replayed by its Ghost, then brought forward, as src/render/others.js does it.
  */
 function online(terrain, lag, jitter, drivers, seconds, each = () => {}, still = () => false) {
-  let now = 0, seed = 7; const wire = [], order = new Map(), pages = new Map();
+  let now = 0, seed = 7; const wire = [], order = new Map(), pages = new Map(), cfgOf = (id) => drivers[id - 1].cfg || VEHICLE;
   const random = () => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296; };
   const post = (line, fn) => { const at = Math.max(now + lag + random() * jitter, order.get(line) || 0); order.set(line, at); wire.push([at, fn]); };
-  const g = new Game({ code: 'AAAAAA', terrain, say: (id, m) => { for (const p of pages.values()) if (!id || id === p.id) post(`to ${p.id}`, () => p.hear(m)); }, sendBytes: (id, b) => post(`to ${id}`, () => pages.get(id).p.snapshot(readSnapshot(b.buffer))) });
+  const g = new Game({ code: 'AAAAAA', terrain, say: (id, m) => { for (const p of pages.values()) if (!id || id === p.id) post(`to ${p.id}`, () => p.hear(m)); }, sendBytes: (id, b) => post(`to ${id}`, () => pages.get(id).snapshot(readSnapshot(b.buffer))) });
   drivers.forEach((d, i) => {
-    const id = i + 1, w = new World(terrain); w.add(); if (d.use) d.use(w);
-    const page = { id, w, p: new Predictor(w, (m) => post(`from ${id}`, () => g.input(id, m.l))), jumps: 0, hear(m) { if (m.t === 'welcome') { page.p.start(m.tick, lag * 2); for (const q of m.peers) page.p.meet(q.id, VEHICLE); } else if (m.t === 'peer' && m.id !== id) page.p.meet(m.id, VEHICLE); } };
-    pages.set(id, page); g.join(id, { name: 'x', car: 'stock', kit: '', key: `page${id}aaaaaa`, cfg: VEHICLE });
+    const id = i + 1, w = new World(terrain); w.add(cfgOf(id)); if (d.use) d.use(w);
+    const meet = (other) => { page.p.meet(other, cfgOf(other)); if (d.see) page.ghosts.set(other, new Ghost(new Vehicle(terrain, cfgOf(other)))); };
+    const page = { id, w, p: new Predictor(w, (m) => post(`from ${id}`, () => g.input(id, m.l))), jumps: 0, ghosts: new Map(), hear(m) { if (m.t === 'welcome') { page.p.start(m.tick, lag * 2); for (const q of m.peers) meet(q.id); } else if (m.t === 'peer' && m.id !== id) meet(m.id); },
+      snapshot(s) { page.p.snapshot(s); for (const o of s.others) page.ghosts.get(o.id)?.push(o.pose, now); } };
+    pages.set(id, page); g.join(id, { name: 'x', car: 'stock', kit: '', key: `page${id}aaaaaa`, cfg: cfgOf(id) });
     if (d.put) g.drivers.get(id).world.send({ type: 'place', ...d.put });
   });
   const dt = 1 / 60;
@@ -199,7 +207,7 @@ function online(terrain, lag, jitter, drivers, seconds, each = () => {}, still =
     now += dt; wire.sort((a, b) => a[0] - b[0]);
     while (wire.length && wire[0][0] <= now && !still(now)) wire.shift()[1]();
     g.advance(now);
-    drivers.forEach((d, i) => { const page = pages.get(i + 1), c = page.p.v.chassis, was = [c.px, c.pz]; page.p.frame(dt, d.drive(now, page)); if (now > 3) page.jumps = Math.max(page.jumps, Math.abs(Math.hypot(c.px - was[0], c.pz - was[1]) - Math.hypot(c.vx, c.vz) * dt)); });
+    drivers.forEach((d, i) => { const page = pages.get(i + 1), c = page.p.v.chassis, was = [c.px, c.pz]; page.p.frame(dt, d.drive(now, page)); if (now > 3) page.jumps = Math.max(page.jumps, Math.abs(Math.hypot(c.px - was[0], c.pz - was[1]) - Math.hypot(c.vx, c.vz) * dt)); for (const [other, ghost] of page.ghosts) if (ghost.apply(now)) { page.p.bring(other, ghost.v, ghost.dt); d.see(ghost.v, now, page, g); } });
     if (k === 180) for (const p of pages.values()) p.p.stats.most = p.p.stats.corrections = 0;
     each(now, g, pages);
   }
@@ -256,6 +264,123 @@ function online(terrain, lag, jitter, drivers, seconds, each = () => {}, still =
   check(calm.counted && calm.corrections === 0 && calm.told === 0 && calm.broken === 0, `prediction: with the rules of Challenges on, the page stops from 40 km/h over a line of 100 to 120 ms without being corrected, the rules are told of no move, and no egg breaks (${calm.corrections} corrections, ${calm.told} moves told, ${calm.broken} broken)${calm.why || often(calm)}`);
   const todo = late.broken > calm.broken ? ". Predictor.snapshot has to tell the world that it moved the truck (World.moved), and the rules have to take the truck's speed from there" : late.broken || late.unheard ? '' : '. A line that breaks no egg shows nothing here: let it stand still for longer';
   check(late.counted && late.corrections > 0 && late.told === late.corrections && late.unheard > 0 && late.broken === 0, `prediction: when the line stands still for 0.3 s as the brake goes on, the page is corrected ${late.corrections} times and the rules are told of ${late.told} moves. That costs rules that are not told of them ${late.unheard} eggs, and the rules of Challenges ${late.broken || 'none'}${late.why || todo || often(late)}`);
+}
+
+// Another truck near this page's is drawn where it is expected to be now, and rides the ground there (Predictor.bring).
+const DEG = 180 / Math.PI, G = new Float64Array(3), A = new Float64Array(3), B = new Float64Array(3);
+/** How far a wheel is above its seat, the lowest its middle can be where it is, in centimetres. The ground is felt every 14 mm along the tread, finer than the page does it. */
+const above = (v, w) => {
+  const b = v.axles[w.axle].body, R = v.cfg.tire.radius, way = Math.atan2(b.r02, b.r22) + w.steer, [x, y, z] = b.toWorld(w.lx, 0, 0, A); let seat = -Infinity;
+  for (let i = -30; i <= 30; i++) { const s = R * i / 30; v.terrain.probe(x + s * Math.sin(way), z + s * Math.cos(way), G); seat = Math.max(seat, G[0] + Math.sqrt(R * R - s * s)); }
+  return 100 * (y - seat);
+};
+/** What is measured of a truck, drawn or driven: the height of its body (cm) and its tilt (degrees), its wheels above their seats, and its springs past a flat bump stop or the end of their damper (cm, below 0 while they are within). */
+const measured = (v) => ({ y: 100 * v.chassis.py, pitch: v.pitch * DEG, roll: v.roll * DEG, wheels: v.wheels.map((w) => above(v, w)),
+  springs: v.axles.flatMap((ax) => ax.struts.map((s) => { const [x, y, z] = v.chassis.toWorld(s.cx, s.cy, s.cz, A), b = ax.body.toWorld(s.bx, s.by, s.bz, B), l = Math.hypot(x - b[0], y - b[1], z - b[2]); return 100 * Math.max(s.bump - v.cfg.strut.hardAt - l, l - s.max); })) });
+/**
+ * A parked page draws a truck that somebody else drives past it, from `put` to `goal` and no faster than `kmh`. shove: how fast it is thrown forward
+ * at 1 s, m/s, to save it the way it needs to get there. drive(t, page), if given, drives it instead. brakes: it
+ * also brakes to keep to that speed. hill(z): on an even hill, how high its surface is; the height of a body then counts from there. Returns what the page drew while that truck was up to 16 m away, which is more than the page
+ * brings it forward from, and the server's truck at the same moments: two lists of what `measured` gives, with the tick. What was drawn within 8 m has
+ * `off` and `turned` as well: how far it was from the body that can be bumped into, seen from above, in centimetres, and how far turned from it, in degrees.
+ */
+function pass(terrain, { park, put, goal, kmh, seconds, cfg, shove = 0, drive, brakes, hill }) {
+  const drawn = [], all = [], seen = (v) => { const m = measured(v); if (hill) m.y -= 100 * hill(v.chassis.pz); return m; }; let shoved = !shove;
+  online(terrain, 0.05, 0.015, [
+    { put: park, drive: () => [0, 0, 0, 0], see(v, now, { p }, g) {
+      const o = p.others.get(2).body, c = p.v.chassis, d = v.chassis, far = Math.hypot(o.px - c.px, o.py - c.py, o.pz - c.pz);
+      if (now > 1 && far < 16) drawn.push({ tick: p.next + p.over / TICK + g.tick - g.drivers.get(1).next, off: far < 8 ? [100 * Math.hypot(d.px - o.px - o.vx * p.over, d.pz - o.pz - o.vz * p.over)] : [], turned: far < 8 ? [DEG * Math.abs(Math.atan2(d.r02 * o.r22 - d.r22 * o.r02, d.r02 * o.r02 + d.r22 * o.r22))] : [], ...seen(v) });
+    } },
+    { put, cfg, drive: drive || ((t, { p }) => { const d = steer(p.v, { goal }, { throttle: 0.7, cap: kmh }, t), over = brakes ? p.v.speed * 3.6 - kmh : 0; return [over > 0 ? 0 : d.fwd, Math.max(0, Math.min(1, over / 8)), d.steer, 0]; }) },
+  ], seconds, (now, g) => {
+    const v = g.drivers.get(2).vehicle, { r02, r12, r22 } = v.chassis;
+    if (!shoved && now > 1) { shoved = true; for (const b of [v.chassis, ...v.axles.map((a) => a.body)]) { b.vx += r02 * shove; b.vy += r12 * shove; b.vz += r22 * shove; } for (const w of v.wheels) w.omega = shove / v.cfg.tire.radius; }
+    all.push({ tick: g.tick, ...seen(v) });
+  });
+  return { drawn, real: all.filter((m) => drawn.length && m.tick >= drawn[0].tick && m.tick <= drawn[drawn.length - 1].tick) };
+}
+const span = (list, key) => { const l = list.flatMap((m) => m[key]); return [Math.min(...l), Math.max(...l)]; }, said = ([a, b]) => `${a.toFixed(0)} to ${b.toFixed(0)}`;
+/** The most something changes in a frame of 1/60 s. */
+const step = (list, key) => Math.max(...list.slice(1).map((m, i) => Math.abs(m[key] - list[i][key]) / Math.max(1, (m.tick - list[i].tick) * TICK * 60)));
+/** What a pass shows, as text, with what is wrong with it. loose: its wheels leave the ground or stand in a bank, so how far they are above it says nothing. sway: degrees of roll a frame that are let pass. */
+function judged({ drawn, real }, { loose, sway = 0.2 } = {}) {
+  const by = drawn.filter((m) => m.off.length).length;
+  if (by < 30 || !real.length) return { ok: false, text: `it was within 8 m for ${by} frames only, so nothing was measured: let it pass closer or slower` };
+  const [lo, hi] = span(drawn, 'wheels'), [low, high] = span(real, 'wheels'), past = span(drawn, 'springs')[1], off = span(drawn, 'off')[1], turned = span(drawn, 'turned')[1], [up, pitch, roll] = ['y', 'pitch', 'roll'].map((k) => [step(drawn, k), step(real, k)]), wrong = [];
+  if (!loose && (lo < low - 3 || hi > high + 3)) wrong.push('Its wheels sink into the ground or float over it: Predictor.bring has to take them to the ground where the truck is drawn, and the whole truck along with a slope');
+  if (up[0] > 1.5 * up[1] + 0.3 || pitch[0] > 1.5 * pitch[1] + 0.1 || roll[0] > 1.5 * roll[1] + sway) wrong.push('Its body jerks: it has to follow the axles softly, on its springs, an axle in the air has to hang on them, and a wheel must not go up a bank that stops the truck (rideOn in src/predict.js)');
+  if (past > Math.max(0, span(real, 'springs')[1]) + 1) wrong.push('Its springs are drawn past their ends: the body has to give way at a flat bump stop, and an axle hangs no lower than its struts let it');
+  if (off > 3) wrong.push('It is drawn elsewhere than where it is bumped into: bring() has to take it all the way to the body that contacts use');
+  if (turned > 3) wrong.push('It is turned away from the body it is bumped into: bring() has to turn it to the heading of that one');
+  return { ok: !wrong.length, text: `${loose ? '' : `its wheels are drawn ${said([lo, hi])} cm above the ground under them (on the true truck ${said([low, high])}); `}from frame to frame its body moves by at most ${up[0].toFixed(1)} cm up or down, ${pitch[0].toFixed(1)}° in pitch and ${roll[0].toFixed(1)}° in roll (the true one's by ${up[1].toFixed(1)} cm, ${pitch[1].toFixed(1)}° and ${roll[1].toFixed(1)}°); its springs are drawn ${past > 0 ? `${past.toFixed(1)} cm past their ends at most` : `within their travel, ${(-past).toFixed(1)} cm of it left`}; and within 8 m it is drawn ${off.toFixed(1)} cm from where it can be bumped into, and turned ${turned.toFixed(1)}° from it, at most${wrong.map((w) => `. ${w}`).join('')}` };
+}
+{
+  const lab = async (id) => (await buildLab(await readLab(ROOT, id))).terrain, rocks = await lab('rocks'), big = (await loadVehicle(ROOT, 'swb', 'lift-10.dampers-long.tyres-37')).cfg;
+  const over = { park: { x: -18, z: 2, heading: 0 }, put: { x: -24, z: -13, heading: 0 }, goal: [-24, 30], kmh: 17, seconds: 7 };
+  /** Gravel, h(x, z) metres high. */
+  const made = (h, size = 128) => { const t = Terrain.flat({ size, cell: 0.5, level: 2, surface: 1 }); t.zones = [{ name: 'Start', x: 0, z: -50, heading: 0 }]; for (let j = 0; j < t.nv; j++) for (let i = 0; i < t.nv; i++) t.heights[j * t.nv + i] = h(i * 0.5 - size / 2, j * 0.5 - size / 2); return t; };
+  // A ramp of 1.2 m, and a ditch of the same depth behind it.
+  const ramp = made((x, z) => (Math.abs(x) < 5 && z >= 0 && z < 14 ? (z <= 6 ? 2 + 0.2 * z : 0.8) : 2));
+  const slope = (z) => 40 - 0.35 * z, brow = (z) => 40 - 0.3 * Math.max(0, z), descent = { park: { x: 6, z: 0, heading: 0 }, put: { x: 0, z: -42, heading: 0 }, goal: [0, 90], kmh: 45, shove: 12.5, brakes: true, seconds: 6 };
+  for (const [what, r, how] of [
+    ['over the 25 cm rocks at 17 km/h', pass(rocks, over)],
+    ['over the same rocks, a short truck on 37 inch tyres and a 10 cm lift', pass(rocks, { ...over, cfg: big })],
+    ['across the 16 cm ruts at 10 km/h', pass(await lab('ruts'), { park: { x: -8, z: -8, heading: 0 }, put: { x: -15, z: -2, heading: Math.PI / 2 }, goal: [20, -2], kmh: 10, seconds: 6 })],
+    ['over a 30 cm log at 7 km/h', pass(await lab('logs'), { park: { x: -18, z: 0, heading: 0 }, put: { x: -24, z: -6, heading: 0 }, goal: [-24, 20], kmh: 7, seconds: 9 })],
+    ['off a 40 cm ledge at 22 km/h', pass(await lab('steps'), { park: { x: 15, z: -4, heading: 0 }, put: { x: 9, z: 7, heading: Math.PI }, goal: [9, -40], kmh: 22, shove: 6, seconds: 5 })],
+    ['off a ramp and over the ditch behind it at 40 km/h', pass(ramp, { park: { x: 7, z: 12, heading: 0 }, put: { x: 0, z: -14, heading: 0 }, goal: [0, 60], kmh: 40, shove: 11, seconds: 5 }), { loose: true }],
+    ['down an even 35 % hill at 45 km/h', pass(made((x, z) => slope(z), 192), { ...descent, hill: slope })],
+    ['over the brow of a 30 % hill at 45 km/h, where it leaves the ground', pass(made((x, z) => brow(z), 192), { ...descent, park: { x: 6, z: 4, heading: 0 } }), { sway: 0.6 }],   // it lands hard, and as the page takes its springs one after the other, left before right, that rolls it a little
+    ['against a sheer bank of 2 m at 15 km/h', pass(made((x, z) => (z < 0 ? 2 : 4)), { park: { x: 6, z: -4, heading: 0 }, put: { x: 0, z: -14, heading: 0 }, goal: [0, 40], kmh: 15, seconds: 6 }), { loose: true }],
+    ['in a tight circle over the 25 cm rocks', pass(rocks, { park: { x: -18, z: 2, heading: 0 }, put: { x: -24, z: -4, heading: 0 }, drive: (t, { p }) => [p.v.speed < 3 ? 0.6 : 0, 0, 1, 0], seconds: 8 })],
+  ]) { const { ok, text } = judged(r, how); check(ok, `a near truck, ${what}: ${text}`); }
+
+  // By hand, a frame at a time: a truck that is replayed at (-24, z), as `pose` changes it, and is expected 1.2 m further on.
+  const w = new World(rocks); w.add(); w.send({ type: 'place', x: -19, z: 2, heading: 0 });
+  const p = new Predictor(w, () => {}), v = new Vehicle(rocks); p.meet(2, VEHICLE); const o = p.others.get(2); o.known = true;
+  /** What the frame made of the poses: how much higher the body is (cm), how much its nose and its left side are up (degrees), and how far it is from where it is expected, seen from above (cm). */
+  const frame = (z, dt, pose = () => {}) => {
+    v.reset(-24, z, 0); pose(); const c = v.chassis, { px, py, pz, qx, qy, qz, qw } = c, pitch = v.pitch, roll = v.roll;
+    Object.assign(o.body, { px, py: py + 0.3, pz: pz + 1.2, qx, qy, qz, qw }); o.body.updateR(); p.bring(2, v, dt);
+    return { up: 100 * (c.py - py), nose: (v.pitch - pitch) * DEG, side: (v.roll - roll) * DEG, off: 100 * Math.hypot(c.px - px, c.pz - pz - 1.2) };
+  };
+  /** The replayed truck higher by `up` metres, and rolled over by `turn` degrees, its left side up. */
+  const lifted = (up, turn = 0) => () => displace(v, [0, up, 0], [0, 0, Math.sin(turn / DEG / 2), Math.cos(turn / DEG / 2)]);
+  const fresh = frame(3, 0), none = frame(3, 0); let slow; for (let i = 0; i < 120; i++) slow = frame(3, 1 / 60);
+  o.body.px += 40; p.bring(2, v, 1 / 60);
+  const again = frame(3, 0), kept = Math.max(Math.abs(again.up - fresh.up), Math.abs(again.nose - fresh.nose), Math.abs(again.side - fresh.side));
+  check(kept < 0.01 && Math.abs(slow.up - fresh.up) > 1, `a near truck that was 40 m away for a frame and is back: nothing is left of how it rode before (${kept.toFixed(2)} cm or degrees${kept < 0.01 ? '' : '. bring() has to forget it where the truck leaves the near band'})`);
+  const long = frame(3, 30), left = Math.max(Math.abs(long.up - slow.up), Math.abs(long.nose - slow.nose), Math.abs(long.side - slow.side));
+  check(Math.abs(none.up - fresh.up) < 1e-6 && Math.max(none.off, slow.off, long.off) < 0.1 && slow.up < -3 && left < 1.5, `a near truck, moved on by 1.2 m among rocks: a frame that takes no time leaves its body as high as it was, 2 s bring it ${(-slow.up).toFixed(1)} cm down and ${Math.abs(slow.side).toFixed(1)}° over, as the ground is there, and one frame of 30 s, as after a hidden tab, takes it there at once, but for ${left.toFixed(1)} cm or degrees`);
+  const flight = []; for (let i = 0; i < 180; i++) flight.push(frame(3 + i * 0.05, 1 / 60, lifted(1)).up);
+  const back = flight.findIndex((up) => Math.abs(up) < 0.5), after = Math.max(...flight.slice(60).map(Math.abs));
+  check(Math.abs(flight[0]) > 3 && back < 40 && after < 0.1, `a near truck that no wheel holds, in the air or afloat: it is back at the height its poses give it after ${(back / 60).toFixed(1)} s, and stays there to ${after.toFixed(1)} cm while 9 m of rocks go by under it`);
+  let last = 0, most = 0; for (let i = 0; i < 60; i++) last = frame(3, 1 / 60).up;
+  for (let i = 1; i <= 120; i++) { const { up } = frame(3, 1 / 60, lifted(0.3 * i / 120, i)); most = Math.max(most, Math.abs(up - last)); last = up; }
+  const down = [100, 180].map((turn) => frame(3, 1 / 60, lifted(0.5, turn)));
+  check(most < 1 && down.every((m) => Math.abs(m.up) < 0.01 && Math.abs(m.nose) < 0.01 && Math.abs(m.side) < 0.01 && m.off < 0.1), `a near truck that rolls over is lifted less and less by the ground, by ${most.toFixed(2)} cm a frame at most, and on its side or roof it is only moved on`);
+  // Its front wheels turned by 40 degrees, among the rocks: other ground lies under their treads then.
+  let amiss = 0, stood = 0;
+  for (let i = 0; i < 120; i++) {
+    let was; frame(-4 + i * 0.05, 1 / 60, () => { v.wheels.forEach((w) => { w.steer = w.axle === 0 ? 40 / DEG : 0; }); was = v.wheels.map((w) => above(v, w)); });
+    for (const w of v.wheels) if (w.axle === 0 && was[w.i] < 0) { stood++; amiss = Math.max(amiss, Math.abs(above(v, w) - was[w.i])); }
+  }
+  for (const w of v.wheels) w.steer = 0;
+  check(stood > 60 && amiss < 1.5, `a near truck with its front wheels turned by 40°: in ${stood} places among the rocks they are pressed into the ground as far as they were, to ${amiss.toFixed(1)} cm${amiss < 1.5 ? '' : '. The ground has to be felt along the way each wheel points (clear in src/predict.js)'}`);
+
+  // This page's own truck rams the other one, which stands among the rocks.
+  let met = 0, beside = 0, high = 0;
+  online(rocks, 0.06, 0.02, [{ put: { x: -24, z: 0, heading: 0 }, drive: () => [0, 0, 0, 0] }, { put: { x: -24, z: -12, heading: 0 }, drive: (t, { p }) => { const d = steer(p.v, { goal: [-24, 30] }, { throttle: 0.7, cap: 14 }, t); return [d.fwd, 0, d.steer, 0]; }, see(v, now, { p }) {
+    const o = p.others.get(1); if (!o.entry.hits) return;
+    met++; beside = Math.max(beside, 100 * Math.hypot(v.chassis.px - o.body.px - o.body.vx * p.over, v.chassis.pz - o.body.pz - o.body.vz * p.over)); high = Math.max(high, ...v.wheels.map((w) => Math.abs(above(v, w))));
+  } }], 7);
+  check(met > 10 && beside < 3 && high < 10, `a near truck, rammed among the rocks: in the ${met} frames in which the two touch it is drawn ${beside.toFixed(1)} cm from where it is hit at most, with its wheels within ${high.toFixed(0)} cm of the ground`);
+
+  // Put at another start, 24 m away: it is there from one frame to the next.
+  const seen = [], rest = [];
+  online(rocks, 0.05, 0.015, [{ put: { x: -12, z: -18, heading: 0 }, drive: () => [0, 0, 0, 0], see: (v, now, _, g) => { if (now > 2.5) { seen.push([v.chassis.px, v.chassis.py]); rest.push(g.drivers.get(2).vehicle.chassis.py); } } }, { drive: (t, page) => { if (Math.abs(t - 3) < 0.009) page.p.send({ type: 'start', value: 1 }); return [0, 0, 0, 0]; } }], 4);
+  const [from, to] = [rocks.zones[0].x, rocks.zones[1].x], between = seen.filter(([x]) => Math.min(Math.abs(x - from), Math.abs(x - to)) > 0.1).length, first = seen.findIndex(([x]) => Math.abs(x - to) < 0.1);
+  check(between === 0 && first > 0 && Math.abs(seen[first][1] - rest[rest.length - 1]) < 0.05, `a truck that is put at another start 24 m away is drawn at the one or at the other, and in ${between || 'no'} frames between; in the first frame there it is ${(100 * Math.abs(seen[first]?.[1] - rest[rest.length - 1])).toFixed(0)} cm from the height it comes to rest at`);
 }
 
 // A small file that unpacks to a great deal.

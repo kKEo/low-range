@@ -72,6 +72,19 @@ const ground = await mixedGround();
   check(p.length === poseSize() && p.length === 32 && drawn > 200 && worst < 0.03 && turn < 0.01 && wheels && late && other && bad && src.kmh > 40,
     `poses: ${p.length} numbers, ${JSON.stringify(p).length} bytes as text, ${POSES_PER_SECOND} times a second. A truck at ${src.kmh.toFixed(0)} km/h, drawn from them at ${drawn} moments between poses, is never more than ${(worst * 100).toFixed(1)} cm and ${(turn * 57.3).toFixed(2)}° from where it was ${DELAY * 1000} ms before; after ${STALE} s without poses it is no longer drawn`);
 }
+{
+  // A truck that is put somewhere else (a start), lies on its roof and is put back on its wheels (a recovery), seen at 60 frames a second; then one that goes 180 km/h and spins twice a second.
+  const src = new Vehicle(ground), dst = new Vehicle(ground), ghost = new Ghost(dst), spin = new Ghost(new Vehicle(ground)), c = src.chassis, d = dst.chassis; let anew = 0, between = 0, least = Infinity, most = 0, wild = 0;
+  const places = [[-40, -100, 1], [-40, -60, 1], [-40, -60, -1], [-40, -60, 1]];   // x, z, and whether its roof is up
+  for (let i = 0, sent = -1; i < 480; i++) {
+    const now = i / 60, [x, z, up] = places[Math.floor(i / 120)], n = Math.floor(now * POSES_PER_SECOND);
+    if (n > sent) { sent = n; src.reset(x, z, 0); if (up < 0) { [c.qx, c.qy, c.qz, c.qw] = [0, 0, 1, 0]; c.updateR(); } ghost.push(packPose(src, n / POSES_PER_SECOND), now);
+      src.reset(0, 0, 0); const a = 2 * Math.PI * now; c.pz = 50 * n / POSES_PER_SECOND; [c.qx, c.qy, c.qz, c.qw] = [0, 0, Math.sin(a), Math.cos(a)]; spin.push(packPose(src, n / POSES_PER_SECOND), now); }
+    if (ghost.apply(now)) { if (ghost.dt === Infinity) anew++; else { least = Math.min(least, ghost.dt); most = Math.max(most, ghost.dt); } if (!places.some(([X, Z, U]) => Math.abs(d.px - X) < 0.01 && Math.abs(d.pz - Z) < 0.01 && Math.abs(d.r11 - U) < 0.01)) between++; }
+    if (spin.apply(now) && spin.dt === Infinity) wild++;
+  }
+  check(between === 0 && anew === 4 && Math.abs(least - 1 / 60) < 1e-6 && Math.abs(most - 1 / 60) < 1e-6 && wild === 1, `poses: a truck that is put 40 m away, or back on its wheels, is drawn there at once, in ${between || 'no'} frames between; each time it counts as new here (${anew} times with its first pose), and one at 180 km/h that spins twice a second does not`);
+}
 
 // The server: who is told what.
 const server = createServer({ root: ROOT });

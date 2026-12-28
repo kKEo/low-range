@@ -98,6 +98,9 @@ export function checkPose(p) {
   return p;
 }
 
+/** Was a truck put somewhere between these two poses, as a start or a recovery does it? No truck drives at 60 m/s or spins at 20 rad/s. */
+const put = (a, b) => { const dt = b[0] - a[0]; return Math.hypot(b[1] - a[1], b[2] - a[2], b[3] - a[3]) > 60 * dt || 2 * Math.acos(Math.min(1, Math.abs(a[4] * b[4] + a[5] * b[5] + a[6] * b[6] + a[7] * b[7]))) > 20 * dt; };
+
 /**
  * Another driver's truck on this page. It owns a vehicle that is never stepped: poses come in, and apply()
  * puts the vehicle's bodies where that truck was a moment ago, between the two poses on either side of that
@@ -110,6 +113,8 @@ export class Ghost {
     this.poses = [];        // the last few, oldest first
     this.offset = Infinity; // our clock minus theirs, as near as the fastest message tells
     this.last = -Infinity;  // when the newest pose came, on our clock
+    this.drawn = -Infinity; // when apply() last placed it
+    this.dt = 0;            // seconds between that and the time before; Infinity when it is new here or was put somewhere else
     this.braking = false;
   }
 
@@ -118,6 +123,7 @@ export class Ghost {
     if (!checkPose(pose) || pose.length !== this.size) return false;
     const newest = this.poses[this.poses.length - 1];
     if (newest && pose[0] <= newest[0]) { if (pose[0] < newest[0] - 5) { this.poses = []; this.offset = Infinity; } else return true; }   // late or twice: skip; far back: their clock began again
+    if (newest && put(newest, pose)) { this.poses = []; this.drawn = -Infinity; }   // it is there at once: it neither glides there nor is anywhere between
     this.poses.push(pose);
     if (this.poses.length > 8) this.poses.shift();
     this.offset = Math.min(this.offset, now - pose[0]);
@@ -129,6 +135,7 @@ export class Ghost {
   apply(now) {
     const P = this.poses;
     if (!P.length || now - this.last > STALE) return false;
+    this.dt = now - this.drawn; this.drawn = now;
     const at = now - this.offset - DELAY;
     let i = P.length - 1;
     while (i > 0 && P[i - 1][0] > at) i--;

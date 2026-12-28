@@ -331,6 +331,10 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   little ahead of the server, and corrects itself when the server disagrees (`src/predict.js`). So a page
   cannot claim a place or a time it did not drive, and trucks can **push each other** (`src/physics/contact.js`), unless the game was made
   without that.
+- **The other trucks** are drawn from what the server says of them, a quarter of a second late or so. One within 8 metres of
+  yours is drawn where it has got to by now, since that is where you bump into it, and it rides the ground there: its wheels go
+  down into the ruts and up over the rocks and logs, and its body follows on its springs. Between 8 and 15 metres the one way
+  goes over into the other.
 - **Reloading or losing the line** gives you your truck back within half a minute.
 - **Games** are under **Company** on the start card: join one with its code, make one on the track that is picked under
   **Track**, or join one of the open games. In a game the track and the mods are the game's, and their rows say so.
@@ -799,10 +803,11 @@ truck's way, that a bush leaves the driving alone, and that every shape is sound
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
 the ground its shapes, that the ground query goes over them without a jump, and how the truck gets over logs and rocks.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
-poses, the ground's fingerprint, and two pages' worth of it through a real server.
+poses, also when it is put somewhere else, the ground's fingerprint, and two pages' worth of it through a real server.
 `test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
-runs it, a page that drives ahead of it over a slow line, and that the server's correction of that page breaks no egg in
-Challenges.
+runs it, a page that drives ahead of it over a slow line, that the server's correction of that page breaks no egg in
+Challenges, and that a truck near the page's own rides the ground where it is drawn, over rocks, ruts, a log and a ledge, down
+a hill, against a bank and through the air.
 `test/server.test.mjs` checks the game server through its door: files, games and which mods it offers them, players' tracks from saving to the library,
 signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
 `test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one
@@ -856,7 +861,7 @@ src/garage.js           the vehicle list and loading a vehicle in the page
 src/together.js         driving together: the messages, poses, the ground's fingerprint (runs under Node)
 src/net.js              the page's line to the dev server
 src/online.js           online games: the messages between page and game server, the ticks, the snapshots (runs under Node)
-src/predict.js          drives this page's truck ahead of the game server and corrects it (no drawing, runs under Node)
+src/predict.js          drives this page's truck ahead of the game server and corrects it, and lets the trucks near it ride the ground where they are expected (no drawing, runs under Node)
 src/gameLine.js         the page's line to the game server
 src/onlineCard.js       the game server's parts of the start card: the games in the Company sheet, players' tracks and one's own in the tabs of the Track sheet, and the question whether the server may recognise the browser, at the card's foot and in Set-up
 src/tally.js            what one truck did, for the record of activity: sums, events, the way it drove (runs under Node)
