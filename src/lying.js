@@ -163,7 +163,7 @@ export function over(list, at, out) {
       }
     }
     const y = l.y + l.gx * dx + l.gz * dz + l.h * f;
-    if (y <= out[0]) continue;
+    if (!(y > out[0])) continue;   // written so that a height that is no number, should rounding ever give one, is passed over
     const s = l.h * l.per; fa *= s; fbb *= s;
     out[0] = y; out[1] = l.gx + fa * l.sn + fbb * l.cs; out[2] = l.gz + fa * l.cs - fbb * l.sn;
     top = l;
