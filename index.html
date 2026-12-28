@@ -463,6 +463,9 @@ body.touching #sheet .opt input { margin: 0; }
      A sheet takes the place of the rows, and the main button stays under it. */
   :root { --cardw: min(540px, 64%); }
   body.card-up #view { left: var(--cardw); width: calc(100% - var(--cardw)); }
+  /* While the card is up, messages go over the view beside it, not over the card: under the line of keys, or at the top where fingers drive and there is none. */
+  body.card-up #toast { top: 58px; left: calc(var(--cardw) + 12px); right: calc(12px + var(--safe-r)); transform: none; width: fit-content; max-width: none; margin: 0 auto; padding: 6px 12px; font-size: 15px; }
+  body.card-up.touching #toast { top: calc(10px + var(--safe-t)); }
   #card { top: 0; bottom: 0; left: 0; width: var(--cardw); max-height: none; padding: calc(10px + var(--safe-t)) 18px calc(10px + var(--safe-b)) calc(18px + var(--safe-l)); background: var(--soot); -webkit-backdrop-filter: none; backdrop-filter: none; }
   #card h1 { padding-top: 8px; font-size: 32px; }
   .note { margin-top: 4px; }

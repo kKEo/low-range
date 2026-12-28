@@ -1,10 +1,10 @@
 // Checks the start card: which choices wait to be loaded, the words of its main button and of its rows, the address a
-// choice is loaded at, and, read as text, that the page hands the card what it reads and has every element that the
+// choice is loaded at, when a load goes straight to the wheel and when the card stays up instead, and, read as text, that the page hands the card what it reads and has every element that the
 // card, the game mods and the game server's parts reach for.
 // Run: node test/startCard.test.mjs
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { WORLD, first, trackOf, aboutTrack, theName, kitLine, modNames, waiting, mainWords, addressOf, companyWords } from '../src/startCard.js';
+import { WORLD, first, trackOf, aboutTrack, theName, kitLine, modNames, waiting, mainWords, addressOf, companyWords, MARK, MARK_LASTS, markOf, marked, staysFor } from '../src/startCard.js';
 import { KITS, kitText, parseKit } from '../src/upgrades.js';
 import { STOCK } from '../src/physics/config.js';
 import { ROOT } from '../tools/labs.mjs';
@@ -76,6 +76,60 @@ const trail = kitText(KITS.find((k) => k.id === 'trail').pick), rock = kitText(K
   check(addressOf(pick({ track: 'shared:K7WQ3M', car: 'swb' })) === 'track=K7WQ3M&car=swb' && addressOf(pick({ car: 'swb', kit: trail, mods: ['horn'] }), { game: 'KXT4QP' }) === `game=KXT4QP&car=swb&kit=${trail}` && addressOf(at, { edit: true }) === 'lab=steps&edit' && read(addressOf(at, { edit: true })).endsWith('true'),
     'address: a player\'s track is named by track=, an online game keeps its own track and mods and takes the vehicle along, and "edit" opens the editor');
   check(kitText(parseKit(new URLSearchParams(all).get('kit'))) === trail, 'address: the upgrades come back from it as they went in');
+}
+
+// One press: the main button leaves a mark, the page loads itself again, and the driver is at the wheel. The card stays up when there is something to read first.
+{
+  const now = 1.8e12, to = addressOf(pick({ track: 'climbs', car: 'swb', mods: ['challenges'] })), mark = markOf(to, now);
+  check(marked(mark, to, now + 900) && marked(markOf('', now), '', now) && marked(markOf(addressOf(pick({ car: 'swb' }), { game: 'KXT4QP' }), now), 'game=KXT4QP&car=swb', now + 2000),
+    `mark: the mark that the main button leaves counts for the address it was left for, a moment later: #${to}, the open world with the stock truck, and an online game with another vehicle`);
+  check(!marked(mark, 'lab=climbs&car=swb', now + 900) && !marked(mark, `${to}&edit`, now + 900) && !marked(mark, '', now + 900) && !marked(mark, to, now + MARK_LASTS) && !marked(mark, to, now - 1) && MARK_LASTS >= 30e3 && MARK_LASTS <= 300e3,
+    `mark: it says nothing at another address (a link opened in the same tab, the editor), nor ${MARK_LASTS / 1000} s later (a tab the browser brought back), nor from a clock that went back`);
+  check(!marked(null, to, now) && !marked('', to, now) && !marked('yes', to, now) && !marked('null', to, now) && !marked(JSON.stringify({ to }), to, now) && !marked(JSON.stringify({ at: now }), to, now) && !marked('{', to, now),
+    'mark: no mark, an empty one and anything that is not one say nothing: the card comes up');
+
+  // Each case: what the page is like when it is loaded, and why the card stays up, '' for straight to the wheel. The texts are what the game says there.
+  const yes = { asked: true }, game = { asked: true, game: true };
+  const cases = [
+    ['a link, a bookmark, "Copy link" or a reload by hand', {}, 'link'],
+    ['a link to a track that is not there', { notes: ['No lab track is called "nope". Pick one under Track. The open world is loaded instead.'] }, 'link'],
+    ['a link into an online game that took the driver in', { game: true, line: 'welcome' }, 'link'],
+    ['the main button, and all is well', yes, ''],
+    ['the main button, with nothing said and no game', { ...yes, notes: [], said: null, game: false, line: '' }, ''],
+    ['a track that could not be loaded', { ...yes, notes: ['No lab track is called "nope". The open world is loaded instead.'] }, 'loading'],
+    ['a player\'s track that is gone', { ...yes, notes: ['This track is no longer shared. The open world is loaded instead: pick another under Track.'] }, 'loading'],
+    ['a game that has ended', { ...yes, notes: ['There is no game with this code. You are driving alone: make or join a game under Company.'] }, 'loading'],
+    ['a game mod that is not available', { ...yes, notes: ['The game mod "nope" is not available here, so it is off, and you can drive without it.'] }, 'loading'],
+    ['a game mod that could not be loaded, or stopped with an error', { ...yes, notes: ['Challenges hit an error and was switched off. You can keep driving.'] }, 'loading'],
+    ['a vehicle that is not there', { ...yes, notes: ['No vehicle is called "nope". The stock truck is loaded instead.'] }, 'loading'],
+    ['upgrades that could not be fitted', { ...yes, notes: ['37 inch tyres need a lift of 10 cm. The vehicle is loaded without upgrades.'] }, 'loading'],
+    ['a model that could not be drawn', { ...yes, notes: ['The model could not be loaded. The truck is drawn from the built-in shapes instead.'] }, 'loading'],
+    ['a simulator that stopped', { ...yes, failed: true }, 'stopped'],
+    ['signing in that did not work', { ...yes, said: { text: 'You were not signed in. To try again, open Track, My tracks.', wrong: true } }, 'note'],
+    ['a line to the server that dropped', { ...yes, said: { text: 'The line to the server dropped. Trying again every few seconds.', wrong: true } }, 'note'],
+    ['what the game server says to everyone', { ...yes, said: { text: 'The server is restarted at 22:00.' } }, ''],
+    ['whose track a player\'s track is', { ...yes, said: { text: 'Quarry steps, by Marta. Drive it alone, or make a game on it under Company.', wrong: false } }, ''],
+    ['an online game that took the driver in', { ...game, line: 'welcome' }, ''],
+    ['an online game that took the driver in, on a server that says something to everyone', { ...game, line: 'welcome', said: { text: 'The server is restarted at 22:00.' } }, ''],
+    ['an online game that is full', { ...game, line: 'full' }, 'game'],
+    ['an online game that has ended', { ...game, line: 'gone' }, 'game'],
+    ['an online game on a server that does not have the vehicle', { ...game, line: 'vehicle' }, 'game'],
+    ['an online game on a server that is full just now', { ...game, line: 'busy' }, 'game'],
+    ['an online game whose line dropped', { ...game, line: 'down' }, 'game'],
+    ['an online game whose line has not said a word yet', game, 'game'],
+  ];
+  const wrong = cases.filter(([, page, why]) => staysFor(page) !== why).map(([name, page, why]) => `${name}: "${staysFor(page)}" where it should be "${why}"`);
+  const stay = cases.filter(([, , why]) => why).length;
+  check(!wrong.length && staysFor() === 'link', wrong.length ? `one press: staysFor in src/startCard.js is wrong for ${wrong.join('; ')}` : `one press: of ${cases.length} cases the card stays up in ${stay}, each with something to read first or not asked for by the main button (${cases.filter(([, , why]) => why).map(([name]) => name).join('; ')}), and the driver goes straight to the wheel in ${cases.length - stay} (${cases.filter(([, , why]) => !why).map(([name]) => name).join('; ')})`);
+
+  // Read as text: who leaves the mark, who takes it, and when the page goes to the wheel.
+  const card = await text('src/startCard.js'), main = await text('src/main.js'), others = (await Promise.all(['src/onlineCard.js', 'src/editor/labs.js', 'src/workshop.js'].map(text))).join('\n');
+  const load = (/\n\s*load: async \(pick\) => \{([^\n]*)\},\n/.exec(main) || ['', ''])[1], steps = ['editor.flush()', 'location.hash = addressOf(pick', 'card.depart()', 'location.reload()'].map((x) => load.indexOf(x));
+  check(steps.every((i, n) => i >= 0 && (n === 0 || i > steps[n - 1])) && main.split('card.depart()').length === 2 && !/depart\(|sessionStorage|MARK\b/.test(others) && /sessionStorage\.getItem\(MARK\);\s*sessionStorage\.removeItem\(MARK\)/.test(card) && MARK.startsWith('low-range-'),
+    'one press: read as text, only what the main button does (load in src/main.js) leaves the mark, once the address is the choice\'s and just before the page loads again; the new lab\'s form, the editor and the game server\'s buttons leave none; and src/startCard.js takes the mark away as it reads it');
+  const at = (x) => main.indexOf(x), arrive = at('card.arrive(');
+  check(arrive > at('mods.start({') && arrive > at("if (route.has('edit')) openEditor();") && at("if (route.has('edit')) openEditor();") > 0 && arrive > at('if (card.asked)') && at('if (card.asked)') > 0 && main.split('card.arrive(').length === 2 && /if \(this\.asked\) this\.refresh\(\); else this\._ready\(\);/.test(card),
+    'one press: read as text, the page decides at the end of its start, with the game mods started while the card was still up as after any other load, and after the editor that "edit" in the address opens; without the mark the card is ready as soon as the world is built');
 }
 
 // The rows.

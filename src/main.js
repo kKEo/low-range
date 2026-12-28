@@ -42,6 +42,7 @@ import { StartCard, addressOf } from './startCard.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const JOIN_WAIT = 10e3;   // ms a page that goes straight to the wheel waits for the first word of an online game's line; after that the card comes up
 const canvas = $('view'), card = new StartCard(), go = card.go;   // the start card says how the loading goes, and takes the choices afterwards (startCard.js)
 
 // What the page tells the game server's record of activity (report.js). It is loaded only when a server that keeps one
@@ -240,7 +241,29 @@ async function boot() {
   /** Put the truck at start i of the ground. On a lab the world times the run from there. */
   let at = 0;   // the start the truck was last put at
   const jump = (i) => { const z = terrain.zones[i]; if (!z) return; at = i; if (send({ type: 'start', value: i }) !== null) { if (world.said) hud.toast(world.said, 4); return; } rig.behind(vehicle.heading); if (world.said) { hud.toast(world.said, 4); return; } hud.toast(`${z.name}. ${z.tip}`.trim(), 6); };
-  const begin = () => { try { sound.start(); } catch (e) { console.warn('No sound:', e); } card.hide(); driving = true; paused = false; canvas.focus(); if (!started) { started = true; rig.yaw = 0; hud.toast(terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5); } };
+  // A browser gives sound, and full screen, only from a press on the page: a key, a click, a finger that lifts. After a load that went straight
+  // to the wheel (see the end of boot) there was none yet. whenPressed(fn) calls fn(event) at each press the browser counts, until fn says it is done.
+  const PRESSES = ['keydown', 'pointerdown', 'pointerup', 'touchend'];
+  const whenPressed = (fn) => {
+    const on = (e) => { if (navigator.userActivation && !navigator.userActivation.isActive) return; if (fn(e)) for (const t of PRESSES) window.removeEventListener(t, on, true); };
+    for (const t of PRESSES) window.addEventListener(t, on, true);
+  };
+  /** Is the sound running? If not, start it, which a browser lets happen from a press only. Without a context after that, this browser has no sound. */
+  const wake = () => { if (sound.ctx && sound.ctx.state === 'running') return true; try { sound.start(); } catch (e) { console.warn('No sound:', e); } return !sound.ctx; };
+  let waking = false;   // the sound waits for a press
+  /** Start the sound: now if the page was pressed, as by Drive, and otherwise with the first key or touch at the wheel. */
+  const voice = () => {
+    if (((!navigator.userActivation || navigator.userActivation.isActive) && wake()) || waking) return;
+    waking = true; whenPressed(() => { waking = !wake(); return !waking; });
+  };
+  /** To the wheel. note: what the card has to say and the driver did not see there, having come straight to the wheel: the dash says it first. */
+  const begin = (note = '') => {
+    voice(); card.hide(); driving = true; paused = false; canvas.focus();
+    if (started) return;
+    started = true; rig.yaw = 0;
+    const first = [terrainNote || (lab ? `${terrain.zones[0].name}. ${terrain.zones[0].tip}`.trim() : start.tip), terrainNote ? 9 : 5];
+    if (note) { hud.toast(note, 8); hud.then(...first); } else hud.toast(...first);
+  };
 
   // --- terrain editor ----------------------------------------------------------------------
   const editor = new Editor({
@@ -281,7 +304,8 @@ async function boot() {
   };
 
   // --- the start card: what it shows, and what it may do (startCard.js) -----------------------------
-  // The track, the vehicle with its upgrades and the game mods are picked there, and loaded by loading the page again at the choice's address.
+  // The track, the vehicle with its upgrades and the game mods are picked there, and loaded by loading the page again at the choice's address:
+  // one press of the main button, and the driver is at the wheel there, unless the card has something to say first.
   // In an online game a change of vehicle keeps the game, and the truck comes back at the first start.
   // The Truck row opens the garage (workshop.js): a pick that fits there is the card's choice, and its main button is the card's.
   const workshop = new Workshop($('workshop'), {
@@ -301,7 +325,8 @@ async function boot() {
     nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], sizes: SIZES, cells: CELLS, surfaces: SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
     /** To the wheel. On a phone Drive fills the screen by itself, until the driver leaves full screen. */
     drive: () => { begin(); if (handheld.matches && wantFull && canFill && !installed()) setFull(true); },
-    load: async (pick) => { await editor.flush(); location.hash = addressOf(pick, { game: game ? game.code : '' }); location.reload(); },
+    /** The main button: "Load Climbs and drive". The mark it leaves takes the driver straight to the wheel on the page as it loads again (see the end of boot). */
+    load: async (pick) => { await editor.flush(); location.hash = addressOf(pick, { game: game ? game.code : '' }); card.depart(); location.reload(); },
     edit: () => openEditor(),
     /** The garage, on the picked truck. What is picked there is the card's choice from then on. */
     garage: () => workshop.show(card.picked.car, parseKit(card.picked.kit)),
@@ -364,6 +389,10 @@ async function boot() {
   const fades = new Map();   // mod id -> how near another truck is drawn see-through
   let net = null, rejoin = () => {};
   let onlineCard = null;
+  /** Say on the dash what went wrong, unless the card is up and has it in its place for notes, as `noted`: then the driver reads it there. */
+  const unlessRead = (noted, text, seconds) => { if (!card.says(noted)) hud.toast(text, seconds); };
+  let lineSaid = () => {};   // lineSaid(word): what the line to an online game said first, 'welcome' or why not
+  const firstWord = new Promise((ok) => { lineSaid = ok; });
   if (online) onlineCard = new OnlineCard(online, { card, game, track: shared, lab, truck: () => ({ car: card.picked.car, kit: card.picked.kit }), driver: () => driver, def: () => labDef(terrain, base), leave: () => { predictor.stop(); if (line) line.leave(); line = null; }, erased: () => { if (report) report.forget(); } });
   if (online && route.get('signin')) {
     const text = { yes: 'You are signed in. Your tracks are under Track, My tracks.', no: 'You were not signed in. To try again, open Track, My tracks.' }[route.get('signin')] || 'Signing in did not work. Try again under Track, My tracks.';
@@ -381,13 +410,13 @@ async function boot() {
     others.adjust = (id, v) => predictor.bring(id, v);
     predictor.jumped = (far) => { if (far > 8) rig.behind(vehicle.heading); };
     const why = { gone: 'This game has ended. Leave it under Company to make a new one.', full: 'This game is full. Leave it under Company to make one of your own, or to join another.', busy: 'The server is full just now. This page tries again by itself.', vehicle: 'The server does not have this vehicle. Pick another one under Truck.', malformed: 'The server did not understand this page. Reload it.', idle: 'You were away for a while, so your truck was taken off the track. Reload the page to join again.', 'taken down': 'This track is no longer shared, so the game has ended. Leave it under Company to pick another track.', empty: 'This game has ended. Leave it under Company to make a new one.', failed: 'The game stopped with an error on the server. Leave it under Company to make a new one.', closing: 'The server is closing. This page tries again by itself.' };
-    const over = (m) => { const text = why[m.why] || 'The game has ended. Leave it under Company to make a new one.'; apart(text); alone = !line || line.over; hud.toast(`${text} You are driving alone now.`, 9); };   // a server that is only busy is asked again
+    const over = (m) => { const text = why[m.why] || 'The game has ended. Leave it under Company to make a new one.'; apart(text); alone = !line || line.over; unlessRead(text, `${text} You are driving alone now.`, 9); lineSaid(m.why || 'refused'); };   // a server that is only busy is asked again
     line = new GameLine(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${new URL('../api/play', import.meta.url).pathname}`, { game: game.code, name: driver, car: car.cfg.id, kit, key: pageKey() }, {
       welcome(m) {
         others.clear(); predictor.clear(); cfgs.clear(); for (const p of m.peers) greet(p);
         predictor.contacts.on = m.contact; predictor.start(m.tick, line.delay);
         for (const x of m.results) onlineCard.result(x, terrain.zones);
-        here(); mods.line(m.id); at = 0;
+        here(); mods.line(m.id); at = 0; lineSaid('welcome');
       },
       peer(p) { const known = cfgs.has(p.id); greet(p); here(); if (!known) hud.toast(`${p.name} has joined.`, 3); },
       left(m) { const o = others.remove(m.id); predictor.part(m.id); cfgs.delete(m.id); here(); if (o) hud.toast(`${o.name} has left.`, 3); },
@@ -402,7 +431,8 @@ async function boot() {
       mod(m) { mods.message(m.mod, m.m); },
       modOff(m) { mods.offline(m.mod, m.why); },
       down(again) { if (!again) alone = true; if (line && (predictor.live || (!again && !line.over))) apart(again ? 'The line to the server dropped. Trying again.' : 'The line to the server is gone. Reload the page to try again.');   // the last word, when it has given up, is not left at "Trying again"
-        if (again) hud.toast('The line to the server dropped. Trying again.', 3); else if (line && !line.over) hud.toast('The server cannot be reached. You are driving alone. Reload the page to try again.', 9); },
+        if (again) unlessRead('The line to the server dropped. Trying again.', 'The line to the server dropped. Trying again.', 3); else if (line && !line.over) unlessRead('The line to the server is gone. Reload the page to try again.', 'The server cannot be reached. You are driving alone. Reload the page to try again.', 9);
+        lineSaid('down'); },
     });
   }
   if (!hosted && !online && await askServer()) {
@@ -585,6 +615,17 @@ async function boot() {
   window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, mods, predictor, card, get run() { return world.runs[me]; } };
   requestAnimationFrame(frame);
   if (route.has('edit')) openEditor();
+  // One press: the main button of the card or of the garage asked for this load ("Load Climbs and drive"), so the driver goes straight to the wheel.
+  // The card stays up instead when there is something to read first (staysFor in startCard.js): in an online game it waits for the line's first word.
+  if (card.asked) {
+    if (line) card.loading('Joining the game');
+    const word = line ? await Promise.race([firstWord, new Promise((ok) => { setTimeout(ok, JOIN_WAIT, ''); })]) : '';
+    if (card.arrive(word)) {
+      begin(card.noted ? card.noted.text : '');
+      // On a phone Drive fills the screen by itself. Here nothing was pressed yet, so the first touch at the wheel does, unless it is the full-screen button's own.
+      whenPressed((e) => { if (driving && handheld.matches && wantFull && canFill && !installed() && !e.target.closest?.('[data-key="KeyX"]')) setFull(true); return true; });
+    }
+  }
 }
 
 boot().catch((e) => fail('The simulator stopped while starting up.', e));

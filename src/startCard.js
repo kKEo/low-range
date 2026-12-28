@@ -2,13 +2,16 @@
 // sheet that opens beside the card, or in its place on a phone: Track, Game mods, Company, Set-up and Controls. The
 // Truck row opens the garage, which lies over the whole page (workshop.js): the vehicles and their upgrades.
 // A choice that differs from what is loaded waits: its row turns amber, and the main button says what it will load.
+// "Load Climbs and drive" is one press: the page loads itself again, the card shows how far that is, and the driver is
+// at the wheel. The card stays up only when there is something to read first.
 // On the game server the sheets hold more, which onlineCard.js fills in: the Track sheet has tabs for the tracks players
 // share and for one's own, and the Company sheet has the games.
 //
-// The first part needs no page: which choices wait, the words of the main button and of the rows, and the address a
-// choice is loaded at. test/startCard.test.mjs calls it under Node. The class below it is the card on the page:
-// main.js makes it at once, tells it how the loading goes (loading, progress, fail), and then hands it what it shows
-// and what it may do (begin). The markup and the styles are in index.html.
+// The first part needs no page: which choices wait, the words of the main button and of the rows, the address a
+// choice is loaded at, and when the card stays up after a load. test/startCard.test.mjs calls it under Node. The class
+// below it is the card on the page: main.js makes it at once, tells it how the loading goes (loading, progress, fail),
+// hands it what it shows and what it may do (begin), and, after a load that the main button asked for, asks it whether
+// the driver goes straight to the wheel (arrive). The markup and the styles are in index.html.
 //
 // A choice is { track, car, kit, mods }: track is '' for the open world, a lab's id, or "shared:" and the id of a
 // player's track on the game server; car a vehicle's id; kit the upgrades as a text (upgrades.js); mods a list of ids.
@@ -109,9 +112,47 @@ export function companyWords({ game = '', names = [], text = '', problem = false
   return { value: names.length ? `${count(names.length, 'other', 'others')} here` : 'Alone', sub: names.length ? names.join(', ') : problem ? first(text) : '', who };
 }
 
+// --- one press: the main button loads the page again, and the driver is at the wheel without pressing Drive there -------
+
+/** The name of the mark in the tab's storage, and for how many ms one counts: over the page loading itself again, and not much longer. */
+export const MARK = 'low-range-and-drive', MARK_LASTS = 120e3;
+
+/** The mark that the main button leaves in the tab before the page loads itself again at `address`: this load was asked for with "and drive". */
+export const markOf = (address, now) => JSON.stringify({ to: address, at: now });
+
+/**
+ * Whether a mark says that the page at `address` was loaded by the main button a moment ago. One for another address says nothing, nor
+ * does an old one: a link opened in the same tab, or a tab the browser brought back, shows the card as ever.
+ */
+export function marked(text, address, now) {
+  try { const m = JSON.parse(text); return !!m && m.to === address && Number.isFinite(m.at) && now >= m.at && now - m.at < MARK_LASTS; } catch { return false; }
+}
+
+/**
+ * Why the card stays up when the page is loaded: 'link', 'stopped', 'loading', 'note' or 'game'. '' when it does not: the main button asked
+ * for this load, nothing has to be read first, and the driver goes straight to the wheel.
+ *   asked: the main button asked for this load (marked). A link, a bookmark and a reload by hand did not: 'link'.
+ *   failed: the simulator cannot go on, and the card says so: 'stopped'.
+ *   notes: what went wrong while loading, each saying what to do: a track, a game, a vehicle, upgrades or a game mod that could not be had: 'loading'.
+ *   said: what stands in the card's place for notes, { text, wrong }. What went wrong is read first: 'note'. What only tells holds nobody
+ *     back: it is said on the dash at the wheel, and stands on the card when H brings it back.
+ *   game, line: in an online game, what the line to it said first. Anything but 'welcome' keeps the card: the game is full or has ended,
+ *     the server does not have the vehicle, the line dropped, or no word has come yet: 'game'.
+ */
+export function staysFor({ asked = false, failed = false, notes = [], said = null, game = false, line = '' } = {}) {
+  if (!asked) return 'link';
+  if (failed) return 'stopped';
+  if (notes.length) return 'loading';
+  if (said && said.wrong) return 'note';
+  if (game && line !== 'welcome') return 'game';
+  return '';
+}
+
 // --- the card on the page -----------------------------------------------------------------------------------------
 
 const $ = (id) => document.getElementById(id);
+/** Take the mark out of the tab's storage: it is read once, so that the next load, by hand or from a link, shows the card. */
+const takeMark = () => { try { const text = sessionStorage.getItem(MARK); sessionStorage.removeItem(MARK); return text; } catch { return null; } };
 /** An element with properties and children. */
 export const h = (tag, props = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -144,6 +185,7 @@ export class StartCard {
     this.page = null; this.loaded = null; this.picked = null; this.game = null; this.lab = null;
     this.known = { tracks: [WORLD], vehicles: [], mods: [] };          // what gives the choices their names
     this.busy = { text: 'Starting', p: 0 };                            // while the page loads: what is being done, and how far it is
+    this.asked = marked(takeMark(), location.hash.slice(1), Date.now());   // the main button asked for this load, "... and drive": see arrive
     this.failed = false; this.leaving = false; this.said = null;       // said: the one note under the title, { text, wrong, keep }
     this.standing = '';                                                // what the game server says to everyone: it shows when nothing else is said
     this.sheet = ''; this.sub = ''; this.opener = null;                // the open sheet, the form open in its place, and what opened it
@@ -217,7 +259,7 @@ export class StartCard {
    *   tracks(): the labs as editor/labs.js lists them; vehicles(): the vehicles as garage.js lists them, for their names
    *   nature, graphics: the levels to pick from; sizes, cells, surfaces, newLab: what a new lab can be, and what it is unless told
    * and what it may do
-   *   drive(); load(choice); edit(); garage(): show the garage on the picked truck (the card has covered itself before, see cover)
+   *   drive(); load(choice): load the page again at the choice's address, and call depart() just before; edit(); garage(): show the garage on the picked truck (the card has covered itself before, see cover)
    *   makeLab({ name, size, cell, surface, copy }): keep a new lab and open it in the editor, or throw an Error that says what to do
    *   setNature(level, animals), setGraphics(id), setFull(on), rename(name): each answered through nature(), graphics(), full(), and by the name as it was taken
    */
@@ -235,8 +277,25 @@ export class StartCard {
     page.vehicles().then((list) => { this.known.vehicles = list; this.refresh(); }).catch((e) => console.warn('Vehicle list not loaded:', e));
     this.tracks();
     if (page.notes.length) this.said = { text: page.notes.join(' '), wrong: true };
-    this.busy = null; this.refresh(); this.go.focus();
+    if (this.asked) this.refresh(); else this._ready();   // after "... and drive" the card goes on saying that it loads, until the page is set up (arrive)
   }
+
+  /** The loading is over: the card takes choices. */
+  _ready() { this.busy = null; this.refresh(); this.go.focus(); }
+
+  /**
+   * The main button asked for this load, and the page is set up. Returns whether the driver goes straight to the wheel: main.js takes them there.
+   * If there is something to read first (staysFor), the card comes up as after any other load. line: in an online game, what the line to it said first.
+   */
+  arrive(line = '') {
+    const stays = staysFor({ asked: this.asked, failed: this.failed, notes: this.page ? this.page.notes : [], said: this.noted, game: !!this.game, line });
+    this.asked = false;
+    if (stays) this._ready(); else { this.busy = null; this.refresh(); }
+    return !stays;
+  }
+
+  /** The page is about to load itself again because the main button said so: leave the mark that takes the driver straight to the wheel there. */
+  depart() { try { sessionStorage.setItem(MARK, markOf(location.hash.slice(1), Date.now())); } catch { /* no storage: the card comes up there, and Drive is pressed on it */ } }
 
   // --- what the page tells the card afterwards
 
@@ -295,7 +354,7 @@ export class StartCard {
   /** The main button was pressed. */
   act() { if (!this.page || this.busy || this.failed || this.leaving) return; if (this.waits.length) this.load(); else this.page.drive(); }
 
-  /** Load what is picked. The page does it by loading itself again at the choice's address. */
+  /** Load what is picked, and drive. The page does it by loading itself again at the choice's address, with a mark for the card there (depart, arrive). */
   load() {
     if (!this.page || this.leaving) return;
     this.close(false); this.leaving = true; this.refresh();
@@ -467,9 +526,17 @@ export class StartCard {
   /** Say something to whoever does not see the card. */
   _tell(text) { const s = $('said'); s.textContent = ''; setTimeout(() => { s.textContent = text; }, 30); }
 
+  /** What stands in the place for notes, { text, wrong }, or null: what was said last, else what went wrong with the line to the server or the game, else what the game server says to everyone. */
+  get noted() {
+    const { text, problem } = this.here, lost = problem && text && this.server ? { text, wrong: true } : null;
+    return this.said || lost || (this.standing && !this.failed ? { text: this.standing } : null);
+  }
+
+  /** Whether the driver has this before them in the place for notes: then the dash does not say it a second time (main.js). */
+  says(text) { return this.shown && this.noted?.text === text; }
+
   _note() {
-    const { text, problem } = this.here, lost = problem && text && this.server ? { text, wrong: true } : null;   // the line to the server, or the game
-    const n = this.said || lost || (this.standing && !this.failed ? { text: this.standing } : null);
+    const n = this.noted;
     for (const el of [$('note'), $('sheet-note')]) { el.hidden = !n; el.textContent = n ? n.text : ''; el.classList.toggle('wrong', !!n?.wrong); }
   }
 
