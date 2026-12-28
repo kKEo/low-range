@@ -105,6 +105,10 @@ takes a moment, because no world is generated.
 | Rocks | Rock fields with rocks up to 25, 40 and 60 cm |
 | Ruts | Rutted tracks on grass, dirt, sand and mud, 7 to 30 cm deep, to follow and to steer out of |
 | Muddy ruts | Dirt ruts with mud in them: shallow or deep, slippery or sticky, and one track with holes hidden under the mud |
+| Logs | Logs of 20, 30 and 40 cm across the way, one at 45°, two a wheelbase apart, and ten small ones side by side |
+| Roots | Lanes between trees with roots 8, 15 and 22 cm high, and stumps to keep between the wheels |
+| Boulders | Single rocks up to 20, 35 and 50 cm to pick a line through, and a rock under each wheel track in turn |
+| Forest trail | A rutted track through the woods with logs across it, roots, rocks and stumps; three straights of it are timed |
 | Wildlife | Woods, a lake, crags and a wallow, with the animals of each. Nothing is timed here. |
 
 Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving

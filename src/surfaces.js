@@ -48,6 +48,7 @@ export const SURFACES = [
   { id: 'asphalt', name: 'Asphalt', muS: 1.00, muK: 0.82, vSt: 6, ck: 22, ca: 12.5, crr: 0.013, air: -0.03, soft: 0.0, dust: 0, wets: true,
     rut: { depth: 0.04, half: 0.45, mu: 0.95, crr: 1.00 },   // shallow, polished troughs
     tones: [0x2b2b2e, 0x38383b], rutTones: [0x1d1d20, 0x29292c], dustTone: [0.5, 0.5, 0.5] },
+  // Bark, dry: an estimate between dirt and wet grass, tried on the Logs lab. A wheel that spins on it loses a fifth of its grip.
   { id: 'wood', name: 'Wood', thing: true, muS: 0.66, muK: 0.52, vSt: 4, ck: 14, ca: 9.0, crr: 0.020, air: 0.08, soft: 0.0, dust: 0, wets: true,
     rut: { depth: 0.00, half: 0.34, mu: 1.00, crr: 1.00 },
     tones: [0x5d4a36, 0x7a6248], rutTones: [0x5d4a36, 0x7a6248], dustTone: [0.45, 0.36, 0.26] },
