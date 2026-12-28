@@ -7,6 +7,9 @@
 // place in the list, in three bits, so the list holds eight at most. Files do not depend on the order: they
 // carry the list of ids they were written with (see surfaceTable and surfaceMap), so entries may be moved or
 // removed later without changing what a saved lab or terrain means.
+//
+// The last entries, marked `thing`, are what things that lie on the ground are made of (see lying.js). No ground point
+// can have them, the editor does not offer them and files do not list them. A new ground surface goes before them.
 
 // muS   friction while the tread grips (low sliding speed)
 // muK   friction once the tread slides fast; vSt is the sliding speed over which it fades from muS to muK
@@ -45,8 +48,14 @@ export const SURFACES = [
   { id: 'asphalt', name: 'Asphalt', muS: 1.00, muK: 0.82, vSt: 6, ck: 22, ca: 12.5, crr: 0.013, air: -0.03, soft: 0.0, dust: 0, wets: true,
     rut: { depth: 0.04, half: 0.45, mu: 0.95, crr: 1.00 },   // shallow, polished troughs
     tones: [0x2b2b2e, 0x38383b], rutTones: [0x1d1d20, 0x29292c], dustTone: [0.5, 0.5, 0.5] },
+  { id: 'wood', name: 'Wood', thing: true, muS: 0.66, muK: 0.52, vSt: 4, ck: 14, ca: 9.0, crr: 0.020, air: 0.08, soft: 0.0, dust: 0, wets: true,
+    rut: { depth: 0.00, half: 0.34, mu: 1.00, crr: 1.00 },
+    tones: [0x5d4a36, 0x7a6248], rutTones: [0x5d4a36, 0x7a6248], dustTone: [0.45, 0.36, 0.26] },
 ];
-if (SURFACES.length > 8) throw new Error(`src/surfaces.js lists ${SURFACES.length} ground surfaces, but a ground point has room for 8. Remove one, or widen the surface bits in terrain.js and terrainEdit.js first.`);
+/** The surfaces a ground point can have: all but what lying things are made of. They come first in SURFACES. */
+export const GROUND_SURFACES = SURFACES.filter((s) => !s.thing);
+if (SURFACES.findIndex((s) => s.thing) !== GROUND_SURFACES.length) throw new Error('src/surfaces.js lists a ground surface after one marked `thing`. Move it before them: a ground point stores the place of its surface in the list.');
+if (GROUND_SURFACES.length > 8) throw new Error(`src/surfaces.js lists ${GROUND_SURFACES.length} ground surfaces, but a ground point has room for 8. Remove one, or widen the surface bits in terrain.js and terrainEdit.js first.`);
 
 /** The place of each surface in the list, by name: SURF.MUD and so on. */
 export const SURF = Object.fromEntries(SURFACES.map((s, i) => [s.id.toUpperCase(), i]));
@@ -58,14 +67,14 @@ export const RUTS = SURFACES.map((s) => s.rut);
 /** The ids in the order files were written in before they carried a list of their own. Never change this one. */
 export const LEGACY_SURFACES = ['grass', 'dirt', 'gravel', 'rock', 'mud', 'sand', 'asphalt'];
 
-/** The list a file written now carries: the id of every surface, in today's order. */
-export const surfaceTable = () => SURFACES.map((s) => s.id);
+/** The list a file written now carries: the id of every ground surface, in today's order. */
+export const surfaceTable = () => GROUND_SURFACES.map((s) => s.id);
 
 // A file whose list is the old order reads the same in a simulator from before the lists, so it keeps
 // version 1. Once the list differs, files say version 2 and an older simulator asks to be updated.
 export const FILE_VERSION = surfaceTable().join() === LEGACY_SURFACES.join() ? 1 : 2;
 
-const PLACE = new Map(SURFACES.map((s, i) => [s.id, i]));
+const PLACE = new Map(GROUND_SURFACES.map((s, i) => [s.id, i]));
 
 /**
  * From a file's surface numbers to today's: map[number in the file] is the place in SURFACES. `table` is the

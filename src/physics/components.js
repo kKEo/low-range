@@ -245,7 +245,7 @@ export class Tyres {
     if (ft !== 0 && w.thin >= 0) {
       T.probe(px, pz, _G);
       const floor = _G[0];
-      if (T.fluidAt(px, pz, _G) === ft && _G[1] >= 0) {
+      if (T.fluidAt(px, pz, _G) === ft && _G[1] >= 0 && _G[0] > floor) {   // not on a log or a rock that comes up out of it
         const RM = FLUIDS[ft].rut, mud = _G[0] - floor, q = mud < RM.film ? mud / RM.film : 1;
         const mu = RM.mu[0] * Math.pow(RM.mu[1] / RM.mu[0], _G[1]), own = S.muS * (1 + (RS.mu - 1) * rut);
         if (mu < own) grip *= 1 + (mu / own - 1) * q * q * (3 - 2 * q);

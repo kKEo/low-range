@@ -8,7 +8,7 @@ import { REFUSED } from './commands.js';
 import { Input } from './input.js';
 import { Touch } from './touch.js';
 import { canFill, isFull, installed, setFull, onFull } from './fullscreen.js';
-import { SURFACES } from './surfaces.js';
+import { GROUND_SURFACES } from './surfaces.js';
 import { TRANSFER } from './physics/drivetrain.js';
 import { TerrainView } from './render/terrainMesh.js';
 import { buildAtmosphere, buildTrees, buildMarkers } from './render/world.js';
@@ -322,7 +322,7 @@ async function boot() {
     ...about, track: { ...about.track, mark: about.track.mark || (!lab && editor.own ? 'Edited' : '') },
     starts: terrain.zones.length, notes: [labError, carError, modelError, ...mods.notes].filter(Boolean),
     tracks: listLabs, vehicles: () => fleet,
-    nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], sizes: SIZES, cells: CELLS, surfaces: SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
+    nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], sizes: SIZES, cells: CELLS, surfaces: GROUND_SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
     /** To the wheel. On a phone Drive fills the screen by itself, until the driver leaves full screen. */
     drive: () => { begin(); if (handheld.matches && wantFull && canFill && !installed()) setFull(true); },
     /** The main button: "Load Climbs and drive". The mark it leaves takes the driver straight to the wheel on the page as it loads again (see the end of boot). */

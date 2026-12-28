@@ -4,6 +4,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { checkLab, buildLab, unpack, SIZES, CELLS } from '../src/lab.js';
 import { clean } from '../src/online.js';
+import { PROPS, sizeOf } from '../src/props.js';
 import { World } from '../src/world.js';
 import { driveStart } from '../tools/bench.mjs';
 
@@ -21,14 +22,17 @@ export async function checkTrack(raw) {
   if (!SIZES.includes(def.size) || !CELLS.includes(def.cell)) no(`A shared track needs a pad of ${SIZES.join(', ')} m with a grid of ${CELLS.join(' or ')} m.`);
   const edits = def.data ? await unpack(def.data, def.name) : { tiles: [], trees: null, mudPits: null, roads: null };
   const trees = edits.trees ? edits.trees.length / 6 : 0, pits = edits.mudPits ? edits.mudPits.length : 0, roads = edits.roads || [];
-  if (trees > L.trees) no(`The track has ${trees} trees and posts. Take some out: a shared track may have ${L.trees}.`);
+  if (trees > L.trees) no(`The track has ${trees} trees, posts, rocks and the like. Take some out: a shared track may have ${L.trees}.`);
   if (pits > L.pits) no(`The track has ${pits} mud pits. Take some out: a shared track may have ${L.pits}.`);
   if (roads.length > L.roads || roads.reduce((n, r) => n + r.length, 0) > L.roadPoints) no('The track has too many roads. Take some out, or draw them again with longer strokes.');
   if (new Set(edits.tiles.map((t) => t.id)).size !== edits.tiles.length) no('The track\'s file is damaged. Save it again in the lab editor.');
   const half = def.size / 2;
   if (edits.trees) for (let i = 0; i < edits.trees.length; i += 6) {
-    const [x, z, r, h, , rot] = edits.trees.subarray(i, i + 6);
-    if (!(Math.abs(x) <= half && Math.abs(z) <= half && r >= 0 && r <= 3 && h >= 0 && h <= 60 && Number.isFinite(rot))) no('A tree or post of the track is damaged. Plant the trees again in the lab editor.');
+    const [x, z, r, h, k, rot] = edits.trees.subarray(i, i + 6), kind = PROPS[k];
+    if (!(Math.abs(x) <= half && Math.abs(z) <= half && Number.isFinite(rot) && (kind?.lies || (r >= 0 && r <= 3 && h >= 0 && h <= 60)))) no('Something planted on the track is damaged. Plant it again in the lab editor.');
+    if (!kind?.lies) continue;
+    const [r1, h1] = sizeOf(kind, r, h);   // what it would be cut down to
+    if (r1 !== r || h1 !== h) no(`One of the track's things, "${kind.name}", is of a size it cannot have. Take it out in the lab editor and put it down again: ${kind.size.r[0] * 2} to ${kind.size.r[1] * 2} m ${kind.id === 'log' ? 'long' : 'wide'}, ${kind.size.h[0] * 100} to ${kind.size.h[1] * 100} cm high, and at most ${Math.round(kind.ratio * 50)} cm high for every metre of that.`);
   }
   for (const p of edits.mudPits || []) if (!(Math.abs(p.x) <= half && Math.abs(p.z) <= half && p.rx <= half && p.rz <= half && Math.abs(p.y) <= L.height)) no('A mud pit of the track is damaged. Make the pits again in the lab editor.');
   const { terrain } = await buildLab(def), H = terrain.heights;
@@ -49,7 +53,7 @@ export async function checkTrack(raw) {
     if (!sure) no(`The truck does not stay whole at the start "${zone.name}". Smooth the ground there, or move the start.`);
     seconds += s;
   }
-  if (ms / seconds > L.slow) no('This track takes too much computing to drive on. Take out some mud, trees or posts.');
+  if (ms / seconds > L.slow) no('This track takes too much computing to drive on. Take out some mud, trees, posts, rocks or logs.');
   return { def, facts: { size: def.size, starts: terrain.zones.length, lanes, cleared, trees, pits, cost: Math.round(ms / seconds) } };
 }
 

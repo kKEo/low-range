@@ -208,9 +208,10 @@ export function buildMarkers(scene, terrain) {
   const start = pole(MARKERS.start), finish = pole(MARKERS.finish);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   let poles = [];
+  const _b = new Float64Array(3), floor = (x, z) => { terrain.bare(x, z, _b); return _b[0]; };   // a pole stands on the ground, not on a log that lies there
   const put = (geo, x, z, rot) => {
     const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, terrain.heightAt(x, z) - 0.1, z); m.rotation.y = rot; m.castShadow = true;
+    m.position.set(x, floor(x, z) - 0.1, z); m.rotation.y = rot; m.castShadow = true;
     scene.add(m); poles.push(m);
   };
   /** Set the poles out afresh. Call again when the starts or finishes change. */
@@ -226,7 +227,7 @@ export function buildMarkers(scene, terrain) {
   };
   rebuild();
   /** seat: stand the poles back on the ground after it was edited. */
-  return { rebuild, seat() { for (const m of poles) m.position.y = terrain.heightAt(m.position.x, m.position.z) - 0.1; } };
+  return { rebuild, seat() { for (const m of poles) m.position.y = floor(m.position.x, m.position.z) - 0.1; } };
 }
 
 /** Dust, mud clods and spray: a fixed pool of soft sprites. */

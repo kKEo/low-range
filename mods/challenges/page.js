@@ -86,6 +86,7 @@ export default (game) => {
 
   // --- low poles along both sides of the lane being driven ------------------------------------------
   const { THREE } = game, stick = new THREE.CylinderGeometry(0.03, 0.03, 0.7, 6).translate(0, 0.35, 0), red = new THREE.MeshStandardMaterial({ color: 0xe8e2cf, roughness: 0.8 }), cap = new THREE.CylinderGeometry(0.034, 0.034, 0.2, 6).translate(0, 0.62, 0), hot = new THREE.MeshStandardMaterial({ color: 0xff5a36, roughness: 0.8 });
+  const _b = new Float64Array(3), floor = (x, z) => { terrain.bare(x, z, _b); return _b[0]; };   // the poles stand on the ground, not on a rock or a log that lies there
   let poled = -1;   // the lane whose poles stand, -1 for none; null once the ground changed, so that they are stood afresh whichever lane it is
   const setPoles = (lane) => {
     if (lane === poled) return;
@@ -94,7 +95,7 @@ export default (game) => {
     const { x, z, ux, uz, length } = lineOf(game.zones[lane]), out = rules.side(lane) + 1, n = Math.max(2, Math.round(length / 3) + 1), m = new THREE.Matrix4();   // the truck is about 2 m wide, and its middle is what counts
     for (const [geo, mat] of [[stick, red], [cap, hot]]) {
       const all = new THREE.InstancedMesh(geo, mat, n * 2); all.castShadow = true;
-      for (let i = 0; i < n * 2; i++) { const s = (i >> 1) * length / (n - 1), o = i % 2 ? out : -out, px = x + ux * s + uz * o, pz = z + uz * s - ux * o; all.setMatrixAt(i, m.makeTranslation(px, terrain.heightAt(px, pz) - 0.03, pz)); }
+      for (let i = 0; i < n * 2; i++) { const s = (i >> 1) * length / (n - 1), o = i % 2 ? out : -out, px = x + ux * s + uz * o, pz = z + uz * s - ux * o; all.setMatrixAt(i, m.makeTranslation(px, floor(px, pz) - 0.03, pz)); }
       all.instanceMatrix.needsUpdate = true; all.computeBoundingSphere(); game.scene.add(all);
     }
   };

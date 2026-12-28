@@ -24,6 +24,7 @@
 
 import { parseKit, kitText } from './upgrades.js';
 import { parseMods } from './mods.js';
+import { PROPS } from './props.js';
 
 export const POSES_PER_SECOND = 20;
 /** How far behind the newest pose a truck is drawn, seconds: long enough to have a later pose to steer towards. */
@@ -60,7 +61,10 @@ export function groundHash(t) {
   for (let i = 0; i < H.length; i++) add(Math.round(H[i] * 1000) | 0);
   for (let i = 0; i < S.length; i++) add(S[i]);
   for (let i = 0; i < M.length; i++) if (M[i] !== 0) { add(i); add(M[i]); }   // dry ground keeps the fingerprint it had before there was such mud
-  for (const o of t.trees) { add(Math.round(o.x * 100) | 0); add(Math.round(o.z * 100) | 0); add(o.kind); }
+  for (const o of t.trees) {
+    add(Math.round(o.x * 100) | 0); add(Math.round(o.z * 100) | 0); add(o.kind);
+    if (PROPS[o.kind]?.lies) { add(Math.round(o.r * 1000) | 0); add(Math.round(o.h * 1000) | 0); add(Math.round(o.rot * 1000) | 0); }   // it is ground, so its size and turn count too
+  }
   for (const p of t.mudPits) { add(Math.round(p.x * 100) | 0); add(Math.round(p.z * 100) | 0); add(Math.round(p.y * 100) | 0); }
   return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
 }

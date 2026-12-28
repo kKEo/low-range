@@ -7,6 +7,7 @@ import { RUT } from './physics/config.js';
 import { SURF, FLUID, RUTS } from './surfaces.js';
 import { mudBelow, mudHole, mudThin } from './rutMud.js';
 import { PROPS } from './props.js';
+import { layDown, over } from './lying.js';
 import { ruts } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
@@ -67,7 +68,9 @@ export class Terrain {
     this.mud = new Uint16Array(this.nv * this.nv);   // the mud in the ruts (see rutMud.js)
     this.waterY = WORLD.waterY;
     this.h = 0; this.gx = 0; this.gz = 0; this.fluidY = 0; this.thin = -1; this.rut = 0;
-    this._out = new Float64Array(3);
+    this._out = new Float64Array(3); this._at = new Float64Array(2); this._top = new Float64Array(3);
+    this.laid = null;           // what lies on the ground (lying.js), by squares of 4 x 4 grid cells: a list for each, or null. null when nothing lies anywhere
+    this.laidN = Math.ceil(this.n / 4);
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
@@ -102,7 +105,11 @@ export class Terrain {
 
   // --- what the physics asks (the contract in physics/ground.js): every answer goes to the caller's array ---
 
-  /** The ground at (x, z): out[0] its height, out[1] and out[2] its slope along x and z. */
+  /**
+   * The ground at (x, z), or what lies on it there, whichever is higher: out[0] its height, out[1] and out[2] its slope
+   * along x and z. The physics asks this some 400 times a step, so it has to stay small enough for the engine to build
+   * it into the tyre loop: 460 bytecodes on V8 (node --trace-turbo-inlining tells). Hence the point goes to over() in an array.
+   */
   probe(x, z, out) {
     const n = this.n, nv = this.nv, inv = this.inv, H = this.heights;
     let fx = (x + this.half) * inv, fz = (z + this.half) * inv;
@@ -119,10 +126,33 @@ export class Terrain {
       out[1] = (h11 - h01) * inv; out[2] = (h11 - h10) * inv;
       out[0] = h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
     }
+    const laid = this.laid;
+    if (laid === null) return;
+    const list = laid[(iz >> 2) * this.laidN + (ix >> 2)];
+    if (list !== null) { const at = this._at; at[0] = fx; at[1] = fz; over(list, at, out); }
   }
 
-  /** The surface at (x, z), as a place in SURFACES. How worn into ruts it is there, 0 .. 1, goes to out[0]. */
+  /** As probe, but the bare ground, without what lies on it: for whatever is to be stood or laid on it. */
+  bare(x, z, out) {
+    const laid = this.laid;
+    this.laid = null; this.probe(x, z, out); this.laid = laid;
+  }
+
+  /** What lies on the ground at (x, z) and comes out of it there, as an entry of `trees`; null where the ground is bare. */
+  lyingAt(x, z) { const l = this._lying(x, z); return l && l.of; }
+
+  _lying(x, z) {
+    if (this.laid === null) return null;
+    const n = this.n, ix = clamp(((x + this.half) * this.inv) | 0, 0, n - 1), iz = clamp(((z + this.half) * this.inv) | 0, 0, n - 1);
+    const list = this.laid[(iz >> 2) * this.laidN + (ix >> 2)];
+    if (list === null) return null;
+    this.bare(x, z, this._top); this._at[0] = (x + this.half) * this.inv; this._at[1] = (z + this.half) * this.inv;
+    return over(list, this._at, this._top);
+  }
+
+  /** The surface at (x, z), as a place in SURFACES: of the ground, or of what lies on it there. How worn into ruts it is there, 0 .. 1, goes to out[0]. */
   surfaceAt(x, z, out) {
+    if (this.laid !== null) { const l = this._lying(x, z); if (l !== null) { out[0] = 0; return l.surf; } }
     const n = this.n;
     const ix = clamp(Math.round((x + this.half) * this.inv), 0, n), iz = clamp(Math.round((z + this.half) * this.inv), 0, n);
     const s = this.surf[iz * this.nv + ix];
@@ -166,7 +196,7 @@ export class Terrain {
     return true;
   }
 
-  /** The trees and posts near (x, z). */
+  /** The trees and posts near (x, z): what stops the bumper. What lies on the ground is in probe. */
   propsNear(x, z) {
     return this.treeCells[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)] || NONE;
   }
@@ -301,7 +331,7 @@ export class Terrain {
     }
   }
 
-  /** The 8 m grid the truck uses to find trunks near it. Run again after trees are planted or removed. */
+  /** The 8 m grid the truck uses to find trunks near it, and the squares of what lies on the ground. Run again after `trees` has changed. */
   indexTrees() {
     const half = this.half, gn = this.gridN;
     this.treeCells = new Array(gn * gn);
@@ -316,6 +346,22 @@ export class Terrain {
         if (!list.includes(t)) list.push(t);
       }
     }
+    this.layAll();
+  }
+
+  /** Lay the rocks, logs and the like down on the ground as it is now, and sort them into the squares that probe looks in. */
+  layAll() {
+    const n = this.laidN, bare = (x, z, out) => this.bare(x, z, out);
+    let laid = null;
+    for (const t of this.trees) {
+      if (!PROPS[t.kind]?.lies) continue;
+      if (laid === null) laid = new Array(n * n).fill(null);
+      const l = layDown(t, bare, this);
+      const x0 = Math.max(0, Math.floor((l.fx - l.ex) / 4)), x1 = Math.min(n - 1, Math.floor((l.fx + l.ex) / 4));
+      const z0 = Math.max(0, Math.floor((l.fz - l.ez) / 4)), z1 = Math.min(n - 1, Math.floor((l.fz + l.ez) / 4));
+      for (let iz = z0; iz <= z1; iz++) for (let ix = x0; ix <= x1; ix++) { const k = iz * n + ix; if (laid[k] === null) laid[k] = [l]; else laid[k].push(l); }
+    }
+    this.laid = laid;
   }
 
   // Trails: smooth the ground along a spline and level it across.

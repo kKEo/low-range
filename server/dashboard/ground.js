@@ -8,7 +8,7 @@
 //         image is n × n, as map.js lays it: +X to the left and +Z up, as in the editor. floors[floor[iz * n + ix]] is the name of what one drives on there
 import { Terrain } from './src/terrain.js';
 import { checkLab, buildLab } from './src/lab.js';
-import { SURFACES } from './src/surfaces.js';
+import { GROUND_SURFACES as SURFACES } from './src/surfaces.js';
 import { RUT } from './src/physics/config.js';
 import { mudBelow } from './src/rutMud.js';
 import { dugDepth } from './src/terrainEdit.js';
