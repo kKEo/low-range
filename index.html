@@ -378,6 +378,18 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 @media (max-width: 880px) and (min-height: 501px) {
   #sheet { left: calc(24px + var(--safe-l)) !important; top: 24px !important; width: min(440px, calc(100% - 48px)); background: var(--soot); border-left: 4px solid var(--amber); }
 }
+/* A window that is not high, as on a laptop: the gaps on the card are a little tighter, so that it ends above the gauges of the dash.
+   While the question is asked, Terms and Privacy are in Set-up, and Privacy under Why, as on a phone: the question's line has no room for them. */
+@media (max-height: 800px) and (min-height: 641px) {
+  #card { padding: 16px 24px 14px; }
+  .rows { margin-top: 10px; }
+  .row { padding: 6px 24px 7px; }
+  .bottom { margin-top: 12px; }
+  .keyline { margin-top: 8px; }
+  .foot { margin-top: 10px; }
+  #ask { margin-top: 10px; padding-top: 8px; }
+  #ask:not([hidden]) + .legal { display: none; }
+}
 /* A low window: the card draws in a little, so that it still shows whole. */
 @media (max-height: 640px) and (min-height: 501px) {
   #card { padding: 14px 24px 12px; }
@@ -474,6 +486,8 @@ body.touching #sheet .opt input { margin: 0; }
   .row { padding: 7px 12px 8px 0; gap: 10px; }
   .row:nth-child(even) { padding-left: 14px; padding-right: 0; border-left: 1px solid var(--line); }
   .row:nth-child(n+3) { border-top: 1px solid var(--line); }
+  /* Three rows, where there are no game mods or nobody to drive with: the last one takes the whole width, so that no quarter is empty and the rules close (data-n: src/startCard.js). */
+  .rows[data-n="3"] :is(#row-mods, #row-company) { grid-column: 1 / -1; padding-left: 0; padding-right: 12px; border-left: 0; }
   .row-value { font-size: 21px; letter-spacing: 0.02em; }
   .row-go { margin-right: 6px; }
   .bottom { flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: auto; padding-top: 10px; }   /* at the foot also before the rows are known */

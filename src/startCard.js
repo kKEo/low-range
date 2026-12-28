@@ -572,6 +572,7 @@ export class StartCard {
       this._row('row-truck', { label: 'Truck', value: car ? car.name : p.car, sub: kitLine(p.kit), waits: what.includes('truck') });
       this._row('row-mods', { label: game ? 'This game\'s mods' : 'Game mods', value: modNames(p.mods, known.mods).join(', ') || 'Off', waits: what.includes('mods'), locked: !!game && !l.mods.length, hidden: !game && !known.mods.length });
       this._row('row-company', { label: 'Company', hidden: !this.server, ...companyWords({ game: game ? game.code : '', ...this.here }) });
+      $('rows').dataset.n = this.el.querySelectorAll('.row:not([hidden])').length;   // how many rows show: on a phone they stand two by two, and an odd last one takes the whole width (index.html)
     }
     // the main button, and what stands beside it
     const text = busy ? busy.text : this.words;
