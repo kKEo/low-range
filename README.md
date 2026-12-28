@@ -587,7 +587,8 @@ Rocks, slabs, logs, stumps and roots are in the same list, but they lie on the g
 drives over them, and grounds on them. Each kind is a recipe in `src/lying.js`, baked once into a fine grid of heights,
 a stamp. Where such a thing lies, `probe` answers the higher of the ground and the stamp, and `surfaceAt` what it is made of, so
 the tyres, the axle housings, the belly and the camera meet it with no code of their own. A thing takes its height and its
-tilt from the ground under it, and rides along when that is changed. Their sizes are held to what each kind allows, so
+tilt from the ground under it, and rides along when that is changed. The generated world has them on its trails, every 45 to
+110 m, small enough for the stock truck in low range, and larger ones beside them (`_strew` in `src/terrain.js`). Their sizes are held to what each kind allows, so
 that no face is steeper than 76°. They are drawn from the same stamps (`src/render/lying.js`), triangle for triangle near the
 eye, so the tyres sit on what you see, and at every level of Nature, since they are solid. To place one from code: `layThing` in `src/terrainEdit.js`.
 
@@ -772,7 +773,8 @@ make test            # or: npm test
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
-to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world and drives every obstacle.
+to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world and drives every obstacle,
+and past everything that lies on the trails.
 `test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
 Block tool, surface ids in files, how ruts steer the truck, the labs folder tools and the dev server.

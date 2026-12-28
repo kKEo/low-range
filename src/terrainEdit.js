@@ -380,7 +380,7 @@ const _B = new Float64Array(3);
 const bareHeight = (t, x, z) => { t.bare(x, z, _B); return _B[0]; };
 
 /** An entry of terrain.trees that lies on the ground, of a size its kind may have. Its numbers are as a file stores them, so it comes back from one the same. y and the tilt are found when it is laid down. */
-const lying = (kind, x, z, turn, r, h) => { const [r1, h1] = sizeOf(PROPS[kind], r, h); return { x: Math.fround(x), z: Math.fround(z), y: 0, r: r1, h: h1, kind, rot: Math.fround(turn) }; };
+export const lying = (kind, x, z, turn, r, h) => { const [r1, h1] = sizeOf(PROPS[kind], r, h); return { x: Math.fround(x), z: Math.fround(z), y: 0, r: r1, h: h1, kind, rot: Math.fround(turn) }; };
 
 /**
  * Put one rock, slab, log, stump or roots down at an exact place. turn: the way it lies, radians, as a truck's heading: a
@@ -468,8 +468,8 @@ export function tileSpan(t, id) {
 }
 
 // A few heights at fixed spots. If a saved record was made on a different generated world, they differ.
-// GENERATOR goes last: raise it when the generator builds something new that the spots may miss (2: ruts on the trails).
-const GENERATOR = 2;
+// GENERATOR goes last: raise it when the generator builds something new that the spots may miss (2: ruts on the trails; 3: logs, roots and rocks on them).
+const GENERATOR = 3;
 function probe(t) {
   const out = [], len = t.heights.length;
   for (let i = 0; i < 48; i++) out.push(Math.round(t.heights[(i * 86243 + 4099) % len] * 1000) / 1000);
