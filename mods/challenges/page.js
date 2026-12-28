@@ -24,6 +24,16 @@ const STYLE = `
 .mod-card[data-mod="challenges"] { padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); font-size: 15px; line-height: 1.3; }
 .mod-card[data-mod="challenges"] p { margin: 0; }
 @media (max-width: 900px) { .ch-side { top: 16px; width: 226px; } .ch-eggs i { width: 14px; height: 19px; } }
+/* Where the driver uses touch, the panels keep clear of the controls (#touch in index.html): they stand under the buttons, above the pedals. A low screen, a phone's above all, has no room there. On one they stand below the truck, between the side the left thumb steers on and the handbrake, and are as small as that takes. */
+body.touching .ch-side { top: calc(172px + var(--safe-t)); right: calc(12px + var(--safe-r)); max-height: calc(100% - 396px - var(--safe-t) - var(--safe-b)); }
+@media (max-height: 700px) {
+  body.touching .ch-side { top: auto; bottom: calc(14px + var(--safe-b)); left: calc(40% + 8px); width: min(226px, 60% - 254px - var(--safe-r)); max-height: calc(100% - 182px - var(--safe-t) - var(--safe-b)); gap: 4px; }
+  body.touching .ch { padding: 6px 8px 5px; }
+  body.touching .ch > h3 { display: none; }
+  body.touching .ch-eggs { gap: 3px; margin: 0 0 4px; } body.touching .ch-eggs i { flex: 1; max-width: 14px; height: auto; aspect-ratio: 14 / 19; }
+  body.touching .ch-now { font-size: 15px; } body.touching .ch-now span { font: 11px var(--body); white-space: nowrap; }
+  body.touching .ch small { font-size: 12px; line-height: 1.2; }
+}
 @media (prefers-reduced-motion: reduce) { .ch-eggs i { transition: none; } }
 `;
 
@@ -79,7 +89,7 @@ export default (game) => {
   const solo = el('div'); game.card.append(solo); fillCard();
 
   // --- the panel ------------------------------------------------------------------------------------
-  const title = el('h3'), eggs = el('div', 'ch-eggs', Array.from({ length: EGGS }, () => el('i'))), now = el('p', 'ch-now'), foot = el('small'), panel = el('section', 'ch panel', [title, eggs, now, foot]);
+  const title = el('h3'), eggs = el('div', 'ch-eggs', Array.from({ length: EGGS }, () => el('i'))), now = el('p', 'ch-now'), beat = el('span'), keys = el('span', 'for-keys'), panel = el('section', 'ch panel', [title, eggs, now, el('small', '', [beat, keys])]);   // for-keys: not shown where the driver uses touch (index.html)
   panel.setAttribute('aria-label', 'Challenge'); eggs.setAttribute('role', 'img'); panel.hidden = true;
   const side = el('div', 'ch-side', [panel]); game.layer.append(side);
   const set = (n, text) => { if (n.textContent !== text) n.textContent = text; };
@@ -94,7 +104,7 @@ export default (game) => {
     if (lane < 0) return;
     const { x, z, ux, uz, length } = lineOf(game.zones[lane]), out = rules.side(lane) + 1, n = Math.max(2, Math.round(length / 3) + 1), m = new THREE.Matrix4();   // the truck is about 2 m wide, and its middle is what counts
     for (const [geo, mat] of [[stick, red], [cap, hot]]) {
-      const all = new THREE.InstancedMesh(geo, mat, n * 2); all.castShadow = true;
+      const all = new THREE.InstancedMesh(geo, mat, n * 2);
       for (let i = 0; i < n * 2; i++) { const s = (i >> 1) * length / (n - 1), o = i % 2 ? out : -out, px = x + ux * s + uz * o, pz = z + uz * s - ux * o; all.setMatrixAt(i, m.makeTranslation(px, floor(px, pz) - 0.03, pz)); }
       all.instanceMatrix.needsUpdate = true; all.computeBoundingSphere(); game.scene.add(all);
     }
@@ -106,12 +116,13 @@ export default (game) => {
   const show = () => {
     const a = rules.attempt(game.car);
     panel.hidden = a.lane < 0 || !game.driving; setPoles(a.lane);
+    for (const m of game.scene.children) m.castShadow = !game.light;   // the graphics may change while the poles stand
     if (panel.hidden) return;
     const had = medals[keyOf(a.lane)];
     set(title, game.zones[a.lane].name);
     [...eggs.children].forEach((n, i) => n.classList.toggle('broken', i >= a.eggs)); eggs.setAttribute('aria-label', `${a.eggs} of ${EGGS} eggs whole`);
     if (a.out) set(now, 'Out of the lane'); else now.replaceChildren(`${total(a.time, a.eggs).toFixed(1)} s`, el('span', '', a.eggs < EGGS ? `  ${a.time.toFixed(1)} + ${(EGGS - a.eggs) * PER_EGG}` : ''));
-    set(foot, `${toBeat(a.lane)}${had ? `. Your best: ${had.total.toFixed(1)} s` : ''}. R starts again. ${match.hint}`.replace('..', '.').trim());
+    set(beat, `${toBeat(a.lane)}${had ? `. Your best: ${had.total.toFixed(1)} s` : ''}.`.replace('..', '.')); set(keys, ` R starts again. ${match.hint}`);
   };
 
   return {

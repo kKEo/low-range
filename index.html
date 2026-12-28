@@ -401,7 +401,7 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
   .foot { margin-top: 10px; }
 }
 /* Driving on a touch screen (src/touch.js): the dash top left, a joystick to steer below it, on the right the
-   pedals under the thumb with the truck's switches above them, and the page's own buttons in the top corner.
+   pedals under the thumb with the truck's switches and the buttons of game mods above them, and the page's own buttons in the top corner.
    body.touching: this driver uses the fingers; body.at-wheel: driving, with neither the start card nor the editor open. */
 .for-touch, body.touching .for-keys { display: none; }
 body.touching .for-touch { display: block; }
@@ -432,7 +432,11 @@ body.touching.at-wheel #toast { top: calc(30px + var(--safe-t)); left: calc(182p
 .t-keys { position: absolute; top: calc(8px + var(--safe-t)); right: calc(12px + var(--safe-r)); display: grid; justify-items: end; gap: 6px; }
 .t-keys > div { display: flex; gap: 6px; }
 #touch .t-keys button { min-width: 46px; height: 44px; padding: 2px 6px 0; }
-#touch .t-truck button { width: 64px; height: 48px; }
+#touch :is(.t-truck, .t-mods) button { width: 64px; height: 48px; }
+/* The buttons of game mods, four at most (src/modHost.js). What they say is up to the mods, so a long word breaks. On a very low screen the pedals end below them. */
+.t-mods:empty { display: none; }
+.t-mods button { overflow: hidden; overflow-wrap: anywhere; }
+#touch:has(.t-mods button) .t-pedals { top: calc(170px + var(--safe-t)); }
 .t-keys svg, #full svg { display: block; margin: auto; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
 #touch button[aria-pressed="true"], #touch .held { color: var(--soot); background: var(--amber); }
 #touch .t-keys button:active { background: rgba(236, 229, 208, 0.4); }
@@ -446,12 +450,12 @@ body.touching.at-wheel #toast { top: calc(30px + var(--safe-t)); left: calc(182p
 .t-steer.held .t-knob { background: var(--amber); }
 .t-pedals { position: absolute; right: calc(12px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); display: flex; align-items: flex-end; gap: 10px; }
 .t-pedals > * { position: relative; display: grid; place-items: end center; padding: 0 0 12px; overflow: hidden; }
-.t-pedal { width: 72px; height: min(200px, 46vh); --on: 0; }
+.t-pedal { width: 72px; height: min(200px, 46vh); max-height: 100%; --on: 0; }
 #touch .t-pedal.held { color: var(--bone); background: var(--panel); }
 .t-pedal::before { content: ''; position: absolute; inset: 0; background: var(--amber); opacity: 0.75; transform: scaleY(var(--on)); transform-origin: bottom; }
 .t-pedal[data-touch="brake"]::before { background: var(--signal); }
 .t-pedal span { position: relative; }
-.t-hand { width: 62px; height: 62px; }
+.t-hand { width: 62px; height: 62px; max-height: 100%; }
 #touch .t-hand { place-items: center; padding: 0; text-align: center; }
 #turn { display: none; position: fixed; inset: 0; z-index: 10; place-content: center; justify-items: center; gap: 18px; padding: 24px; text-align: center; font: 400 28px/1.1 var(--display); letter-spacing: 0.04em; background: var(--soot); }
 #turn i { width: 92px; height: 50px; border: 3px solid var(--amber); border-radius: 8px; }
@@ -557,6 +561,7 @@ body.touching #sheet .opt input { margin: 0; }
       <button type="button" data-key="KeyG" aria-label="Lock the rear differential" aria-pressed="false">Rear<br>lock</button>
       <button type="button" data-key="KeyB" aria-label="Air the tyres down" aria-pressed="false">Air<br>down</button>
     </div>
+    <div class="t-mods" data-touch="mods" role="group" aria-label="Game mods"></div>
   </div>
   <div class="t-steer" data-touch="steer" aria-label="Steering joystick"><div class="t-stick" data-touch="stick"><div class="t-knob" data-touch="knob"></div></div></div>
   <div class="t-pedals">
