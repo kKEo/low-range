@@ -23,6 +23,7 @@ import { EDGE, expected, checkLab, buildLab, labDef, labZones, newLab, labToText
 import { lanesOf, roadless, where, spot } from '../src/lanes.js';
 import { buildMarkers } from '../src/render/world.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
+import { driveStart } from '../tools/bench.mjs';
 import { createServer } from '../tools/serve.mjs';
 import { LIMITS, checkTrack } from '../server/check.mjs';
 import { serpentine, lengthOf, ROAD, FORK, START } from './serpentine.mjs';
@@ -530,6 +531,42 @@ try {
     check(dot.code === 404 && up.code === 404 && host.code === 403 && post.code === 405, 'server: no hidden files, nothing outside the project, no other host name, no other methods');
   } finally { await new Promise((r) => server.close(r)); }
 } finally { await fs.rm(tmp, { recursive: true, force: true }); }
+
+// The starter lab Puddles and pools: the water and the mud are as deep as its lanes say, and each lane teaches what its tip says, on the middle and beside it.
+{
+  const def = await readLab(ROOT, 'puddles-and-pools').catch(() => null), hint = 'See puddles-and-pools in tools/make-labs.mjs';
+  if (!def) check(false, 'puddles and pools: the lab is not there. Put it back with: make starter-labs');
+  else {
+    const { terrain: t } = await buildLab(def), dry = (await buildLab(await readLab(ROOT, 'surfaces'))).terrain, of = (g, name) => g.zones.find((z) => z.name === name);
+    /** The deepest water and the deepest mud on the way of a lane under the wheel track `u` metres left of its middle, in centimetres; NaN for a lane that is not there. */
+    const deep = (name, u) => { const z = of(t, name), most = [NaN, 0, 0]; if (z) for (let q = z.z; q < z.goal[1]; q += 0.1) { const f = t.fluid(z.x + u, q); if (f) most[f] = Math.max(most[f], t.fluidY - t.heightAt(z.x + u, q)); if (f === 2) most[1] = Math.max(most[1], t.poolLevel(z.x + u, q) - t.fluidY); } return z ? [most[1] * 100, most[2] * 100] : [NaN, NaN]; };
+    const depths = [['5 cm puddles', 0, 5, 0], ['10 cm puddles', 0, 10, 0], ['15 cm puddles', 0, 15, 0], ['One side wet', 0.8, 15, 0], ['One side wet', -0.8, 0, 0], ['30 cm pool', 0, 30, 0], ['50 cm pool', 0, 50, 0], ['70 cm pool', 0, 70, 0], ['Soft pool', 0, 40, 30], ['Deep soft pool', 0, 20, 160], ['Hidden holes', 0.8, 50, 0], ['Hidden holes', -0.8, 50, 0], ['Hidden holes', 2.8, 50, 0], ['Hidden holes', -2.8, 50, 0]];
+    const wrong = depths.map(([name, u, ...want]) => [name, u, want, deep(name, u)]).filter(([name, , want, got]) => !want.every((w, i) => Math.abs(got[i] - w) < 1.5));
+    check(!wrong.length, wrong.length ? `puddles and pools: ${wrong.map(([name, u, want, got]) => `${name}, ${u} m left of the middle, has ${got.map((d) => d.toFixed(1)).join(' cm of water over ')} cm of mud and not ${want.join(' over ')}`).join('; ')}. ${hint}` : 'puddles and pools: the water and the mud in all ten lanes are as deep as the lanes say');
+
+    /** Drive a lane as the bench does, but with each command changed by `alter`, `u` metres left of its middle and with `run` in place of what the lane says. */
+    const drive = (g, name, alter = (m) => m, u = 0, run = {}) => { const z = of(g, name); return driveStart(g, { ...z, x: z.x + u, goal: [z.goal[0] + u, z.goal[1], z.goal[2]], run: { ...z.run, ...run } }, undefined, (w) => { const send = w.send.bind(w); w.send = (m) => send(alter(m)); }); };
+    if (def.starts.length === 10 && !wrong.length) {
+      const times = [drive(dry, 'Dirt, 100 m'), ...['5 cm puddles', '10 cm puddles', '15 cm puddles'].map((n) => drive(t, n))], shown = times.map((r) => r.time);
+      check(times.every((r) => r.cleared) && shown.every((s, i) => !i || s - shown[i - 1] > 0.3), `puddles and pools: 100 m of dirt take ${shown.map((s, i) => `${s.toFixed(1)} s ${['dry', 'with 5 cm puddles', '10 cm', '15 cm'][i]}`).join(', ')}. Each has to cost 0.3 s more than the one before, or the time does not show it. ${hint}`);
+      const caught = drive(t, 'One side wet'), free = drive(t, 'One side wet', (m) => (m.type === 'drive' ? { ...m, steer: 0 } : m));
+      check(caught.cleared && !free.cleared, `puddles and pools: with one side wet the truck ${caught.cleared ? 'gets' : 'does not get'} to the finish when somebody steers and ${free.cleared ? 'does as well' : 'does not'} with no hand on the wheel. ${hint}`);
+      const open = (...axles) => drive(t, 'Soft pool', (m) => (m.type === 'lock' && axles.includes(m.axle) ? { ...m, value: false } : m)).cleared, out = [open(), open('front'), open('rear'), open('front', 'rear')];
+      check(out.join() === 'true,false,false,false', `puddles and pools: out of the soft pool with ${['both differentials locked', 'only the rear one', 'only the front one', 'neither'].map((s, i) => `${s}: ${out[i] ? 'yes' : 'no'}`).join(', ')}. It should take both. ${hint}`);
+      // A lane is wider than the line that the bench drives. A driver may keep to one side of the middle, and that must not be a way round what the lane is about.
+      const flat = { mode: '4H', throttle: 1, cap: 250 }, sides = [-1.2, -0.8, -0.4, 0.4, 0.8, 1.2], list = (us) => us.map((u) => `${Math.abs(u)} m ${u > 0 ? 'left' : 'right'}`).join(', ');
+      const round = sides.filter((u) => drive(t, 'Soft pool', undefined, u, { locks: false }).cleared || drive(t, 'Soft pool', undefined, u, { ...flat, locks: false }).cleared), locked = [-0.5, 0.5].filter((u) => !drive(t, 'Soft pool', undefined, u).cleared);
+      check(!round.length && !locked.length, round.length ? `puddles and pools: the truck gets out of the soft pool with open differentials ${list(round)} of the middle, so there is a way round the mud. ${hint}` : locked.length ? `puddles and pools: with both differentials locked the truck does not get out of the soft pool ${list(locked)} of the middle. ${hint}` : 'puddles and pools: beside the middle of the soft pool as well, up to 1.2 m, open differentials do not get the truck out, and half a metre off both locked do');
+      const held = [-0.5, 0, 0.5].filter((u) => drive(t, 'Deep soft pool', undefined, u, { aired: true, throttle: 1, seconds: 60 }).cleared);
+      check(!held.length, held.length ? `puddles and pools: the truck gets out of the deep soft pool with the tyres aired down (${held.join(', ')} m left of the middle), and the tip says that it does not. ${hint}` : 'puddles and pools: with both locks, full throttle and the tyres aired down the truck stays in the deep soft pool');
+      const dryRun = shown[0], least = Math.min(...sides.map((u) => drive(t, 'One side wet', undefined, u, flat)).map((r) => (r.cleared ? r.time : Infinity)));
+      check(least > dryRun + 1, `puddles and pools: flat out through One side wet takes ${least.toFixed(1)} s at the least, on any line in the lane, against ${dryRun.toFixed(1)} s on dry dirt. ${least > dryRun + 1 ? 'Nobody gets by with dry wheels' : `There is a line with dry wheels. ${hint}`}`);
+      // The truck is put back at the first start when it runs off the pad, and that takes the result from the screen.
+      const short = def.starts.filter((s) => t.half - EDGE - (s.goal[1] - s.goal[2]) < 40).map((s) => s.name);
+      check(!short.length, short.length ? `puddles and pools: behind the finish of ${short.join(', ')} there are less than 40 m to stop in before the edge of the pad. Move the lane back or give the lab a larger pad. ${hint}` : 'puddles and pools: there are 40 m and more to stop in behind every finish');
+    }
+  }
+}
 
 // Every lab in labs/ loads, and its starts stand on its pad.
 const { labs, skipped } = await rebuildIndex(ROOT);

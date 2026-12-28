@@ -145,6 +145,15 @@ export default [
     "order": 16
   },
   {
+    "id": "puddles-and-pools",
+    "name": "Puddles and pools",
+    "tip": "Puddles to take at speed, and pools to cross at a crawl. Murky water hides the bottom: watch the depth on the dash.",
+    "size": 192,
+    "cell": 0.25,
+    "starts": 10,
+    "order": 17
+  },
+  {
     "id": "dirt-n-mud",
     "name": "Dirt n Mud",
     "tip": "",

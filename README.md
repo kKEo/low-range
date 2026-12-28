@@ -102,6 +102,7 @@ takes a moment, because no world is generated.
 | Ridges and ditches | Ridges with 12°, 18° and 25° faces, ditches with 20° and 30° faces, 1 m high or deep |
 | Mud | Troughs of mud 30, 50 and 80 cm deep |
 | Wading | Fords 40 cm, 70 cm and 1 m deep |
+| Puddles and pools | Puddles 5, 10 and 15 cm deep to take at speed, one under the left wheels only, pools 30, 50 and 70 cm deep, two with soft mud on the bottom, and one with holes in it |
 | Surfaces | 100 m from a standstill on asphalt, gravel, dirt, grass and sand |
 | Rocks | Rock fields with rocks up to 25, 40 and 60 cm |
 | Ruts | Rutted tracks on grass, dirt, sand and mud, 7 to 30 cm deep, to follow and to steer out of |
@@ -439,7 +440,7 @@ no mod, and says which mods there are: a slip of the pen would otherwise switch 
 another; every broken egg adds 5 seconds to the time. Low poles mark the sides of the lane, which is a straight line or a
 road (see Lab tracks, Lanes): leave it and the attempt does not count. `R` goes back to the start with ten fresh eggs.
 There is a bronze medal for getting through, silver for ten whole eggs, and gold for beating the best result of the bench
-driver. On the three lanes that it cannot clear, getting through is gold. Medals are kept in the browser, and stay there
+driver. On the four lanes that it cannot clear, getting through is gold. Medals are kept in the browser, and stay there
 while the mod is off.
 
 **Matches.** On the dev server, `J`, or **Match** on a touch screen, opens a match on the lab you are on, and the others
@@ -875,8 +876,8 @@ to the step, and the two tyre models against each other. `test/world.test.mjs` g
 follows both trails from end to end, there and back.
 `test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
-Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands, what it does to the truck and what the dash says of it, the
-timed lanes, straight ones and one that follows a road in a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
+Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands, what it does to the truck and what the dash says of it, that
+the lanes of Puddles and pools teach what their tips say, on the middle and beside it, the timed lanes, straight ones and one that follows a road in a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
 `test/trail.test.mjs` checks the trail maps: that a recipe always gives the same ground, that no trail is too steep, bends too
 sharply, leans or has a tree in the way, that the road shows in the snow, that a saved map stays as it is when the generator
 changes, and that the stock truck gets to the finish.
