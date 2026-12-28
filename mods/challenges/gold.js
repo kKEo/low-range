@@ -265,5 +265,97 @@ export default {
     "pace": 250
    }
   }
+ },
+ "logs": {
+  "ground": "7558c90d60ad0f0f",
+  "drove": "f217c07e4fb99f8d",
+  "lanes": {
+   "20 cm log": {
+    "best": 5.7,
+    "pace": 12
+   },
+   "30 cm log": {
+    "best": 8.1,
+    "pace": 8
+   },
+   "40 cm log": {
+    "best": 13.7,
+    "pace": "own"
+   },
+   "30 cm log at 45°": {
+    "best": 2.5,
+    "pace": 250
+   },
+   "Two 30 cm logs": {
+    "best": 13.8,
+    "pace": 18
+   },
+   "Ten 15 cm logs": {
+    "best": 2.5,
+    "pace": 250
+   }
+  }
+ },
+ "roots": {
+  "ground": "68c2b6d2baef3f6c",
+  "drove": "9b570dbadaf56379",
+  "lanes": {
+   "8 cm roots": {
+    "best": 3.4,
+    "pace": 250
+   },
+   "15 cm roots": {
+    "best": 3.5,
+    "pace": 250
+   },
+   "22 cm roots": {
+    "best": 3.5,
+    "pace": 250
+   },
+   "Stumps to straddle": {
+    "best": 3.4,
+    "pace": 250
+   }
+  }
+ },
+ "boulders": {
+  "ground": "522fd8efe927c9c9",
+  "drove": "6d6b390404df5467",
+  "lanes": {
+   "Rocks to 20 cm": {
+    "best": 3.8,
+    "pace": 250
+   },
+   "Rocks to 35 cm": {
+    "best": 15.8,
+    "pace": 8
+   },
+   "Rocks to 50 cm": {
+    "best": 54.6,
+    "pace": 250
+   },
+   "Left, right, left": {
+    "best": 14.1,
+    "pace": 250
+   }
+  }
+ },
+ "forest-trail": {
+  "ground": "46715dea0bb3c16c",
+  "drove": "3fd5cf3149e1ba5c",
+  "lanes": {
+   "Fallen logs": {
+    "best": 21.2,
+    "pace": 5
+   },
+   "Between the trees": {
+    "best": 3.8,
+    "pace": 250
+   },
+   "Rocks and stumps": {
+    "best": 4.4,
+    "pace": 250
+   }
+  }
  }
 };

@@ -109,6 +109,42 @@ export default [
     "order": 12
   },
   {
+    "id": "logs",
+    "name": "Logs",
+    "tip": "Logs across the way: 20, 30 and 40 cm, one at an angle, two a wheelbase apart, and ten small ones side by side. Bark is slippery when a wheel spins on it.",
+    "size": 128,
+    "cell": 0.25,
+    "starts": 6,
+    "order": 13
+  },
+  {
+    "id": "roots",
+    "name": "Roots",
+    "tip": "Three lanes between trees, with roots 8, 15 and 22 cm high across the way, and one with stumps to keep between the wheels.",
+    "size": 128,
+    "cell": 0.25,
+    "starts": 4,
+    "order": 14
+  },
+  {
+    "id": "boulders",
+    "name": "Boulders",
+    "tip": "Single rocks to pick a line through, up to 20, 35 and 50 cm, and a lane with a rock under each wheel track in turn.",
+    "size": 128,
+    "cell": 0.25,
+    "starts": 4,
+    "order": 15
+  },
+  {
+    "id": "forest-trail",
+    "name": "Forest trail",
+    "tip": "A rutted track through the woods, with logs across it, roots, rocks and stumps. Three straights of it are timed.",
+    "size": 192,
+    "cell": 0.5,
+    "starts": 4,
+    "order": 16
+  },
+  {
     "id": "dirt-n-mud",
     "name": "Dirt n Mud",
     "tip": "",

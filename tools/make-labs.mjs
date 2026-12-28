@@ -5,10 +5,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SURF, SURFACES, RUTS } from '../src/surfaces.js';
-import { snapshotBase, settle, ruts, addRoad, layMudAlong, plantTrees } from '../src/terrainEdit.js';
+import { snapshotBase, settle, ruts, addRoad, layMudAlong, plantTrees, layThing } from '../src/terrainEdit.js';
 import { NEW_LAB, labDef } from '../src/lab.js';
 import { Terrain, simplex } from '../src/terrain.js';
-import { MIXED } from '../src/props.js';
+import { PROP, MIXED } from '../src/props.js';
 import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 
 const tan = (deg) => Math.tan(deg * Math.PI / 180);
@@ -18,6 +18,20 @@ const cm = (m) => `${Math.round(m * 100)} cm`;
 /** Every grid point of a lane `w` wide centred on x = cx, between z0 and z1. fn(u, z, k): u is the distance left of the centre line. */
 const lane = (t, cx, w, z0, z1, fn) => t._stamp(cx - w / 2, cx + w / 2, z0, z1, (x, z, k) => { if (Math.abs(x - cx) <= w / 2 + 1e-6 && z >= z0 - 1e-6 && z <= z1 + 1e-6) fn(x - cx, z, k); });
 const LOW = 'Low range, both differentials locked.';
+const ACROSS = Math.PI / 2, dice = (seed) => () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+/** A tree at an exact place, as plantTrees makes one. */
+const tree = (t, x, z, rand) => { t.trees.push({ x: Math.fround(x), z: Math.fround(z), y: 0, r: Math.fround(0.2 + 0.08 * rand()), h: Math.fround(8 + 6 * rand()), kind: rand() < 0.7 ? PROP.CONIFER : PROP.BROADLEAF, rot: Math.fround(rand() * 40) }); t.treesEdited = true; };
+const _G = new Float64Array(3);
+/** Roots at the foot of a tree beside a track, turned so that one of them runs out under the wheels: they pass at `off` from the tree, along x or along z. */
+function rootsTo(t, x, z, off, r, h) {
+  const list = t.trees; let best = null, most = -1;
+  for (let i = 0; i < 48; i++) {
+    t.trees = list; const o = layThing(t, PROP.ROOTS, x, z, i * 0.13, r, h); let high = 0;
+    for (let s = -1; s <= 1; s += 0.05) high = Math.max(high, t.heightAt(x + off, z + s) - (t.bare(x + off, z + s, _G), _G[0]));
+    if (high > most) { most = high; best = o; }
+  }
+  t.trees = list.concat([best]); t.treesEdited = true; t.indexTrees();
+}
 
 // What the truck does today, from `make bench`: it clears every start but these. Each start carries that
 // as "expect", and the tests fail when a start no longer matches, which is how a change to the physics
@@ -26,8 +40,11 @@ const LOW = 'Low range, both differentials locked.';
 // mud has too little grip to climb the wall of a 15 cm rut, so the truck cannot steer out of those.
 // The holes under the mud of the last muddy track ground the axles in the same way.
 // The short-wheelbase truck (vehicles/swb.js) and the truck drawn from a model (vehicles/truck-model.js) stop at the same seven.
+// The bench driver steers straight at the finish, so it takes the boulders as they come: the long truck grounds on one of
+// 35 cm that the short one gets over, and both on one of 50 cm. A driver who picks a line gets through.
 const STOPS = ['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts', 'muddy-ruts/Hidden holes'];
-const NOT_CLEARED = { stock: new Set(STOPS), swb: new Set(STOPS), 'truck-model': new Set(STOPS) };
+const LONG = [...STOPS, 'boulders/Rocks to 35 cm', 'boulders/Rocks to 50 cm'], SHORT = [...STOPS, 'boulders/Rocks to 50 cm'];
+const NOT_CLEARED = { stock: new Set(LONG), swb: new Set(SHORT), 'truck-model': new Set(LONG) };
 
 const LABS = [
   {
@@ -221,6 +238,94 @@ const LABS = [
       add({ name: 'Lake', x: 22, z: -36, heading: Math.PI / 2, tip: 'Ducks on the water, a heron in the reeds, and trout that jump now and then.' });
       add({ name: 'Crags', x: 26, z: 60, heading: 1.2, tip: 'Chamois keep to the rock, and buzzards circle over it.' });
       add({ name: 'Wallow', x: -2, z: -66, heading: -Math.PI / 2, tip: 'Boar like the mud. So do trucks, up to a point.' });
+    },
+  },
+  {
+    id: 'logs', name: 'Logs', surface: SURF.DIRT,
+    tip: 'Logs across the way: 20, 30 and 40 cm, one at an angle, two a wheelbase apart, and ten small ones side by side. Bark is slippery when a wheel spins on it.',
+    build(t, _L, add) {
+      const log = (x, z, h, turn = ACROSS, r = 4.4) => layThing(t, PROP.LOG, x, z, turn, r, h);   // long enough that no lane goes round it
+      const lanes = [
+        ['20 cm log', (x) => log(x, 0, 0.2), 'One log, 20 cm thick, square on.'],
+        ['30 cm log', (x) => log(x, 0, 0.3), 'One log, 30 cm thick, square on. The differentials clear it only while a wheel is up on it.'],
+        ['40 cm log', (x) => log(x, 0, 0.4), 'One log, 40 cm thick: near the limit for the front bumper and more than the axles clear.'],
+        ['30 cm log at 45°', (x) => log(x, 0, 0.3, ACROSS / 2, 5), 'A 30 cm log lying at 45°. One wheel after the other climbs it, and it pushes the truck sideways.'],
+        ['Two 30 cm logs', (x) => { log(x, -1.375, 0.3); log(x, 1.375, 0.3); }, 'Two logs, a wheelbase apart: both axles climb at once.'],
+        ['Ten 15 cm logs', (x) => { for (let i = 0; i < 10; i++) log(x, i * 0.21, 0.15); }, 'Ten small logs side by side, as a track over soft ground is laid. Slippery, and rough at speed.'],
+      ];
+      lanes.forEach(([name, lay, tip], i) => { const x = -40 + i * 16; lay(x); add({ name, x, z: -10, tip: `${tip} ${LOW}`, goal: [x, 11, 2.5], run: { throttle: 0.4, cap: 5, seconds: 40 } }); });
+    },
+  },
+  {
+    id: 'roots', name: 'Roots', surface: SURF.GRASS,
+    tip: 'Three lanes between trees, with roots 8, 15 and 22 cm high across the way, and one with stumps to keep between the wheels.',
+    build(t, _L, add) {
+      const rand = dice(404);
+      [0.08, 0.15, 0.22].forEach((h, i) => {
+        const x = -30 + i * 20;
+        lane(t, x, 5, -14, 26, (_u, _z, k) => { t.surf[k] = SURF.DIRT; });
+        for (let j = 0; j < 9; j++) { const side = j % 2 ? 1 : -1, z = -2 + j * 2.6; tree(t, x + side * 2.3, z, rand); rootsTo(t, x + side * 2.3, z, -side * 1.5, 2.45, h); }
+        add({ name: `${cm(h)} roots`, x, z: -11, tip: `Roots up to ${cm(h)} high reach into the lane from the trees on either side. ${LOW} The trunks are solid.`, goal: [x, 24, 2.5], run: { throttle: 0.35, cap: 6, seconds: 45 } });
+      });
+      lane(t, 30, 5, -14, 26, (_u, _z, k) => { t.surf[k] = SURF.DIRT; });
+      for (let j = 0; j < 6; j++) layThing(t, PROP.STUMP, 30, -2 + j * 3.6, rand() * 6.2, 0.42, 0.14);
+      add({ name: 'Stumps to straddle', x: 30, z: -11, tip: 'Six stumps of 14 cm in the middle of the lane, a few centimetres lower than the differentials. Keep them between the wheels.', goal: [30, 24, 2.5], run: { throttle: 0.35, cap: 6, seconds: 45 } });
+    },
+  },
+  {
+    id: 'boulders', name: 'Boulders', surface: SURF.GRAVEL,
+    tip: 'Single rocks to pick a line through, up to 20, 35 and 50 cm, and a lane with a rock under each wheel track in turn.',
+    build(t, _L, add) {
+      const rand = dice(52);
+      [0.2, 0.35, 0.5].forEach((h, i) => {
+        const x = -30 + i * 20, put = [];
+        for (let tries = 0; tries < 4000 && put.length < 24; tries++) {   // each far enough from the others to take the truck's wheel between them
+          const px = x - 4 + rand() * 8, pz = -2 + rand() * 26;
+          if (put.some(([a, b]) => Math.hypot(a - px, b - pz) < 2.3)) continue;
+          put.push([px, pz]); const tall = h * (put.length % 3 ? 0.55 + 0.45 * rand() : 1);   // every third as high as the lane says
+          layThing(t, PROP.ROCK, px, pz, rand() * 40, tall * (0.9 + 0.5 * rand()), tall);
+        }
+        add({ name: `Rocks to ${cm(h)}`, x, z: -11, tip: `Single rocks up to ${cm(h)} high, a couple of metres apart. ${LOW} Put a tyre on the ones that the axles do not clear.`, goal: [x, 28, 3], run: { throttle: 0.4, cap: 5, seconds: 60 } });
+      });
+      for (let j = 0; j < 8; j++) layThing(t, PROP.ROCK, 30 + (j % 2 ? 0.8 : -0.8), j * 2.9, rand() * 40, 0.4, 0.3);
+      add({ name: 'Left, right, left', x: 30, z: -11, tip: `Eight rocks of 30 cm, under the right wheels and the left in turn. The truck rocks from side to side. ${LOW}`, goal: [30, 28, 3], run: { throttle: 0.4, cap: 5, seconds: 60 } });
+    },
+  },
+  {
+    id: 'forest-trail', name: 'Forest trail', surface: SURF.GRASS, size: 192, cell: 0.5,
+    tip: 'A rutted track through the woods, with logs across it, roots, rocks and stumps. Three straights of it are timed.',
+    build(t, L, add) {
+      const rand = dice(1937), noise = simplex(21);
+      const bend = (a, b, c, d) => Array.from({ length: 40 }, (_, i) => { const u = (i + 1) / 41, v = 1 - u; return [0, 1].map((j) => v * v * v * a[j] + 3 * v * v * u * b[j] + 3 * v * u * u * c[j] + u * u * u * d[j]); });
+      const straight = (a, b) => { const n = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])); return Array.from({ length: n + 1 }, (_, i) => [0, 1].map((j) => a[j] + (b[j] - a[j]) * i / n)); };
+      const line = [...straight([-46, -86], [-46, -36]), ...bend([-46, -36], [-46, -18], [-22, -22], [-22, 0]), ...straight([-22, 0], [-22, 44]), ...bend([-22, 44], [-22, 62], [-14, 68], [4, 68]), ...straight([4, 68], [72, 68])];
+      const off = (x, z) => { let d = 1e9; for (const [a, b] of line) d = Math.min(d, Math.hypot(a - x, b - z)); return d; };
+      t._stamp(-t.half, t.half, -t.half, t.half, (x, z, k) => {   // low swells, level at the pad's edge and along the track
+        const rim = 1 - smooth(t.half - 24, t.half - 8, Math.max(Math.abs(x), Math.abs(z))), d = off(x, z), swell = 0.9 * noise(x * 0.022, z * 0.022) + 0.5;
+        t.heights[k] = L + Math.round(rim * swell * (0.25 + 0.75 * smooth(3, 12, d)) * 64) / 64;
+        if (d < 2.4) t.surf[k] = SURF.DIRT;
+      });
+      ruts(t, line, 0.5); addRoad(t, line); settle(t);
+      const thing = (kind, x, z, turn, r, h) => layThing(t, kind, x, z, turn, r, h);
+      // The first straight: fallen logs, some of them rotten and thin.
+      for (const [z, h, lean] of [[-66, 0.2, 0.1], [-60, 0.28, -0.25], [-52, 0.24, 0.35], [-46, 0.32, -0.1]]) thing(PROP.LOG, -46 + rand() * 0.8, z, ACROSS + lean, 4.2, h);
+      // The second: roots from the trees at its edge.
+      for (let j = 0; j < 8; j++) { const side = j % 2 ? 1 : -1, z = 10 + j * 3.4; tree(t, -22 + side * 2.5, z, rand); rootsTo(t, -22 + side * 2.5, z, -side * 1.7, 2.45, 0.12 + 0.1 * rand()); }
+      // The third: rocks, and stumps left where the track was cut.
+      for (let j = 0; j < 14; j++) thing(PROP.ROCK, 22 + j * 2.4, 68 + (rand() - 0.5) * 3.4, rand() * 40, 0.2 + 0.25 * rand(), 0.1 + 0.18 * rand());
+      for (const x of [26, 36, 46]) thing(PROP.STUMP, x, 68 + (rand() - 0.5) * 0.2, rand() * 6.2, 0.4, 0.14);
+      // The woods, off the track; and what lies about in them.
+      for (let i = 0; i < 60; i++) plantTrees(t, -80 + rand() * 160, -80 + rand() * 160, 14, 9, MIXED, rand);
+      t.trees = t.trees.filter((o) => ![PROP.CONIFER, PROP.BROADLEAF].includes(o.kind) || off(o.x, o.z) > 2.45);
+      for (let i = 0; i < 70; i++) {
+        const x = -84 + rand() * 168, z = -84 + rand() * 168, q = rand(); if (off(x, z) < 8) continue;
+        if (q < 0.4) thing(PROP.LOG, x, z, rand() * 6.2, 1.5 + 2.5 * rand(), 0.2 + 0.3 * rand()); else if (q < 0.7) thing(PROP.STUMP, x, z, rand() * 6.2, 0.4 + 0.2 * rand(), 0.25 + 0.2 * rand()); else thing(PROP.ROCK, x, z, rand() * 40, 0.4 + 0.6 * rand(), 0.25 + 0.4 * rand());
+      }
+      t.indexTrees();
+      add({ name: 'Fallen logs', x: -46, z: -78, tip: `Four logs across the track, 20 to 32 cm, none of them quite square. ${LOW}`, goal: [-46, -38, 3], run: { throttle: 0.4, cap: 6, seconds: 70 } });
+      add({ name: 'Between the trees', x: -22, z: 1, tip: `Roots from the trees on both sides, up to 22 cm. ${LOW} The trunks are solid.`, goal: [-22, 41, 3], run: { throttle: 0.4, cap: 6, seconds: 70 } });
+      add({ name: 'Rocks and stumps', x: 10, z: 68, heading: ACROSS, tip: `Loose rocks to 28 cm, and three low stumps between the wheel tracks. ${LOW}`, goal: [62, 68, 3], run: { throttle: 0.4, cap: 6, seconds: 80 } });
+      add({ name: 'The whole trail', x: -46, z: -85, tip: 'From the south end to the east one, 230 m. Not timed: follow the ruts.' });
     },
   },
 ];
