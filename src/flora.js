@@ -2,7 +2,8 @@
 // and the levels of detail nature is drawn at. One entry per kind says where it grows, how thickly and how large.
 // Plain data and the rule that scatters it, no drawing (that is render/flora.js), so the tests run it under Node.
 //
-// None of this stops or slows the truck. It is scattered from the place itself, so the same spot always
+// None of this stops or slows the truck, so nothing in it looks as if it would: the stones are small, and the rocks, logs and
+// stumps that a wheel feels are in props.js. It is scattered from the place itself, so the same spot always
 // carries the same plants, nothing of it is stored, and it follows the ground when the ground is edited.
 
 import { reach } from './habitat.js';
@@ -34,8 +35,7 @@ export const PLANTS = [
   { id: 'heather', name: 'Heather', level: 2, per: [0, 0, 7, 12], where: { forest: 0.10, edge: 0.3, meadow: 0.12, dirt: 0.5, rock: 0.22 }, clump: 0.9, patch: 13, size: [0.22, 0.26], reach: 65, steep: 0.9, casts: false },
   { id: 'flower', name: 'Wild flowers', level: 2, per: [0, 0, 14, 30], where: { edge: 0.35, meadow: 0.6 }, clump: 0.92, patch: 11, size: [0.28, 0.3], reach: 44, steep: 0.7, casts: false },
   { id: 'reed', name: 'Reeds', level: 2, per: [0, 0, 34, 60], where: { shore: 0.75, mud: 0.05 }, wet: 0.35, clump: 0.8, patch: 10, size: [1.0, 0.9], reach: 90, steep: 0.9, casts: false },
-  { id: 'stone', name: 'Stone', level: 2, per: [0, 0, 4, 6], where: { forest: 0.2, edge: 0.15, meadow: 0.08, dirt: 0.4, rock: 0.9, gravel: 0.8, shore: 0.5, sand: 0.06 }, clump: 0.5, patch: 12, size: [0.07, 0.13], reach: 60, steep: 1.2, casts: false },
-  { id: 'stump', name: 'Stump', level: 2, per: [0, 0, 0.5, 0.6], where: { forest: 0.6, edge: 0.2 }, clump: 0, patch: 1, size: [0.25, 0.2], reach: 90, steep: 0.5, casts: true },
+  { id: 'stone', name: 'Stone', level: 2, per: [0, 0, 4, 6], where: { forest: 0.2, edge: 0.15, meadow: 0.08, dirt: 0.4, rock: 0.9, gravel: 0.8, shore: 0.5, sand: 0.06 }, clump: 0.5, patch: 12, size: [0.05, 0.06], reach: 60, steep: 1.2, casts: false },
   { id: 'branch', name: 'Fallen branch', level: 2, per: [0, 0, 1.6, 2.4], where: { forest: 0.7, edge: 0.2 }, clump: 0.3, patch: 9, size: [1.0, 1.4], reach: 70, steep: 0.6, casts: false },
   { id: 'mushroom', name: 'Mushrooms', level: 2, per: [0, 0, 3, 5], where: { forest: 0.5 }, clump: 0.9, patch: 6, size: [0.10, 0.10], reach: 28, steep: 0.6, casts: false },
 ];
@@ -82,7 +82,7 @@ export function scatter(habitat, plant, i, j, level) {
     const thick = plant.clump ? 1 - plant.clump + plant.clump * 1.6 * smooth(0.35, 0.72, thicket(x / plant.patch, z / plant.patch, k + 1)) : 1;
     if (take > thick || habitat.onRoad(x, z)) continue;   // most tries end here, before the ground is looked at
     const c = habitat.at(x, z, _at);
-    if (c.wear > 0 || take >= thick * chance(plant, c)) continue;
+    if (c.wear > 0 || take >= thick * chance(plant, c) || habitat.t.lyingAt(x, z)) continue;   // nothing grows on a rock or a log
     out.push(x, c.y, z, turn, plant.size[0] + plant.size[1] * tall * tall, shade);
   }
   return out;

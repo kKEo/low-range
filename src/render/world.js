@@ -1,9 +1,10 @@
 // Sky, sun, trees, zone markers and particles.
 
 import * as THREE from '../../vendor/three.module.js';
-import { PROPS, MARKERS } from '../props.js';
+import { PROPS, MARKERS, lookOf } from '../props.js';
 import { loadModel } from './models.js';
 import { REAL } from './plants.js';
+import { meshesOf, placeOf } from './lying.js';
 import { living, leafMaterial } from './leaves.js';
 
 export const SUN_DIR = new THREE.Vector3(0.52, 0.56, 0.64).normalize();
@@ -122,9 +123,10 @@ const FAR_SHAPES = {
 
 // What the realistic level draws the same kinds as. A kind with two looks is shared out between them.
 const LOOKS = { conifer: ['spruce', 'spruce', 'pine'], broadleaf: ['oak', 'birch'], bush: ['bush'] };
-const NEAR = 60, STEP = 6;   // trees within NEAR metres get all their leaves; looked at again every STEP metres
+const NEAR = 60, STEP = 6;   // trees within NEAR metres get all their leaves, and rocks and logs all their faces; looked at again every STEP metres
+const NEAR_LIGHT = 20;       // for rocks and logs with light graphics: far enough that the truck stands on the faces the tyres feel
 
-/** Everything planted on the ground (terrain.trees), each kind drawn as props.js says: from a built-in shape, or from a model. */
+/** Everything on the ground (terrain.trees), each kind drawn as props.js says: from a built-in shape, from a model, or, for what lies there, from its stamp. */
 export function buildTrees(scene, terrain) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
   // Per kind, the pieces to draw at every one of them. A kind with a model has none until the model has loaded.
@@ -134,12 +136,13 @@ export function buildTrees(scene, terrain) {
   const looks = new Map();   // the realistic shapes, made when they are first drawn: look -> { near, far, size }
   const farGeo = new Map();   // the simple shapes, made when they are first drawn
   let groups = [], seen = null;
+  const shade = (t) => c.setScalar(0.8 + ((t.rot * 7.3) % 1) * 0.4);
   const place = (mesh, i, t, k, at, tint, size = 1) => {
     const wide = t.r / k.drawn[0];
     p.set(t.x, t.y, t.z); q.setFromAxisAngle(up, t.rot); s.set(wide * size, t.h / k.drawn[1] * size, wide * size);
     m.compose(p, q, s); if (at) m.multiply(at);
     mesh.setMatrixAt(i, m);
-    if (tint) mesh.setColorAt(i, c.setScalar(0.8 + ((t.rot * 7.3) % 1) * 0.4));
+    if (tint) mesh.setColorAt(i, shade(t));
   };
   const instanced = (geo, material, n, shadow) => {
     const mesh = new THREE.InstancedMesh(geo, material, Math.max(1, n));
@@ -152,6 +155,13 @@ export function buildTrees(scene, terrain) {
     for (const old of meshes) { scene.remove(old); old.dispose(); }
     meshes = []; groups = []; seen = null;
     PROPS.forEach((k, kind) => {
+      if (k.lies) {   // solid ground to the truck, so it is drawn whatever is left out of nature
+        for (let look = 0; look < k.looks; look++) {
+          const mine = terrain.trees.filter((t) => t.kind === kind && lookOf(k, t.rot) === look);
+          if (mine.length) for (const { near, far, ends } of meshesOf(kind, look)) groups.push({ ends, list: mine, reach: light ? NEAR_LIGHT : NEAR, near: instanced(near, mat, mine.length * ends.length, true), far: instanced(far, mat, mine.length * ends.length, false) });
+        }
+        return;
+      }
       const list = terrain.trees.filter((t) => t.kind === kind), names = real && LOOKS[k.id];
       if (names) {
         names.forEach((name, j) => {
@@ -176,14 +186,19 @@ export function buildTrees(scene, terrain) {
       }
     });
   };
-  /** Where trees come in two shapes (realistic, or light graphics): the full one near the eye, the simpler one far off. */
+  const settled = (g, a, b) => { for (const [mesh, n] of [[g.near, a], [g.far, b]]) if (mesh) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; } };
+  /** Where things come in two shapes (trees when realistic or with light graphics, rocks and logs always): the full one near the eye, the simpler one far off. */
   const update = (eye) => {
     if (!groups.length || (seen && Math.hypot(seen.x - eye.x, seen.z - eye.z) < STEP)) return;
     seen = { x: eye.x, z: eye.z };
     for (const g of groups) {
       let a = 0, b = 0;
+      if (g.ends) {
+        for (const t of g.list) for (const end of g.ends) { const near = Math.hypot(t.x - eye.x, t.z - eye.z) < g.reach, mesh = near ? g.near : g.far, i = near ? a++ : b++; mesh.setMatrixAt(i, placeOf(t, end, m)); mesh.setColorAt(i, shade(t)); }
+        settled(g, a, b); continue;
+      }
       for (const t of g.list) if (!g.far || Math.hypot(t.x - eye.x, t.z - eye.z) < NEAR) place(g.near, a++, t, g.k, null, true, g.size); else place(g.far, b++, t, g.k, null, true, g.size);
-      for (const [mesh, n] of [[g.near, a], [g.far, b]]) if (mesh) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; }
+      settled(g, a, b);
     }
   };
   /** Trees with leaves and bark (true), or as plain shapes. */

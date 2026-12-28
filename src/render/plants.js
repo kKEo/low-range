@@ -143,15 +143,6 @@ function lump(seed, detail) {
   return g;
 }
 
-function stumps() {
-  const b = new Builder(), r = random(9), ring = [];
-  for (let s = 0; s <= 10; s++) ring.push(s === 10 ? ring[0] : 0.9 + r() * 0.25);
-  b.tube([[0, -0.3, 0], [0, 0.25, 0], [0, 1, 0]], (t) => 0.56 - 0.14 * Math.min(1, t * 2), { picture: 'bark', sides: 10 });
-  b.solid(new THREE.CircleGeometry(0.43, 10).rotateX(-Math.PI / 2).translate(0, 1, 0), 'wood');
-  for (let k = 0; k < 4; k++) b.solid(lump(40 + k, 1).scale(0.2, 0.22, 0.2).translate(Math.cos(k * 1.7) * 0.5, 0.02, Math.sin(k * 1.7) * 0.5), 'moss');
-  return b.geometry();
-}
-
 /** A branch 1 m long on the ground, with a few bare twigs. */
 function branch(sides, plain) {
   const b = new Builder(), at = (s) => [(s - 0.5), 0.035 + 0.03 * Math.sin(s * 3), 0.06 * Math.sin(s * 5)];
@@ -185,7 +176,6 @@ export const REAL = {
   flower2: () => tuft('bluebells', { n: 3, width: 1.1, lean: 0.12, seed: 8 }),
   reed: () => tuft('reed', { n: 4, width: 0.7, lean: 0.12, seed: 9, sway: 0.07 }),
   stone: () => { const b = new Builder(); b.solid(lump(3, 2), 'stone'); return b.geometry(); },
-  stump: stumps,
   branch: () => branch(6, false),
   mushroom: () => mushrooms(8),
 };
@@ -230,7 +220,6 @@ export const PLAIN = {
   flower2: () => flowers([0x6f6bc8, 0x8a7ad2, 0xc65f7c]),
   reed: () => plain([...plainBlades(9, { w: 0.02, lean: 0.16, colors: [0x7b8646, 0x8a9150], seed: 8 }), ...[[0.05, 0.03, 0.95], [-0.1, 0.08, 0.85], [0.08, -0.1, 0.78]].flatMap(([x, z, h]) => [[new THREE.CylinderGeometry(0.006, 0.008, h, 3).translate(x, h / 2, z), 0x8a8a4d], [new THREE.CylinderGeometry(0.022, 0.022, 0.13, 5).translate(x, h - 0.05, z), 0x5a3a20]])], 0.07),
   stone: () => plain([[lump(3, 1), 0x8d877d]]),
-  stump: () => plain([[new THREE.CylinderGeometry(0.42, 0.55, 1.2, 8).translate(0, 0.4, 0), 0x5b4632], [new THREE.CylinderGeometry(0.4, 0.4, 0.02, 8).translate(0, 1.005, 0), 0xb08d5e]]),
   branch: () => plain([[branch(4, true), 0x5e4a35]]),
   mushroom: () => plain([[0, 0, 1], [0.55, 0.25, 0.7], [-0.35, 0.5, 0.55]].flatMap(([x, z, h]) => [[new THREE.CylinderGeometry(0.12 * h, 0.17 * h, 0.75 * h, 5).translate(x, 0.33 * h, z), 0xd9cfb8], [new THREE.ConeGeometry(0.46 * h, 0.4 * h, 7).translate(x, 0.82 * h, z), 0x8a4f2c]])),
 };

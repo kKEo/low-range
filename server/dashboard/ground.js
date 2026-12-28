@@ -8,7 +8,8 @@
 //         image is n × n, as map.js lays it: +X to the left and +Z up, as in the editor. floors[floor[iz * n + ix]] is the name of what one drives on there
 import { Terrain } from './src/terrain.js';
 import { checkLab, buildLab } from './src/lab.js';
-import { GROUND_SURFACES as SURFACES } from './src/surfaces.js';
+import { GROUND_SURFACES as SURFACES, SURFACES as ALL } from './src/surfaces.js';
+import { PROPS } from './src/props.js';
 import { RUT } from './src/physics/config.js';
 import { mudBelow } from './src/rutMud.js';
 import { dugDepth } from './src/terrainEdit.js';
@@ -16,7 +17,7 @@ import { dugDepth } from './src/terrainEdit.js';
 const FLOORS = [...SURFACES.map((s) => s.name), 'Water', 'Standing mud'], WATER = SURFACES.length, MUD = WATER + 1;
 const mix = ([a, b]) => [16, 8, 0].map((s) => (((a >> s) & 255) + ((b >> s) & 255)) / 2);
 const TONES = SURFACES.map((s) => mix(s.tones)), WORN = SURFACES.map((s) => mix(s.rutTones)), WET = [46, 74, 78], PIT = WORN[SURFACES.findIndex((s) => s.id === 'mud')];
-const TREE = [38, 48, 30];
+const TREE = [38, 48, 30], LYING = PROPS.map((p) => (p.lies ? mix(ALL.find((s) => s.id === p.of).tones).map((c) => c * 1.15) : null));   // a rock or a log, in the colour of what it is made of
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 function paint(t) {
@@ -40,7 +41,10 @@ function paint(t) {
     }
   };
   for (const p of t.mudPits) round(p.x, p.z, p.rx, p.rz, (o, f, i) => { if (H[i] < p.y) { pixels.set(PIT, o); floor[f] = MUD; } });
-  for (const p of t.trees) { const r = Math.max(cell, Math.min(2, (p.h || 1) * 0.16)); round(p.x, p.z, r, r, (o) => { for (let c = 0; c < 3; c++) pixels[o + c] = 0.35 * pixels[o + c] + 0.65 * TREE[c]; }); }
+  for (const p of t.trees) {
+    if (LYING[p.kind]) { if (p.r > cell) round(p.x, p.z, p.r, p.r, (o, f, i) => { const l = t.lyingAt((i % nv) * cell - half, Math.floor(i / nv) * cell - half); if (l) pixels.set(LYING[l.kind], o); }); else round(p.x, p.z, cell, cell, (o) => pixels.set(LYING[p.kind], o)); continue; }
+    const r = Math.max(cell, Math.min(2, (p.h || 1) * 0.16)); round(p.x, p.z, r, r, (o) => { for (let c = 0; c < 3; c++) pixels[o + c] = 0.35 * pixels[o + c] + 0.65 * TREE[c]; });
+  }
   return { pixels, floor };
 }
 

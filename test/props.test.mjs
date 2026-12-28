@@ -7,6 +7,8 @@ import { SURF } from '../src/surfaces.js';
 import { groundHash } from '../src/together.js';
 import { analyticGround } from '../src/physics/ground.js';
 import { checkTrack } from '../server/check.mjs';
+import * as THREE from '../vendor/three.module.js';
+import { meshesOf, placeOf } from '../src/render/lying.js';
 import { ENV } from '../src/physics/config.js';
 import { World } from '../src/world.js';
 import { buildLab, newLab, labDef, labToText, labFromText } from '../src/lab.js';
@@ -141,6 +143,32 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   const before = t.heightAt(-5, 0), rc = [0, 0, t.n, t.n]; for (let i = 0; i < t.heights.length; i++) t.heights[i] += 0.5; E.settle(t, rc);
   check(even(along) && even(across) && Math.abs(up.gz - g) < 1e-5 && Math.abs(up.gx) < 1e-5 && Math.abs(over.gz - g) < 1e-5 && Math.abs(t.heightAt(-5, 0) - before - 0.5) < 1e-5,
     `on a slope: logs of 30 cm on a ramp of 15°, one along it and one across, stand ${along.concat(across).map((h) => (h * 100).toFixed(1)).join(', ')} cm out of it from end to end, and ride along when the ground is raised`);
+}
+
+// What is drawn is what the tyres feel: every corner of the near meshes that is above the ground lies on the ground query, on the level and on a slope. So do points inside the faces. The far ones are coarser, and stay near it.
+{
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(), out = new Float64Array(3), bad = []; let corners = 0, most = 0, off = 0, tris = 0;
+  for (const g of [0, Math.tan(15 * Math.PI / 180)]) {
+    const { terrain: t } = await pad(), c = t.cell;
+    for (let iz = 0; iz < t.nv; iz++) for (let ix = 0; ix < t.nv; ix++) t.heights[iz * t.nv + ix] = 20 + g * (iz * c - t.half) - 0.5 * g * (ix * c - t.half);
+    t.rebuildFluid();
+    for (const kind of LYING) for (let look = 0; look < PROPS[kind].looks; look++) {
+      const q = PROPS[kind], o = E.layThing(t, kind, (look - 2) * 8, -20 + (kind - LYING[0]) * 10, turnFor(kind, look) + 270 * look, (q.r[0] + q.r[1]) * 1.1, q.h[0] + q.h[1]);
+      if (lookOf(q, o.rot) !== look && !bad.length) o.rot = Math.fround(turnFor(kind, look));
+      t.indexTrees();
+      for (const { near, far, ends } of meshesOf(kind, look)) for (const end of ends) {
+        placeOf(o, end, m); tris = Math.max(tris, near.attributes.position.count / 3);
+        if (far.attributes.position.count * 3 > near.attributes.position.count || !far.attributes.position.count) bad.push(`${q.id} has a far shape of ${far.attributes.position.count / 3} triangles, for ${near.attributes.position.count / 3} near`);
+        const P = near.attributes.position, seen = (x, y, z, what) => { p.set(x, y, z).applyMatrix4(m); t.bare(p.x, p.z, out); if (p.y < out[0] + 0.002) return; const d = Math.abs(p.y - t.heightAt(p.x, p.z)); corners++; if (d > most) most = d; if (d > 1e-3) { off++; if (bad.length < 4) bad.push(`${q.id} ${look}: ${what} is ${(d * 1000).toFixed(1)} mm off`); } };
+        for (let i = 0; i < P.count; i += 3) {
+          for (let k = 0; k < 3; k++) seen(P.getX(i + k), P.getY(i + k), P.getZ(i + k), 'a corner');
+          seen((P.getX(i) + P.getX(i + 1) + P.getX(i + 2)) / 3, (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3, (P.getZ(i) + P.getZ(i + 1) + P.getZ(i + 2)) / 3, 'the middle of a face');
+        }
+        const e = m.elements; if (new THREE.Matrix3().setFromMatrix4(m).determinant() <= 0 || !e.every(Number.isFinite)) bad.push(`${q.id} is drawn inside out`);
+      }
+    }
+  }
+  check(!bad.length && corners > 10000, bad.length ? `drawing: ${bad.join('; ')} (${off} of ${corners} points). See src/render/lying.js` : `drawing: ${corners} corners and faces of what is drawn lie on the ground query to within ${(most * 1000).toFixed(2)} mm, on the level and on a slope; ${tris} triangles at most`);
 }
 
 // The truck meets them. Speeds are held as a driver would; "whole" is every number finite and the truck on its wheels.
