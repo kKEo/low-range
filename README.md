@@ -803,7 +803,8 @@ truck's way, that a bush leaves the driving alone, and that every shape is sound
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
 the ground its shapes, that the ground query goes over them without a jump, and how the truck gets over logs and rocks.
 `test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
-poses, also when it is put somewhere else, the ground's fingerprint, and two pages' worth of it through a real server.
+poses, also when it is put somewhere else and when its sender's clock loses time or drifts, the ground's fingerprint, and two
+pages' worth of it through a real server.
 `test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
 runs it, a page that drives ahead of it over a slow line, that the server's correction of that page breaks no egg in
 Challenges, and that a truck near the page's own rides the ground where it is drawn, over rocks, ruts, a log and a ledge, down

@@ -86,6 +86,40 @@ const ground = await mixedGround();
   check(between === 0 && anew === 4 && Math.abs(least - 1 / 60) < 1e-6 && Math.abs(most - 1 / 60) < 1e-6 && wild === 1, `poses: a truck that is put 40 m away, or back on its wheels, is drawn there at once, in ${between || 'no'} frames between; each time it counts as new here (${anew} times with its first pose), and one at 180 km/h that spins twice a second does not`);
 }
 
+// The moment that is drawn, when the sender's clock and this page's do not run alike. The truck does 36 km/h by the sender's clock, which sends a pose every 48 ms of it.
+{
+  const v = new Vehicle(ground), rest = packPose(v, 0);
+  /**
+   * clock(t): what the sender's clock says when ours says t; it may stand still, and jump on. comes(t): when a message that was sent at t is here. page(t): 'on' when the page draws 60
+   * frames a second, 'slow' for one a second, 'off' for none. Returns every frame at 60 a second: { t, step }, how far the truck moved on in it, 1 being as far as it drives in that time.
+   */
+  const follow = (clock, seconds, { comes = (t) => t + 0.05, page = () => 'on' } = {}) => {
+    const ghost = new Ghost(v), frames = [], line = []; let next = 0, came = 0, first = 0, z = 0, at = -1;
+    for (let ms = 0; ms < seconds * 1000; ms++) for (const c = clock(ms / 1000); next <= c; next += 0.048) line.push([came = Math.max(came, comes(ms / 1000)), next]);
+    for (let k = 0; k < seconds * 60; k++) {
+      const t = k / 60, how = page(t);
+      for (; first < line.length && line[first][0] <= t; first++) { const p = rest.slice(); p[0] = line[first][1]; for (const i of [3, 10, 17]) p[i] += 10 * p[0]; ghost.push(p, line[first][0]); }
+      if (how === 'off' || (how === 'slow' && k % 60) || !ghost.apply(t)) continue;
+      const now = v.chassis.pz / 10; if (at === k - 1) frames.push({ t, step: (now - z) * 60 }); z = now; at = k;
+    }
+    return frames;
+  };
+  /** Of the frames from `from` on: the share in which the truck stood still, the last time it did so, and the least and the most it moved in one. */
+  const told = (frames, from, to = Infinity) => { const l = frames.filter((f) => f.t >= from && f.t < to), still = l.filter((f) => f.step < 0.05); return { still: 100 * still.length / l.length, until: still.length ? still[still.length - 1].t : from, least: Math.min(...l.map((f) => f.step)), most: Math.max(...l.map((f) => f.step)) }; };
+  // The server stands still for 0.55 s, makes up for 0.25 s of that at once, and lets 0.3 s go (Game.advance in server/game.mjs).
+  const stall = (at) => (t) => (t < at ? t : t < at + 0.55 ? at : t - 0.3), bunched = (t) => Math.ceil(t * 10) / 10 + 0.05;
+  const lost = follow(stall(10), 40), soon = told(lost, 10.6), after = told(lost, 17.5), back = Math.min(...lost.map((f) => f.step));
+  const why = '. Ghost has to go by the fastest message of the last few seconds, not of all time';
+  check(after.still === 0 && soon.until - 10.6 < 7 && back > -1 && after.least > 0.85 && after.most < 1.15, `poses: a server loses 0.3 s. For ${(soon.until - 10.6).toFixed(1)} s the truck stands still between poses in some of the frames; after that in ${after.still.toFixed(0)} % of them, and it moves by ${after.least.toFixed(2)} to ${after.most.toFixed(2)} of a frame's way in each. It never steps back by more than ${Math.max(0, -back).toFixed(2)} of one${after.still ? why : ''}`);
+  const hours = follow((t) => t * (1 - 50e-6), 7200, { page: (t) => (t > 7180 ? 'on' : 'slow') }), quick = follow((t) => t * 0.997, 120), other = follow((t) => t * 1.003, 120), [h, q, r] = [told(hours, 7181), told(quick, 5), told(other, 5)];
+  check([h, q, r].every((x) => x.still === 0 && x.least > 0.85 && x.most < 1.15), `poses: the sender's clock runs 50 parts in a million slower than this page's for two hours, or 3 in a thousand slower or faster for two minutes: the truck stands still in ${h.still.toFixed(0)}, ${q.still.toFixed(0)} and ${r.still.toFixed(0)} % of the frames, and moves by ${Math.min(h.least, q.least, r.least).toFixed(2)} to ${Math.max(h.most, q.most, r.most).toFixed(2)} of a frame's way in each${h.still || q.still || r.still ? why : ''}`);
+  const bursts = follow(stall(20), 60, { comes: bunched }), [b0, b1] = [told(bursts, 5, 20), told(bursts, 28)], step = Math.min(...bursts.map((f) => f.step));
+  check(b1.still <= b0.still + 1 && step > -1, `poses: messages that come in bunches, ten times a second: the truck stands still in ${b0.still.toFixed(0)} % of the frames, and after the server has lost 0.3 s in ${b1.still.toFixed(0)} %; it never steps back by more than ${Math.max(0, -step).toFixed(2)} of a frame's way${b1.still > b0.still + 1 ? why : ''}`);
+  // The page draws nothing for 10 s while the server loses time; then the sender says nothing for 10 s, which is longer than any message is remembered.
+  const hidden = follow(stall(12), 40, { page: (t) => (t > 11 && t < 21 ? 'off' : 'on') }), silent = follow((t) => (t < 10 ? t : t < 20 ? 10 : t - 0.3), 40), [i, j] = [told(hidden, 21.1), told(silent, 21)], jumps = Math.min(...hidden.map((f) => f.step), ...silent.map((f) => f.step));
+  check(i.still === 0 && j.still === 0 && jumps > -1 && !silent.some((f) => f.t > 13 && f.t < 20), `poses: a page that was hidden while the server lost time, and a sender that was silent for 10 s: the truck is drawn between two poses again within a second (it stands still in ${i.still.toFixed(0)} and ${j.still.toFixed(0)} % of the frames after that), and never steps back${i.still || j.still ? why : ''}`);
+}
+
 // The server: who is told what.
 const server = createServer({ root: ROOT });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
