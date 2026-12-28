@@ -32,7 +32,8 @@ export const rutDepth = (s) => (s > 7 ? RUTS[s & 7].depth * (s >> 3) / RUT.level
 /** The same for ground point k with everything that was taken out of it: its rut, and the hole under the mud in it. */
 export const dugDepth = (t, k) => rutDepth(t.surf[k]) + (t.mud[k] === 0 ? 0 : mudHole(t.mud[k]));
 
-const mudLevel = (t, k) => t.heights[k] + dugDepth(t, k) - mudBelow(t.mud[k]);
+/** The level the mud in the rut stands at, at ground point k that has some. */
+export const mudLevel = (t, k) => t.heights[k] + dugDepth(t, k) - mudBelow(t.mud[k]);
 /**
  * The mud in the ruts as it is drawn at ground point k: [the level it stands at, how thin it is]. A point without mud takes the mean of the
  * mud in the points round it, since mud ends inside the ground's triangles and not at their corners; null when there is none there either.

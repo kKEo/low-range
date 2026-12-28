@@ -670,7 +670,7 @@ drops the truck at the spot you are looking at, with no reload.
 
 | Tool | Key | What it does |
 | --- | --- | --- |
-| Raise, Lower | `1`, `2` | Lift or dig while the button is held. `Shift` swaps the two. Ground below 0 m fills with water. |
+| Raise, Lower | `1`, `2` | Lift or dig while the button is held. `Shift` swaps the two. Ground below 0 m fills with water; for water higher up there is the Water tool. |
 | Smooth | `3` | Rounds off edges and bumps |
 | Flatten | `4` | Levels the ground to the height where the stroke starts; "Keep the level" reuses it for the next strokes |
 | Ramp | `5` | Drag from the foot to the top: an evenly graded strip as wide as the brush. The readout shows length, rise and gradient. |
@@ -680,6 +680,7 @@ drops the truck at the spot you are looking at, with no reload.
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
 | Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
 | Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. **Muddy** lays them with mud inside; **Mud only** puts mud into ruts that are already there, and with `Shift` drains it. |
+| Water | `=` | **Fill**: a click floods the hollow under the pointer, up to the set depth over its lowest point or as high as it holds; a drag fills every hollow whose lowest point the brush passes, which is how a rutted road gets its puddles. **Pool**: a click digs a basin with a level rim, as wide as the brush, and fills it, with mud on its bottom if **Mud under it** says so. `Shift`-click drains a pool. |
 
 **Ruts** are part of the surface, not a shape dug by hand: every ground point holds its surface type and how
 worn it is, and sits that share of the surface's rut depth below the ground. So one road is deep in mud,
@@ -752,8 +753,17 @@ point and lies lower than the level, or, where that would run off, up to a centi
 a slope or spread over an open plain, and one pool covers 2,500 m² at most. It is worked out again whenever the ground changes: cut
 the rim and the water is gone, undo that and it is back. The truck wades in a pool as it does at 0 m. Where a mud pit lies under one,
 the wheels feel the mud alone. Nothing grows in a pool, and ducks and trout keep to the water at 0 m. Terrain and lab files with pools
-say version 4, so an older copy of the simulator asks to be updated instead of showing dry hollows. For now pools are made from code
-only, with `fillPool`, `digPool` and `drainPool` in `src/terrainEdit.js`: the editor has no tool for them.
+say version 4, so an older copy of the simulator asks to be updated instead of showing dry hollows.
+
+They are made with the editor's **Water** tool (`src/poolEdit.js`), whose readout says what came of a click: "Water 8 cm deep over 14 m²", or why no water
+holds there and what to do. A hollow counts when it can hold a centimetre of water under a centimetre of brim. The pointer has to be under
+the brim of the one that a click is to fill, so a click on level ground or on a slope fills nothing; a click on water changes how deep it
+is, up or down, counted from the water's own lowest point, while a drag never lowers any. Where there is mud, in a pit or in ruts, depth counts
+from the top of the mud, in Fill as in Pool. Mud in a rut keeps no water back: where a rut leads out of a hollow, the water stands no higher than the
+bottom of the rut. While you work on the ground the water stays where it was, and is worked out again when you let go; if a pool has run
+out, sunk or been built over by then, a message says so. Raise the ground in the middle of a pool and the water stays round the hump. A pool that ran
+out keeps its place and fills again as soon as its rim is back. Nothing on the ground shows it meanwhile, so with the Water tool in hand a second ring marks the nearest one,
+and `Shift`-click there takes it out. A ground holds 255 pools, dry ones included.
 
 The water of a pool is murky: from 5 cm down nothing under it is seen, no rut, no hole and no rock, and only what is higher comes out of
 it, such as mud in a rut. So the picture shows where the water is, and the dash how deep: under each wheel it names the depth, "water 12 cm", down to the
@@ -858,7 +868,7 @@ make test            # or: npm test
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
 to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle, and
 follows both trails from end to end, there and back.
-`test/editor.test.mjs` checks every brush, ruts and roads, pools, the map, undo and redo, the saved record and its file format,
+`test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
 Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands, what it does to the truck and what the dash says of it, the
 timed lanes, straight ones and one that follows a road in a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
@@ -967,6 +977,7 @@ src/graphics.js         the graphics levels, and the watch on slow frames (runs 
 src/terrain.js          world generation and ground queries
 src/rutMud.js           how a ground point holds the mud in a rut
 src/pools.js            puddles and pools: how far the water of each spreads, and how high it holds
+src/poolEdit.js         the Water tool: which hollows a click or a drag fills, what it says, and the pools after a stroke (runs under Node)
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/trail.js            trail maps: a lab grown from a recipe (no drawing, runs under Node)

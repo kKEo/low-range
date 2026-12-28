@@ -53,7 +53,7 @@ function addOverlay(material, u) {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vEdPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdPos = transformed;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEdPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vEdPos; uniform vec3 uEd; uniform vec4 uBrush; uniform vec3 uMark; uniform vec3 uBrushCol;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -127,7 +127,7 @@ export class TerrainView {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(terrain.size, terrain.size), new THREE.MeshStandardMaterial({ color: 0x2c6a70, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.78, depthWrite: false }));
     water.rotation.x = -Math.PI / 2; water.position.y = terrain.waterY; water.renderOrder = 2; scene.add(water);
     this.mudGeo = new THREE.CircleGeometry(1, 48);
-    this.mudMat = new THREE.MeshStandardMaterial({ color: 0x4a3320, roughness: 0.5, metalness: 0, envMapIntensity: 0.35 });
+    this.mudMat = new THREE.MeshStandardMaterial({ color: 0x4a3320, roughness: 0.5, metalness: 0, envMapIntensity: 0.35 }); addOverlay(this.mudMat, this.overlay);   // and on a mud pit
     this.mud = [];
     this.syncMud();
   }

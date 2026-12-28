@@ -18,12 +18,13 @@ import { Vehicle } from '../src/physics/vehicle.js';
 import { World } from '../src/world.js';
 import { Effects } from '../src/render/effects.js';
 import * as E from '../src/terrainEdit.js';
+import * as W from '../src/poolEdit.js';
 import { EDGE, expected, checkLab, buildLab, labDef, labZones, newLab, labToText, labFromText, slug, pack, Run } from '../src/lab.js';
 import { lanesOf, roadless, where, spot } from '../src/lanes.js';
 import { buildMarkers } from '../src/render/world.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 import { createServer } from '../tools/serve.mjs';
-import { LIMITS } from '../server/check.mjs';
+import { LIMITS, checkTrack } from '../server/check.mjs';
 import { serpentine, lengthOf, ROAD, FORK, START } from './serpentine.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
@@ -512,6 +513,14 @@ try {
     const fresh = newLab('made-here', 'Made here', { size: 96, cell: 0.5 }), saved = await put('made-here', fresh);
     const onDisk = await readLab(tmp, 'made-here');
     check(saved.code === 200 && saved.json.ok && saved.json.labs.some((l) => l.id === 'made-here') && onDisk.size === 96, `server: a saved lab lands in ${saved.json.file} and in the list`);
+    // What the Water tool made: a puddle, and a pool with mud under it. Saved as Save lab does and loaded, through the file of Export and Import, and as a shared track.
+    const { terrain: t, base } = await buildLab(newLab('wet', 'Wet', { size: 64, cell: 0.25 })); E.raise(t, 10, 0, 3, 0.2, -0.3); E.settle(t);
+    const puddle = W.fillAt(t, 11, 0, 0.08), dug = W.digAt(t, -10, 0, 4, 0.5, 0.3); E.settle(t, dug.rect);
+    const water = (q) => { const f = (x, z) => [q.fluid(x, z), q.fluidY.toFixed(3)]; return JSON.stringify([q.pools, q.mudPits.length, f(10, 0), f(-10, 0), f(-13, 0), q.poolLevel(-10, 0).toFixed(3), W.waterText(q, q.pools.slice(0, 1)), W.waterText(q, q.pools.slice(1))]); };
+    const wet = await labDef(t, base), kept = await put('wet', wet), shared = await checkTrack(JSON.parse(JSON.stringify(wet))).catch((e) => ({ why: e.message }));
+    const ways = { 'Save lab': kept.code === 200 && await readLab(tmp, 'wet'), 'Export and Import': labFromText(labToText(wet)), 'a shared track': shared.def }, want = water(t), lost = [];
+    for (const [name, def] of Object.entries(ways)) if (!def || water((await buildLab(def)).terrain) !== want) lost.push(name);
+    check(puddle.pool && /^Water 8 cm/.test(W.waterText(t, [puddle.pool])) && !lost.length, `water tool: ${W.waterText(t, t.pools.slice(0, 1))}, and ${W.waterText(t, t.pools.slice(1))}: ${lost.length ? `not the same after ${lost.join(' and ')}${shared.why ? ` ("${shared.why}")` : ''}` : `the same after ${Object.keys(ways).join(', ')}`}`);
     const foreign = await put('x1', newLab('x1', 'X'), { Origin: 'http://evil.example' }), otherPort = await put('x6', newLab('x6', 'X'), { Origin: `http://127.0.0.1:${port + 1}` }), nullOrigin = await put('x7', newLab('x7', 'X'), { Origin: 'null' }), wrongId = await put('x2', newLab('x3', 'X')), bad = await put('x4', { ...newLab('x4', 'X'), size: 70 });
     const noJson = await ask('PUT', '/api/labs/x5', { headers: { 'Content-Type': 'text/plain' }, body: '{}' }), upper = await ask('PUT', '/api/labs/..%2Fescape', { headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const wrote = (await fs.readdir(path.join(tmp, 'labs'))).filter((f) => /^x\d|escape/.test(f)).length + (await fs.readdir(tmp)).filter((f) => /escape/.test(f)).length;

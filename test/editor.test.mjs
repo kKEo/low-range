@@ -6,6 +6,7 @@ import { RUT, ENV } from '../src/physics/config.js';
 import { SURF, RUTS } from '../src/surfaces.js';
 import { MIXED, PROP, PROPS, lookOf } from '../src/props.js';
 import * as E from '../src/terrainEdit.js';
+import * as W from '../src/poolEdit.js';
 import { History } from '../src/editor/history.js';
 import * as THREE from '../vendor/three.module.js';
 
@@ -311,6 +312,145 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   const at = { terrain: t, cam: { x: 40, z: 0, y: 5, yaw: 0, pitch: 0.05, dist: 8 }, target: new THREE.Vector3(), camera: new THREE.PerspectiveCamera() }; for (let i = 0; i < 200; i++) Editor.prototype._place.call(at, 0.05);
   const over = at.camera.position.y - t.poolLevel(40, 0);
   check(mud > 20 && !blue && over > 1.4, `pools: ${blue} of ${mud} spots of the map with mud over the water are drawn as water, and over a pool 5 m deep the eye is ${over.toFixed(1)} m over it`);
+}
+
+// The Water tool: what a click fills, or why it does not. On a pad at 10 m, and on ground where the water has a way out.
+const road = (x, a, b) => Array.from({ length: b - a + 1 }, (_, i) => [x, a + i]);
+/** Uneven ground: lumps up to `amp` metres high, a few metres wide. */
+const lumpy = (t, amp) => { const N = simplex(3); for (let k = 0; k < t.heights.length; k++) t.heights[k] += amp * N((k % t.nv) * 0.1, Math.floor(k / t.nv) * 0.1); };
+{
+  const pad = (fn, opts) => { const t = Terrain.flat({ size: 128, cell: 0.25, level: 10, surface: SURF.GRAVEL, ...opts }); fn?.(t); E.settle(t); return t; };
+  const fill = (t, x, z, depth) => { const was = t.pools, o = W.fillAt(t, x, z, depth); return { ...o, kept: t.pools === was, says: o.why ? W.NONE[o.why] : W.waterText(t, [o.pool], o.limit) }; };
+  // A bowl 3 m wide and 30 cm deep. The pointer is on its side, and the water comes over its lowest point.
+  const t = pad((q) => E.raise(q, 5, 5, 3, 0, -0.3)), low = t.heightAt(5, 5), a = fill(t, 6.5, 5, 0.08), level = t.poolLevel(5, 5), again = fill(t, 5, 5, 0.08), brim = fill(t, 5, 5, 1), top = t.poolLevel(5, 5), less = fill(t, 5, 5, 0.05), one = t.pools.length;
+  let area = 0; for (let k = 0; k < t.heights.length; k++) if (t.heights[k] < low + 0.08 - 1e-6) area += t.cell ** 2;
+  check(Math.abs(level - low - 0.08) < 6e-4 && a.says === `Water 8 cm deep over ${area.toFixed(1)} m²` && again.kept && !again.changed && Math.abs(top - 9.99) < 1e-6 && brim.limit === 'rim' && /^Water 29 cm deep over .* over the rim\.$/.test(brim.says) && Math.abs(t.poolLevel(5, 5) - low - 0.05) < 6e-4 && less.changed && one === 1,
+    `water: a click on the side of a bowl fills it from its lowest point ("${a.says}"), a second one changes nothing, 1 m is more than it holds ("${brim.says}"), and 5 cm lower it again; there is one pool all the while (${one})`);
+  // A dimple in the side of a bowl. What it can hold it holds; more than that goes to the bowl. A bowl beside a deeper one does not run over into it.
+  const d = pad((q) => { E.raise(q, 0, 0, 8, 0, -1); E.raise(q, 5, 0, 1, 0, -0.25); }), dimple = fill(d, 5, 0, 0.05), at = d.pools[0], inDimple = d.poolLevel(at.x, at.z) - d.heightAt(at.x, at.z), bowl = fill(d, 5, 0, 0.3), inBowl = d.poolLevel(0, 0) - d.heightAt(0, 0), both = d.pools.length;
+  check(Math.abs(inDimple - 0.05) < 1e-3 && Math.hypot(at.x - 5, at.z) < 1 && dimple.limit === null && Math.abs(inBowl - 0.3) < 1e-3 && bowl.limit === null && both === 2, `water: 5 cm stay in a dimple in the side of a bowl (${(inDimple * 100).toFixed(1)} cm), 30 cm are more than it holds and stand in the bowl (${(inBowl * 100).toFixed(1)} cm)`);
+  // Where there is none. Each case with what the tool says of it, and nothing is changed.
+  const lean = (q) => { for (let k = 0; k < q.heights.length; k++) q.heights[k] += 0.05 * ((k % q.nv) * q.cell - 64); }, ditch = (q) => { E.raise(q, 2.2, 0, 4, 0, -0.07); E.block(q, 0, 20, 0, 64, 20, 8); }, ruts = (q) => { ditch(q); E.ruts(q, road(0, -10, 23), 1); }, muddy = (q) => { ruts(q); E.layMudAlong(q, road(0, -10, 23), { depth: 0.12, thin: 0.6 }); };
+  const held = fill(pad(ditch), 2.2, 0, 0.3), cases = [['level ground', pad(), 0.1, 'level'], ['level ground, a little uneven', pad((q) => lumpy(q, 0.004)), 0.1, 'level'], ['a slope', pad(lean), 0.1, 'open'], ['a hollow with a rut out of it', pad(ruts), 0.3, 'rut'], ['the same with mud in the rut', pad(muddy), 0.3, 'rut'],
+    ['a bowl of 60 m, on its side', pad((q) => E.raise(q, 2.2, 0, 38, 0.9, -1)), 0.1, 'wide', 36], ['a pond at 0 m', pad((q) => E.raise(q, 2.2, 0, 5, 0.3, -2), { level: 1 }), 0.3, 'sea'],
+    ['a river at 0 m, 1 m deep', pad((q) => E.block(q, 2.2, -64, 2.2, 64, 8, -1), { level: 1 }), 1.3, 'river'], ['a pond at 0 m, 3 m deep', pad((q) => E.raise(q, 2.2, 0, 8, 0.3, -4), { level: 1 }), 2, 'deep'],
+    ['a mud pit whose rim is cut to below its mud', pad((q) => { E.digMudPit(q, 2.2, 0, 4, 0.6); E.block(q, 5, 0, 64, 0, 1.5, 9.8); }), 0.3, 'mud'], ['the outermost cells', pad(), 0.1, 'edge', 61.7]];
+  const none = cases.map(([name, q, depth, why, dx = 0]) => { const f = fill(q, 2.2 + dx, 0, depth); return f.why === why && f.kept && q.pooled === null && /\. (Dig|Fill|Set|Click|Dam|Raise|Drain)/.test(f.says) ? null : `${name}: ${f.why || f.says}, not ${why}`; }).filter(Boolean);
+  check(!none.length && held.pool && held.limit === 'rim', `water: where none holds it says why and what to do, and nothing changes: ${none.length ? `but not on ${none.join('; ')}` : cases.map(([name, , , why]) => `${name} (${why})`).join(', ')}. Without the rut the hollow holds: "${held.says}"`);
+}
+
+// Over mud the depth counts from the top of the mud, as Pool counts it, and what the tool says is what is seen: measured here from what stands at each spot.
+{
+  const make = (fn) => { const t = Terrain.flat({ size: 128, cell: 0.25, level: 10, surface: SURF.DIRT }); fn(t); E.settle(t); return t; };
+  /** The water over the mud, or over bare ground: how deep at most, cm, and over how many m². */
+  const seen = (t) => { let deep = 0, n = 0; for (let k = 0; k < t.heights.length; k++) { const x = (k % t.nv) * t.cell - 64, z = Math.floor(k / t.nv) * t.cell - 64, y = t.pooled?.[k] ? t.poolY[t.pooled[k]] : -Infinity; if (y === -Infinity) continue; const d = y - Math.max(t.heights[k], t.mud[k] ? E.mudAt(t, k)[0] : -Infinity, ...t.mudPits.map((p) => (Math.hypot(x - p.x, z - p.z) < p.rx ? p.y : -Infinity))); if (d > 0) { deep = Math.max(deep, d); n++; } } return [Math.round(deep * 100), n * t.cell ** 2]; };
+  const pit = make((q) => E.digMudPit(q, 0, 0, 4, 0.6)), pool = make((q) => E.digPool(q, 0, 0, 4, 0.4, 0.3)), rutted = (q) => { E.ruts(q, road(0, -20, 20), 1); E.layMudAlong(q, road(0, -20, 20), { depth: 0.05, thin: 0.6 }); }, ruts = make(rutted), click = make(rutted), cutPit = make((q) => { E.digMudPit(q, 0, 0, 4, 0.6); E.block(q, 3, 0, 64, 0, 1.5, 9.8); });
+  const said = [], wrong = [], look = (name, t, pools, want, limit) => { const says = W.waterText(t, pools, limit), [deep, area] = seen(t); said.push(`${name} "${says}"`); if (deep !== want || !says.includes(`${deep} cm deep`) || !says.includes(`${area < 10 ? area.toFixed(1) : Math.round(area)} m²`)) wrong.push(`${name}: ${deep} cm over ${area.toFixed(1)} m² are seen, ${want} cm were to be, and it says "${says}"`); };
+  const byClick = (name, t, x, depth, want) => { const f = W.fillAt(t, x, 0, depth); if (f.pool) look(name, t, [f.pool], want, f.limit); else wrong.push(`${name}: ${f.why}`); return f; };
+  byClick('mud pit', pit, 0, 0.08, 6); const list = pool.pools, same = byClick('pool with mud, as deep as it is', pool, 0, 0.4, 40), kept = !same.changed && pool.pools === list; byClick('the same, 8 cm', pool, 0, 0.08, 8); byClick('muddy rut', click, 0.75, 0.04, 4);
+  const pour = W.newPour(ruts); W.fillAlong(ruts, 0, -18, 0, 18, 2, 0.04, pour); look('a drag along muddy ruts', ruts, [...pour.pools], 4);
+  const none = W.newPour(cutPit), laid = W.fillAlong(cutPit, -5, 0, 1, 0, 2, 0.08, none), low = E.fillPool(cutPit, 0, 0, 9.7), hidden = W.waterText(cutPit, cutPit.pools);
+  check(!wrong.length && kept && !laid && none.mud && low === 9.7 && /mud stands higher and hides it\. Click with Fill/.test(hidden), `water over mud: ${wrong.length ? wrong.join('; ') : said.join(', ')}; a click with the depth a pool has changes nothing (${kept}); a drag puts none under the mud (${!laid}), and of water that is there it says "${hidden}"`);
+}
+
+// Water on rough ground made shallower: it stays where it was deepest, wherever on it the click is. And what the readout costs in a world of 4 million ground points.
+{
+  const t = Terrain.flat({ size: 128, cell: 0.25, level: 10, surface: SURF.DIRT }); E.raise(t, 0, 0, 9, 0.2, -0.8); E.roughen(t, 0, 0, 11, 0.4, 0.4, 2, simplex(3)); E.settle(t);
+  W.fillAt(t, 0, 0, 0.3); const list = t.pools, on = [...t.pooled.keys()].filter((k) => t.pooled[k]), low = on.reduce((a, k) => (t.heights[k] < t.heights[a] ? k : a)), spots = on.filter((_, i) => i % 9 === 0); let dry = 0, off = 0;
+  for (const k of spots) { t.pools = list; t.rebuildPools(); W.fillAt(t, (k % t.nv) * t.cell - 64, Math.floor(k / t.nv) * t.cell - 64, 0.1); if (!t.pooled?.[low]) dry++; else if (Math.abs(t.poolY[t.pooled[low]] - t.heights[low] - 0.1) > 6e-4) off++; }
+  check(spots.length > 30 && !dry && !off, `water: 30 cm of it on rough ground made 10 cm deep by clicks at ${spots.length} spots on it: its deepest point went dry ${dry} times, and has another depth ${off} times`);
+  const big = Terrain.flat({ size: 1024, cell: 0.5, level: 10, surface: SURF.DIRT }); E.raise(big, 0, 0, 3, 0, -0.3); E.settle(big); W.fillAt(big, 0, 0, 0.08);
+  const ms = Array.from({ length: 15 }, () => { const t0 = performance.now(); W.waterText(big, big.pools); return performance.now() - t0; }).sort((a, b) => a - b);
+  check(big.pools.length === 1 && ms[7] < 2, `water: the readout on one puddle among ${big.heights.length} ground points takes ${ms[7].toFixed(2)} ms, and it is made twelve times a second`);
+}
+
+// A drag fills every hollow under the brush, once, and leaves deeper water alone. A rutted road on uneven ground, looked over afterwards by trying to fill each low point that stayed dry.
+{
+  const make = (cell, amp) => { const t = Terrain.flat({ size: 128, cell, level: 10, surface: SURF.GRAVEL }); lumpy(t, amp); E.ruts(t, road(0, -40, 40), 1); E.settle(t); return t; };
+  const drag = (t, pour, ms = []) => { for (let z = -20; z < 20; z += 0.5) { const t0 = performance.now(); W.fillAlong(t, 0, z, 0, z + 0.5, 2, 0.08, pour); ms.push(performance.now() - t0); } return ms.sort((a, b) => a - b); };
+  const t = make(0.25, 0.1), pour = W.newPour(t), ms = drag(t, pour), list = t.pools, n = list.length, says = W.waterText(t, [...pour.pools]), tooDeep = list.filter((p) => t.poolLevel(p.x, p.z) - t.heightAt(p.x, p.z) > 0.081).length, idle = list.filter((p, i) => t.poolAt(p.x, p.z) !== i + 1).length;
+  drag(t, W.newPour(t)); const same = t.pools === list; W.fillAlong(t, 0, -20, 0, 20, 2, 0.05, W.newPour(t)); const less = t.pools === list;
+  const stood = list.map((p) => t.poolLevel(p.x, p.z)); let missed = 0, tried = 0;
+  for (let k = 0; k < t.heights.length; k++) {
+    const x = (k % t.nv) * t.cell - 64, z = Math.floor(k / t.nv) * t.cell - 64;
+    if (Math.abs(x) > 1.9 || Math.abs(z) > 20 || t.pooled[k] || [1, -1, t.nv, -t.nv, t.nv - 1, 1 - t.nv].some((c) => t.heights[k + c] < t.heights[k])) continue;
+    tried++; const f = E.fillPool(t, x, z, t.heights[k] + 0.021), id = t.poolAt(x, z), own = f >= t.heights[k] + 0.0209 && list.every((p, i) => t.poolLevel(p.x, p.z) === stood[i]) && t.heights.every((h, q) => h >= t.heights[k] || t.pooled[q] !== id); t.pools = list; t.rebuildPools(); if (own) missed++;   // 2 cm, for one is brim. Not its own is water that goes over into a hollow beside it
+  }
+  check(n > 10 && !tooDeep && !idle && same && less && tried > 5 && !missed, `water: a drag of 40 m over a rutted road on uneven ground: ${says}, one pool for each (${n}, ${idle} idle, ${tooDeep} deeper than the 8 cm asked for); of ${tried} low points left dry ${missed} could hold a centimetre under a centimetre of brim; dragged again, also with 5 cm, nothing changes (${same}, ${less})`);
+  const even = make(0.25, 0), slow = drag(even, W.newPour(even)), wide = W.newPour(even), t0 = performance.now(); even.pools = []; even.rebuildPools(); W.fillAlong(even, 0, -5, 0, 5, 8, 0.08, wide); const all = performance.now() - t0;
+  check(wide.pools.size === 2 && ms[60] < 20 && slow[60] < 20 && all < 250, `water: on the finest pad one move of the brush takes ${ms[40].toFixed(2)} ms on uneven ground and ${slow[40].toFixed(2)} ms on level, ${Math.max(ms.at(-1), slow.at(-1)).toFixed(0)} ms at most; 10 m at once with 8 m of brush ${all.toFixed(0)} ms; on level ground each rut is one puddle (${wide.pools.size})`);
+  // Low points everywhere, more than a ground can have pools for.
+  const many = Terrain.flat({ size: 128, cell: 0.5, level: 10, surface: SURF.DIRT }); for (let x = -40; x <= 40; x += 4) for (let z = -40; z <= 40; z += 4) E.raise(many, x, z, 1.5, 0, -0.2); E.settle(many);
+  const full = W.newPour(many); W.fillAlong(many, -40, 0, 40, 0, 45, 0.08, full); const most = many.pools.length, click = [40, 36, 32].map((z) => W.fillAt(many, 40, z, 0.05)), dig = W.digAt(many, 60, 60, 1.5, 0.3, 0), text = W.fullText(many); E.drainPool(many, 0, 0); const room = W.digAt(many, 60, 60, 1.5, 0.3, 0);
+  check(full.full && most === 255 && click.some((c) => c.why === 'full') && dig.why === 'full' && /255 pools.*Shift-click/.test(text) && !!room.rect, `water: of 441 hollows 255 are filled, then the tool says "${text}"; one drained, one can be dug`);
+}
+
+// After a stroke. A hump dropped on a pool's point does not empty the pool; a rim that is cut does, and what is said of it is true, also for several at once.
+{
+  const make = () => { const t = Terrain.flat({ size: 128, cell: 0.25, level: 10, surface: SURF.DIRT }); for (const x of [-20, 0, 20]) { E.digPool(t, x, 0, 4, 0.5); E.settle(t); } return t; };
+  /** One stroke: change the ground, and hand back what became of the pools. */
+  const after = (t, fn) => { const h = new History(t); h.begin('x'); h.touch([0, 0, t.n, t.n]); fn(t); const e = h.commit(), was = W.waterOf(t, e.pools); E.settle(t); const news = W.keepWater(t, was); e.poolsAfter = t.pools; return { t, h, news, text: W.newsText(news) }; };
+  const levels = (t) => [-20, 0, 20].map((x) => t.poolLevel(x, 2).toFixed(2)).join(), hump = (q) => E.raise(q, 0, 0, 1.5, 0.3, 1);
+  const a = after(make(), hump), stood = levels(a.t), at = a.t.pools[1], ground = a.t.heightAt(0, 0); a.h.undo(); E.settle(a.t); const undone = a.t.pools[1].x === 0 && levels(a.t) === stood; a.h.redo(); E.settle(a.t); const redone = a.t.pools[1] === at && levels(a.t) === stood;
+  const file = Terrain.flat({ size: 128, cell: 0.25, level: 10, surface: SURF.DIRT }), bare = E.snapshotBase(file); E.applyEdits(file, E.decode(E.encode(E.collectEdits(a.t, bare)))); let differ = 0; for (let k = 0; k < file.heights.length; k++) if ((file.pooled[k] ? file.poolY[file.pooled[k]] : 0) !== (a.t.pooled[k] ? a.t.poolY[a.t.pooled[k]] : 0)) differ++;
+  check(ground > 10 && stood === '9.93,9.93,9.93' && a.text === '' && Math.hypot(at.x, at.z) > 1 && undone && redone && !differ, `pools: a hump of 1 m on a pool's own point stands in its water, and the pool goes on from ${Math.hypot(at.x, at.z).toFixed(1)} m beside it (${stood}); undo and redo bring back both (${undone}, ${redone}), and from the file it is the same water (${differ} ground points differ)`);
+  const trench = (q, x, y) => E.block(q, x, 0, x, 64, 1, y), cut = after(make(), (q) => trench(q, 0, 9)), out = levels(cut.t), kept = cut.t.pools[1].x === 0 && cut.t.pools.length === 3, back = after(cut.t, (q) => E.block(q, 0, 6, 0, 64, 3, 10));
+  const several = after(make(), (q) => { trench(q, -20, 9); trench(q, 0, 9); trench(q, 20, 9.8); }), buried = after(make(), (q) => E.block(q, -6, 0, 6, 0, 14, 10.5)), nothing = after(make(), (q) => E.raise(q, 40, 40, 3, 0, 1));
+  check(/^A pool ran out: .* its water\. Undo with Ctrl\+Z, or raise the rim/.test(cut.text) && out === '9.93,-Infinity,9.93' && kept && back.text === 'The water is back in a pool that had run dry.' && levels(back.t) === '9.93,9.93,9.93' && /^2 pools ran out.* A pool sank by 14 cm/.test(several.text) && /^A pool is under the ground you raised\. .*dig there again/.test(buried.text) && nothing.text === '',
+    `pools: a trench through a rim: "${cut.text}"; closed again: "${back.text}"; through two and a shallow one: "${several.text}"; built over: "${buried.text}"; a stroke elsewhere: "${nothing.text}"`);
+}
+
+// The tool as the hand uses it: strokes of the editor itself, on a pad at 10 m and on a rutted road, with undo and redo. Only the page around it is left out.
+{
+  globalThis.window = {}; const { Editor } = await import('../src/editor/editor.js'); delete globalThis.window;
+  const t = Terrain.flat({ size: 128, cell: 0.25, level: 10, surface: SURF.GRAVEL }); E.raise(t, 20, 0, 4, 0.2, -0.3); lumpy(t, 0.05); for (let k = 0; k < t.heights.length; k++) if (Math.abs((k % t.nv) * 0.25 - 72) > 24) t.heights[k] = 10; E.ruts(t, road(0, -40, 40), 1); E.settle(t);
+  const toasts = [], quiet = () => {}, ed = Object.assign(Object.create(Editor.prototype), { terrain: t, history: new History(t), hud: { toast: (s) => toasts.push(s) }, ground: { invalidate: quiet, syncMud: quiet }, trees: { refresh: quiet }, markers: { rebuild: () => [] }, lost: [], _drawMap: quiet, _buttons: quiet, _touch: quiet,
+    tool: 11, waterMode: 0, water: { depth: [0.08, 0.4], mud: 0 }, size: 2, hard: 0.4, strength: 0.5, shift: false, px: 0, py: 0, stroke: null, road: null, laying: null, rampFrom: null, pour: null, came: null });
+  const steps = () => ed.history.done.length, at = (x, z) => { ed.hit = { x, z, y: t.heightAt(x, z) }; ed.px = x * 20; ed.py = z * 20; }, deep = (x, z) => Math.max(0, t.poolLevel(x, z) - t.heightAt(x, z)), snap = () => `${hash(t.heights)} ${t.mudPits.length} ${t.pools.map((p) => `${p.x} ${p.z} ${t.poolLevel(p.x, p.z)}`)}`;
+  const stroke = (x, z, x2 = x, z2 = z, opts = {}) => { Object.assign(ed, opts); at(x, z); ed._startStroke(); const n = Math.ceil(Math.hypot(x2 - x, z2 - z) / 0.5); for (let i = 1; i <= n; i++) { at(x + (x2 - x) * i / n, z + (z2 - z) * i / n); if (ed.pour) ed._pour(); if (ed.stroke) ed._applyStroke(0.05); } ed._endStroke(); log.push(snap()); return ed.came?.text || toasts.at(-1); };
+  const log = [snap()], one = stroke(21, 0), dry = deep(0.75, 0), lone = t.pools.length, idle = stroke(21, 0), slope = stroke(40, 40), before = steps(); log.length = 2;
+  const many = stroke(0, -10, 0, 10), wet = road(0, -9, 9).filter(([, z]) => deep(0.75, z) > 0 || deep(-0.75, z) > 0).length;
+  const pool = stroke(-20, 0, -20, 0, { waterMode: 1, water: { depth: [0.08, 0.4], mud: 0.3 } }), under = [t.fluid(-20, 0), t.poolLevel(-20, 0) - t.fluidY], twice = stroke(-20, 0), left = steps(); log.pop();
+  toasts.length = 0; const was = t.pools; stroke(-20.5, 0, -19.5, 0, { tool: 0, size: 1, strength: 1 }); const hump = t.heightAt(-20, 0), round = t.poolLevel(-18.6, 0), moved = t.pools !== was && !toasts.length;
+  toasts.length = 0; stroke(-20, 0, -64, 0, { tool: 9, size: 1, strength: 1, shift: true }); const cut = toasts.join('|'), gone = deep(-20, 0); ed.tool = 11;
+  const drained = stroke(20, 0, 20, 0, { shift: true }), empty = deep(20, 0), hidden = stroke(-19, 0, -19, 0, { shift: true, size: 4 }), rest = W.dryPools(t).length, none = stroke(50, 50); log.pop();
+  const undone = [], redone = []; for (let i = log.length - 1; i > 0; i--) { ed.undo(); undone.unshift(snap()); } const bare = t.pools.length; for (let i = 1; i < log.length; i++) { ed.redo(); redone.push(snap()); }
+  check(/^Water 8 cm deep over [\d.]+ m²$/.test(one) && idle === one && dry === 0 && lone === 1 && /^No water holds here/.test(slope) && before === 1 && /^\d+ puddles, up to 8 cm deep, over [\d.]+ m²$/.test(many) && wet > 10, `water tool: a click says "${one}", again the same and no step to undo (${before}); on level ground "${slope}"; a drag along the ruts "${many}"`);
+  check(/^Water 40 cm deep over [\d.]+ m², with 30 cm of mud under it$/.test(pool) && under[0] === 2 && Math.abs(under[1] - 0.4) < 1e-6 && /pool here already/.test(twice) && left === 3 && hump > 10 && round > 9.9 && moved && /^A pool ran out/.test(cut) && gone === 0, `water tool: Pool says "${pool}", a second click there "${twice}"; a hump raised to ${hump.toFixed(1)} m in its middle leaves the water round it (${round.toFixed(2)} m); a trench of the Block tool through its rim: "${cut}"`);
+  check(drained === 'Drained.' && empty === 0 && /^Took out a pool that held no water/.test(hidden) && rest === 0 && /no pool under the pointer/.test(none) && log.length === 8 && undone.join('|') === log.slice(0, -1).join('|') && bare === 0 && redone.join('|') === log.slice(1).join('|') && new Set(log).size === log.length,
+    `water tool: Shift-click says "${drained}", at a pool without water "${hidden}", elsewhere "${none}"; undo and redo bring back each of the ${log.length - 1} steps`);
+}
+
+// The pointer and the keys, as the page hands them on, with stand-ins for the page: a key, a second finger, a stroke that is broken off, a pool across a road.
+{
+  const on = {}, part = (name) => ({ addEventListener: (type, fn) => { (on[name] ||= {})[type] = fn; }, focus() {}, setPointerCapture() {} }), parts = {}, was = ['window', 'document', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLButtonElement'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  globalThis.window = part('window'); globalThis.document = { ...part('document'), getElementById: (id) => (parts[id] ||= { children: [], style: {} }) }; for (const k of ['HTMLInputElement', 'HTMLSelectElement', 'HTMLButtonElement']) globalThis[k] = class {};
+  const { Editor } = await import('../src/editor/editor.js'), quiet = () => {};
+  const t = Terrain.flat({ size: 128, cell: 0.25, level: 10, surface: SURF.DIRT }); for (const x of [-20, -12, 12]) E.raise(t, x, 0, 3, 0.2, -0.3); E.ruts(t, road(0, -40, 40), 1); t.roads = [road(0, -40, 40)]; E.settle(t);
+  const ed = Object.assign(Object.create(Editor.prototype), { terrain: t, history: new History(t), hud: { toast: quiet }, ground: { invalidate: quiet, syncMud: quiet }, trees: { refresh: quiet }, markers: { rebuild: () => [] }, lost: [], _drawMap: quiet, _touch: quiet, active: true, canvas: part('canvas'), map: part('map'), cam: {}, keys: new Set(), sizes: { lo: 0.5, hi: 60 }, things: new Map(), kind: 0, layMode: 0, mudMode: 0, mud: { depth: 0.12, thin: 0.6 }, feature: 3, surface: 0,
+    tool: 0, waterMode: 1, water: { depth: [0.08, 0.4], mud: 0 }, size: 50, hard: 0.4, strength: 0.5, shift: false, drag: null, pointer: 0, px: 0, py: 0, stroke: null, road: null, laying: null, rampFrom: null, pour: null, came: null, dry: null, _pick: (x, y) => ({ x: x / 20, z: y / 20, y: t.heightAt(x / 20, y / 20) }) });
+  ed._events();
+  const send = (type, id, x, z) => on.canvas[type]({ pointerId: id, clientX: x * 20, clientY: z * 20, button: 0, shiftKey: false, preventDefault: quiet }), move = (id, x, z) => { send('pointermove', id, x, z); if (ed.drag === 'tool') ed.hit = ed._pick(ed.px, ed.py); if (ed.stroke) ed._applyStroke(0.05); if (ed.pour) ed._pour(); }, key = (code, mod) => on.window.keydown({ code, ctrlKey: !!mod, preventDefault: quiet });
+  const all = () => `${hash(t.heights)} ${hash(t.surf.subarray(0, t.surf.length & ~3))} ${t.pools.map((p) => `${p.x} ${p.z} ${p.y}`)} ${JSON.stringify(t.roads)}`, bare = all(), steps = () => ed.history.done.length;
+  key('Equal'); const tool = ed.tool, most = E.poolSizes(t)[1], width = ed.size;
+  check(tool === 11 && Math.abs(width - most) < 1e-9 && parts['ed-water-row'].hidden === false, `water tool: the = key takes it in hand (tool ${tool}), and Pool brings a radius of 50 m down to the ${most.toFixed(1)} m that a pool can have (${width.toFixed(1)})`);
+  // A pool dug on the road: the road is in two parts, and one undo brings back all of it, also the bank beyond the rim.
+  ed.size = 12; send('pointerdown', 1, 10, 14); send('pointerup', 1, 10, 14); const parted = t.roads.length, dug = all() !== bare && steps() === 1; key('KeyZ', true); const whole = all() === bare;
+  check(dug && parted === 2 && whole, `water tool: a pool dug on a road leaves ${parted} roads, one on either side, and undo brings back the ground and the road (${whole})`);
+  // Broken off in mid drag by Ctrl+Z, by another tool and by the browser: what was laid stays as a step, or is undone by it.
+  ed.waterMode = 0; ed.size = 2; const drag = () => { send('pointerdown', 1, -23, 0); move(1, -18, 0); }, kept = [];
+  drag(); const laid = t.pools.length; key('KeyZ', true); send('pointerup', 1, -18, 0); kept.push(laid === 1 && all() === bare && steps() === 0);
+  drag(); key('Digit1'); send('pointerup', 1, -18, 0); kept.push(t.pools.length === 1 && steps() === 1); ed.undo(); kept.push(all() === bare); key('Equal');
+  drag(); send('pointercancel', 1, -18, 0); kept.push(t.pools.length === 1 && steps() === 1 && ed.drag === null); ed.undo(); kept.push(all() === bare);
+  check(kept.every(Boolean), `water tool: a drag that is broken off after a puddle was laid, by Ctrl+Z, a tool's key or the browser, leaves none without a step to undo (${kept.join()})`);
+  // A second finger while the first one drags, with Water and with Raise.
+  const two = [['=', 'Equal'], ['1', 'Digit1']].map(([name, code]) => {
+    key(code); drag(); const there = () => `${t.heightAt(12.5, 0)} ${t.poolLevel(12.5, 0)}`, before = there(), ground = all(); send('pointerdown', 2, 12, 0); move(2, 13, 0); send('pointerup', 2, 13, 0); const alone = there() === before && ed.drag === 'tool';
+    move(1, -12, 0); send('pointerup', 1, -12, 0); const one = steps() === 1 && all() !== ground; while (steps()) ed.undo(); return [name, alone && one && ed.drag === null && all() === bare];
+  });
+  check(two.every(([, ok]) => ok), `editor: a second finger on the ground does nothing while the first one drags, and undo takes back all of the stroke: ${two.map(([name, ok]) => `tool ${name} ${ok}`).join(', ')}`);
+  const near = W.digAt(t, 60, 0, 6, 0.4, 0); check(near.why === 'near' && all() === bare, `water tool: a pool too near the edge of the map is not dug: "${W.NONE[near.why]}"`);
+  for (const [k, d] of was) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
 }
 
 // Undo everything, and reset.

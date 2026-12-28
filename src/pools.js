@@ -21,10 +21,10 @@
 export const POOLS = 255;
 /** The most ground the water of one pool covers, m². What would go on over more than that counts as run off, or water poured on open ground would fill a whole valley. */
 export const AREA = 2500;
-const BRIM = 0.01;   // how far its rim stands out of the water at least, metres
+export const BRIM = 0.01;   // how far its rim stands out of the water at least, metres
 
 /** The ground point a pool's water spreads from: the lowest corner of the triangle its point is in. -1 for a point off the ground or in its outermost cells, where all water runs off. */
-function sourceOf({ heights: H, n, nv, half, inv }, { x, z, y }) {
+export function sourceOf({ heights: H, n, nv, half, inv }, { x, z, y }) {
   const fx = (x + half) * inv, fz = (z + half) * inv;
   if (!(fx >= 1 && fz >= 1 && fx < n - 1 && fz < n - 1 && Number.isFinite(y))) return -1;
   const ix = fx | 0, iz = fz | 0, i = iz * nv + ix, a = fx - ix + fz - iz <= 1 ? i : i + nv + 1, b = H[i + 1] < H[a] ? i + 1 : a;
@@ -32,7 +32,7 @@ function sourceOf({ heights: H, n, nv, half, inv }, { x, z, y }) {
 }
 
 /** Ground points that wait for the water to rise to them. take() gives the lowest. */
-class Waiting {
+export class Waiting {
   constructor(H) { this.H = H; this.heap = []; }
   get any() { return this.heap.length > 0; }
   put(k) {

@@ -78,6 +78,7 @@ export class Terrain {
     this.pools = [];            // water that stands at any height, { x, z, y } each: a point and the level asked for (pools.js). What becomes of it on this ground is in the next three
     this.pooled = null;         // for each ground point the pool whose water covers it, its place in `pools` plus one, or 0; null when no pool holds water
     this.poolY = new Float64Array(POOLS + 1).fill(-Infinity);   // by the same number the level it stands at, -Infinity for none
+    this.poolWet = [];          // the ground points that are covered
     this.poolWork = 0;          // how many ground points were looked at to find that
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
@@ -379,7 +380,7 @@ export class Terrain {
   /** The water of the pools alone: enough when only `pools` changed. */
   rebuildPools() {
     const { fmask: F, nv, cell: c, gridN: gn } = this, { on, levels, wet, looked } = flood(this, this.pools);
-    this.pooled = on; this.poolY = levels; this.poolWork = looked;
+    this.pooled = on; this.poolY = levels; this.poolWet = wet; this.poolWork = looked;
     for (let i = 0; i < F.length; i++) F[i] &= ~16;
     for (const k of wet) {   // as with the mud: the cells round a ground point, which may lie in the next square
       const ix = k % nv, iz = (k - ix) / nv;
