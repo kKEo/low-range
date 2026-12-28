@@ -18,7 +18,7 @@ export async function listVehicles() {
 /** One vehicle, built, with the upgrades of `kit` fitted (a pick or its text, see upgrades.js): { def, spec, cfg, pick, fitted }. Throws an Error that says what to do. */
 export async function loadVehicle(id, kit = '') {
   if (!id || id === STOCK_ID) return stockVehicle(kit);
-  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) throw new Error(`"${id}" is not the name of a vehicle. Pick one from the vehicle list on the start card.`);
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) throw new Error(`"${id}" is not the name of a vehicle. Pick one under Truck on the start card.`);
   let content;
   try { content = await raw(id); } catch (e) { console.warn(e); throw new Error(`The vehicle file vehicles/${id}.js could not be loaded. Check that the file is there and that its commas, quotes and braces are in order, then run "make vehicles".`); }
   return resolveVehicle(checkVehicle(content), raw, undefined, [], model, kit);

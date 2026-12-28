@@ -283,23 +283,28 @@ async function boot() {
   // --- the start card: what it shows, and what it may do (startCard.js) -----------------------------
   // The track, the vehicle with its upgrades and the game mods are picked there, and loaded by loading the page again at the choice's address.
   // In an online game a change of vehicle keeps the game, and the truck comes back at the first start.
+  // The Truck row opens the garage (workshop.js): a pick that fits there is the card's choice, and its main button is the card's.
   const workshop = new Workshop($('workshop'), {
-    carId: () => card.picked.car, pick: car.pick,
-    onPick: (text) => card.pick({ kit: text }),
-    onTake: (id, text) => { card.pick({ car: id, kit: text }); if (card.waits.length) card.load(); else { workshop.close(); $('ws-take').disabled = false; } },
+    vehicles: [{ ...about.truck, tip: car.spec.tip || '' }],
+    onPick: (id, text) => card.pick({ car: id, kit: text }),
+    words: () => card.words,
+    onTake: () => card.act(),
+    onClose: (back) => card.cover(false, back),
   });
-  workshop.onClose = () => card.cover(false);
+  // The vehicles there are, for the garage to offer and for the card to name. The loaded one is among them, also when its file is not in the list.
+  const fleet = listVehicles().then((list) => (list.some((v) => v.id === car.cfg.id) ? list : [...list, { ...about.truck, tip: car.spec.tip || '' }]));
+  fleet.then((list) => workshop.list(list), (e) => console.warn('Vehicle list not loaded:', e));
   card.begin({
     ...about, track: { ...about.track, mark: about.track.mark || (!lab && editor.own ? 'Edited' : '') },
     starts: terrain.zones.length, notes: [labError, carError, modelError, ...mods.notes].filter(Boolean),
-    tracks: listLabs, vehicles: listVehicles,
+    tracks: listLabs, vehicles: () => fleet,
     nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], sizes: SIZES, cells: CELLS, surfaces: SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
     /** To the wheel. On a phone Drive fills the screen by itself, until the driver leaves full screen. */
     drive: () => { begin(); if (handheld.matches && wantFull && canFill && !installed()) setFull(true); },
     load: async (pick) => { await editor.flush(); location.hash = addressOf(pick, { game: game ? game.code : '' }); location.reload(); },
     edit: () => openEditor(),
-    /** The workshop: upgrades for the picked vehicle. What is picked there is the card's choice from then on. */
-    garage: () => { card.cover(true); workshop.set(parseKit(card.picked.kit)); workshop.show(); },
+    /** The garage, on the picked truck. What is picked there is the card's choice from then on. */
+    garage: () => workshop.show(card.picked.car, parseKit(card.picked.kit)),
     async makeLab({ name, size, cell, surface, copy }) {
       const { labs } = await listLabs(), id = freeId(slug(name), labs);
       let def;
@@ -479,6 +484,7 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement, listed = field && ['radio', 'checkbox'].includes(e.target.type);
+    if (workshop.open) { if (e.code === 'Escape' && !e.repeat) workshop.close(); return; }   // the garage has the keys that are pressed in it; one pressed beside it is not for the truck either
     if (!editor.active && field && !listed) return;   // typing a name
     if (editor.active) { if (!e.repeat && (e.code === 'KeyL' || e.code === 'Escape')) editor.onDrive(null); return; }   // the editor has its own keys
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code) && !listed && (driving || e.code !== 'Space' || !e.target.matches?.('button, summary'))) e.preventDefault();   // Space presses a button on the start card, and the arrows move in its lists

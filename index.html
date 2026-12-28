@@ -170,7 +170,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 #animals-row { margin-top: 6px; }
 .say { margin: 0; font: 15px/1.3 var(--body); }
 
-/* Choices as segments, as in the workshop. */
+/* Choices as segments, as in the garage. */
 .seg { display: flex; flex-wrap: wrap; gap: 4px; }
 .seg label { position: relative; flex: 1 1 auto; }
 .seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -264,8 +264,9 @@ body.editing .mod-layer { display: none; }
 /* Light graphics: blurring what is behind a panel costs a phone a good part of every frame. */
 body.light :is(.panel, #toast, #card, #sheet) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 
-/* The workshop: the truck on the left, what can be fitted to it on the right. */
+/* The garage (src/workshop.js): the truck on the left, the vehicles and what can be fitted to them on the right. */
 #workshop { position: fixed; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); background: var(--soot); }
+#workshop:focus { outline: none; }   /* a press beside its buttons leaves the keyboard in it, so that Escape still goes back */
 .ws-show { position: relative; min-height: 0; display: flex; flex-direction: column; }
 .ws-show canvas { background: linear-gradient(#a3a296, #6d6858 70%, #57523f); flex: 1; width: 100%; min-height: 0; display: block; touch-action: none; cursor: grab; }
 .ws-show canvas:active { cursor: grabbing; }
@@ -290,11 +291,16 @@ body.light :is(.panel, #toast, #card, #sheet) { -webkit-backdrop-filter: none; b
 .ws-choices input:focus-visible + span, #workshop button:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
 .ws-kits button { flex: 1; padding: 9px; }
 .ws-problem:empty, .ws-fitted:empty { display: none; }
-.ws-problem { padding: 8px 12px; border-left: 3px solid var(--signal); background: rgba(255, 90, 54, 0.12); }
+.ws-problem { padding: 8px 12px; border-left: 3px solid var(--signal); background: rgba(255, 90, 54, 0.12); scroll-margin-bottom: 84px; }   /* it comes into view above the buttons, which stay at the foot */
 .ws-fitted { color: var(--khaki); }
 .ws-end { display: flex; gap: 10px; margin-top: auto; padding-top: 6px; position: sticky; bottom: -20px; padding-bottom: 20px; margin-bottom: -20px; background: rgb(20, 20, 15); }
-#ws-take { flex: 1; padding: 11px 18px 7px; border: 0; font: 22px/1 var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--soot); background: var(--amber); cursor: pointer; }
+#ws-take { flex: 1; padding: 11px 18px 7px; border: 0; font: 400 22px/1 var(--display); letter-spacing: 0.08em; text-transform: uppercase; text-wrap: balance; color: var(--soot); background: var(--amber); cursor: pointer; }
+#ws-take.long { font-size: 18px; }   /* words that take more than a line, and those that would still take three (src/workshop.js) */
+#ws-take.longer { font-size: 15px; }
+#ws-take:hover { background: var(--bone); }
 #ws-take:disabled { background: rgba(236, 229, 208, 0.18); color: var(--khaki); cursor: default; }
+/* With the vehicles the side is a group longer than it was: where the window is not high, its gaps are a little tighter. */
+@media (min-height: 501px) and (max-height: 940px) { .ws-side { gap: 10px; padding-top: 14px; } }
 @media (max-width: 860px) {
   #workshop { grid-template-columns: minmax(0, 1fr); grid-template-rows: 42% minmax(0, 1fr); }
   .ws-facts { display: none; }
@@ -554,7 +560,7 @@ body.touching #sheet .opt input { margin: 0; }
     <button type="button" class="row" id="row-track" data-sheet="track" aria-haspopup="dialog" aria-expanded="false">
       <span class="row-in"><span class="row-label"><span data-r="label">Track</span><span class="mark" data-r="mark" hidden></span></span><span class="row-value" data-r="value"></span><span class="row-sub" data-r="sub"></span></span><span class="row-go" aria-hidden="true"></span>
     </button>
-    <button type="button" class="row" id="row-truck" data-sheet="truck" aria-haspopup="dialog" aria-expanded="false">
+    <button type="button" class="row" id="row-truck" aria-haspopup="dialog" aria-controls="workshop">
       <span class="row-in"><span class="row-label"><span data-r="label">Truck</span><span class="mark" data-r="mark" hidden></span></span><span class="row-value" data-r="value"></span><span class="row-sub" data-r="sub"></span></span><span class="row-go" aria-hidden="true"></span>
     </button>
     <button type="button" class="row" id="row-mods" data-sheet="mods" aria-haspopup="dialog" aria-expanded="false">
@@ -626,9 +632,6 @@ body.touching #sheet .opt input { margin: 0; }
           <div class="gap"><input id="report-said" class="text" type="text" maxlength="1000" autocomplete="off" placeholder="More about it, if you like" aria-label="More about it"></div>
           <div class="btns gap"><button id="report-send" type="submit" class="btn">Send report</button><button id="report-cancel" type="button" class="btn">Cancel</button></div>
         </form>
-      </div>
-      <div class="pane" id="pane-truck" hidden>
-        <div id="car-list" class="pick" role="radiogroup" aria-label="Vehicle"></div>
       </div>
       <div class="pane" id="pane-mods" hidden>
         <p class="hint" id="mods-game" hidden>These are the game's: whoever made it picked them.</p>
@@ -718,7 +721,6 @@ body.touching #sheet .opt input { margin: 0; }
     </div>
     <div id="sheet-foot" hidden>
       <div data-foot="track"><button id="lab-new" type="button" class="btn">New lab</button><p class="hint" id="lab-hint"></p></div>
-      <div data-foot="truck"><button id="ws-open" type="button" class="btn">Upgrades</button><p class="hint" id="kit-note"></p></div>
     </div>
   </div>
 </section>
@@ -727,20 +729,22 @@ body.touching #sheet .opt input { margin: 0; }
 
 <div id="turn" role="status"><i></i>Turn your phone sideways to drive</div>
 
-<section id="workshop" hidden role="dialog" aria-modal="true" aria-labelledby="ws-title">
+<section id="workshop" hidden role="dialog" aria-modal="true" aria-labelledby="ws-title" tabindex="-1">
   <div class="ws-show">
     <canvas data-ws="canvas" aria-label="The truck with the picked upgrades. Drag to look round it."></canvas>
     <div class="ws-views" data-ws="views"></div>
     <dl class="ws-facts" data-ws="facts"></dl>
   </div>
   <div class="ws-side">
-    <h2 id="ws-title">Workshop</h2>
-    <p>Fit what you like to the <span data-ws="name">truck</span>: it is all free. Drag the truck to look round it and underneath.</p>
+    <h2 id="ws-title">Garage</h2>
+    <p>Everything here is free. Drag the truck to look round it and underneath.</p>
+    <div><div class="ws-choices" data-ws="cars" role="radiogroup" aria-label="Vehicle"></div><small data-ws="car-tip"></small></div>
     <div class="ws-kits" data-ws="kits" role="group" aria-label="Ready-made kits"></div>
     <div data-ws="options" style="display: contents"></div>
     <p class="ws-problem" data-ws="problem" role="alert"></p>
     <p class="ws-fitted" data-ws="fitted" role="status"></p>
-    <div class="ws-end"><button id="ws-take" data-ws="take" type="button">Fit and load</button><button data-ws="close" type="button" class="ghost">Close</button></div>
+    <p class="sr" data-ws="said" role="status"></p>
+    <div class="ws-end"><button id="ws-take" data-ws="take" type="button">Drive</button><button data-ws="close" type="button" class="ghost">Back</button></div>
   </div>
 </section>
 

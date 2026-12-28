@@ -16,7 +16,7 @@ const list = async (file) => (await import(`../${file}`)).default;
 // The names come from the lists the game has: the labs, the vehicles with the stock truck first (as garage.js lists them), and the mods.
 const labs = await list('labs/index.js'), vehicles = [{ id: 'stock', name: STOCK.name, tip: STOCK.tip }, ...await list('vehicles/index.js')], mods = await list('mods/index.js');
 const known = { tracks: [WORLD, ...labs.map((l) => ({ ...l, kind: 'lab' })), { id: 'shared:QUARRY', kind: 'shared', name: 'Quarry steps', by: 'Marta' }], vehicles, mods };
-const trail = kitText(KITS.find((k) => k.id === 'trail').pick), at = { track: 'steps', car: 'stock', kit: '', mods: [] }, pick = (patch) => ({ ...at, ...patch });
+const trail = kitText(KITS.find((k) => k.id === 'trail').pick), rock = kitText(KITS.find((k) => k.id === 'rock').pick), at = { track: 'steps', car: 'stock', kit: '', mods: [] }, pick = (patch) => ({ ...at, ...patch });
 
 // The main button says what it will do.
 {
@@ -29,7 +29,15 @@ const trail = kitText(KITS.find((k) => k.id === 'trail').pick), at = { track: 's
     [at, pick({ car: 'swb' }), 'Load the short wheelbase and drive'],
     [at, pick({ car: 'truck-model' }), 'Load the Low Range from a model and drive'],
     [pick({ car: 'swb' }), at, 'Load the Low Range and drive'],
-    [at, pick({ kit: trail }), 'Load the Low Range and drive'],
+    [at, pick({ kit: trail }), 'Fit the Trail kit and drive'],
+    [at, pick({ kit: rock }), 'Fit the Rock crawler kit and drive'],
+    [at, pick({ kit: 'tyres-33' }), 'Fit the upgrades and drive'],
+    [pick({ kit: trail }), pick({ kit: 'lift-5.tyres-33' }), 'Fit the upgrades and drive'],
+    [pick({ kit: trail }), at, 'Take the upgrades off and drive'],
+    [pick({ car: 'swb', kit: trail }), pick({ car: 'swb' }), 'Take the upgrades off and drive'],
+    [at, pick({ car: 'swb', kit: trail }), 'Load the short wheelbase and drive'],
+    [pick({ kit: trail }), pick({ car: 'swb', kit: trail }), 'Load the short wheelbase and drive'],
+    [pick({ car: 'swb', kit: trail }), at, 'Load the Low Range and drive'],
     [at, pick({ mods: ['challenges'] }), 'Load Challenges and drive'],
     [at, pick({ mods: ['horn', 'challenges'] }), 'Load Challenges and Horn and drive'],
     [pick({ mods: ['horn'] }), at, 'Load without game mods and drive'],
@@ -39,9 +47,12 @@ const trail = kitText(KITS.find((k) => k.id === 'trail').pick), at = { track: 's
     [at, pick({ track: '', car: 'swb', kit: trail, mods: ['challenges'] }), 'Load all three and drive'],
   ];
   const wrong = cases.filter(([loaded, picked, words]) => mainWords(loaded, picked, known) !== words).map(([loaded, picked, words]) => `"${mainWords(loaded, picked, known)}" where it should say "${words}"`);
-  check(!wrong.length, wrong.length ? `words: the main button says ${wrong.join(', ')}. See mainWords in src/startCard.js.` : `words: the main button says what it will do in each of ${cases.length} cases: "Drive" with nothing changed, the name of the one thing that was, "Load both and drive" and "Load all three and drive"`);
-  const named = labs.filter((l) => mainWords(at, pick({ track: l.id }), known) !== (l.id === 'steps' ? 'Drive' : `Load ${l.name} and drive`)).map((l) => l.id);
-  check(labs.length > 3 && !named.length, named.length ? `words: these labs of labs/index.js are not named by the main button: ${named.join(', ')}` : `words: each of the ${labs.length} labs in labs/index.js is loaded by its name`);
+  check(!wrong.length, wrong.length ? `words: the main button says ${wrong.join(', ')}. See mainWords in src/startCard.js.` : `words: the main button says what it will do in each of ${cases.length} cases: "Drive" with nothing changed, the name of the one thing that was, what is fitted when only the upgrades were, "Load both and drive" and "Load all three and drive"`);
+  // Upgrades alone do not name the vehicle, which stays the loaded one; with another vehicle the truck is one choice, and the vehicle names it.
+  const kits = KITS.map((k) => [k.id, mainWords(at, pick({ kit: kitText(k.pick) }), known)]), named = kits.filter(([, words]) => /Low Range|Load/.test(words)).map(([id, words]) => `${id}: "${words}"`);
+  check(kits.length === KITS.length && !named.length && kits[0][1] === 'Drive', named.length ? `words: with only the upgrades changed the main button names the vehicle or says "Load": ${named.join(', ')}. See fitWords in src/startCard.js.` : `words: each of the ${KITS.length} ready-made kits of src/upgrades.js, fitted to the loaded vehicle, is said by what is fitted: ${kits.slice(1).map(([, words]) => `"${words}"`).join(', ')}`);
+  const unnamed = labs.filter((l) => mainWords(at, pick({ track: l.id }), known) !== (l.id === 'steps' ? 'Drive' : `Load ${l.name} and drive`)).map((l) => l.id);
+  check(labs.length > 3 && !unnamed.length, unnamed.length ? `words: these labs of labs/index.js are not named by the main button: ${unnamed.join(', ')}` : `words: each of the ${labs.length} labs in labs/index.js is loaded by its name`);
   check(theName('Short wheelbase') === 'the short wheelbase' && theName('Low Range') === 'the Low Range' && theName('Low Range, from a model') === 'the Low Range from a model' && theName('Defender 90') === 'the Defender 90' && theName('') === 'the truck',
     'words: a vehicle that is named by what it is loses its capital in a sentence, one with a name of its own keeps it, and one without a name is "the truck"');
 }
@@ -69,7 +80,6 @@ const trail = kitText(KITS.find((k) => k.id === 'trail').pick), at = { track: 's
 
 // The rows.
 {
-  const rock = kitText(KITS.find((k) => k.id === 'rock').pick);
   check(kitLine('') === 'Stock' && kitLine(trail) === 'Trail kit: lift +5 cm, long travel dampers, 33 inch tyres' && kitLine('tyres-33') === '33 inch tyres' && kitLine('lift-5.bars-off') === 'Lift +5 cm, anti-roll bars disconnected' && kitLine('nonsense') === 'Stock'
     && kitLine(rock) === 'Rock crawler kit: lift +10 cm, soft springs, long travel dampers, anti-roll bars disconnected, 37 inch tyres, spacers +5 cm a side, 4.88 axle gears', `truck: the upgrades read as a line, a ready-made kit by its name: "${kitLine(trail)}"`);
   const steps = trackOf('steps', known.tracks), bare = { kind: 'lab', name: 'Logs', tip: '', size: 96, cell: 0.25, starts: 0 };
@@ -125,5 +135,14 @@ const namesIn = (code, opener) => {
 
   // Each sheet a row or a button opens has its pane, and the old card's rows are gone.
   const opened = [...new Set([...html.matchAll(/data-sheet="([\w-]+)"/g)].map((m) => m[1]))], panes = opened.filter((n) => !ids.includes(`pane-${n}`)), old = ['lab-pick', 'lab-load', 'car-pick', 'lede', 'mods-list'].filter((id) => ids.includes(id));
-  check(opened.length >= 6 && !panes.length && !old.length, panes.length ? `sheets: these sheets are opened by a row and have no pane in index.html: ${panes.join(', ')}` : old.length ? `sheets: these parts of the old card are still in index.html: ${old.join(', ')}` : `sheets: each of the ${opened.length} sheets a row or a button opens has its pane in index.html: ${opened.join(', ')}`);
+  check(opened.length >= 5 && !panes.length && !old.length, panes.length ? `sheets: these sheets are opened by a row and have no pane in index.html: ${panes.join(', ')}` : old.length ? `sheets: these parts of the old card are still in index.html: ${old.join(', ')}` : `sheets: each of the ${opened.length} sheets a row or a button opens has its pane in index.html: ${opened.join(', ')}`);
+
+  // The Truck row opens no sheet but the garage (src/workshop.js), which has the vehicles as a group above the kits, the card's main button and "Back".
+  const garage = (/<section id="workshop"[\s\S]*?<\/section>/.exec(html) || [''])[0], shop = await text('src/workshop.js'), row = (/<button[^>]*id="row-truck"[^>]*>/.exec(html) || [''])[0];
+  const parts = (/\[((?:'[\w-]+',\s*)+'[\w-]+')\]\.map\(\(n\) => \[n, \$\(n\)\]\)/.exec(shop) || ['', ''])[1].split(',').map((x) => x.trim().slice(1, -1)).filter(Boolean), absent = parts.filter((n) => !garage.includes(`data-ws="${n}"`));
+  const interim = ['pane-truck', 'car-list', 'ws-open', 'kit-note'].filter((id) => ids.includes(id));
+  check(parts.length >= 10 && !absent.length && garage.indexOf('data-ws="cars"') > 0 && garage.indexOf('data-ws="cars"') < garage.indexOf('data-ws="kits"') && />Back</.test(garage) && !/Fit and load|>Close</.test(garage),
+    absent.length ? `garage: src/workshop.js asks for these parts, which the garage in index.html does not have: ${absent.join(', ')}. Give each an element with data-ws="<name>" in <section id="workshop">.` : `garage: read as text, the garage in index.html has the ${parts.length} parts that src/workshop.js asks for, the vehicles above the kits, and "Back" beside its main button`);
+  check(row.includes('aria-controls="workshop"') && !row.includes('data-sheet') && !interim.length && card.includes("$('row-truck').addEventListener('click', () => this.garage())") && /words:\s*\(\)\s*=>\s*card\.words/.test(main) && /onTake:\s*\(\)\s*=>\s*card\.act\(\)/.test(main),
+    interim.length ? `garage: these parts of the Truck sheet that stood in for the garage are still in index.html: ${interim.join(', ')}` : 'garage: the Truck row opens the garage and no sheet, and the garage\'s main button has the card\'s words (card.words) and does what the card\'s does (card.act)');
 }
