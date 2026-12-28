@@ -13,14 +13,18 @@ import { pathToFileURL } from 'node:url';
 import { World } from '../src/world.js';
 import { REFUSED } from '../src/commands.js';
 import { buildLab, labZones } from '../src/lab.js';
+import { layThing, addRoad, settle, flatten } from '../src/terrainEdit.js';
+import { PROP } from '../src/props.js';
 import { checkMod, parseMods, pageGame, robotBot, API, KEYS_TAKEN } from '../src/mods.js';
 import { checkJoin } from '../src/together.js';
-import { ROOT, readLab } from '../tools/labs.mjs';
+import { ROOT, readLab, writeLab } from '../tools/labs.mjs';
 import { rebuildIndex, newMod, load } from '../tools/mods.mjs';
 import { createServer } from '../tools/serve.mjs';
 import { ModRooms } from '../tools/modRooms.mjs';
 import { benchAll } from '../tools/bench.mjs';
 import { digest } from '../tools/digest.mjs';
+import { lanesOf } from '../src/lanes.js';
+import { serpentine } from './serpentine.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
@@ -117,6 +121,20 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
   check(were.length === 4 && pad.zones !== were && game.zones === pad.zones && game.zones.length === 5 && game.zones[4].name === 'Start 5' && before === 'false Ann' && `${game.driving} ${game.driver}` === 'true Ben',
     'page: what a page part is handed follows the page: after the editor made a new list of starts, game.zones is that list, with the start that was added; game.driving and game.driver give what the page has now, not what it had when the page part began');
 
+  // The timed lanes are worked out from the ground and the starts (src/lanes.js), and the editor changes both: what is asked for is what holds now, each time, and the same list for as long as nothing changed.
+  {
+    const world = new World(pad), page = pageGame({ world, terrain: pad }, {}), first = page.lanes, kept = page.lanes === first && world.lanes === first;
+    pad.lab.starts[4].goal = [0, 30, 3]; pad.zones = labZones(pad.lab); const added = page.lanes;
+    layThing(pad, PROP.LOG, 0, 15, Math.PI / 2, 1.6, 0.3); const log = page.lanes[4].side;   // a short log on it, where there was nothing but bare pad
+    addRoad(pad, Array.from({ length: 31 }, (_, i) => [12 * Math.sin(Math.PI * i / 30), i])); settle(pad); pad.lab.starts[4].follow = true; pad.zones = labZones(pad.lab); const road = page.lanes[4].path.length;
+    for (let z = -1; z <= 18; z++) flatten(pad, -27 + 3, z, 1.2, 1, pad.lab.level, 1);   // the first step graded away beside the middle, without a word to anybody
+    const unsaid = page.lanes[0].side; world.groundChanged(); const said = page.lanes[0].side;
+    for (let z = -1; z <= 18; z++) flatten(pad, -9 + 3, z, 1.2, 1, pad.lab.level, 1);   // the second step too, and this time the ground is settled afterwards, as the editor does after a stroke
+    const stroke = page.lanes[1].side; settle(pad); const settled = page.lanes[1].side;
+    const ok = { 'the same list while nothing changed': kept, 'a start that was given a finish': first.length === 4 && added.length === 5 && added[4].name === 'Start 5', 'a log that was laid in a lane': added[4]?.side === 3 && log < 3, 'a road laid for a start that follows it': road > 20, 'ground that was graded, once the world was told': unsaid === 3 && said < 3, 'ground that was graded, once it is settled (rebuildFluid in src/terrain.js counts it)': stroke === 3 && settled < 3 }, not = Object.keys(ok).filter((k) => !ok[k]);
+    check(!not.length, not.length ? `page: game.lanes does not give the timed lanes of now. What it misses: ${not.join('; ')}. See \`get lanes\` in src/world.js` : `page: game.lanes gives the timed lanes as they are each time it is asked: ${Object.keys(ok).join('; ')}`);
+  }
+
   // The page itself cannot be run under Node (src/modHost.js needs a window), so its wiring is read: a page part gets what pageGame makes, and the mods are told when the driver leaves the editor.
   const host = await text('src/modHost.js'), main = await text('src/main.js');
   const handed = host.includes('pageGame(') && !host.includes('Object.create(game)'), told = main.includes('mods.ground()');
@@ -131,7 +149,7 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
 
   // API: what a page part is handed has the names of API.game, each carrying what the page has under that name. Something that notes what is read of it stands in for what the
   // page has for every mod, and for what is the mod's own; the two objects the page really hands over are then read as text for the names pageGame asked for.
-  const page = asked(), own = asked(), made = pageGame(page.it, own.it), got = Object.keys(made), other = got.filter((n) => n !== 'zones' && made[n]?.name !== n), d = differs(got, API.game, 'API.game');   // reading them also asks for what zones, driving and driver ask the page each time
+  const page = asked(), own = asked(), made = pageGame(page.it, own.it), got = Object.keys(made), other = got.filter((n) => n !== 'zones' && n !== 'lanes' && made[n]?.name !== n), d = differs(got, API.game, 'API.game');   // reading them also asks for what zones, lanes, driving and driver ask the page each time
   check(!d && !other.length, d ? `API: what pageGame in src/mods.js hands a page part is not what API.game lists: ${d}. ${TODO}` : other.length ? `API: pageGame in src/mods.js hands a page part ${other.join(', ')} with what the page has under another name. Give each name what the page has under the same one.`
     : `API: what a page part is handed as \`game\` has exactly the ${API.game.length} names of API.game in src/mods.js, each with what the page has under that name`);
   const all = namesIn(main, 'mods.start({'), mine = namesIn(host, 'pageGame(game, {'), lost = page.names.filter((n) => !all.includes(n)), lostOwn = own.names.filter((n) => !mine.includes(n));
@@ -156,9 +174,15 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
     : d ? `API: the events src/world.js tells the rules are not what API.events lists: ${d}. ${TODO}` : `API: read as text, src/world.js tells the rules exactly the ${API.events.length} events of API.events in src/mods.js: ${got.join(', ')}`);
 }
 
+// API: what the rules may count on in the world they are given. A world has more than that, which is the simulator's own; so each name has to be there, and no more is asked.
+{
+  const world = new World(terrain); world.add(); const gone = API.world.filter((n) => world[n] === undefined);
+  check(!gone.length && API.world.includes('lanes'), gone.length ? `API: a world does not have ${gone.join(', ')}, which API.world lists. ${TODO}` : `API: a world, which the rules are given, has the ${API.world.length} names of API.world in src/mods.js: ${API.world.join(', ')}`);
+}
+
 // API: the README has a line on every name, in the table of its part, and on no other. The table of a part is the one whose first column is headed with it.
 {
-  const part = (/\n## Game mods\n([\s\S]*?)\n## /.exec(await text('README.md')) || [])[1] || '', tables = {}, HEADS = { game: '`game`', room: '`room`', bot: '`bot`', events: '`e.type`' }, wrong = [];
+  const part = (/\n## Game mods\n([\s\S]*?)\n## /.exec(await text('README.md')) || [])[1] || '', tables = {}, HEADS = { world: '`world`', game: '`game`', room: '`room`', bot: '`bot`', events: '`e.type`' }, wrong = [];
   let rows = null;
   for (const l of part.split('\n')) {
     const cell = l.startsWith('|') ? l.split('|')[1].trim() : null;
@@ -304,13 +328,17 @@ try {
   check(checkJoin({ room: 'world', ground: H, mods: ['a', '../b', 7, { toString: 1 }], key: 'NO' }).mods.join() === 'a' && checkJoin({ room: 'world', ground: H }).mods.length === 0, 'join: names that are no mods are dropped');
 
   // API: what a mod's server part is handed as `room`, through a real server: a mod of the test notes the names when it is made.
-  await put('names', ['server'], 'export default (room) => { globalThis.roomNames = Object.keys(room); return {}; };');
-  const last = await open();
-  try { const a = await page(last.port); a.say(on('lab-names', 'Ann', ['names'])); await a.got('welcome'); for (let w = 0; w < 2000 && !globalThis.roomNames; w += 5) await sleep(5); } finally { await shut(last); }
+  await put('names', ['server'], 'export default async (room) => { globalThis.roomNames = Object.keys(room); (globalThis.roomLanes ??= {})[room.name] = await room.lanes?.(); return {}; };');
+  const { def, terrain: winding } = await serpentine(); await writeLab(tmp, def);
+  const last = await open(), rooms = [`lab-${def.id}`, 'lab-names', 'world'];
+  try { const a = await page(last.port); for (const room of rooms) { a.say(on(room, 'Ann', ['names'])); await a.got('welcome'); for (let w = 0; w < 2000 && !(globalThis.roomLanes && room in globalThis.roomLanes); w += 5) await sleep(5); } } finally { await shut(last); }
   {
     const got = globalThis.roomNames, d = got ? differs(got, API.room, 'API.room') : '';
     check(!!got && !d, !got ? 'API: the server part of a mod of this test was not made when a driver with the mod on joined, so what it is handed could not be read. See the checks of the server above for what else fails.'
       : d ? `API: what _open in tools/modRooms.mjs hands a server part is not what API.room lists: ${d}. ${TODO}` : `API: what a server part is handed as \`room\`, on a real server, has exactly the ${API.room.length} names of API.room in src/mods.js`);
+    const [lab, draft, world] = rooms.map((r) => globalThis.roomLanes?.[r]), same = lab && JSON.stringify(lab) === JSON.stringify(lanesOf(winding));
+    check(same && lab[0].path.length > 700 && draft?.length === 0 && world?.length === 0, same ? `server: room.lanes() gives the timed lanes of the lab as its file has it, the same as a page works out (${lab.length} lane of ${lab[0].length.toFixed(0)} m), and none for a lab that is only in a browser and for the open world`
+      : 'server: room.lanes() does not give the lanes that src/lanes.js works out for the lab as its file has it. See lanesOf in tools/modRooms.mjs');
   }
 } finally { await fs.rm(tmp, { recursive: true, force: true }); }
 

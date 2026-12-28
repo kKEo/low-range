@@ -75,6 +75,7 @@ export class Terrain {
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
+    this.changes = 0;           // goes up when the ground, or what is on it, has changed (rebuildFluid, indexTrees): what was worked out from it before is out of date
     this.lab = null;            // on a lab pad: its name, starts and pad (see lab.js); null in the open world
     this.gridN = Math.ceil(this.size / 8);
     this.fmask = new Uint8Array(this.gridN * this.gridN);
@@ -317,7 +318,7 @@ export class Terrain {
   /** Where there is water (1), a mud pit (2) or mud in ruts (8), on an 8 m grid. Run again after the ground, the mud pits or that mud change. */
   rebuildFluid() {
     const nv = this.nv, c = this.cell, half = this.half, H = this.heights, M = this.mud, gn = this.gridN, level = this.waterY + 0.02;
-    this.fmask.fill(0);
+    this.changes++; this.fmask.fill(0);
     for (let iz = 0; iz < nv; iz++) {
       const row = Math.min(gn - 1, (iz * c) >> 3) * gn;
       for (let ix = 0, k = iz * nv; ix < nv; ix++, k++) {
@@ -343,7 +344,7 @@ export class Terrain {
   /** The 8 m grid the truck uses to find trunks near it, and the squares of what lies on the ground. Run again after `trees` has changed. */
   indexTrees() {
     const half = this.half, gn = this.gridN;
-    this.treeCells = new Array(gn * gn);
+    this.changes++; this.treeCells = new Array(gn * gn);
     for (const t of this.trees) {
       t.solid = (PROPS[t.kind] || PROPS[0]).solid;   // how much of its height stops the truck
       if (!t.solid) continue;   // a bush gives way

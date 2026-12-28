@@ -29,15 +29,17 @@ export const PARTS = ['rules', 'page', 'server', 'robot'];
 export const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /**
- * What a mod may count on, name by name: what its page part is handed as `game` (pageGame below), its server part as `room` (_open in
- * tools/modRooms.mjs) and its robot part as `bot` (robotBot below), and the events its rules are told (`e.type` in event(e), see world.js).
+ * What a mod may count on, name by name: what its rules find in the `world` they are given (world.js), what its page part is handed as `game`
+ * (pageGame below), its server part as `room` (_open in tools/modRooms.mjs) and its robot part as `bot` (robotBot below), and the events its rules
+ * are told (`e.type` in event(e), see world.js).
  * README.md, "Game mods", has a line on each. test/mods.test.mjs holds these lists, the code and the README together: a name that is added
  * or taken away in one of them alone fails it. Whatever else a part can reach through these is the simulator's own, and may change.
  */
 export const API = {
+  world: ['vehicles', 'runs', 'ground', 'lab', 'lanes', 'time'],
   game: ['world', 'vehicle', 'terrain', 'lab', 'car', 'send', 'toast', 'behind', 'drive', 'others', 'play', 'line', 'release', 'server',
-    'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'driving', 'driver', 'light'],
-  room: ['name', 'drivers', 'lab', 'send', 'tell', 'note', 'every'],
+    'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'lanes', 'driving', 'driver', 'light'],
+  room: ['name', 'drivers', 'lab', 'lanes', 'send', 'tell', 'note', 'every'],
   bot: ['world', 'truck', 'terrain', 'name', 'send'],
   events: ['run', 'edge', 'start', 'moved', 'ground'],
 };
@@ -84,8 +86,9 @@ export const modsText = (ids) => ids.join(',');
  * modHost.js cannot be loaded without one.
  * `server` says where the page is: 'game' in an online game on the game server, 'dev' on the dev server, null otherwise. `line` and `release` are the
  * page's own, which modHost.js uses; a page part has always been handed them too, and sends with net.send.
- * The starts, whether and who is driving, and whether the graphics are light are asked of the page each time they are read. The editor makes a new list of
- * starts when one is added, given a finish or removed, and a page part that was handed the list itself would keep the old one.
+ * The starts, the timed lanes, whether and who is driving, and whether the graphics are light are asked of the page each time they are read. The
+ * editor makes a new list of starts when one is added, given a finish or removed, and changes the ground the lanes are on, and a page part that was
+ * handed the lists themselves would keep the old ones.
  */
 export function pageGame(page, own) {
   return {
@@ -94,6 +97,7 @@ export function pageGame(page, own) {
     THREE: own.THREE, layer: own.layer, card: own.card, scene: own.scene, rules: own.rules, net: own.net,
     key: own.key, listen: own.listen, lockEditor: own.lockEditor, fadeOthers: own.fadeOthers, store: own.store,
     get zones() { return page.terrain.zones; },
+    get lanes() { return page.world.lanes; },
     get driving() { return page.driving; },
     get driver() { return page.driver; },
     get light() { return page.light; },

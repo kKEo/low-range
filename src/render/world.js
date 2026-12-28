@@ -2,6 +2,7 @@
 
 import * as THREE from '../../vendor/three.module.js';
 import { PROPS, MARKERS, lookOf } from '../props.js';
+import { lanesOf } from '../lanes.js';
 import { loadModel } from './models.js';
 import { REAL } from './plants.js';
 import { meshesOf, placeOf } from './lying.js';
@@ -229,20 +230,20 @@ export function buildMarkers(scene, terrain) {
     m.position.set(x, floor(x, z) - 0.1, z); m.rotation.y = rot; m.castShadow = true;
     scene.add(m); poles.push(m);
   };
-  /** Set the poles out afresh. Call again when the starts or finishes change. */
+  /** Set the poles out afresh, on the ground as it is now. Call again when the ground, a road, a start or a finish has changed. Returns the lanes it went by (lanesOf). */
   const rebuild = () => {
     for (const m of poles) scene.remove(m);
     poles = [];
-    for (const z of terrain.zones) {
-      put(start, z.x - Math.cos(z.heading) * 4.5, z.z + Math.sin(z.heading) * 4.5, z.heading);
-      if (!z.goal) continue;
-      const [gx, gz, r] = z.goal, dir = Math.atan2(gx - z.x, gz - z.z), ox = Math.cos(dir) * (r + 0.8), oz = -Math.sin(dir) * (r + 0.8);
+    for (const z of terrain.zones) put(start, z.x - Math.cos(z.heading) * 4.5, z.z + Math.sin(z.heading) * 4.5, z.heading);
+    const lanes = lanesOf(terrain);
+    for (const { path, reach } of lanes) {   // a finish stands across the way that leads to it, which may be a road
+      const [[x, z], [gx, gz]] = path.slice(-2), dir = Math.atan2(gx - x, gz - z), ox = Math.cos(dir) * (reach + 0.8), oz = -Math.sin(dir) * (reach + 0.8);
       put(finish, gx - ox, gz - oz, dir); put(finish, gx + ox, gz + oz, dir);
     }
+    return lanes;
   };
   rebuild();
-  /** seat: stand the poles back on the ground after it was edited. */
-  return { rebuild, seat() { for (const m of poles) m.position.y = floor(m.position.x, m.position.z) - 0.1; } };
+  return { rebuild };
 }
 
 /** Dust, mud clods and spray: a fixed pool of soft sprites. */

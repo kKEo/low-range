@@ -9,7 +9,10 @@
 //   podium   the end
 import { EGGS, total, better } from './score.js';
 
-export const SECONDS = { count: 6, drive: 90, pick: 15, last: 8, podium: 45 };   // last: how long the points of the last round stand
+export const SECONDS = { count: 6, drive: 90, pick: 15, last: 8, podium: 45 };   // drive: a round, on a lane that needs no longer (ROUND); last: how long the points of the last round stand
+// What a lane needs. SECONDS.drive is enough for one of `metres`, which is 12 km/h, or one with a result to beat of `best` seconds. A lane that takes longer by either of the
+// two gets as much more time, but never more than `most` times as much: a quarter of an hour, so that nobody is held in a round for an hour.
+export const ROUND = { metres: 300, best: 60, most: 10 };
 export const ROUNDS = [3, 5, 7];
 export const POINTS = [5, 3, 2];   // for the three best of a round; 1 for everyone else who tried
 export const MOST = 16;
@@ -18,7 +21,7 @@ const number = (x, lo, hi) => (typeof x === 'number' && x >= lo && x <= hi ? x :
 
 export class Match {
   /**
-   * lanes: [{ index, name, length }], the timed lanes of the lab. now(): seconds. changed(): something to show changed.
+   * lanes: [{ index, name, length, best }], the timed lanes of the lab: how long each is, metres, and the result to beat on it, seconds, where there is one. now(): seconds. changed(): something to show changed.
    * at(key, lane): is this driver's truck at the finish of that lane? Left out, everyone is believed.
    */
   constructor({ lanes, now, changed = () => {}, at = () => true, seconds = SECONDS, random = Math.random }) {
@@ -29,7 +32,9 @@ export class Match {
   _clear() { this.phase = 'idle'; this.players = new Map(); this.host = null; this.round = 0; this.rounds = 5; this.lane = -1; this.picker = null; this.driven = []; this.until = Infinity; this.began = 0; this.numbers = 0; this.empty = null; }
 
   get on() { return this.phase === 'count' || this.phase === 'drive' || this.phase === 'pick'; }
-  _to(phase) { this.phase = phase; this.until = this.now() + (this.seconds[phase] ?? Infinity); if (phase === 'drive') this.began = this.now(); this.changed(); }
+  _to(phase) { this.phase = phase; this.until = this.now() + (this.seconds[phase] ?? Infinity) * (phase === 'drive' ? this._needs() : 1); if (phase === 'drive') this.began = this.now(); this.changed(); }
+  /** How much more time than the usual the round's lane needs: 1 or more. */
+  _needs() { const { length = 0, best } = this.lanes.find((l) => l.index === this.lane) || {}; return Math.min(ROUND.most, Math.max(1, length / ROUND.metres, (best || 0) / ROUND.best)); }
   _humans() { return [...this.players.values()].filter((p) => p.here && !p.robot); }
 
   /** Open a match on a lane, as its host. Returns false when one is on already. */

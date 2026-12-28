@@ -299,8 +299,8 @@ async function boot() {
   const openEditor = () => {
     if (noEditor.size) { hud.toast([...noEditor.values()][0], 5); return; }
     card.hide(); driving = false; paused = false; sound.quiet(true);
-    editor.enter(vehicle.chassis.px, vehicle.chassis.pz, vehicle.heading);
     hud.toast(lab ? 'Lab editor. Build the obstacle, add a start and a finish, then press Save lab.' : 'Terrain editor. Shape the ground, then press Drive here.', 4);
+    editor.enter(vehicle.chassis.px, vehicle.chassis.pz, vehicle.heading);   // after it, for the editor may have something to say of this lab that matters more
   };
 
   // --- the start card: what it shows, and what it may do (startCard.js) -----------------------------

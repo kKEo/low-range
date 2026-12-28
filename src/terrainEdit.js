@@ -350,6 +350,15 @@ export function addRoad(t, pts, onto = null) {
   t.roads = t.roads.map((P) => (P === old ? longer : P));
 }
 
+/** The stretches of a road whose points `stays` keeps, as roads of their own. One point alone is no road; a road that keeps all its points stays as it is. */
+function runs(P, stays) {
+  const out = []; let run = [];
+  P.forEach((p, i) => { if (stays(p, i)) run.push(p); else { if (run.length > 1) out.push(run); run = []; } });
+  if (run.length === P.length) return [P];
+  if (run.length > 1) out.push(run);
+  return out;
+}
+
 /** After ruts were filled in or dug away inside grid rectangle rc: drop the stretches of road that have none left. Returns true when a road changed. */
 export function pruneRoads(t, rc) {
   const S = t.surf, n = t.n, nv = t.nv, half = t.half, inv = t.inv, g = RUT.gauge / 2;
@@ -366,10 +375,7 @@ export function pruneRoads(t, rc) {
     });
     if (live.every(Boolean)) { out.push(P); continue; }
     changed = true;
-    for (let i = 0, run = []; i <= P.length; i++) {
-      if (i < P.length && live[i]) run.push(P[i]);
-      else { if (run.length > 1) out.push(run); run = []; }
-    }
+    out.push(...runs(P, (p, i) => live[i]));
   }
   if (changed) t.roads = out;
   return changed;
@@ -546,7 +552,8 @@ export function applyEdits(t, edits) {
     t.treesEdited = true;
   }
   if (edits.mudPits) t.mudPits = edits.mudPits.map(copyPit);
-  if (edits.roads) t.roads = edits.roads.slice();
+  // The editor lays no road beyond the edge, so a point out there was put into the file by hand. The road goes without it, in pieces: whoever walks along a road counts on its length being one that numbers can hold.
+  if (edits.roads) t.roads = edits.roads.flatMap((P) => runs(P, ([x, z]) => Math.abs(x) <= t.half && Math.abs(z) <= t.half));
   t.indexTrees(); settle(t);
 }
 

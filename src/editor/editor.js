@@ -11,6 +11,7 @@ import { History } from './history.js';
 import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft } from './store.js';
 import { askServer, saveToProject } from './labs.js';
 import { labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
+import { roadless, BESIDE } from '../lanes.js';
 import { mudBelow, mudThin } from '../rutMud.js';
 import { TONES, RUT_TONES, MUD_TONES, rutShow } from '../render/terrainMesh.js';
 
@@ -87,6 +88,7 @@ export class Editor {
     const use = window.claude?.use;
     this.hosted = typeof use === 'function' || window.self !== window.top;
     this.downloads = typeof use === 'function' ? Promise.resolve().then(() => window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
+    this.lost = [];   // the timed lanes whose start follows a road that does not lead to the finish (_marks)
     this._dom(); this._events();
     if (this.hosted) { $('ed-export').hidden = true; this.downloads.then((d) => { $('ed-export').hidden = !d; }); }
     if (this.lab) this._saved(this.draft ? 'saved' : this.saved ? 'project' : 'none');
@@ -103,6 +105,7 @@ export class Editor {
     document.body.classList.add('editing'); this.root.hidden = false;
     this.hud.zone(this.lab ? `Lab editor · ${this.lab.name}` : 'Terrain editor');
     this._overlay(); this._tool(this.tool); this._buttons(); this._drawMap();
+    this.lost = []; this._marks();   // said again to whoever comes back
     this.canvas.focus();
   }
 
@@ -414,9 +417,21 @@ export class Editor {
     if (!entry) return;
     const t = this.terrain;
     if (entry.rect) { E.settle(t, entry.rect); if (redraw) this.ground.invalidate(entry.rect); } else t.rebuildFluid();
-    this.trees.refresh(); this.ground.syncMud(); this.markers.seat();
+    this.trees.refresh(); this.ground.syncMud(); this._marks();
     this._drawMap(); this._buttons();
     this.atSaved = false; this._touch();
+  }
+
+  /**
+   * The ground, a road, a start or a finish has changed: stand the poles where they belong now, and see that every start that follows a road still has one to its finish. Without it the
+   * lane is the straight line, and its drivers are out of it at the first bend, so the maker is told at once, and under Starts for as long as it is so.
+   */
+  _marks() {
+    const was = this.lost; this.lost = roadless(this.terrain, this.markers.rebuild());
+    if (this.lab) this._startsText();
+    const other = (a, b) => a.find((l) => !b.some((q) => q.index === l.index)), lane = other(this.lost, was), back = other(was, this.lost);
+    if (lane) this.hud.toast(`No road leads from "${lane.name}" to its finish, so its lane is the straight line. Both have to be on one road, or within ${BESIDE} m of it. If the road is in pieces, lay the missing stretch with the Ruts tool (-), from the end of one piece to the end of the next.`, 12);
+    else if (back && this.terrain.zones[back.index]?.goal) this.hud.toast(`A road leads from "${back.name}" to its finish again.`, 3);
   }
 
   /** Is the ground another one than everybody gets: changed here, or a lab that is only in this browser? */
@@ -517,7 +532,7 @@ export class Editor {
       this.hud.toast(`Start ${n + 1} is where the view is centred, facing the way you look. Key ${(n + 1) % 10} puts the truck there.`, 5);
     } else if (change === 'goal') {
       if (!n) { this.hud.toast('Add a start first: a finish belongs to the start added last.', 4); return; }
-      lab.starts[n - 1].goal = [c.x, c.z, 3];
+      lab.starts[n - 1].goal = [c.x, c.z, 3]; this.lost = this.lost.filter((l) => l.index !== n - 1);   // if no road leads to the new one either, that is said again
       this.hud.toast(`${lab.starts[n - 1].name} now has its finish where the view is centred. Driving from the start to the green poles is timed.`, 6);
     } else if (change === 'remove') {
       if (!n) { this.hud.toast('This lab has no starts of its own to remove.', 3); return; }
@@ -525,11 +540,16 @@ export class Editor {
       this.hud.toast(`Removed ${gone.name}${gone.goal ? ' and its finish' : ''}.`, 3);
     }
     if (change) {
-      this.terrain.zones = labZones(lab); this.markers.rebuild();
+      this.terrain.zones = labZones(lab); this._marks();
       this.metaDirty = true; this.atSaved = false; this._touch();
     }
-    const m = lab.starts.length, timed = lab.starts.filter((q) => q.goal).length;
-    $('ed-starts').textContent = m ? `${m} start${m === 1 ? '' : 's'}, ${timed ? `${timed} with a finish` : 'none with a finish yet'}. ${m === 1 ? 'Key 1 puts the truck there' : `Keys 1 to ${m % 10} put the truck at them`} when driving.` : 'No starts yet: the truck begins near the south edge. Centre the view where a run should begin, face the way to go, and press Add start.';
+  }
+
+  /** Say under the map what starts there are, and which of them has lost its road. */
+  _startsText() {
+    const lab = this.lab, m = lab.starts.length, timed = lab.starts.filter((q) => q.goal).length;
+    $('ed-starts').textContent = (m ? `${m} start${m === 1 ? '' : 's'}, ${timed ? `${timed} with a finish` : 'none with a finish yet'}. ${m === 1 ? 'Key 1 puts the truck there' : `Keys 1 to ${m % 10} put the truck at them`} when driving.` : 'No starts yet: the truck begins near the south edge. Centre the view where a run should begin, face the way to go, and press Add start.')
+      + this.lost.map((l) => ` No road leads from "${l.name}" to its finish: lay one with the Ruts tool.`).join('');
   }
 
   async _export() {
@@ -698,7 +718,7 @@ export class Editor {
       $('ed-savelab').hidden = this.hosted;
       $('ed-reset').title = 'Back to the lab as it is saved in the project';
       this.map.setAttribute('aria-label', 'Map of the lab pad. Click to move the view there.');
-      this._starts();
+      this._startsText();
     }
   }
 

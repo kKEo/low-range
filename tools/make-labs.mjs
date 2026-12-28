@@ -269,7 +269,7 @@ const LABS = [
       });
       lane(t, 30, 5, -14, 26, (_u, _z, k) => { t.surf[k] = SURF.DIRT; });
       for (let j = 0; j < 6; j++) layThing(t, PROP.STUMP, 30, -2 + j * 3.6, rand() * 6.2, 0.42, 0.14);
-      add({ name: 'Stumps to straddle', x: 30, z: -11, tip: 'Six stumps of 14 cm in the middle of the lane, a few centimetres lower than the differentials. Keep them between the wheels.', goal: [30, 24, 2.5], run: { throttle: 0.35, cap: 6, seconds: 45 } });
+      add({ name: 'Stumps to straddle', x: 30, z: -11, tip: 'Six stumps of 14 cm in the middle of the lane, a few centimetres lower than the differentials. Keep them between the wheels.', goal: [30, 24, 2.5], side: 1.25, run: { throttle: 0.35, cap: 6, seconds: 45 } });
     },
   },
   {
@@ -285,10 +285,11 @@ const LABS = [
           put.push([px, pz]); const tall = h * (put.length % 3 ? 0.55 + 0.45 * rand() : 1);   // every third as high as the lane says
           layThing(t, PROP.ROCK, px, pz, rand() * 40, tall * (0.9 + 0.5 * rand()), tall);
         }
-        add({ name: `Rocks to ${cm(h)}`, x, z: -11, tip: `Single rocks up to ${cm(h)} high, a couple of metres apart. ${LOW} Put a tyre on the ones that the axles do not clear.`, goal: [x, 28, 3], run: { throttle: 0.4, cap: 5, seconds: 60 } });
+        // side: room to pick a line. By the gaps between the rocks the lane would be taken to be 1.25 m to either side (laneSide in src/lanes.js). On the last lane, as over the stumps, holding the line is the point.
+        add({ name: `Rocks to ${cm(h)}`, x, z: -11, tip: `Single rocks up to ${cm(h)} high, a couple of metres apart. ${LOW} Put a tyre on the ones that the axles do not clear.`, goal: [x, 28, 3], side: 3, run: { throttle: 0.4, cap: 5, seconds: 60 } });
       });
       for (let j = 0; j < 8; j++) layThing(t, PROP.ROCK, 30 + (j % 2 ? 0.8 : -0.8), j * 2.9, rand() * 40, 0.4, 0.3);
-      add({ name: 'Left, right, left', x: 30, z: -11, tip: `Eight rocks of 30 cm, under the right wheels and the left in turn. The truck rocks from side to side. ${LOW}`, goal: [30, 28, 3], run: { throttle: 0.4, cap: 5, seconds: 60 } });
+      add({ name: 'Left, right, left', x: 30, z: -11, tip: `Eight rocks of 30 cm, under the right wheels and the left in turn. The truck rocks from side to side. ${LOW}`, goal: [30, 28, 3], side: 1.25, run: { throttle: 0.4, cap: 5, seconds: 60 } });
     },
   },
   {

@@ -7,6 +7,7 @@
 //   room.drivers          a Set of { id, key, name, car, kit, pose }: `key` stays the same when a driver reloads the page,
 //                         `pose` is the newest one (see together.js), or null
 //   room.lab()            the lab as its file has it, or null in the open world and for a lab that is only in a browser (a promise)
+//   room.lanes()          the timed lanes of that lab, as plain data (src/lanes.js); none where room.lab() is null (a promise)
 //   room.send(driver, m)  to one driver;   room.tell(m, except)   to all of them, or all but one
 //   room.every(ms, fn)    a timer that ends with the room
 //   room.note(what, data) something for the server's record of activity, where it keeps one. A list `table` in the data may name
@@ -23,6 +24,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readMod, load } from './mods.mjs';
 import { readLab } from './labs.mjs';
+import { buildLab } from '../src/lab.js';
+import { lanesOf as lanesOn } from '../src/lanes.js';
 
 /** The first lines of an error, set in under a message. */
 const lines = (e) => (e && e.stack ? String(e.stack).split('\n').slice(0, 3).join('\n  ') : String(e));
@@ -58,12 +61,14 @@ export class ModRooms {
   /**
    * allowed: null for every mod in mods/, or a list of ids (an empty one switches them all off). most: how many rooms there may be at once.
    * note(room name, mod id, what, data): something a mod wants on record. labOf(room name): resolves to the lab driven on there, or null; left out, it is read from labs/.
+   * lanesOf(room name): resolves to its timed lanes; left out, the lab's ground is built here to work them out, which is too much for a server that has games to keep going.
    * called(room name): the words for a room in what the server says; left out, its name. For a server whose rooms go by a name that is not to be printed: on the
    * game server it is the game's code, which lets people in.
    */
-  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null, note = () => {}, called = (name) => name }) {
+  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null, lanesOf = null, note = () => {}, called = (name) => name }) {
     this.note = note; this.called = called;
     this.labOf = labOf || ((name) => (name.startsWith('lab-') ? readLab(root, name.slice(4)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }) : Promise.resolve(null)));
+    this.lanesOf = lanesOf || (async (name) => { const def = await this.labOf(name); return def ? lanesOn((await buildLab(def)).terrain) : []; });
     this.root = root; this.allowed = allowed && new Set(allowed); this.linger = linger; this.most = most; this.say = say;
     this.rooms = new Map();   // 'lab-steps horn' -> the room, the oldest first
     this.loaded = new Set();  // the mods whose server.js was loaded here. It outlives the rooms: a timer of a mod's own may fire after its last room has closed
@@ -132,7 +137,7 @@ export class ModRooms {
     const make = (await load(path.join(this.root, 'mods', id, 'server.js'))).default;
     at.part = await make({
       name, drivers: at.drivers,
-      lab: () => this.labOf(name),
+      lab: () => this.labOf(name), lanes: () => this.lanesOf(name),
       send: (driver, m) => { if (!at.dead && at.drivers.has(driver)) driver.me.conn.send(JSON.stringify({ t: 'mod', mod: id, m })); },
       tell: (m, except) => { if (at.dead) return; const text = JSON.stringify({ t: 'mod', mod: id, m }); for (const d of at.drivers) if (d !== except) d.me.conn.send(text); },
       note: (what, data) => { try { this.note(name, id, String(what), data); } catch { /* the mod can do nothing about it */ } },
