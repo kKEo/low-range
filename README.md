@@ -185,12 +185,30 @@ await rebuildIndex(ROOT);"
 | --- | --- |
 | `size` | 256, 384 or 512 m, for about 0.6, 1.7 and 3 km of trail |
 | `seed` | A whole number from 0 to 4294967295. Another one gives another map |
-| `biome` | `pine-forest`: conifers on grass and dirt |
-| `ground` | `hardpack`: dirt with light ruts, 9° at the steepest |
+| `biome` | The country the trail runs through, see below |
+| `ground` | What the trail is made of, see below |
 | `profile` | `uphill`, `downhill`, or `mix`: up and down by turns |
 
+| Biome | The country |
+| --- | --- |
+| `pine-forest` | Hills with conifers, on grass and dirt |
+| `mixed-woodland` | Rolling hills, dense with broadleaves, conifers and bushes between them, on grass and dirt |
+| `rocky-upland` | Bare rock and gravel with ridges between the legs of the trail, and a few conifers |
+| `marsh-meadow` | Nearly level grass with mud in its hollows, bushes, and a post here and there. The trail climbs little |
+
+| Ground | The trail | At the steepest | In the rocky upland |
+| --- | --- | --- | --- |
+| `hardpack` | Dirt with light ruts | 9° | 12° |
+| `rutted` | Dirt with deep ruts | 9° | 12° |
+| `muddy` | Dirt with deep ruts and mud in them all along, now thin, now deep, and up to 24 mud pits in hollows beside it | 5° | 5° |
+| `gravel-road` | Gravel with shallow ruts | 8° | 11° |
+
+Every biome goes with every ground. The stock truck gets to the finish on all of them in low range with both differentials
+locked, and the mud slows it down without stopping it, at full throttle too. No map has more than 3,500 trees and bushes, so a
+shared one has room for more: 4,000 is the most there.
+
 The same recipe gives the same ground every time, as long as the generator is the same. The map itself does not depend on it:
-its file holds the ground, 0.6 MB of it at 256 m and 2.3 MB at 512 m, like any lab's, and opens in simulators from before there
+its file holds the ground, 0.7 MB of it at 256 m and 2.8 MB at 512 m, like any lab's, and opens in simulators from before there
 were trail maps. So it can be edited like any lab, and a later change to the generator leaves it alone. The recipe stays in the
 file as a note, `"trail"`, of where the map came from.
 
@@ -885,8 +903,9 @@ and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` che
 Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands, what it does to the truck and what the dash says of it, that
 the lanes of Puddles and pools teach what their tips say, on the middle and beside it, the timed lanes, straight ones and one that follows a road in a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
 `test/trail.test.mjs` checks the trail maps: that a recipe always gives the same ground, that no trail is too steep, bends too
-sharply, leans or has a tree in the way, that the road shows in the snow, that a saved map stays as it is when the generator
-changes, and that the stock truck gets to the finish.
+sharply, leans or has a tree in the way, that every ground goes with every country and both look as the tables say, that mud
+lies only in ruts, pits and hollows, that the road shows in the snow, that a saved map stays as it is when the generator
+changes, and that the stock truck gets to the finish, through mud as well.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
 the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.
 `test/upgrades.test.mjs` checks the upgrades: what fits, that each one changes the driving the way it should, and

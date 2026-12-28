@@ -59,7 +59,7 @@ export function simplex(seed) {
 }
 /** Octaves of such noise on top of each other, each half as large and half as high as the one before. */
 export const fbm = (n, x, y, oct) => { let s = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { s += a * n(x * f, y * f); a *= 0.5; f *= 2; } return s * 2 / (2 - Math.pow(0.5, oct - 1)); };
-const ridged = (n, x, y, oct) => { let s = 0, a = 0.5, f = 1, w = 0; for (let i = 0; i < oct; i++) { const v = 1 - Math.abs(n(x * f, y * f)); s += a * v * v; w += a; a *= 0.5; f *= 2; } return s / w; };
+export const ridged = (n, x, y, oct) => { let s = 0, a = 0.5, f = 1, w = 0; for (let i = 0; i < oct; i++) { const v = 1 - Math.abs(n(x * f, y * f)); s += a * v * v; w += a; a *= 0.5; f *= 2; } return s / w; };
 
 export class Terrain {
   constructor(opts = {}) {
