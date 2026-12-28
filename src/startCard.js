@@ -1,6 +1,8 @@
 // The start card: what is about to be driven, where and with whom, and one main button. Every choice is made in a
 // sheet that opens beside the card, or in its place on a phone: Track, Truck, Game mods, Company, Set-up and Controls.
 // A choice that differs from what is loaded waits: its row turns amber, and the main button says what it will load.
+// On the game server the sheets hold more, which onlineCard.js fills in: the Track sheet has tabs for the tracks players
+// share and for one's own, and the Company sheet has the games.
 //
 // The first part needs no page: which choices wait, the words of the main button and of the rows, and the address a
 // choice is loaded at. test/startCard.test.mjs calls it under Node. The class below it is the card on the page:
@@ -26,9 +28,10 @@ export const first = (tip) => (/^.*?[.!?](?=\s|$)/.exec(tip || '') || [tip || ''
 /** A track by what a choice calls it. One that is not in `tracks` comes back without a name. */
 export const trackOf = (id, tracks = []) => tracks.find((t) => t.id === id) || (id ? { id, kind: id.startsWith('shared:') ? 'shared' : 'lab', name: '' } : WORLD);
 
-/** What stands under a track's name: one line on what it is. */
+/** What stands under a track's name: one line on what it is. A player's track says whose it is; one's own on the game server, how it is shared (state). */
 export function aboutTrack(t) {
-  if (t.kind === 'shared' && t.by) return `by ${t.by}`;
+  if (t.kind === 'shared' && t.mine) return `Yours, ${t.state}`;
+  if (t.kind === 'shared' && t.by) return `by ${t.by}${Number.isInteger(t.plays) ? `, ${count(t.plays, 'game', 'games')}` : ''}`;
   return first(t.tip) || (t.size ? `${t.size} m pad on a ${t.cell} m grid${t.starts === 0 ? ', no start yet' : ''}` : '');
 }
 
@@ -80,26 +83,28 @@ export function addressOf({ track = '', car = '', kit = '', mods = [] }, { game 
 }
 
 /**
- * The Company row: { value, sub }. game: the code of the online game the page is in, '' otherwise. names: who else is here.
- * text: what there is to say when nobody is. problem: it says that something went wrong, so the row shows its first sentence.
+ * The Company row: { value, sub }, and who: the sentence on who is here, for the Company sheet. game: the code of the online game the
+ * page is in, '' otherwise. names: who else is here. text: what there is to say when nobody is. problem: it says that something went
+ * wrong, so the row shows its first sentence.
  */
 export function companyWords({ game = '', names = [], text = '', problem = false } = {}) {
-  if (game) return { value: `Game ${game}`, sub: names.length ? `${count(names.length + 1, 'driver', 'drivers')}. With you: ${names.join(', ')}.` : text };
-  return { value: names.length ? `${count(names.length, 'other', 'others')} here` : 'Alone', sub: names.length ? names.join(', ') : problem ? first(text) : '' };
+  const who = names.length ? `With you: ${names.join(', ')}.` : text;
+  if (game) return { value: `Game ${game}`, sub: names.length ? `${count(names.length + 1, 'driver', 'drivers')}. ${who}` : problem ? first(text) : text, who };
+  return { value: names.length ? `${count(names.length, 'other', 'others')} here` : 'Alone', sub: names.length ? names.join(', ') : problem ? first(text) : '', who };
 }
 
 // --- the card on the page -----------------------------------------------------------------------------------------
 
 const $ = (id) => document.getElementById(id);
 /** An element with properties and children. */
-const h = (tag, props = {}, ...kids) => {
+export const h = (tag, props = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) { if (k === 'class') e.className = v; else if (k === 'data') Object.assign(e.dataset, v); else if (k.startsWith('aria') || k === 'role') e.setAttribute(k, v); else e[k] = v; }
   e.append(...kids.flat().filter((x) => x !== null && x !== undefined && x !== false && x !== ''));
   return e;
 };
 /** Fill `root` with segments to pick one from: radio buttons, so the arrow keys move in them. items: [value, text, tip]. */
-const segments = (root, name, items, picked, onPick = () => {}) => root.replaceChildren(...items.map(([value, text, tip]) => {
+export const segments = (root, name, items, picked, onPick = () => {}) => root.replaceChildren(...items.map(([value, text, tip]) => {
   const input = h('input', { type: 'radio', name, value: String(value), checked: String(value) === String(picked) });
   input.addEventListener('change', () => onPick(String(value)));
   return h('label', tip ? { title: tip } : {}, input, h('span', {}, text));
@@ -114,6 +119,8 @@ const switchOf = (name, tip, flip) => {
 const setSwitch = (b, on) => { b.setAttribute('aria-checked', String(on)); b.querySelector('.sw span').textContent = on ? 'On' : 'Off'; };
 
 const TITLES = { track: 'Track', truck: 'Truck', mods: 'Game mods', company: 'Company', setup: 'Set-up', controls: 'Controls' };
+const FORMS = { newlab: 'New lab', report: 'Report' };   // the forms that open in the place of the Track sheet's lists
+const LISTS = ['track', 'track-players', 'track-mine'];   // the lists a track is picked from: each is a group of radio buttons of its own, so that Tab reaches each
 
 export class StartCard {
   constructor() {
@@ -122,7 +129,10 @@ export class StartCard {
     this.known = { tracks: [WORLD], vehicles: [], mods: [] };          // what gives the choices their names
     this.busy = { text: 'Starting', p: 0 };                            // while the page loads: what is being done, and how far it is
     this.failed = false; this.leaving = false; this.said = null;       // said: the one note under the title, { text, wrong, keep }
+    this.standing = '';                                                // what the game server says to everyone: it shows when nothing else is said
     this.sheet = ''; this.sub = ''; this.opener = null;                // the open sheet, the form open in its place, and what opened it
+    this.tab = 'labs'; this.back = null;                               // the tab of the Track sheet, and what gets the keyboard back from a form
+    this.onShow = null; this.onDraw = null;                            // for the game server's parts: onShow(sheet, tab) when a sheet or a tab comes up, onDraw() after each drawing
     this.server = ''; this.here = { names: [], text: '', problem: false };
     this.switches = new Map(); this.level = 0; this.animalsOn = true;
     this.phone = window.matchMedia('(max-height: 500px)'); this.narrow = window.matchMedia('(max-width: 880px)');
@@ -136,11 +146,19 @@ export class StartCard {
     // Tab goes from the end of the sheet on to the main button, and back from its beginning to the row that opened it.
     this.box.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.escape(); return; }
-      if (e.key === 'Enter' && e.target.matches?.('.pick input[type="radio"]')) { e.preventDefault(); this.close(false); this.go.focus(); return; }
+      if (e.key === 'Enter' && e.target.matches?.('input[type="radio"][name^="track"], input[type="radio"][name="car"]')) { e.preventDefault(); this.close(false); this.go.focus(); return; }
       if (e.key !== 'Tab') return;
       const list = this._tabbable(), at = document.activeElement, row = this.opener && getComputedStyle(this.opener).visibility !== 'hidden' ? this.opener : this.go;   // on a phone the rows are under the sheet
       if (!e.shiftKey && at === list[list.length - 1]) { e.preventDefault(); (this.go.disabled ? row : this.go).focus(); }
       else if (e.shiftKey && at === list[0]) { e.preventDefault(); row.focus(); }
+    });
+    // The tabs of the Track sheet: a press shows one, and the arrow keys, Home and End move between them.
+    const tabs = $('track-tabs');
+    for (const b of tabs.children) b.addEventListener('click', () => this.showTab(b.dataset.tab));
+    tabs.addEventListener('keydown', (e) => {
+      const all = [...tabs.children], i = all.indexOf(document.activeElement), to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : -9;
+      if (to === -9 || i < 0) return;
+      e.preventDefault(); const b = all[(to + all.length) % all.length]; this.showTab(b.dataset.tab); b.focus();
     });
     this.go.addEventListener('keydown', (e) => { if (e.key === 'Tab' && e.shiftKey && this.sheet) { const list = this._tabbable(); if (list.length) { e.preventDefault(); list[list.length - 1].focus(); } } });
     window.addEventListener('resize', () => this.refresh());
@@ -189,6 +207,7 @@ export class StartCard {
   begin(page) {
     this.page = page; this._know(page);
     this._mods(); this._setup(); this._labForm(); this._company();
+    if (this.tabbed) { $('track-labs').setAttribute('role', 'tabpanel'); $('track-labs').setAttribute('aria-labelledby', 'tab-labs'); }
     if (page.lab) {
       const n = page.starts;
       $('help-next').textContent = n > 1 ? 'Go to the next start. A run from a start to its green poles is timed.' : 'Back to the start';
@@ -218,11 +237,15 @@ export class StartCard {
   /** A note that was read goes when the driver turns to something else: a sheet opened or closed. Nothing moves on the card by itself. */
   settle() { if (this.said && !this.said.keep) { this.said = null; this._note(); } }
 
+  /** What the game server says to everyone, for as long as it says it: it stands in the place for notes whenever nothing else does. */
+  notice(text) { this.standing = text || ''; this._note(); }
+
   /** The page is served by something to drive together on: 'dev' the dev server, 'game' the game server. The Company row shows from then on. */
   serve(kind) { this.server = kind; this._company(); this.refresh(); }
 
-  /** Who else is here. names: the other drivers. text: what to say when there are none, or what went wrong (problem), saying what to do. */
-  together(names, text = '', problem = false) { this.here = { names, text, problem }; this._company(); this.refresh(); }
+  /** Who else is here. names: the other drivers. text: what to say when there are none, or what went wrong (problem), saying what to do.
+   *  What went wrong stands in the place for notes as well, in full and for as long as it lasts; the Company row has its first sentence. */
+  together(names, text = '', problem = false) { this.here = { names, text, problem }; this._company(); this._note(); this.refresh(); }
 
   /** The driver's name, for its field. */
   driver(name) { $('driver-name').value = name; }
@@ -264,10 +287,10 @@ export class StartCard {
   async tracks() {
     const { page } = this, list = $('track-list');
     try {
-      const { labs, writable } = await page.tracks(), at = page.loaded.track, here = at && !labs.some((l) => l.id === at) ? [{ ...page.track, id: at }] : [];   // a player's track, or a game's lab that is not in this list
+      const { labs, writable } = await page.tracks(), at = page.loaded.track, here = at && !labs.some((l) => l.id === at) ? [{ ...(this.known.tracks.find((t) => t.id === at) || {}), ...page.track, id: at }] : [];   // a player's track, or a game's lab that is not in this list
       const all = labs.map((l) => ({ ...l, kind: 'lab', mark: !l.inProject ? 'This browser only' : l.draft ? 'Unsaved changes' : '' })), kept = all.filter((l) => !l.inProject);
-      this.known.tracks = [...here, { ...WORLD, mark: this.mark }, ...all];
-      const option = (t) => this._option('track', t, t.kind === 'shared' ? [aboutTrack(t), first(t.tip)].filter(Boolean).join('. ') : aboutTrack(t));
+      this.known.tracks = [...here, { ...WORLD, mark: this.mark }, ...all, ...this.known.tracks.filter((t) => t.kind === 'shared' && t.id !== at)];   // the tracks of the game server stay known (see know)
+      const option = (t) => this.option('track', t, t.kind === 'shared' ? [aboutTrack(t), first(t.tip)].filter(Boolean).join('. ') : aboutTrack(t));
       list.replaceChildren(...here.map(option), option(this.known.tracks[here.length]), ...all.filter((l) => l.inProject).map(option), ...(kept.length ? [h('p', { class: 'legend' }, 'Kept in this browser')] : []), ...kept.map(option),
         ...(labs.length ? [] : [h('p', { class: 'say' }, 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.')]));
       $('lab-hint').textContent = writable ? '' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.';
@@ -275,7 +298,22 @@ export class StartCard {
     } catch (e) { console.warn('Lab list not loaded:', e); }
   }
 
+  /**
+   * Tracks from elsewhere than the list of labs: those that players share on the game server, and one's own there. Each is
+   * { id: 'shared:' and its id, kind: 'shared', name, tip, by, plays } or { ..., mine: true, state }. The rows and the main button name them from here.
+   */
+  know(tracks) {
+    for (const t of tracks) { const i = this.known.tracks.findIndex((x) => x.id === t.id); if (i < 0) this.known.tracks.push(t); else this.known.tracks[i] = { ...this.known.tracks[i], ...t }; }
+    this.refresh();
+  }
+
   // --- the sheets
+
+  /** On the game server, outside a game, the Track sheet has tabs: the labs, the tracks players share, and one's own. */
+  get tabbed() { return this.server === 'game' && !this.game; }
+
+  /** Show one of the Track sheet's tabs: 'labs', 'players' or 'mine'. */
+  showTab(tab) { this.tab = tab; this.sub = ''; this.back = null; this._parts(); this.place(); if (this.onShow) this.onShow('track', tab); }
 
   /** Open a sheet by its name: track, truck, mods, company, setup or controls. opener: what gets the keyboard back when it closes. */
   open(name, opener = null) {
@@ -289,6 +327,7 @@ export class StartCard {
     for (const s of this.box.querySelectorAll('.sheet-scroll, #sheet-body')) s.scrollTop = 0;
     this.refresh();
     (this._first() || $('sheet-close')).focus();
+    if (this.onShow) this.onShow(name, name === 'track' && this.tabbed ? this.tab : '');
   }
 
   /** Close the sheet. back: the keyboard goes back to what opened it. Returns whether one was open. */
@@ -296,50 +335,59 @@ export class StartCard {
     if (!this.sheet) return false;
     const { opener } = this;
     if (back) this.settle();
-    this.sheet = ''; this.sub = ''; this.box.hidden = true; document.body.classList.remove('sheet-open');
+    this.sheet = ''; this.sub = ''; this.back = null; this.box.hidden = true; document.body.classList.remove('sheet-open');
     this.refresh();
     if (back && opener && !opener.hidden && !opener.disabled) opener.focus();
     return true;
   }
 
   /** Escape was pressed: a form in a sheet goes first, then the sheet. Returns false when there was neither, and the key is the page's. */
-  escape() { if (this.sub) { this._sub(''); return true; } return this.close(); }
+  escape() { if (this.sub) { this.form(''); return true; } return this.close(); }
 
-  /** Open a form in the place of the sheet's list ('newlab'), or go back to the list (''). */
-  _sub(sub) {
-    this.sub = sub; this._parts(); this.place();
-    (sub === 'newlab' ? $('lab-name') : $('lab-new')).focus();
+  /**
+   * Open a form in the place of the Track sheet's lists: 'newlab' for a new lab, 'report' for what is wrong with a player's track. '' goes
+   * back to the lists. to: what takes the keyboard in the form. back: what takes it when the form is left.
+   */
+  form(sub, to = null, back = null) {
+    const was = this.back;
+    this.sub = sub; this.back = sub ? back : null; this._parts(); this.place();
+    (sub ? to || $('sheet-close') : was && was.isConnected && was.offsetParent !== null ? was : this._first() || $('sheet-close')).focus();
   }
 
   /** The title of the sheet, and which of its parts show. */
   _parts() {
-    const { sheet, sub } = this; let any = false;
-    $('sheet-title').textContent = sub === 'newlab' ? 'New lab' : TITLES[sheet] || '';
-    $('track-list').hidden = sub === 'newlab'; $('lab-form').hidden = sub !== 'newlab';
-    for (const f of $('sheet-foot').children) { f.hidden = f.dataset.foot !== sheet || !!sub; any = any || !f.hidden; }
+    const { sheet, sub } = this, tab = this.tabbed ? this.tab : 'labs'; let any = false;
+    $('sheet-title').textContent = FORMS[sub] || TITLES[sheet] || '';
+    $('track-tabs').hidden = !this.tabbed || !!sub;
+    for (const b of $('track-tabs').children) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; $(`track-${b.dataset.tab}`).hidden = !on || !!sub; }
+    $('lab-form').hidden = sub !== 'newlab'; $('report-form').hidden = sub !== 'report';
+    for (const f of $('sheet-foot').children) { f.hidden = f.dataset.foot !== sheet || !!sub || (sheet === 'track' && tab !== 'labs'); any = any || !f.hidden; }
     $('sheet-foot').hidden = !any;
   }
 
   /** What takes the keyboard when the sheet opens. */
   _first() {
     const q = (s) => this.box.querySelector(s);
-    return { track: () => q('input[name="track"]:checked') || q('input[name="track"]'), truck: () => q('input[name="car"]:checked') || q('input[name="car"]'), mods: () => q('#pane-mods [role="switch"]'), setup: () => q('input[name="graphics"]:checked') }[this.sheet]?.() || null;
+    return { track: () => (this.tabbed ? q('#track-tabs [aria-selected="true"]') : q('input[name="track"]:checked') || q('input[name="track"]')), truck: () => q('input[name="car"]:checked') || q('input[name="car"]'), mods: () => q('#pane-mods [role="switch"]'), setup: () => q('input[name="graphics"]:checked') }[this.sheet]?.() || null;
   }
 
-  /** What Tab stops at in the sheet, in order. Of a group of radio buttons that is the picked one, as in a browser. */
+  /** What Tab stops at in the sheet, in order. Of a group of radio buttons that is the picked one, as in a browser, and of the tabs the one that shows. */
   _tabbable() {
-    const all = [...this.box.querySelectorAll('button, a[href], input, select, summary')].filter((e) => !e.disabled && e.offsetParent !== null);
+    const all = [...this.box.querySelectorAll('button, a[href], input, select, summary')].filter((e) => !e.disabled && e.tabIndex >= 0 && e.offsetParent !== null);
     return all.filter((e) => e.type !== 'radio' || e.checked || (!all.some((o) => o.type === 'radio' && o.name === e.name && o.checked) && all.find((o) => o.type === 'radio' && o.name === e.name) === e));
   }
 
-  /** One line of a list to pick from. kind: 'track' or 'car'. t: { id, name, tip, mark }. line: what stands under the name. */
-  _option(kind, t, line) {
-    const input = h('input', { type: 'radio', name: kind, value: t.id });
+  /**
+   * One line of a list to pick from. kind: 'track' or 'car'. t: { id, name, tip, mark, off }, where off is why it cannot be picked. line: what
+   * stands under the name. list: the name of the list it stands in, if that is not the first of its kind (see LISTS).
+   */
+  option(kind, t, line, list = kind) {
+    const input = h('input', { type: 'radio', name: list, value: t.id, disabled: !!t.off });
     input.addEventListener('change', () => { this.pick({ [kind]: t.id }); this._tell(`${t.name}${this.picked[kind] === this.loaded[kind] ? ', which is loaded' : ', not loaded yet'}. The main button says: ${mainWords(this.loaded, this.picked, this.known)}.`); });
     return h('label', { class: 'opt', title: t.tip || '' }, input, h('span', { class: 'opt-text' }, h('span', { class: 'opt-name' }, t.name, t.mark ? h('span', { class: 'mark' }, t.mark) : null, h('span', { class: 'mark', data: { loaded: kind, id: t.id }, hidden: true }, 'Loaded')), line ? h('small', {}, line) : null));
   }
 
-  _cars() { $('car-list').replaceChildren(...this.known.vehicles.map((v) => this._option('car', v, first(v.tip)))); }
+  _cars() { $('car-list').replaceChildren(...this.known.vehicles.map((v) => this.option('car', v, first(v.tip)))); }
 
   /** The game mods: a line with a switch for each. What a mod puts on the card (.mod-card, see modHost.js) stands under its line, whenever it comes. */
   _mods() {
@@ -371,8 +419,8 @@ export class StartCard {
     for (const [id, items, picked] of sets) segments($(id), id, items, picked);
     $('lab-copy-row').hidden = !page.lab;
     $('lab-copy').addEventListener('change', (e) => { for (const [id] of sets) $(id).closest('fieldset').disabled = e.target.checked; });
-    $('lab-new').addEventListener('click', () => this._sub('newlab'));
-    $('lab-cancel').addEventListener('click', () => this._sub(''));
+    $('lab-new').addEventListener('click', () => this.form('newlab', $('lab-name'), $('lab-new')));
+    $('lab-cancel').addEventListener('click', () => this.form(''));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const name = $('lab-name').value.trim(), of = (id) => Number(form.querySelector(`input[name="${id}"]:checked`).value);
@@ -383,12 +431,15 @@ export class StartCard {
     });
   }
 
-  /** The Company sheet as far as the dev server has it: who else is on this track. The game server's parts are its own (onlineCard.js). */
+  /**
+   * Who else is here, in the Company sheet: on the dev server a list of who is on this track, in an online game a sentence.
+   * The rest of the game server's parts there are its own (onlineCard.js).
+   */
   _company() {
-    const { names, text } = this.here;
-    $('together-sec').hidden = this.server !== 'dev'; $('together-head').hidden = !names.length;
-    $('together-list').replaceChildren(...names.map((n) => h('li', {}, h('span', {}, n))));
-    $('together').textContent = names.length ? '' : text; $('together').hidden = names.length > 0;
+    const { names, text } = this.here, game = this.game ? this.game.code : '', list = !game && names.length > 0, say = game ? companyWords({ game, ...this.here }).who : list ? '' : text;
+    $('together-sec').hidden = (this.server !== 'dev' && !game) || (!list && !say); $('together-head').hidden = !list;
+    $('together-list').replaceChildren(...(list ? names.map((n) => h('li', {}, h('span', {}, n))) : []));
+    $('together').textContent = say; $('together').hidden = !say;
   }
 
   // --- drawing
@@ -397,7 +448,9 @@ export class StartCard {
   _tell(text) { const s = $('said'); s.textContent = ''; setTimeout(() => { s.textContent = text; }, 30); }
 
   _note() {
-    for (const el of [$('note'), $('sheet-note')]) { el.hidden = !this.said; el.textContent = this.said ? this.said.text : ''; el.classList.toggle('wrong', !!this.said?.wrong); }
+    const { text, problem } = this.here, lost = problem && text && this.server ? { text, wrong: true } : null;   // the line to the server, or the game
+    const n = this.said || lost || (this.standing && !this.failed ? { text: this.standing } : null);
+    for (const el of [$('note'), $('sheet-note')]) { el.hidden = !n; el.textContent = n ? n.text : ''; el.classList.toggle('wrong', !!n?.wrong); }
   }
 
   /** The bar in the main button, and the figure beside it. The figure moves in steps of five, so that it is not read out all the time. */
@@ -445,12 +498,14 @@ export class StartCard {
     for (const b of [$('open-controls'), $('open-setup')]) { b.disabled = this.failed || ((!ready || !!busy) && b.dataset.sheet !== 'controls'); b.setAttribute('aria-expanded', String(this.sheet === b.dataset.sheet)); }
     // the sheets: what is picked, what is loaded
     if (ready) {
-      check(this.box, 'track', p.track); check(this.box, 'car', p.car);
+      for (const list of LISTS) check(this.box, list, p.track);
+      check(this.box, 'car', p.car);
       for (const m of this.box.querySelectorAll('[data-loaded]')) m.hidden = m.dataset.id !== l[m.dataset.loaded];
       for (const [id, b] of this.switches) setSwitch(b, p.mods.includes(id));
       $('kit-note').textContent = kitLine(p.kit);
     }
     this._fitGo(); this.place();
+    if (this.onDraw) this.onDraw();
   }
 
   /** A main button whose words take two lines is as wide as the longer of them, not as the card. */

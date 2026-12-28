@@ -105,7 +105,7 @@ async function boot() {
       if (got.def) ({ terrain, base } = await buildLab(checkLab(got.def)));
       ({ game, track: shared } = got);
       card.progress(0.85);
-    } catch (e) { console.warn('Not loaded from the game server:', e); terrain = null; labError = `${e instanceof Error ? e.message : 'The game could not be loaded.'} You are driving alone.`; }
+    } catch (e) { console.warn('Not loaded from the game server:', e); terrain = null; labError = `${e instanceof Error ? e.message : 'The game could not be loaded.'} ${route.get('game') ? 'You are driving alone: make or join a game under Company.' : 'The open world is loaded instead: pick another under Track.'}`; }
   } else if (route.get('lab')) {
     card.loading('Setting out the lab');
     try {
@@ -359,11 +359,10 @@ async function boot() {
   const fades = new Map();   // mod id -> how near another truck is drawn see-through
   let net = null, rejoin = () => {};
   let onlineCard = null;
-  if (online) onlineCard = new OnlineCard(online, { game, track: shared, lab, truck: () => ({ car: card.picked.car, kit: card.picked.kit }), driver: () => driver, def: () => labDef(terrain, base), leave: () => { predictor.stop(); if (line) line.leave(); line = null; }, erased: () => { if (report) report.forget(); } });
-  if (labError && online) onlineCard.say(labError, true);
+  if (online) onlineCard = new OnlineCard(online, { card, game, track: shared, lab, truck: () => ({ car: card.picked.car, kit: card.picked.kit }), driver: () => driver, def: () => labDef(terrain, base), leave: () => { predictor.stop(); if (line) line.leave(); line = null; }, erased: () => { if (report) report.forget(); } });
   if (online && route.get('signin')) {
-    const text = { yes: 'You are signed in. Your tracks are under My tracks.', no: 'You were not signed in.' }[route.get('signin')] || 'Signing in did not work. Try again.';
-    onlineCard.say(text, route.get('signin') !== 'yes'); card.note(text, route.get('signin') !== 'yes');
+    const text = { yes: 'You are signed in. Your tracks are under Track, My tracks.', no: 'You were not signed in. To try again, open Track, My tracks.' }[route.get('signin')] || 'Signing in did not work. Try again under Track, My tracks.';
+    card.note(text, route.get('signin') !== 'yes');
   }
   if (game) {
     const lane = (i) => terrain.zones[i]?.name ?? 'the lane', cfgs = new Map();
@@ -371,12 +370,13 @@ async function boot() {
       meet(p); predictor.part(p.id); cfgs.set(p.id, p);
       others.loadCfg(p.car, p.kit).then((cfg) => { if (cfgs.get(p.id) === p) predictor.meet(p.id, cfg); });
     };
-    const here = () => { const text = others.size ? `With you: ${others.names().join(', ')}.` : 'Nobody else is here yet. Send a friend the link.'; onlineCard.company(text); card.together(others.names(), text); };
-    const apart = (text) => { predictor.stop(); predictor.clear(); others.clear(); cfgs.clear(); mods.line(0); onlineCard.company(text); card.together([], text, true); };
+    // Who is in the game stands in the Company row and in its sheet (companyWords in startCard.js), and so does what went wrong with the line.
+    const here = () => card.together(others.names(), 'Nobody else is here yet. Send a friend the link.');
+    const apart = (text) => { predictor.stop(); predictor.clear(); others.clear(); cfgs.clear(); mods.line(0); card.together([], text, true); };
     others.adjust = (id, v) => predictor.bring(id, v);
     predictor.jumped = (far) => { if (far > 8) rig.behind(vehicle.heading); };
-    const why = { gone: 'This game has ended. Make a new one on the start card.', full: 'This game is full.', busy: 'The server is full just now.', vehicle: 'The server does not have this vehicle. Pick another one.', malformed: 'The server did not understand this page. Reload it.', idle: 'You were away for a while, so your truck was taken off the track. Reload the page to join again.', 'taken down': 'This track is no longer shared, so the game has ended.', empty: 'This game has ended.', failed: 'The game stopped with an error on the server.', closing: 'The server is closing.' };
-    const over = (m) => { const text = why[m.why] || 'The game has ended.'; apart(text); alone = !line || line.over; hud.toast(`${text} You are driving alone now.`, 9); };   // a server that is only busy is asked again
+    const why = { gone: 'This game has ended. Leave it under Company to make a new one.', full: 'This game is full. Leave it under Company to make one of your own, or to join another.', busy: 'The server is full just now. This page tries again by itself.', vehicle: 'The server does not have this vehicle. Pick another one under Truck.', malformed: 'The server did not understand this page. Reload it.', idle: 'You were away for a while, so your truck was taken off the track. Reload the page to join again.', 'taken down': 'This track is no longer shared, so the game has ended. Leave it under Company to pick another track.', empty: 'This game has ended. Leave it under Company to make a new one.', failed: 'The game stopped with an error on the server. Leave it under Company to make a new one.', closing: 'The server is closing. This page tries again by itself.' };
+    const over = (m) => { const text = why[m.why] || 'The game has ended. Leave it under Company to make a new one.'; apart(text); alone = !line || line.over; hud.toast(`${text} You are driving alone now.`, 9); };   // a server that is only busy is asked again
     line = new GameLine(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${new URL('../api/play', import.meta.url).pathname}`, { game: game.code, name: driver, car: car.cfg.id, kit, key: pageKey() }, {
       welcome(m) {
         others.clear(); predictor.clear(); cfgs.clear(); for (const p of m.peers) greet(p);
@@ -396,7 +396,8 @@ async function boot() {
       refused: over, bye: over,
       mod(m) { mods.message(m.mod, m.m); },
       modOff(m) { mods.offline(m.mod, m.why); },
-      down(again) { if (!again) alone = true; if (line && predictor.live) apart(again ? 'The line to the server dropped. Trying again.' : 'The line to the server is gone. Reload the page to try again.'); if (again) hud.toast('The line to the server dropped. Trying again.', 3); else if (line && !line.over) hud.toast('The server cannot be reached. You are driving alone. Reload the page to try again.', 9); },
+      down(again) { if (!again) alone = true; if (line && (predictor.live || (!again && !line.over))) apart(again ? 'The line to the server dropped. Trying again.' : 'The line to the server is gone. Reload the page to try again.');   // the last word, when it has given up, is not left at "Trying again"
+        if (again) hud.toast('The line to the server dropped. Trying again.', 3); else if (line && !line.over) hud.toast('The server cannot be reached. You are driving alone. Reload the page to try again.', 9); },
     });
   }
   if (!hosted && !online && await askServer()) {

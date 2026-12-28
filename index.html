@@ -70,7 +70,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 #card { position: fixed; z-index: 2; left: calc(24px + var(--safe-l)); top: var(--card-top); width: min(400px, calc(100% - 48px)); max-height: calc(100% - var(--card-top) - 24px); overflow: auto; display: flex; flex-direction: column; padding: 20px 24px 18px; background: rgba(20, 20, 15, 0.88); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-left: 4px solid var(--amber); }
 #card.hidden { display: none; }
 #card.error { border-left-color: var(--signal); }
-#card.error :is(.rows, .bottom) { display: none; }
+#card.error :is(.rows, .bottom, #ask, #legal) { display: none; }
 :is(#card, #sheet) button { border-radius: 0; cursor: pointer; }
 :is(#card, #sheet) a { color: var(--khaki); }
 :is(#card, #sheet) :focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
@@ -129,7 +129,20 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .chip:hover, .chip[aria-expanded="true"] { background: rgba(236, 229, 208, 0.22); }
 .chip:active { background: rgba(236, 229, 208, 0.32); }
 #card .chip:disabled { color: rgba(165, 157, 131, 0.5); background: rgba(236, 229, 208, 0.05); cursor: default; }
+.chip.small { padding: 5px 8px 4px; font-size: 13px; }
 .foot .chip { flex: 1; }
+
+/* On the game server (src/onlineCard.js): the question about recognising the browser, one line at the foot, and the server's own pages. */
+#ask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font: 14px/1.3 var(--body); }
+#ask p { margin: 0; }
+#ask-q { flex: 1 1 180px; min-width: 0; }
+#ask-more { flex: 1 0 100%; padding-top: 2px; color: var(--khaki); }
+.mini { padding: 4px 6px 3px; border: 1px solid var(--khaki); font: 600 14px/1.1 var(--body); color: var(--bone); background: none; }
+.mini:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
+#card .mini:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); cursor: default; }
+#ask .link { margin-left: 2px; }
+.legal { display: flex; gap: 14px; margin: 10px 0 0; font: 14px/1.3 var(--body); }
+#ask + .legal { margin-top: 6px; }
 
 /* A sheet: where a choice is made, beside the card. */
 #sheet { --pad: 22px; position: fixed; z-index: 2; left: calc(432px + var(--safe-l)); top: 24px; width: min(440px, calc(100% - 456px - var(--safe-l))); max-height: calc(100% - 48px); display: flex; flex-direction: column; background: rgba(20, 20, 15, 0.88); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-top: 2px solid rgba(236, 229, 208, 0.22); }
@@ -149,6 +162,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .sec:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .sec > :first-child { margin-top: 0; }
+.sec-title { margin: 0 0 8px; font: 600 16px/1.25 var(--body); color: var(--bone); }
 #sheet legend, .legend { display: block; margin: 0; padding: 0 0 5px; font: 600 13px/1.25 var(--body); color: var(--khaki); }
 .hint { margin: 5px 0 0; font: 14px/1.3 var(--body); color: var(--khaki); }
 .hint:empty { display: none; }
@@ -160,10 +174,13 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .seg { display: flex; flex-wrap: wrap; gap: 4px; }
 .seg label { position: relative; flex: 1 1 auto; }
 .seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.seg span { display: block; padding: 8px 9px 7px; border: 0; text-align: center; font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; color: var(--bone); background: rgba(236, 229, 208, 0.1); }
-.seg label:hover span { background: rgba(236, 229, 208, 0.22); }
-.seg input:checked + span { color: var(--soot); background: var(--amber); }
+.seg span, .tabs button { display: block; padding: 8px 9px 7px; border: 0; text-align: center; font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; color: var(--bone); background: rgba(236, 229, 208, 0.1); }
+.seg label:hover span, .tabs button:hover { background: rgba(236, 229, 208, 0.22); }
+.seg input:checked + span, .tabs button[aria-selected="true"] { color: var(--soot); background: var(--amber); }
 .seg input:focus-visible + span { outline: 2px solid var(--bone); outline-offset: 2px; }
+/* On the game server the Track sheet has tabs: the labs, the tracks players share, and one's own. */
+.tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.tabs button { flex: 1; }
 #sheet fieldset:disabled .seg span { color: var(--khaki); background: rgba(236, 229, 208, 0.05); }
 #sheet fieldset:disabled .seg input { cursor: default; }
 
@@ -171,7 +188,9 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .pick { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--pad)); }
 .pick .legend { padding: 8px var(--pad) 2px; }
 .pick .say { padding: 8px var(--pad) 2px; }
+.opt-wrap { flex: none; display: flex; align-items: center; gap: 8px; padding-right: var(--pad); }
 .opt { flex: none; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 4px var(--pad) 3px; cursor: pointer; }
+.opt-wrap .opt { flex: 1; padding-right: 0; }
 .opt:hover { background: rgba(236, 229, 208, 0.07); }
 .opt:has(input:checked) { background: rgba(236, 229, 208, 0.11); }
 .opt:has(input:focus-visible) { outline: 2px solid var(--bone); outline-offset: -2px; }
@@ -179,6 +198,14 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .opt-text { flex: 1; min-width: 0; }
 .opt-name { display: flex; align-items: center; gap: 8px; font: 600 16px/1.25 var(--body); }
 .opt small { display: block; font: 14px/1.25 var(--body); color: var(--khaki); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opt:has(input:disabled) { cursor: default; }
+.opt-acts { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px var(--pad) 8px calc(var(--pad) + 26px); }
+.pick .btns { padding: 8px var(--pad) 2px; }
+.sheet-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sheet-foot:empty { display: none; }
+.sheet-foot .hint, .btns .hint { margin: 0; }
+.sheet-foot .hint { flex: 1 1 200px; }
+.sheet-foot .wide { flex: 0 0 100%; margin: 0; }
 
 /* A switch: what is on is amber. */
 .switch { display: flex; align-items: center; gap: 14px; width: calc(100% + 2 * var(--pad)); margin: 0 calc(-1 * var(--pad)); padding: 8px var(--pad); border: 0; text-align: left; font: inherit; color: var(--bone); background: none; }
@@ -199,16 +226,29 @@ button.switch:hover { background: rgba(236, 229, 208, 0.07); }
 .field { display: flex; flex-direction: column; gap: 4px; font: 600 13px/1.25 var(--body); color: var(--khaki); }
 .text { min-width: 0; padding: 7px 8px 5px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; color: var(--bone); background: var(--soot); }
 .text::placeholder { color: var(--khaki); opacity: 0.7; }
+.inline { display: flex; align-items: flex-end; gap: 8px; }
+.inline .text { flex: 1; }
+.inline .seg { flex: none; flex-wrap: nowrap; }
 .btn { padding: 8px 12px 7px; border: 1px solid var(--khaki); font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; white-space: nowrap; color: var(--bone); background: none; }
 .btn:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
 #sheet .btn:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); background: none; cursor: default; }
 .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .check { display: flex; align-items: center; gap: 8px; padding: 3px 0; font: 15px/1.2 var(--body); cursor: pointer; }
 .check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--amber); }
+.checks { display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.code { font: 700 22px/1 var(--mono); letter-spacing: 0.12em; color: var(--amber); }
+#join-code { width: 9ch; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.08em; }
+#report-said { width: 100%; }
+#report-why .opt-name { font-weight: 400; }
+#follow-text { flex: 1 1 200px; }
+#follow-state[hidden] + .legal { margin-top: 0; }
+.say b { font-weight: 600; }
 .list { margin: 0; padding: 0; list-style: none; }
 .list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(236, 229, 208, 0.12); font: 15px/1.25 var(--body); }
 .list li:first-child { border-top: 0; padding-top: 0; }
 .list li > span { flex: 1; min-width: 0; }
+.list li i { font-style: normal; color: var(--khaki); }
+.list li tt { font: 12px/1.5 var(--mono); color: var(--bone); }
 
 /* The keys, and the thumbs on a touch screen. */
 .controls { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: 15px; line-height: 1.25; }
@@ -312,32 +352,6 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
 .ghost:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); cursor: progress; }
 .ghost:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
 
-/* The game server's parts (src/onlineCard.js) stand in the Company sheet as they were on the card before, until each has its own place there and in the Track sheet. */
-#online { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-#online p { margin: 0; font-size: 14px; line-height: 1.3; color: var(--khaki); }
-#online p:empty { display: none; }
-#online p.warn, #online-notice { color: var(--bone); }
-#game-in, #game-out, #game-form, #report-form { display: flex; flex-direction: column; gap: 10px; }
-.labs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#online label { font: 600 13px/1.25 var(--body); color: var(--khaki); }
-#online .labs-row > label { min-width: 68px; }
-#online select, #online input[type="text"] { min-width: 0; padding: 7px 8px 5px; border: 1px solid var(--khaki); border-radius: 0; font: 600 15px/1.2 var(--body); letter-spacing: 0.02em; color: var(--bone); background: var(--soot); }
-#online .labs-row select { flex: 1; }
-#online .ghost { padding: 8px 12px 7px; font: 600 14px/1.1 var(--body); letter-spacing: 0.03em; text-transform: none; }
-#online .ghost.small { padding: 5px 8px 4px; font-size: 13px; }
-#follow { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-left: 3px solid var(--khaki); background: rgba(236, 229, 208, 0.06); }
-#online #follow-ask { color: var(--bone); font-size: 15px; }
-#follow button { flex: 0 1 110px; }
-#follow-text { flex: 1; }
-#game-code { font: 700 22px/1 var(--mono); letter-spacing: 0.12em; color: var(--amber); }
-#join-code { width: 9ch; text-transform: uppercase; }
-#online summary { font: 600 14px/1.6 var(--body); color: var(--bone); cursor: pointer; }
-#online .ed-check { font: 15px/1.2 var(--body); color: var(--bone); cursor: pointer; }
-#online ul { margin: 6px 0 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
-#online li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid rgba(236, 229, 208, 0.12); font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
-#online li span { flex: 1 1 170px; } #online li i { color: var(--khaki); font-style: normal; }
-#game-mods { display: flex; flex-wrap: wrap; gap: 6px 14px; }
-#mine-account { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--khaki); }
 .ed-lab { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); }
 .ed-lab b { font: 700 13px/1.2 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
 .ed-lab small { font-size: 12px; line-height: 1.25; color: var(--khaki); }
@@ -425,12 +439,15 @@ body.touching.at-wheel #toast { top: calc(30px + var(--safe-t)); left: calc(182p
 #turn i { width: 92px; height: 50px; border: 3px solid var(--amber); border-radius: 8px; }
 @media (pointer: coarse) and (orientation: portrait) { #turn { display: grid; } }
 /* What a finger presses is 44 px high at least. */
-body.touching :is(#card, #sheet) :is(button, select, input[type="text"], .opt, .check, .ed-check), body.touching #workshop button { min-height: 44px; }
+body.touching :is(#card, #sheet) :is(button, select, input[type="text"], .opt, .check), body.touching #workshop button { min-height: 44px; }
 body.touching .icon { width: 44px; }
+body.touching .mini { min-width: 44px; }
 body.touching .link { display: inline-flex; align-items: center; min-width: 44px; }
+body.touching .legal a { display: inline-flex; align-items: center; min-height: 44px; }
+body.touching .chip.small { min-width: 44px; padding: 8px 10px 7px; font-size: 14px; }
 body.touching :is(.seg span, .ws-choices span) { display: grid; place-items: center; min-height: 44px; }
 body.touching #sheet :is(select, input[type="text"]) { font-size: 16px; }   /* smaller, and iOS zooms in on it */
-body.touching #sheet :is(.opt input, .check input, .ed-check input) { width: 22px; height: 22px; }
+body.touching #sheet :is(.opt input, .check input) { width: 22px; height: 22px; }
 body.touching .opt { align-items: center; }
 body.touching #sheet .opt input { margin: 0; }
 
@@ -455,6 +472,9 @@ body.touching #sheet .opt input { margin: 0; }
   .keyline { display: none !important; }
   .foot { margin: 0 0 0 auto; }
   .foot .chip { flex: 0 0 auto; padding-left: 12px; padding-right: 12px; }
+  #ask { margin-top: 8px; padding-top: 6px; }
+  #ask:not([hidden]) + .legal { display: none; }   /* while the question is asked, Terms and Privacy are in Set-up, and Privacy under Why */
+  .legal { margin-top: 2px; }
   #sheet { --pad: 18px; animation: none !important; left: 0 !important; top: 0 !important; bottom: var(--act-h, 64px); width: var(--cardw); max-height: none; padding-left: var(--safe-l); background: var(--soot); -webkit-backdrop-filter: none; backdrop-filter: none; border-top: 0; border-left: 4px solid var(--amber); border-bottom: 1px solid var(--line); }
   .sheet-head { padding: calc(8px + var(--safe-t)) 18px 6px; }
   .sheet-head h2 { font-size: 24px; }
@@ -466,7 +486,7 @@ body.touching #sheet .opt input { margin: 0; }
   #sheet-body { overflow: visible; padding: 0 var(--pad) 12px; }
   #sheet-foot { padding: 10px 0 12px; }
   body.sheet-open #card > :not(.bottom) { visibility: hidden; }
-  body.sheet-open #card :is(.foot, #keep) { display: none; }
+  body.sheet-open #card :is(.foot, #ask, #legal, #keep) { display: none; }
   body.touching #attitude { display: none; }
   #workshop { grid-template-columns: minmax(0, 1fr) minmax(320px, 48%); grid-template-rows: none; }
   .ws-facts { display: none; }
@@ -558,6 +578,14 @@ body.touching #sheet .opt input { margin: 0; }
       <button id="open-setup" type="button" class="chip" data-sheet="setup" aria-haspopup="dialog" aria-expanded="false" disabled>Set-up</button>
     </div>
   </div>
+  <div id="ask" role="group" aria-labelledby="ask-q" hidden>
+    <p id="ask-q">May this server recognise this browser next time?</p>
+    <button id="ask-yes" type="button" class="mini">Yes</button>
+    <button id="ask-no" type="button" class="mini">No</button>
+    <button id="ask-why" type="button" class="link" aria-expanded="false" aria-controls="ask-more">Why</button>
+    <p id="ask-more" hidden>Whoever runs it would like to see whether players come back: a cookie marks this browser for up to 180 days, and what is noted of its visits is deleted after <span id="ask-days"></span> (<a id="ask-privacy" target="_blank" rel="noopener">Privacy</a>).</p>
+  </div>
+  <p id="legal" class="legal" hidden></p>
 </section>
 
 <section id="sheet" role="dialog" aria-labelledby="sheet-title" hidden>
@@ -569,7 +597,21 @@ body.touching #sheet .opt input { margin: 0; }
   <div class="sheet-scroll">
     <div id="sheet-body">
       <div class="pane" id="pane-track" hidden>
-        <div id="track-list" class="pick" role="radiogroup" aria-label="Track"></div>
+        <div id="track-tabs" class="tabs" role="tablist" aria-label="Where the track is from" hidden>
+          <button type="button" role="tab" id="tab-labs" data-tab="labs" aria-controls="track-labs" aria-selected="true">Labs</button>
+          <button type="button" role="tab" id="tab-players" data-tab="players" aria-controls="track-players" aria-selected="false" tabindex="-1">Player tracks</button>
+          <button type="button" role="tab" id="tab-mine" data-tab="mine" aria-controls="track-mine" aria-selected="false" tabindex="-1">My tracks</button>
+        </div>
+        <div id="track-labs"><div id="track-list" class="pick" role="radiogroup" aria-label="Track"></div></div>
+        <div id="track-players" role="tabpanel" aria-labelledby="tab-players" hidden>
+          <form id="library-form" class="inline" role="search" novalidate><input id="library-q" class="text" type="text" maxlength="40" autocomplete="off" placeholder="Name or maker" aria-label="Search the player tracks"><div class="seg" id="library-sort" role="radiogroup" aria-label="Order"></div></form>
+          <div id="library-list" class="pick" role="radiogroup" aria-label="Player tracks"></div>
+        </div>
+        <div id="track-mine" role="tabpanel" aria-labelledby="tab-mine" hidden>
+          <div class="btns" id="track-save-row" hidden><button id="track-save" type="button" class="btn">Save this track</button><p class="hint">on the server, to share it or make games on it</p></div>
+          <div id="mine-list" class="pick" role="radiogroup" aria-label="My tracks"></div>
+          <div id="mine-account" class="sheet-foot"></div>
+        </div>
         <form id="lab-form" novalidate hidden>
           <label class="field">Name of the new lab<input id="lab-name" class="text" type="text" maxlength="60" autocomplete="off" placeholder="Logs, 30 cm"></label>
           <fieldset class="gap"><legend>Pad</legend><div class="seg" id="lab-size"></div></fieldset>
@@ -577,6 +619,12 @@ body.touching #sheet .opt input { margin: 0; }
           <fieldset class="gap"><legend>Ground</legend><div class="seg" id="lab-surface"></div></fieldset>
           <label class="check gap" id="lab-copy-row" hidden><input id="lab-copy" type="checkbox">Start as a copy of the lab that is open</label>
           <div class="btns gap"><button id="lab-create" type="submit" class="btn">Create and edit</button><button id="lab-cancel" type="button" class="btn">Cancel</button></div>
+        </form>
+        <form id="report-form" novalidate hidden>
+          <p class="say">What is wrong with <b id="report-name"></b>?</p>
+          <div id="report-why" class="pick" role="radiogroup" aria-label="Reason"></div>
+          <div class="gap"><input id="report-said" class="text" type="text" maxlength="1000" autocomplete="off" placeholder="More about it, if you like" aria-label="More about it"></div>
+          <div class="btns gap"><button id="report-send" type="submit" class="btn">Send report</button><button id="report-cancel" type="button" class="btn">Cancel</button></div>
         </form>
       </div>
       <div class="pane" id="pane-truck" hidden>
@@ -591,63 +639,50 @@ body.touching #sheet .opt input { margin: 0; }
           <label class="field">Driver<input id="driver-name" class="text" type="text" maxlength="24" autocomplete="off" spellcheck="false"></label>
           <p class="hint" id="driver-note" hidden>In this game the others see a new name from your next visit on.</p>
         </div>
+        <!-- The game server's parts (src/onlineCard.js): in a game its code and best times, otherwise joining one, making one, and the open ones. -->
+        <div class="sec" id="game-in" hidden>
+          <p class="legend">Game</p>
+          <div class="btns"><b id="game-code" class="code"></b><button id="game-copy" type="button" class="btn">Copy link</button><button id="game-leave" type="button" class="btn">Leave</button></div>
+          <p class="hint" id="game-name"></p>
+        </div>
         <div class="sec" id="together-sec" hidden>
           <p class="legend" id="together-head" hidden>On this track with you</p>
           <ul class="list" id="together-list"></ul>
           <p class="say" id="together" role="status"></p>
         </div>
-        <div id="online" hidden>
-          <p id="online-notice" hidden></p>
-          <div id="game-in" hidden>
-            <div class="labs-row"><label>Game</label><b id="game-code"></b><button id="game-copy" type="button" class="ghost small">Copy link</button><button id="game-leave" type="button" class="ghost small">Leave</button></div>
-            <p id="game-name"></p>
-            <p id="game-company" role="status"></p>
-            <ul id="game-results" aria-label="Best times" hidden></ul>
+        <div class="sec" id="game-results-sec" hidden>
+          <p class="legend">Best times</p>
+          <ul class="list" id="game-results" aria-label="Best times"></ul>
+        </div>
+        <form class="sec" id="join-form" novalidate hidden>
+          <h3 class="sec-title">Join a game</h3>
+          <div class="btns"><input id="join-code" class="text" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Code of the game to join"><button id="join-go" type="submit" class="btn">Join</button><span class="hint">with the code a friend sent you</span></div>
+        </form>
+        <form class="sec" id="game-form" novalidate hidden>
+          <h3 class="sec-title" id="game-on">Make a game</h3>
+          <p class="hint" id="game-cannot" hidden></p>
+          <div id="game-fields">
+            <fieldset><legend>Drivers</legend><div class="seg" id="game-drivers"></div></fieldset>
+            <div class="gap"><label class="check" id="game-contact-row"><input id="game-contact" type="checkbox" checked>Trucks can push each other</label><label class="check"><input id="game-listed" type="checkbox">Anyone may join: show it under Open games</label></div>
+            <fieldset class="gap" id="game-mods-row"><legend>Game mods</legend><div class="checks" id="game-mods"></div></fieldset>
+            <label class="field gap" id="game-invite-row" hidden>Invite code<input id="game-invite" class="text" type="text" maxlength="60" autocomplete="off" spellcheck="false"></label>
           </div>
-          <div id="game-out" hidden>
-            <form id="join-form" class="labs-row">
-              <label for="join-code">Online</label>
-              <button id="game-new" type="button" class="ghost">New game</button>
-              <input id="join-code" type="text" maxlength="8" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Code of the game to join">
-              <button type="submit" class="ghost">Join</button>
-            </form>
-            <form id="game-form" hidden>
-              <div class="labs-row"><label for="game-track">On</label><select id="game-track"></select></div>
-              <div class="labs-row"><label for="game-drivers">For</label><select id="game-drivers"></select></div>
-              <label class="ed-check" id="game-contact-row"><input id="game-contact" type="checkbox" checked>Trucks can push each other</label>
-              <label class="ed-check"><input id="game-listed" type="checkbox">Anyone may join: show it under Open games</label>
-              <div id="game-mods" role="group" aria-label="Game mods"></div>
-              <div class="labs-row" id="game-invite-row" hidden><label for="game-invite">Invite code</label><input id="game-invite" type="text" maxlength="60" autocomplete="off" spellcheck="false"></div>
-              <div class="labs-row"><button id="game-create" type="submit" class="ghost">Create and join</button></div>
-            </form>
-            <div class="labs-row" id="track-save-row" hidden><button id="track-save" type="button" class="ghost">Save this track</button><p>on the server, to share it or make games on it</p></div>
-            <details id="games-more"><summary>Open games</summary><ul id="games-list"></ul></details>
-            <details id="library-more"><summary>Player tracks</summary>
-              <form id="library-form" class="labs-row"><input id="library-q" type="text" maxlength="40" placeholder="Name or maker" aria-label="Search the player tracks"><select id="library-sort" aria-label="Order"><option value="new">Newest</option><option value="played">Most played</option></select><button type="submit" class="ghost small">Search</button></form>
-              <ul id="library-list"></ul>
-              <form id="report-form" hidden>
-                <p>What is wrong with <b id="report-name"></b>?</p>
-                <div class="labs-row"><select id="report-why" aria-label="Reason"></select></div>
-                <div class="labs-row"><input id="report-said" type="text" maxlength="1000" placeholder="More about it, if you like" aria-label="More about it" style="flex:1"></div>
-                <div class="labs-row"><button type="submit" class="ghost small">Send report</button><button id="report-cancel" type="button" class="ghost small">Cancel</button></div>
-              </form>
-            </details>
-            <details id="mine-more"><summary>My tracks</summary><ul id="mine-list"></ul><div id="mine-account"></div></details>
-          </div>
-          <p id="online-note" role="status"></p>
-          <div id="follow" role="group" aria-labelledby="follow-ask" aria-describedby="follow-why" hidden>
-            <p id="follow-ask">May this server recognise this browser when you come back?</p>
-            <p id="follow-why">Whoever runs it would like to see whether players come back: a cookie marks this browser for up to 180 days, and what is noted of its visits is deleted after <span id="follow-days"></span> (<a id="follow-more" target="_blank" rel="noopener">Privacy</a>).</p>
-            <div class="labs-row"><button id="follow-yes" type="button" class="ghost">Yes</button><button id="follow-no" type="button" class="ghost">No</button></div>
-          </div>
-          <div id="follow-state" class="labs-row" hidden><p id="follow-text" tabindex="-1"></p><button id="follow-change" type="button" class="ghost small" aria-describedby="follow-text"></button></div>
-          <p id="online-legal"></p>
+          <div class="btns gap"><button id="game-create" type="submit" class="btn">Create and join</button><span class="hint" id="game-hint">For another track, pick it under Track first.</span></div>
+        </form>
+        <div class="sec" id="games-sec" hidden>
+          <h3 class="sec-title" id="games-head">Open games</h3>
+          <p class="say" id="games-none" role="status" hidden>No open games just now. Make one and tick "Anyone may join".</p>
+          <ul class="list" id="games-list" aria-labelledby="games-head"></ul>
         </div>
       </div>
       <div class="pane" id="pane-setup" hidden>
         <div class="sec"><fieldset><legend>Graphics</legend><div class="seg" id="graphics-pick"></div><p class="hint" id="graphics-note"></p></fieldset></div>
         <div class="sec"><fieldset><legend>Nature</legend><div class="seg" id="nature-pick"></div><p class="hint" id="nature-note"></p></fieldset><div id="animals-row"></div></div>
         <div class="sec" id="full-sec"><p class="hint" id="full-note" hidden>For full screen on an iPhone, use Share, then Add to Home Screen, and open the game from there.</p></div>
+        <div class="sec" id="server-sec" hidden>
+          <div class="btns" id="follow-state" hidden><p class="say" id="follow-text" tabindex="-1"></p><button id="follow-change" type="button" class="btn" aria-describedby="follow-text"></button></div>
+          <p class="legal" id="setup-legal"></p>
+        </div>
       </div>
       <div class="pane" id="pane-controls" hidden>
         <dl class="controls for-touch">

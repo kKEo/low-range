@@ -81,6 +81,13 @@ const trail = kitText(KITS.find((k) => k.id === 'trail').pick), at = { track: 's
   const game = companyWords({ game: 'KXT4QP', names: ['Ola', 'Driver 412'] }), empty = companyWords({ game: 'KXT4QP', text: 'Nobody else is here yet. Send a friend the link.' });
   check(alone.value === 'Alone' && alone.sub === '' && two.value === '2 others here' && two.sub === 'Ola, Driver 412' && one.value === '1 other here' && lost.value === 'Alone' && lost.sub === 'The line to the server dropped.' && quiet.sub === ''
     && game.value === 'Game KXT4QP' && game.sub === '3 drivers. With you: Ola, Driver 412.' && empty.sub === 'Nobody else is here yet. Send a friend the link.', 'company: "Alone", "2 others here" with their names, the first sentence of what went wrong with the line, and in an online game its code and who is in it');
+  const dropped = companyWords({ game: 'KXT4QP', text: 'The line to the server dropped. Trying again every few seconds.', problem: true });
+  check(game.who === 'With you: Ola, Driver 412.' && two.who === 'With you: Ola, Driver 412.' && empty.who === 'Nobody else is here yet. Send a friend the link.' && alone.who === '' && lost.who === 'The line to the server dropped. Trying again every few seconds.'
+    && dropped.value === 'Game KXT4QP' && dropped.sub === 'The line to the server dropped.' && companyWords({ game: 'KXT4QP', names: ['Ola'] }).sub === '2 drivers. With you: Ola.',
+    'company: the sheet says who is here in the same words as the row, in full where the row has only the first sentence');
+  check(aboutTrack({ kind: 'shared', name: 'Quarry steps', by: 'Marta', plays: 31, tip: 'Three ledges.' }) === 'by Marta, 31 games' && aboutTrack({ kind: 'shared', name: 'Hairpins', by: 'Ola', plays: 1 }) === 'by Ola, 1 game' && aboutTrack({ kind: 'shared', name: 'New', by: 'Ines', plays: 0 }) === 'by Ines, 0 games'
+    && aboutTrack({ kind: 'shared', name: 'Mud', mine: true, state: 'shared by link', by: 'Driver 169' }) === 'Yours, shared by link' && aboutTrack({ kind: 'shared', name: 'Old', tip: 'A ford.' }) === 'A ford.',
+    'track: a player\'s track says who made it and how many games were played on it, and one of your own how it is shared');
 }
 
 // The page, read as text: it cannot be run under Node. What is at the top of an object that is written out in a file, as test/mods.test.mjs reads it.
