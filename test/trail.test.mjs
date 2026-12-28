@@ -193,6 +193,9 @@ try {
   t.roads[0].forEach(([x, z], i, P) => { if (!i || t.heightAt(x, z) < 95) return; const l = Math.hypot(x - P[i - 1][0], z - P[i - 1][1]), k = point(x + (z - P[i - 1][1]) / l * 8, z - (x - P[i - 1][0]) / l * 8); light.road.push(drawn[point(x, z)]); if ((t.surf[k] & 7) === SURF.GRASS) light.country.push(drawn[k]); });
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
   check(light.road.length > 100 && mean(light.country) > 1.5 && mean(light.road) < mean(light.country) / 2, `drawn: above 95 m the country is white (${mean(light.country).toFixed(2)}) and the road through it is not (${mean(light.road).toFixed(2)})`);
+  // From the one to the other the snow gets less little by little: a hard edge would show the cells of the ground's grid as a row of teeth. How large a part of the way from white to brown lies between two points next to each other.
+  const steps = []; t.roads[0].forEach(([x, z], i, P) => { if (!i || t.heightAt(x, z) < 105) return; const l = Math.hypot(x - P[i - 1][0], z - P[i - 1][1]), a = (z - P[i - 1][1]) / l, b = (P[i - 1][0] - x) / l, at = Array.from({ length: 13 }, (_, d) => drawn[point(x + a * d / 2, z + b * d / 2)]); if (at[12] < 1.8) return; let most = 0; for (let d = 1; d < 13; d++) most = Math.max(most, Math.abs(at[d] - at[d - 1])); steps.push(most / (at[12] - Math.min(...at))); });
+  check(steps.length > 50 && mean(steps) < 0.5, `drawn: at the edge of the snow ${percent(mean(steps))} of the way from white to the road's brown lies between two points of the ground's grid${mean(steps) < 0.5 ? '' : ', which shows as a row of teeth. See snowLeft'}`);
 }
 
 // Baked into a lab file it is the same ground, after one save and after two.

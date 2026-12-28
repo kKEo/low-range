@@ -26,6 +26,16 @@ const PAINT = new THREE.Color(0xd8d2bd), SNOW = new THREE.Color(0xeef1f2);
 const snow = (noise, x, z, h, up) => clamp((h - 70 + 25 * noise(x * 0.02, z * 0.02)) / 45, 0, 1) * clamp(up * 2.4 - 0.9, 0, 1);
 /** Does snow stay on this surface? On the country, grass and rock, it does. A road is of something else and is driven clear, or one could not see where it goes. */
 export const snowy = (surface) => surface === SURF.GRASS || surface === SURF.ROCK;
+/**
+ * How much of the snow stays at point (i, j) of the ground's grid, 0 .. 1: all of it on the country, and from the edge of a road inwards less and less, to none 1.5 m from it.
+ * With all or nothing at every point the edge would be a row of teeth, as large as the cells of the grid.
+ */
+function snowLeft(t, i, j) {
+  const S = t.surf, N = t.n, step = Math.max(1, Math.round(0.5 / t.cell)), row = (b) => clamp(j + b * step, 0, N) * t.nv; let all = 0, on = 0;
+  if (snowy(S[row(0) + i] & 7)) return 1;
+  for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (a * a + b * b < 11) { all++; if (snowy(S[row(b) + clamp(i + a * step, 0, N)] & 7)) on++; }
+  return clamp(2 * on / all, 0, 1);
+}
 
 function detailTexture(renderer) {
   const c = document.createElement('canvas'); c.width = c.height = 512;
@@ -334,7 +344,7 @@ export class TerrainView {
           r += (c.r + (d.r - c.r) * th - r) * m; g += (c.g + (d.g - c.g) * th - g) * m; bl += (c.b + (d.b - c.b) * th - bl) * m;
         }
         if (sf === 6 && !t.lab && Math.abs(wz + 80) < 0.3 && (Math.floor(wx / 6) & 1) === 0) { r = PAINT.r; g = PAINT.g; bl = PAINT.b; }
-        if (h > 70 && snowy(sf)) { const sn = snow(noise, wx, wz, h, il) * (1 - rutShow(wear));   // none lies in ruts
+        if (h > 70) { const sn = snow(noise, wx, wz, h, il) * snowLeft(t, gi, gj) * (1 - rutShow(wear));   // none lies in ruts
           r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
         if (h < 0.2) { const wet = 1 - 0.5 * clamp((0.2 - h) / 0.5, 0, 1); r *= wet; g *= wet; bl *= wet; }
         // A pool. Close by the ground under it is wet up to its edge. Far off the ground takes the level of the water, which then lies on it as a
