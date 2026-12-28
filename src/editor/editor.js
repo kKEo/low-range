@@ -388,7 +388,7 @@ export class Editor {
     label.dataset.state = state;
   }
 
-  /** Write the lab into the project's labs/ folder, where it stays and from where the track list offers it. */
+  /** Write the lab into the project's labs/ folder, where it stays and from where the Track sheet of the start card offers it. */
   async _saveLab() {
     this._endStroke(true); this.saveAt = 0;
     if (this.saveJob) await this.saveJob;
@@ -404,7 +404,7 @@ export class Editor {
       this.saved = def; this.metaDirty = false;
       try { await clearDraft(def.id); } catch { /* no storage, so no draft to clear */ }
       this._saved('project');
-      this.hud.toast(`Saved to labs/${def.id}.js in the project. The track list offers it from now on.`, 5);
+      this.hud.toast(`Saved to labs/${def.id}.js in the project. It is under Track on the start card from now on.`, 5);
       if (this.onLabs) this.onLabs();
     } catch (e) { console.warn(e); await draft(); this.hud.toast(e.message, 10); }
   }
@@ -495,7 +495,7 @@ export class Editor {
       this.onOpenLab(def);
       return;
     }
-    if (this.lab) { this.hud.toast('That file is not a lab. If it is terrain exported from the open world, load the open world from the track list and import it there.', 8); return; }
+    if (this.lab) { this.hud.toast('That file is not a lab. If it is terrain exported from the open world, pick the open world under Track on the start card, load it, and import it there.', 8); return; }
     let edits;
     try { edits = await fromFile(file); } catch (e) { console.warn(e); this.hud.toast(e.message, 7); return; }
     const t = this.terrain, h = this.history, now = E.collectEdits(t, this.base);

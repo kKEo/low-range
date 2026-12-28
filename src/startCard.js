@@ -371,7 +371,8 @@ export class StartCard {
       const option = (t) => this.option('track', t, t.kind === 'shared' ? [aboutTrack(t), first(t.tip)].filter(Boolean).join('. ') : aboutTrack(t));
       list.replaceChildren(...here.map(option), option(this.known.tracks[here.length]), ...all.filter((l) => l.inProject).map(option), ...(kept.length ? [h('p', { class: 'legend' }, 'Kept in this browser')] : []), ...kept.map(option),
         ...(labs.length ? [] : [h('p', { class: 'say' }, 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.')]));
-      $('lab-hint').textContent = writable ? '' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.';
+      // Under New lab: where a lab made here is kept. The dev server writes it into the project, so there is nothing to say; a driver on the game server has no project to save into, but can put it on the server.
+      $('lab-hint').textContent = writable ? '' : this.server === 'game' ? 'A lab you make here is kept in this browser. "Save this track" under My tracks puts it on the server.' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.';
       this.refresh();
     } catch (e) { console.warn('Lab list not loaded:', e); }
   }

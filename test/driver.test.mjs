@@ -65,5 +65,5 @@ for (const [name, cfg] of [['stock', VEHICLE], ['short wheelbase', buildVehicle(
   const n = all.reduce((s, m) => s + m.geometry.attributes.position.count / 3, 0);
   check(box.containsPoint(eye) && hid && D.head.visible && n < 3500, `${name}: the camera of the driver's seat is inside the head, which is then not drawn; ${n} triangles`);
   view.near(false); const far = !D.group.visible; view.near(true); view.parked();
-  check(far && !D.group.parent, `${name}: not drawn from afar, and out of the seat in the workshop`);
+  check(far && !D.group.parent, `${name}: not drawn from afar, and out of the seat in the garage`);
 }

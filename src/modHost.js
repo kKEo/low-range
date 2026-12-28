@@ -1,4 +1,4 @@
-// The page's side of the game mods (see mods.js): the list on the start card, loading the ones that are on, and
+// The page's side of the game mods (see mods.js): the list under Game mods on the start card, loading the ones that are on, and
 // a game object for each, through which it draws, listens to keys and talks to its part on the server.
 //
 // Everything a mod puts on the page goes into a layer, a section and a group of its own, and every call into
