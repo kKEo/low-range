@@ -72,7 +72,7 @@ export class Others {
 
   /**
    * Place every truck for this frame. eye: where the camera is, to leave out what cannot be made out from there.
-   * adjust(id, vehicle), if set, may move a truck on before it is drawn (see predict.js).
+   * adjust(id, vehicle, dt), if set, may move a truck on before it is drawn (see predict.js). dt: seconds since it was last drawn (see Ghost).
    * own: this page's chassis. With `fade` set, a truck nearer to it than that is drawn see-through and without its name.
    */
   update(now, eye, own = null) {
@@ -81,7 +81,7 @@ export class Others {
       const on = o.ghost.apply(now);
       o.holder.visible = on;
       if (!on) continue;
-      if (this.adjust) this.adjust(id, o.ghost.v);
+      if (this.adjust) this.adjust(id, o.ghost.v, o.ghost.dt);
       o.view.update(o.ghost.braking);
       const c = o.ghost.v.chassis;
       o.view.near(!eye || Math.hypot(eye.x - c.px, eye.y - c.py, eye.z - c.pz) < 30);

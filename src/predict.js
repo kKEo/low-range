@@ -3,6 +3,9 @@
 // over the server's truck, and drives the ticks since then again with the same inputs. The jump that is left is
 // taken out of the picture over the next moments, never out of the physics.
 //
+// The other trucks near it are not driven here. They are moved on from where the server had them to where they are
+// expected to be by now, so that they are drawn where they can be bumped into.
+//
 // Nothing here draws or opens a connection, so the tests run it under Node.
 
 import { TICK, TICK_STEPS, axes as rounded } from './online.js';
@@ -19,6 +22,10 @@ const WANT = [2, 24];           // ticks of input that should always wait at the
 const HURRY = 0.12;             // how much faster than the clock the page may run to catch up
 const DRAG = 7;                 // m/s²: how hard a pushed truck's tyres hold it, for the others, which are not simulated here
 const CLOSE = [8, 15];          // metres: nearer than the first, another truck is drawn where it is now; beyond the second, where it was a moment ago
+const SOFT = 0.17;              // seconds in which each spring of such a truck takes up two thirds of what it is off. All four together bring the body along in about 0.12 s
+const HANGS = [0.05, 0.15];     // metres between a wheel and the ground: up to the first it stands, from the second on it hangs in the air
+const ROUND = 2;                // metres behind and ahead of such a truck's way that count for the slope it is on
+const EVEN = 0.1;               // seconds in which a new slope is taken up by two thirds, or the truck would twitch with every rock that comes into that stretch
 
 /** Turns are lists [x, y, z, w]. */
 function mul(a, b) { return [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]]; }
@@ -38,12 +45,113 @@ export function displace(v, d, q) {
   }
 }
 
+// --- another truck, drawn where it is expected to be: it rides the ground there ----------------------------
+
+const TREAD = Array.from({ length: 13 }, (_, i) => [i / 6 - 1, Math.sqrt(1 - (i / 6 - 1) ** 2)]);   // points along the lower half of a tyre, in radii: how far ahead of its middle, and how far below it
+const _g = new Float64Array(3), _a = new Float64Array(3), _b = new Float64Array(3);
+const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
+/** A small turn of a truck with this heading: its nose up by `pitch` and its left side up by `roll`, radians. */
+const lean = (heading, pitch, roll) => { const s = Math.sin(heading) / 2, c = Math.cos(heading) / 2; return unit([s * roll - c * pitch, 0, c * roll + s * pitch, 1]); };
+/** Raise one body by `up`, and turn it by q about its own middle. */
+const nudge = (body, up, q) => displace({ chassis: body, axles: [] }, [0, up, 0], q);
+
+/** Where the middle of a wheel is. The list is used again by the next call. */
+const middle = (v, w) => v.axles[w.axle].body.toWorld(w.lx, 0, 0, _a);
+/** How far a wheel is above its seat, which is the lowest its middle can be where it is, for the ground under its tread. Less than nothing where the ground presses the tyre in. */
+function clear(v, w) {
+  const b = v.axles[w.axle].body, [x, y, z] = middle(v, w), R = v.cfg.tire.radius, way = Math.atan2(b.r02, b.r22) + w.steer, fx = R * Math.sin(way), fz = R * Math.cos(way);
+  let seat = -Infinity;
+  for (const [ahead, below] of TREAD) { v.terrain.probe(x + ahead * fx, z + ahead * fz, _g); seat = Math.max(seat, _g[0] + below * R); }
+  return y - seat;
+}
+
+/**
+ * How steep the ground goes up on the way of a truck that is moved on by x and z: metres a metre, less than nothing for down. It is the mean of the middle
+ * half of the slopes between points along that way, so a step, a log or a rock does not count, and a hill does in full.
+ */
+function slopeOn(v, x, z) {
+  const far = Math.hypot(x, z), { px, pz } = v.chassis, step = (far + 2 * ROUND) / 16, slopes = [];
+  if (far < 1e-6) return 0;
+  for (let i = 0, was = 0; i <= 16; i++) { const d = (i * step - ROUND) / far; v.terrain.probe(px + x * d, pz + z * d, _g); if (i) slopes.push(clamp((_g[0] - was) / step, -1, 1)); was = _g[0]; }
+  return slopes.sort((a, b) => a - b).slice(4, 12).reduce((sum, m) => sum + m, 0) / 8;
+}
+
+/**
+ * Does a bank stop a wheel that is moved on from x0, z0? 0 .. 1: not at all where the ground on its way, and a diameter further on, nowhere rises by more than
+ * the wheel's radius within that length, which is all a tyre can climb; and for certain from one and a half times that much on.
+ */
+function stopped(v, w, x0, z0) {
+  const R = v.cfg.tire.radius, [x1, , z1] = middle(v, w), x = x1 - x0, z = z1 - z0, far = Math.hypot(x, z), n = Math.min(60, Math.ceil(2 * far / R) + 4), rises = [];
+  if (far < 1e-6) return 0;
+  for (let i = 0, a = 0, b = 0; i <= n; i++) { const d = i / n * (1 + 2 * R / far); v.terrain.probe(x0 + x * d, z0 + z * d, _g); if (i > 1) rises.push(_g[0] - b); b = a; a = _g[0]; }
+  return clamp(2 * Math.max(...rises) / R - 2, 0, 1);
+}
+
+/**
+ * The lowest an axle can lie: by how much its left and its right wheel go up, less than nothing for down. need: what the ground under each asks for at least.
+ * reach: how much longer the strut on each side can still get. own: the share of a wheel's way that the strut on its side goes along; the rest it has from the other wheel.
+ */
+function lie([left, right], reach, own) {
+  const off = 1 - own, hang = (i, other) => -(reach[i] + off * other) / own;
+  let l = (off * reach[1] - own * reach[0]) / (own - off), r = (off * reach[0] - own * reach[1]) / (own - off);   // both wheels hang
+  if (left > l) { l = left; r = Math.max(right, hang(1, l)); } else if (right > r) { r = right; l = Math.max(left, hang(0, r)); }
+  return [l, r];
+}
+
+/**
+ * Move a truck that is only drawn on by x and z, turn it by `turn` about the vertical, and let it ride the ground there. Its poses put its wheels as high as
+ * the ground was where they come from: moved on as one stiff piece, they would float over the ruts and sink into the rocks.
+ * - It goes up or down with the slope of the ground on that way. On a descent the ground is a metre lower where a fast truck is by now, and its body would be
+ *   far too slow to get down there on its springs.
+ * - Its wheels go to the ground there at once, pressed in as far as they were. An axle that finds none in reach hangs on its struts, as low as they let it,
+ *   and one that hung before no lower than it did. So a truck that drives off a ledge comes down once, and one in the air flies on. A wheel does not go up
+ *   a sheer bank, which stops the real one: it stays as high as it was and is drawn in the bank for a moment, until the poses say what became of it.
+ * - Its body goes after its axles softly, on its springs, but at once where a bump stop is flat, or the springs would be drawn past their ends.
+ * - A truck that no wheel holds, in the air or afloat, goes back to the height its poses give it, or as far below that as it fell since. One on its side or
+ *   roof is only moved on.
+ * near: 0 .. 1, how much of the way to where it is expected this is; a wheel in the air keeps that much less of its height. fell: how far it is expected to
+ * have come down since its poses, metres, 0 or less. dt: seconds since the truck was last drawn. ride: what this returned the last time, or null: how far its
+ * body is from where the poses have it, [up, nose up, left side up], then how much of the first is for the slope, and that slope.
+ */
+function rideOn(v, x, z, turn, near, fell, ride, dt) {
+  const { chassis: c, axles, cfg } = v, heading = v.heading + turn, upright = clamp(5 * c.r11 - 2.5, 0, 1), R = cfg.tire.radius;
+  const from = v.wheels.map((w) => [...middle(v, w)]), gap = v.wheels.map((w) => clear(v, w)), hangs = gap.map((d) => clamp((d - HANGS[0]) / (HANGS[1] - HANGS[0]), 0, 1)), aloft = Math.min(...hangs);
+  const long = axles.map((ax) => ax.struts.map((s) => { c.toWorld(s.cx, s.cy, s.cz, _a); ax.body.toWorld(s.bx, s.by, s.bz, _b); return Math.hypot(_a[0] - _b[0], _a[1] - _b[1], _a[2] - _b[2]); }));
+  // As one piece first, with the body as it rode on the last frame, so that the axles stay where they belong under it. In the air it does not go with the
+  // slope but back to where the poses have it, and down by what it fell since.
+  let slope = slopeOn(v, x, z); if (ride) slope = ride[4] + (slope - ride[4]) * (1 - Math.exp(-dt / EVEN));
+  const along = slope * Math.hypot(x, z), ease = 1 - Math.exp(-dt / SOFT), rode = ride ? ride.slice(0, 3) : [0, 0, 0];
+  rode[0] += (along - (ride ? ride[3] : 0)) * (1 - aloft);
+  for (let i = 0; i < 3; i++) rode[i] = (rode[i] + ((i ? 0 : fell) - rode[i]) * ease * aloft) * upright;
+  displace(v, [x, rode[0], z], mul(lean(heading, rode[1], rode[2]), [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)]));
+  const springs = axles.flatMap((ax, i) => {
+    const own = 0.5 + ax.cfg.springX / cfg.track, need = ax.wheels.map((w) => {
+      const [x0, y0, z0] = from[w.i], on = y0 + along - middle(v, w)[1], up = Math.min(gap[w.i], gap[w.i] * (1 - near)) - clear(v, w) - on, meets = clamp(4 * up / R - 0.5, 0, 1);   // on: to where the slope alone takes it. up: from there to the ground
+      return (on + up * (meets ? 1 - meets * stopped(v, w, x0, z0) : 1)) * upright;
+    });
+    const up = lie(need, ax.struts.map((s, j) => Math.max(0, s.max - long[i][j]) * (1 - hangs[ax.wheels[j].i])), own);
+    nudge(ax.body, (up[0] + up[1]) / 2, lean(heading, 0, (up[0] - up[1]) / cfg.track));
+    // up: by how much its lower end went up. free: the wheel on its side hangs. room: by how much it can still get shorter.
+    return ax.struts.map((s, j) => ({ x: s.cx, z: s.cz, up: up[j] * own + up[1 - j] * (1 - own), free: up[j] > need[j], room: Math.max(0, long[i][j] - s.bump + cfg.strut.hardAt) }));
+  });
+  // Then the body. Every spring moves it as a push at its upper end would, by the body's weight and how that is spread: to where the spring is as long as it
+  // was, or, as far as no wheel holds the truck, only up.
+  const { mass, ix, iz } = cfg.chassis, go = [0, 0, 0], at = (m, s) => m[0] + m[1] * s.z + m[2] * s.x;
+  for (const s of springs) {
+    const gone = at(go, s), to = s.up + aloft * ((s.free ? 0 : Math.max(0, s.up)) - s.up);
+    const push = Math.max(s.up - s.room - gone, ease * (to - gone)) / (1 / mass + s.z * s.z / ix + s.x * s.x / iz);
+    go[0] += push / mass; go[1] += push * s.z / ix; go[2] += push * s.x / iz;
+  }
+  nudge(c, go[0], lean(heading, go[1], go[2]));
+  return [...rode.map((r, i) => r + go[i]), along, slope];
+}
+
 export class Predictor {
   /** world: this page's, with its own truck in it as the first vehicle. say(message): to the server. */
   constructor(world, say) {
     this.world = world; this.v = world.vehicles[0]; this.say = say;
     this.contacts = new TruckContacts(); this.me = this.contacts.add(this.v.chassis, this.v.cfg, this.v);
-    this.others = new Map();      // id -> { entry, body } where another truck is expected to be now
+    this.others = new Map();      // id -> { entry, body } where another truck is expected to be now; ride: how its body rides where it is drawn (see bring)
     this.live = false;
     this.next = 1;                // the tick that comes next
     this.acc = 0; this.rate = 1;
@@ -130,7 +238,7 @@ export class Predictor {
     this.part(id);
     const body = new Body(cfg.chassis.mass, cfg.chassis.ix, cfg.chassis.iy, cfg.chassis.iz); body.py = -1e4;
     const mass = cfg.axles.reduce((m, a) => m + a.mass, cfg.chassis.mass);
-    this.others.set(id, { body, entry: this.contacts.add(body, cfg), motion: [0, 0, 0, 0, 0, 0], mass, share: cfg.chassis.mass / mass, known: false });
+    this.others.set(id, { body, entry: this.contacts.add(body, cfg), motion: [0, 0, 0, 0, 0, 0], mass, share: cfg.chassis.mass / mass, known: false, ride: null });
   }
   part(id) { const o = this.others.get(id); if (o) { this.contacts.remove(o.entry); this.others.delete(id); } }
   clear() { for (const id of [...this.others.keys()]) this.part(id); }
@@ -225,15 +333,17 @@ export class Predictor {
   }
 
   /**
-   * Another truck near this one is drawn where it is expected to be now, since that is where it can be bumped into.
-   * ghost: the vehicle as together.js placed it, a moment ago; it is moved on.
+   * Another truck near this one is drawn where it is expected to be now, since that is where it can be bumped into. ghost: the vehicle as together.js placed
+   * it, a moment ago. It is moved on in the plane alone, to the place and the heading of the body that contacts use, and rides the ground there (rideOn):
+   * that body's height and tilt go on in a straight line, which is no way to cross rocks, but tells how far a truck in the air has fallen. Further away it is moved less, and from CLOSE[1] on not at all.
+   * dt: seconds since that truck was last drawn; Infinity when it is new here or was put somewhere else, so that nothing is left of how it rode before.
    */
-  bring(id, ghost) {
+  bring(id, ghost, dt) {
     const o = this.others.get(id);
     if (!o || !o.known) return;
-    const c = this.v.chassis, b = o.body, far = Math.hypot(b.px - c.px, b.py - c.py, b.pz - c.pz), k = Math.max(0, Math.min(1, (CLOSE[1] - far) / (CLOSE[1] - CLOSE[0])));
-    if (k === 0) return;
-    const g = ghost.chassis, t = this.over || 0, back = [-g.qx, -g.qy, -g.qz, g.qw];
-    displace(ghost, [(b.px + b.vx * t - g.px) * k, (b.py + b.vy * t - g.py) * k, (b.pz + b.vz * t - g.pz) * k], part(unit(mul(quat(b), back)), k));
+    const c = this.v.chassis, b = o.body, far = Math.hypot(b.px - c.px, b.py - c.py, b.pz - c.pz), k = clamp((CLOSE[1] - far) / (CLOSE[1] - CLOSE[0]), 0, 1);
+    if (k === 0) { o.ride = null; return; }
+    const g = ghost.chassis, t = this.over || 0, q = unit(mul(quat(b), [-g.qx, -g.qy, -g.qz, g.qw]));
+    o.ride = rideOn(ghost, (b.px + b.vx * t - g.px) * k, (b.pz + b.vz * t - g.pz) * k, 2 * Math.atan2(q[1], q[3]) * k, k, Math.min(0, b.py + b.vy * t - g.py) * k, dt < 1 ? o.ride : null, dt);   // after a while away, or put somewhere else, how it rode before means nothing
   }
 }

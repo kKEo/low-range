@@ -31,6 +31,10 @@ export const POSES_PER_SECOND = 20;
 export const DELAY = 0.12;
 /** After this long without a pose a truck is no longer drawn, seconds. */
 export const STALE = 2.5;
+/** Seconds for which the fastest message tells how far a sender's clock is from ours: at least this long, and at most twice as long. */
+const SPAN = 3;
+/** When the moment to draw has to go back, a truck is drawn slower by this share until it has. */
+const EASE = 0.1;
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const clean = (s, max) => (typeof s === 'string' ? s.replace(/[\u{0}-\u{1f}\u{7f}]+/gu, ' ').trim().slice(0, max) : '');
@@ -98,18 +102,33 @@ export function checkPose(p) {
   return p;
 }
 
+/** Was a truck put somewhere between these two poses, as a start or a recovery does it? No truck drives at 60 m/s or spins at 20 rad/s. */
+const put = (a, b) => { const dt = b[0] - a[0]; return Math.hypot(b[1] - a[1], b[2] - a[2], b[3] - a[3]) > 60 * dt || 2 * Math.acos(Math.min(1, Math.abs(a[4] * b[4] + a[5] * b[5] + a[6] * b[6] + a[7] * b[7]))) > 20 * dt; };
+
 /**
  * Another driver's truck on this page. It owns a vehicle that is never stepped: poses come in, and apply()
  * puts the vehicle's bodies where that truck was a moment ago, between the two poses on either side of that
  * moment. The page draws the vehicle like its own.
+ *
+ * Which moment that is on the sender's clock follows from the offset, "our clock minus theirs", as the fastest message
+ * tells it: the one for which it was least. Only the messages of the last few seconds count (SPAN to twice SPAN), because
+ * the two clocks drift apart, and because a server that stood still lets some time go: all its poses are stamped earlier
+ * from then on. By the least offset of all time the moment would then lie past the newest pose for good, and the truck
+ * would stand still between any two of them. When the offset falls, the drawing goes by it at once. When it rises, the
+ * truck is drawn a little slower until it is there, rather than skip back. A server that is slow all the time, by a few parts in
+ * a hundred, stays ahead of that: its newest poses are always later than the fastest one tells, and the truck moves in steps.
  */
 export class Ghost {
   constructor(vehicle) {
     this.v = vehicle;
     this.size = poseSize(vehicle.axles.length, vehicle.wheels.length);
     this.poses = [];        // the last few, oldest first
-    this.offset = Infinity; // our clock minus theirs, as near as the fastest message tells
+    this.offset = Infinity; // our clock minus theirs, as the drawing goes by it
+    this.least = [Infinity, Infinity];   // the least it was for a message that came after `since`, and for one that came in the time before that
+    this.since = -Infinity; // moved on every SPAN seconds
     this.last = -Infinity;  // when the newest pose came, on our clock
+    this.drawn = -Infinity; // when apply() last placed it
+    this.dt = 0;            // seconds between that and the time before; Infinity when it is new here or was put somewhere else
     this.braking = false;
   }
 
@@ -117,10 +136,12 @@ export class Ghost {
   push(pose, now) {
     if (!checkPose(pose) || pose.length !== this.size) return false;
     const newest = this.poses[this.poses.length - 1];
-    if (newest && pose[0] <= newest[0]) { if (pose[0] < newest[0] - 5) { this.poses = []; this.offset = Infinity; } else return true; }   // late or twice: skip; far back: their clock began again
+    if (newest && pose[0] <= newest[0]) { if (pose[0] < newest[0] - 5) { this.poses = []; this.least = [Infinity, Infinity]; this.offset = Infinity; } else return true; }   // late or twice: skip; far back: their clock began again
+    if (newest && put(newest, pose)) { this.poses = []; this.drawn = -Infinity; }   // it is there at once: it neither glides there nor is anywhere between
     this.poses.push(pose);
     if (this.poses.length > 8) this.poses.shift();
-    this.offset = Math.min(this.offset, now - pose[0]);
+    if (now - this.since >= SPAN) { this.least = [Infinity, now - this.since < 2 * SPAN ? this.least[0] : Infinity]; this.since = now; }
+    this.least[0] = Math.min(this.least[0], now - pose[0]);
     this.last = now;
     return true;
   }
@@ -129,6 +150,9 @@ export class Ghost {
   apply(now) {
     const P = this.poses;
     if (!P.length || now - this.last > STALE) return false;
+    this.dt = now - this.drawn; this.drawn = now;
+    // Up to the offset by which the newest pose is drawn, nobody sees it rise: with a smaller one that pose is drawn as well.
+    this.offset = Math.min(...this.least, Math.max(this.offset + this.dt * EASE, now - DELAY - P[P.length - 1][0]));
     const at = now - this.offset - DELAY;
     let i = P.length - 1;
     while (i > 0 && P[i - 1][0] > at) i--;

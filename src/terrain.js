@@ -373,10 +373,11 @@ export class Terrain {
     this.laid = laid;
   }
 
-  // Trails: smooth the ground along a spline and level it across.
+  // Trails: smooth the ground along a spline and level it across. A trail that ends on one laid before it meets it at its height.
   _roads(lines) {
-    const nv = this.nv, H = this.heights, S = this.surf, W = 2.6, R = 8;
-    const D = new Float32Array(nv * nv).fill(99), T = new Float32Array(nv * nv);
+    const nv = this.nv, H = this.heights, S = this.surf, W = 2.6, R = 8, EASE = 30;   // EASE: over how many metres the end of a trail comes to the height it has to meet
+    const D = new Float32Array(nv * nv).fill(99), T = new Float32Array(nv * nv);   // how far each ground point is from the nearest trail, and the trail's height there
+    const d1 = new Float32Array(nv * nv), t1 = new Float32Array(nv * nv);          // the same for one trail alone
     for (const pts of lines) {
       const P = [];
       for (let i = 0; i < pts.length - 1; i++) {
@@ -392,18 +393,31 @@ export class Terrain {
       let t = raw.slice();
       for (let it = 0; it < 4; it++) {
         const o = t.slice();
-        for (let i = 1; i < t.length - 1; i++) { let s = 0, n = 0; for (let j = Math.max(0, i - 6); j <= Math.min(t.length - 1, i + 6); j++) { s += o[j]; n++; } t[i] = s / n; }
+        for (let i = 0; i < t.length; i++) { let s = 0, n = 0; for (let j = Math.max(0, i - 6); j <= Math.min(t.length - 1, i + 6); j++) { s += o[j]; n++; } t[i] = s / n; }
       }
       // Keep the natural profile where the trail dips into the river.
       t = t.map((v, i) => lerp(v, this.heightAt(P[i][0], P[i][1]), 1 - smooth(26, 44, Math.abs(P[i][0] - riverX(P[i][1])))));
+      // Both ends come to the height of what is there: a trail laid before this one, or else the ground.
+      const far = [0]; for (let i = 1; i < P.length; i++) far.push(far[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+      for (const [i, from] of [[0, 0], [P.length - 1, far[P.length - 1]]]) {
+        const k = Math.round((P[i][1] + this.half) * this.inv) * nv + Math.round((P[i][0] + this.half) * this.inv), off = (D[k] < W ? T[k] : raw[i]) - t[i];
+        t = t.map((v, j) => v + off * (1 - smooth(0, EASE, Math.abs(far[j] - from))));
+      }
       // Each ground point takes the trail height at the nearest spot on the centre line, interpolated
       // along the segment. Taking it from the nearest sample instead turns every gradient into a staircase.
+      d1.fill(99);
       for (let i = 0; i < P.length - 1; i++) {
         const ax = P[i][0], az = P[i][1], dx = P[i + 1][0] - ax, dz = P[i + 1][1] - az, l2 = dx * dx + dz * dz || 1e-9;
         this._stamp(Math.min(ax, ax + dx) - R, Math.max(ax, ax + dx) + R, Math.min(az, az + dz) - R, Math.max(az, az + dz) + R, (x, z, k) => {
           const u = clamp(((x - ax) * dx + (z - az) * dz) / l2, 0, 1), d = Math.hypot(x - ax - u * dx, z - az - u * dz);
-          if (d < D[k]) { D[k] = d; T[k] = t[i] + (t[i + 1] - t[i]) * u; }
+          if (d < d1[k]) { d1[k] = d; t1[k] = t[i] + (t[i + 1] - t[i]) * u; }
         });
+      }
+      // Where it runs into a trail laid before it, the ground goes over from the one to the other.
+      for (let k = 0; k < D.length; k++) {
+        const a = D[k], b = d1[k];
+        if (b >= R) continue;
+        T[k] = a < R && a + b > 0 ? (T[k] * b + t1[k] * a) / (a + b) : t1[k]; D[k] = Math.min(a, b);
       }
       this.roads.push(P);
     }
