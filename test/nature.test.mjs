@@ -4,7 +4,7 @@
 import { Terrain, riverX } from '../src/terrain.js';
 import { World } from '../src/world.js';
 import { PROP, PROPS } from '../src/props.js';
-import { plantTrees, raise } from '../src/terrainEdit.js';
+import { plantTrees, layThing, raise } from '../src/terrainEdit.js';
 import { buildLab, newLab } from '../src/lab.js';
 import { COUNTRY, Habitat } from '../src/habitat.js';
 import { PLANTS, NATURE, LEVEL, SQUARE, FIELDS, scatter } from '../src/flora.js';
@@ -44,6 +44,16 @@ const T = await new Terrain().generate(), H = new Habitat(T);
     }
   }
   check(same && adds && !wrong && n[LEVEL.OFF] === 0 && n[1] > 50 && n[2] > 3 * n[1] && n[3] > n[2], wrong ? `undergrowth: ${wrong} should not be there` : `undergrowth: ${n.join(', ')} plants on a sample of the world at the four levels; the same every time, on the ground, off the roads and out of deep water`);
+}
+
+// Nothing grows on a rock or a log, and the stones that are only for show are too small to be taken for a rock that a wheel feels.
+{
+  const { terrain: pad } = await buildLab(newLab('wood', 'Wood', { size: 96, cell: 0.5, surface: 0 })), h = new Habitat(pad), count = () => PLANTS.reduce((n, plant) => { for (let j = -3; j < 3; j++) for (let i = -3; i < 3; i++) { const l = scatter(h, plant, i, j, 3); for (let a = 0; a < l.length; a += FIELDS) { n.all++; if (pad.lyingAt(l[a], l[a + 2])) n.on++; } } return n; }, { all: 0, on: 0 });
+  plantTrees(pad, 0, 0, 40, 120, PROP.CONIFER, rnd(4)); h.refresh(); const bare = count();
+  for (let i = 0; i < 60; i++) layThing(pad, [PROP.ROCK, PROP.SLAB, PROP.LOG, PROP.STUMP][i % 4], (i % 10 - 4.5) * 7, (Math.floor(i / 10) - 2.5) * 11, i, 1.2, 0.5);
+  const covered = count(), stone = PLANTS.find((p) => p.id === 'stone'), tallest = [PLAIN.stone(), REAL.stone()].map((g) => { g.computeBoundingBox(); return g.boundingBox.max.y * (stone.size[0] + stone.size[1]); });
+  check(bare.on === 0 && covered.on === 0 && covered.all < bare.all - 20 && covered.all > bare.all / 2 && Math.max(...tallest) < 0.12 && !PLANTS.some((p) => p.id === 'stump'),
+    `rocks and logs: with 60 of them in a wood ${bare.all - covered.all} of ${bare.all} plants are gone, and none stands on one; the stones for show are ${(Math.max(...tallest) * 100).toFixed(0)} cm high at most`);
 }
 
 // Shapes of plants: sound, 1 m tall, and light enough to draw by the hundred.

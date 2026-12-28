@@ -155,7 +155,7 @@ in the browser.
 | --- | --- |
 | Trees only | The trees, as plain shapes. The lightest. |
 | Bushes | Bushes, junipers and saplings too |
-| Undergrowth | Ferns, tall grass, heather, wild flowers, reeds, mushrooms, stones, stumps and fallen branches too. The default. |
+| Undergrowth | Ferns, tall grass, heather, wild flowers, reeds, mushrooms, small stones and fallen branches too. The default. |
 | Realistic | Everything with leaves, needles and bark, moving in the wind; oaks, birches, spruces and pines instead of two kinds of tree; thicker undergrowth, and finer animals with fur |
 
 In a wood in the open world, that is about 0.8, 1.2, 1.4 and 2.4 million triangles a frame, shadows included.
@@ -584,7 +584,8 @@ drives over them, and grounds on them. Each kind is a recipe in `src/lying.js`, 
 a stamp. Where such a thing lies, `probe` answers the higher of the ground and the stamp, and `surfaceAt` what it is made of, so
 the tyres, the axle housings, the belly and the camera meet it with no code of their own. A thing takes its height and its
 tilt from the ground under it, and rides along when that is changed. Their sizes are held to what each kind allows, so
-that no face is steeper than 76°. To place one from code: `layThing` in `src/terrainEdit.js`.
+that no face is steeper than 76°. They are drawn from the same stamps (`src/render/lying.js`), triangle for triangle near the
+eye, so the tyres sit on what you see, and at every level of Nature, since they are solid. To place one from code: `layThing` in `src/terrainEdit.js`.
 
 The model loader is three.js's own (`vendor/addons/`). It asks for `three` by name, so `index.html` carries
 an import map that points that name at `vendor/three.module.js`.
