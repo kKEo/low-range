@@ -1,7 +1,10 @@
 // Checks what is on the ground: the list of kinds, planting them, their ids in files, what the truck meets when it
 // drives into a post, and the rocks, slabs, logs, stumps and roots that it drives over.
 // Run: node test/props.test.mjs
-import { PROPS, PROP, MIXED, STEEP, LEGACY_PROPS, propTable, propMap, sizeOf, lookOf } from '../src/props.js';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { PROPS, PROP, MIXED, STEEP, LEGACY_PROPS, propTable, propMap, sizeOf, lookOf, turnFor } from '../src/props.js';
 import { bake, stampOf, HEAP } from '../src/lying.js';
 import { SURF } from '../src/surfaces.js';
 import { groundHash } from '../src/together.js';
@@ -13,7 +16,8 @@ import { ENV } from '../src/physics/config.js';
 import { World } from '../src/world.js';
 import { buildLab, newLab, labDef, labToText, labFromText } from '../src/lab.js';
 import * as E from '../src/terrainEdit.js';
-import { ROOT } from '../tools/labs.mjs';
+import { ROOT, readLab, writeLab } from '../tools/labs.mjs';
+import { driveStart } from '../tools/bench.mjs';
 import { listModels } from '../tools/models.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
@@ -88,7 +92,7 @@ const pad = async () => buildLab(newLab('props', 'Props', { size: 64, cell: 0.5 
 
 const LYING = PROPS.map((p, i) => i).filter((i) => PROPS[i].lies), deg = (g) => (Math.atan(g) * 180 / Math.PI).toFixed(0);
 /** A turn that gives a kind the look `k`. */
-const turnFor = (kind, k) => { for (let r = 0; ; r += 0.01) if (lookOf(PROPS[kind], r) === k) return r; };
+const turnOf = (kind, k) => turnFor(PROPS[kind], 0, k);
 
 // Every look of every kind bakes, and bakes the same each time. None has a face too steep to hold a tyre, even as high as the kind may be, and its rim is under the ground.
 {
@@ -105,7 +109,7 @@ const turnFor = (kind, k) => { for (let r = 0; ; r += 0.01) if (lookOf(PROPS[kin
     if (!(g <= STEEP * 1.001)) bad.push(`${p.id} ${k} has a face of ${deg(g)}°`);
     if (!(rim <= -0.2)) bad.push(`${p.id} ${k} has its rim at ${rim.toFixed(2)} of its height, not under the ground`);
     if (Math.max(...H) !== 1) bad.push(`${p.id} ${k} is ${Math.max(...H)} high, not 1`);
-    if (stampOf(kind, turnFor(kind, k)).H.some((h, i) => h !== H[i])) bad.push(`${p.id} ${k} is not the one its turn gives`);
+    if (stampOf(kind, turnOf(kind, k)).H.some((h, i) => h !== H[i])) bad.push(`${p.id} ${k} is not the one its turn gives`);
   }
   check(!bad.length, bad.length ? `stamps: ${bad.join('; ')}. See RECIPES in src/lying.js` : `stamps: ${looks} looks of ${LYING.length} kinds bake, twice the same; no face is steeper than ${deg(steepest)}°, and every rim is under the ground`);
 }
@@ -153,8 +157,8 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     for (let iz = 0; iz < t.nv; iz++) for (let ix = 0; ix < t.nv; ix++) t.heights[iz * t.nv + ix] = 20 + g * (iz * c - t.half) - 0.5 * g * (ix * c - t.half);
     t.rebuildFluid();
     for (const kind of LYING) for (let look = 0; look < PROPS[kind].looks; look++) {
-      const q = PROPS[kind], o = E.layThing(t, kind, (look - 2) * 8, -20 + (kind - LYING[0]) * 10, turnFor(kind, look) + 270 * look, (q.r[0] + q.r[1]) * 1.1, q.h[0] + q.h[1]);
-      if (lookOf(q, o.rot) !== look && !bad.length) o.rot = Math.fround(turnFor(kind, look));
+      const q = PROPS[kind], o = E.layThing(t, kind, (look - 2) * 8, -20 + (kind - LYING[0]) * 10, turnOf(kind, look) + 270 * look, (q.r[0] + q.r[1]) * 1.1, q.h[0] + q.h[1]);
+      if (lookOf(q, o.rot) !== look && !bad.length) o.rot = Math.fround(turnOf(kind, look));
       t.indexTrees();
       for (const { near, far, ends } of meshesOf(kind, look)) for (const end of ends) {
         placeOf(o, end, m); tris = Math.max(tris, near.attributes.position.count / 3);
@@ -189,7 +193,7 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   const log = (h) => (t) => E.layThing(t, PROP.LOG, 0, 0, Math.PI / 2, 3, h);
   const crawl = await go(log(0.2), { kmh: 4, seconds: 25 }), fast = await go(log(0.3), { kmh: 20, mode: '4H' });
   check(crawl.z >= 9 && crawl.whole && crawl.wood && fast.z >= 9 && fast.whole, `logs: at a crawl in 4L the truck gets over one of 20 cm, with its tyres on wood, and at 20 km/h it is whole and upright past one of 30 cm`);
-  const rock = (h) => (t) => E.layThing(t, PROP.ROCK, 0, 0, turnFor(PROP.ROCK, 2), Math.max(0.2, h * 0.8), h);
+  const rock = (h) => (t) => E.layThing(t, PROP.ROCK, 0, 0, turnOf(PROP.ROCK, 2), Math.max(0.2, h * 0.8), h);
   const low = await go(rock(0.14), { kmh: 5, seconds: 20 }), high = await go(rock(0.3), { kmh: 5, seconds: 20 });
   check(low.z >= 9 && !low.housing && !low.belly && low.whole && high.housing && high.whole, `rocks: one of 14 cm on the centre line passes under the axles; one of 30 cm touches ${high.housing ? 'a housing' : 'nothing'}`);
 }
@@ -209,7 +213,7 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
 {
   const mark = async (turn, r, h, kind = PROP.ROCK) => { const { terrain: t } = await pad(); E.layThing(t, kind, 1, 2, turn, r, h); return groundHash(t); };
   const was = await mark(0.5, 0.5, 0.3), others = await Promise.all([mark(0.51, 0.5, 0.3), mark(0.5, 0.51, 0.3), mark(0.5, 0.5, 0.31), mark(0.5, 0.5, 0.3, PROP.SLAB)]);
-  const gold = (await import('../mods/challenges/gold.js')).default, { readLab } = await import('../tools/labs.mjs'), moved = [];
+  const gold = (await import('../mods/challenges/gold.js')).default, moved = [];
   for (const id of ['steps', 'rocks', 'ruts']) if (groundHash((await buildLab(await readLab(ROOT, id))).terrain) !== gold[id].ground) moved.push(id);
   check(was === await mark(0.5, 0.5, 0.3) && !others.includes(was) && new Set(others).size === 4 && !moved.length, moved.length ? `fingerprint: ${moved.join(', ')} have another than in mods/challenges/gold.js, though nothing lies there` : 'fingerprint: a rock turned, wider, higher or of another kind makes another ground; the starter labs keep the fingerprints that the gold times go by');
 }
@@ -229,6 +233,17 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   const text = labToText(await labDef(t, base)), good = await checkTrack(JSON.parse(JSON.stringify(labFromText(text)))).catch((e) => ({ error: e.message }));
   const edits = E.collectEdits(t, base); edits.trees[6 + 3] = 3; const { pack } = await import('../src/lab.js'), bad = await checkTrack({ ...labFromText(text), data: await pack(edits) }).then(() => 'taken', (e) => e.message);
   check(good.facts?.cleared === 1 && /"Rock", is of a size it cannot have\. Take it out in the lab editor/.test(bad), `game server: a track with a log and a rock is taken${good.error ? ` (but: ${good.error})` : ''}; with a rock 3 m high it is turned down: "${bad}"`);
+}
+
+// A lane with a log, rocks and a stump, as the editor puts them down: after Save lab and a reload, after Export and Import, and as a shared track, the bench drives it exactly as it did before.
+{
+  const { terrain: t, base } = await pad(); t.lab.starts = [{ name: 'Lane', x: 0, z: -14, heading: 0, tip: '', goal: [0, 13, 3], run: { mode: '4L', locks: true, throttle: 0.5, cap: 8, seconds: 40 } }];
+  E.layThing(t, PROP.LOG, ...E.aimThing(PROP.LOG, -2.5, -5, 2.5, -4.6, { r: 1, h: 0.25 })); E.plantTrees(t, 0, 1, 3, 25, PROP.ROCK, rnd(21), { r: [0.12, 0.12], h: [0.06, 0.1] }); E.layThing(t, PROP.STUMP, ...E.aimThing(PROP.STUMP, 0.8, 6, 0.8, 6, { r: 0.4, h: 0.2 }));
+  const def = await labDef(t, base), dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lr-things-')), drive = async (d) => { const { terrain } = await buildLab(d), r = driveStart(terrain, terrain.zones[0]); return `${r.cleared} ${r.time.toFixed(3)} ${r.roll} ${r.pitch} ${r.hash}`; };
+  await fs.mkdir(path.join(dir, 'labs')); await writeLab(dir, def);
+  const runs = [await drive(def), await drive(await readLab(dir, def.id)), await drive(labFromText(labToText(def))), await drive((await checkTrack(JSON.parse(JSON.stringify(def)))).def)], live = driveStart(t, { ...t.lab.starts[0] });
+  await fs.rm(dir, { recursive: true, force: true });
+  check(new Set(runs).size === 1 && runs[0].startsWith('true') && live.time.toFixed(3) === runs[0].split(' ')[1] && t.trees.length > 8, `a lane with ${t.trees.length} things on it is cleared in ${live.time.toFixed(1)} s, and drives the same once saved, exported and imported, or shared`);
 }
 
 // A heap of thousands on one spot, away from the lanes, does not hold up a game: the ground query goes through a few of them at most, and the game server turns the track down.

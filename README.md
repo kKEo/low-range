@@ -576,7 +576,7 @@ shapes and the start card says why.
 
 What is planted on the ground is a list as well, `src/props.js`: conifers and broadleaves drawn from built-in
 shapes, a post drawn from `models/post.glb`, and a bush, which the truck drives through. Each kind says how large planting makes it and how much of
-its height stops the truck. The Trees tool of the editor offers every kind that stands, and saved terrains
+its height stops the truck. The Objects tool of the editor offers every kind in the list, and saved terrains
 name the kinds by id.
 
 Rocks, slabs, logs, stumps and roots are in the same list, but they lie on the ground and are ground to the truck: it
@@ -604,7 +604,7 @@ drops the truck at the spot you are looking at, with no reload.
 | Ramp | `5` | Drag from the foot to the top: an evenly graded strip as wide as the brush. The readout shows length, rise and gradient. |
 | Roughen | `6` | Lumps and hollows of a chosen size: rocks at 1 m, swells at 10 m |
 | Surface | `7` | Paints grass, dirt, gravel, rock, mud, sand or asphalt; grip and sinkage follow. `Shift`-click picks up a surface. |
-| Trees | `8` | Plants conifers, broadleaves or a mix, posts, or bushes; `Shift` clears. Trunks and posts are solid. |
+| Objects | `8` | Conifers, broadleaves or a mix, posts and bushes: drag to plant. Trunks and posts are solid. Rocks, slabs, logs, stumps and roots, which the truck drives over: **One at a time** puts one down with a click, of exactly the size and height set, and a drag turns it; a log follows the drag and is as long as it. **Scatter** strews them under the brush, from a third of that size up to all of it. `Shift` clears. They ride along when the ground under them is graded. |
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
 | Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
 | Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. **Muddy** lays them with mud inside; **Mud only** puts mud into ruts that are already there, and with `Shift` drains it. |
