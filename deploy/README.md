@@ -58,6 +58,9 @@ Terraform can do steps 1 and 2: [infra/README.md](../infra/README.md). By hand:
    token that may only read packages: `GHCR_TOKEN=<token> bash deploy/setup.sh ...`.
 3. Fill in `/opt/low-range/server.env`: at least `OPERATOR` and `CONTACT`, which the terms and the privacy page show, and
    `INVITE_CODES` while only friends are to make games. For the dashboard also `ADMIN_TOKEN` (below). Then `low-range-deploy`.
+   `MODS` says which game mods a game may have: all of them when left empty, `none`, or names such as `horn,challenges`.
+   A mod that misbehaves on the public server is taken out with it and `low-range-deploy`, without building another image.
+   A name that is no mod stops the server at its start, with a word on which mods there are.
 4. Open the address, make a game, and send somebody the link.
 
 The terms and the privacy page (`server/pages.mjs`) say what the server does with data. They are not a lawyer's work:

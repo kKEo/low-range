@@ -170,6 +170,8 @@ export class Predictor {
         this.stats.replayed++;
       }
     }
+    // The rules of a game mod did not see those ticks: to them the truck is elsewhere, and at another speed, from one step to the next. So they are told.
+    this.world.moved(v.id);
     // What the picture showed, against what it will show now.
     const c = v.chassis, gap = [before[0] - c.px, before[1] - c.py, before[2] - c.pz], far = Math.hypot(...gap), fresh = this.fresh;
     this.fresh = false;

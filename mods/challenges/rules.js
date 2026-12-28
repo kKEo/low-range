@@ -14,7 +14,7 @@ export class Rules {
     this.news = [];        // for whoever shows it: { type: 'egg' | 'out' | 'end', car, ... }; empty it when read
     this.only = null;      // the one lane that may be driven, by its place in the starts, during a round
     this.held = false;     // true: everyone is held at the start on the handbrake
-    this.sides = new Map();
+    this.sides = new Map();   // per start: its lane's width, once it was worked out (see side); forgotten when the ground changes
   }
 
   /** The attempt vehicle `car` is on: { lane, on, eggs, time, along, out, side, ... }. `lane` is -1 off the timed lanes. */
@@ -63,10 +63,15 @@ export class Rules {
   }
 
   event(e) {
+    // The ground or its starts were changed under the trucks, as in the editor. That names no truck, so it comes first. What was worked out from the ground as it
+    // was is forgotten: the widths, and the attempts with their lines, without a word in `news`. `only` and `held` stay: a match keeps the editor closed.
+    if (e.type === 'ground') { this.sides.clear(); this.cars.length = 0; return; }
     const a = this.attempt(e.car);
     if (e.type === 'run') { a.time = e.run.time; if (!a.out) this._end(e.car, a, e.outcome === 'cleared', e.outcome === 'cleared' ? 'cleared' : 'over'); else this._say({ type: 'void', car: e.car }); } else if (e.type === 'start') {
       this._end(e.car, a, false, 'left');
       this._fresh(e.car, this.world.ground.zones.indexOf(e.zone));
+    } else if (e.type === 'moved') {   // put there, not driven: the jump in speed is no knock, so the next step measures from the speed the truck has now. A knock that only the server saw is forgiven with it.
+      const c = this.world.vehicles[e.car].chassis; a.vx = c.vx; a.vy = c.vy; a.vz = c.vz;
     }
   }
 
@@ -87,7 +92,7 @@ export class Rules {
     const lane = this.only ?? this.attempt(cmd.car ?? 0).lane;
     if (lane < 0) return undefined;
     if (cmd.type === 'recover') return { instead: { type: 'start', value: lane }, say: 'Back at the start with ten fresh eggs.' };
-    if (this.only !== null && ((cmd.type === 'start' && cmd.value !== lane) || cmd.type === 'place')) return { instead: { type: 'start', value: lane }, say: `This round is on ${this.world.ground.zones[lane].name}.` };
+    if (this.only !== null && ((cmd.type === 'start' && cmd.value !== lane) || cmd.type === 'place')) return { instead: { type: 'start', value: lane }, say: `This round is on ${this.world.ground.zones[lane]?.name ?? 'the lane'}.` };   // `only` may name a start this ground does not have: that must not end the rules
     return undefined;
   }
 }

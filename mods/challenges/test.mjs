@@ -1,15 +1,18 @@
-// Checks the challenges mod: the scoring, the eggs, the sides of the lanes, starting again, and the results to
-// beat for gold. Run: node mods/challenges/test.mjs   (make test runs it too)
+// Checks the challenges mod: the scoring, the eggs, the sides of the lanes, starting again, the results to
+// beat for gold, the referee, what the page says when it has no line to it, and a round on a lane the page does not have. Run: node mods/challenges/test.mjs   (make test runs it too)
 import { World } from '../../src/world.js';
-import { buildLab } from '../../src/lab.js';
+import { buildLab, labZones } from '../../src/lab.js';
 import { groundHash } from '../../src/together.js';
+import { flatten } from '../../src/terrainEdit.js';
+import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { EGGS, total, better, medal, inWords } from './score.js';
 import { Rules } from './rules.js';
-import { laneSide } from './lane.js';
-import { attempt, measureLab } from './measure.mjs';
+import { laneSide, lineOf } from './lane.js';
+import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
 import gold from './gold.js';
 import { Match, SECONDS, POINTS } from './match.js';
+import { hints, matchView } from './matchView.js';
 import { createServer } from '../../tools/serve.mjs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -31,6 +34,23 @@ const steps = await ground('steps');
   const crawl = attempt(steps, steps.zones[3], 'own'), flat = attempt(steps, steps.zones[3], 250), low = attempt(steps, steps.zones[0], 'own');
   check(low.cleared && low.eggs === EGGS && crawl.cleared && crawl.eggs >= 8 && flat.cleared && flat.eggs <= 3 && flat.time < crawl.time / 3 && flat.total > crawl.total * 2, `eggs: over the 50 cm step a crawl keeps ${crawl.eggs} and scores ${crawl.total.toFixed(1)} s; flat out is there in ${flat.time.toFixed(1)} s with ${flat.eggs} left and scores ${flat.total.toFixed(1)} s`);
 }
+// A truck that was not driven to where it is: in an online game the server's correction gives it another speed from one step to the next (src/predict.js).
+// The correction is put in by hand here, on the asphalt of the Surfaces lab, where driving breaks nothing.
+{
+  const surfaces = await ground('surfaces');
+  const jump = (tell) => {
+    const world = new World(surfaces), v = world.add(), rules = world.use('challenges', new Rules(world));
+    go(world, 1.5, 0.6); const a = rules.attempt(0), sound = a.lane >= 0 && a.on && a.eggs === EGGS;   // on a timed lane, counting, and nothing broken by driving
+    for (const b of [v.chassis, ...v.axles.map((x) => x.body)]) b.vz += 1;   // the whole truck at once, so that nothing but the jump itself is a knock
+    if (tell) world.moved(0);
+    go(world, 0.5, 0.6);
+    const broken = EGGS - rules.attempt(0).eggs, rest = () => JSON.stringify({ ...rules.attempt(0), vx: 0, vy: 0, vz: 0 }), was = rest(); world.moved(0);   // told at the end as well: what is broken stays broken
+    return { sound, broken, kept: rest() === was && world.mods.length === 1 };   // rules that throw are taken off, and would break nothing either
+  };
+  const told = jump(true), untold = jump(false), driven = told.sound && untold.sound, kept = told.kept && untold.kept;
+  const todo = !driven ? '. Before the jump the truck was not on a timed lane with ten whole eggs: give this check a stretch where driving breaks nothing' : told.broken || !kept ? ". On 'moved' the rules have to take the chassis' speed as it is now, leave the rest of the attempt as it is, and throw nothing (event in mods/challenges/rules.js)" : untold.broken ? '' : '. A jump that the rules are not told of has to count, or a real knock would not either (_knock in mods/challenges/rules.js)';
+  check(driven && told.broken === 0 && untold.broken > 0 && kept, `eggs: a truck that gets 1 m/s more from one step to the next, as when the server puts it right in an online game, breaks ${told.broken || 'none'} when the rules are told that it was moved, and ${untold.broken} when they are not, as by a real knock; being told changes nothing of an attempt but the speed that the next step measures from${todo}`);
+}
 {
   const world = new World(steps); world.add(); const rules = world.use('challenges', new Rules(world));
   world.send({ type: 'transfer', value: '4H' }); go(world, 1, 0); const still = !rules.attempt(0).on;
@@ -51,20 +71,84 @@ const steps = await ground('steps');
   const { labs } = await rebuildIndex(ROOT, false), odd = [], widths = []; let lanes = 0;
   for (const { id } of labs) { const t = await ground(id); for (const z of t.zones) if (z.goal) { const w = laneSide(t, z); lanes++; widths.push(w); if (!(w >= 1.25 && w <= 6)) odd.push(`${id}/${z.name}: ${w}`); } }
   check(lanes >= 50 && !odd.length, `sides: ${lanes} lanes, the truck's middle may stray ${Math.min(...widths)} to ${Math.max(...widths)} m${odd.length ? `: ${odd.join(', ')}` : ''}`);
+  // The widths that are right for the labs as they are, metres to either side of the middle: one for a lab whose lanes are all alike, otherwise one for each lane in turn.
+  // The results to beat for gold were driven inside them, so another way of asking the ground has to give the same. A lab that is not in the table, such as one of your own, is held to nothing.
+  const SIDES = { steps: 3, climbs: 3, breakover: 3, mud: 3, rocks: 3, surfaces: 3, twist: 1.25, 'side-slopes': 2.5, wading: 2.5, ruts: [3, 2, 2, 2, 2, 2, 6, 6], 'muddy-ruts': [2, 2, 2, 2, 2, 6] }, moved = []; let held = 0;
+  for (const [id, wide] of Object.entries(SIDES)) {
+    if (!labs.some((l) => l.id === id)) { moved.push(`the lab ${id} is not there (make starter-labs puts it back)`); continue; }
+    const t = await ground(id), timed = t.zones.filter((z) => z.goal), was = Array.isArray(wide) ? wide : timed.map(() => wide);
+    if (was.length !== timed.length) { moved.push(`the lab ${id} has ${timed.length} timed lanes and the table ${was.length} widths for it`); continue; }
+    timed.forEach((z, i) => { const w = laneSide(t, z); held++; if (w !== was[i]) moved.push(`${id}/${z.name} is ${w} m and was ${was[i]} m`); });
+  }
+  check(!moved.length, moved.length ? `sides: ${moved.join('; ')}. If a lab was changed on purpose, put its new widths into the table SIDES in mods/challenges/test.mjs; if none was, laneSide in mods/challenges/lane.js now reads the ground differently, and that is what to put right` : `sides: the ${held} timed lanes of ${Object.keys(SIDES).length} labs are each as wide as the table of this test says`);
+  // Something that lies on the ground without being in its grid, so that only probe answers for it: a patch 30 cm high and 1 m wide in the middle of a lane.
+  // The grass lane, because of the five it alone runs over bare pad: on the others the strip of another surface is the obstacle already, with a patch or without.
+  const surfaces = await ground('surfaces'), grass = surfaces.zones.find((z) => z.name === 'Grass, 100 m'), mx = (grass.x + grass.goal[0]) / 2, mz = (grass.z + grass.goal[1]) / 2, over = Object.create(surfaces);
+  over.probe = (x, z, out) => { surfaces.probe(x, z, out); if (Math.abs(x - mx) <= 0.5 && Math.abs(z - mz) <= 0.5) out[0] += 0.3; };
+  const bare = laneSide(surfaces, grass), under = laneSide(over, grass);
+  check(bare === 3 && under < 3, `sides: what lies on the ground without being in its grid counts: a patch 30 cm high and 1 m wide in the middle of the Surfaces lab's grass lane narrows it from ${bare} to ${under} m`);
+  // A ground that is nothing but what the physics asks of one (src/physics/ground.js). The lane runs 1 m inside the pad's edge, and towards the edge every line is on another surface.
+  // Beyond the edge the formula answers level pad, which must not count: the first level line is the one 3 m to the inside.
+  const formula = { ...analyticGround(() => 0, (x) => (x > 6.2 && x <= 10 ? 1 : 0)), lab: { level: 0, surface: 0, size: 20 } };
+  const lane = { x: 9, z: -5, heading: 0, goal: [9, 5, 2] }, inside = laneSide(formula, lane);
+  check(inside === 1.5, `sides: a ground that answers only what the physics asks is enough to find them, and nothing beyond the pad's edge counts as level pad: a lane 1 m inside the edge is ${inside} m to either side`);
+  // Ruts worn into the pad's own surface that are shallower than 5 cm are told from bare pad by the wear alone.
+  const worn = { ...analyticGround(), surfaceAt(x, z, out) { out[0] = Math.abs(x) < 2.6 ? 0.5 : 0; return 0; }, lab: { level: 0, surface: 0, size: 20 } };
+  const track = laneSide(worn, { x: 0, z: -5, heading: 0, goal: [0, 5, 2] });
+  check(track === 1.5, `sides: a worn track is not level pad, though its surface is the pad's own and it lies at the pad's level: a lane along one that is worn 2.6 m to either side of the middle is ${track} m to either side`);
+}
+// The ground changed under the rules, as the editor changes it. The 50 cm step of the Steps lab is 8 m wide; here it is graded away beside the lane's middle (flatten in
+// src/terrainEdit.js), so that level pad runs from end to end 2 m from the middle, and the lane has to be narrower or the step could be driven round.
+// The rules keep the width they once worked out, so they have to be told. On a ground of the check's own: `steps` above is shared by other checks.
+{
+  const pad = await ground('steps'), zone = pad.zones[3], world = new World(pad); world.add(); const rules = world.use('challenges', new Rules(world));
+  world.send({ type: 'start', value: 3 }); const first = rules.attempt(0), wide = laneSide(pad, zone), there = zone.name === '50 cm step' && first.lane === 3 && first.side === wide;
+  for (let z = -1; z <= 18; z++) flatten(pad, zone.x + 3, z, 1.2, 1, pad.lab.level, 1);
+  const narrow = laneSide(pad, zone), untold = rules.side(3);
+  world.groundChanged();
+  const told = rules.side(3), a = rules.attempt(0), on = world.mods.length === 1, fresh = a !== first && a.lane === 3 && !a.on && a.eggs === EGGS && !rules.news.length;   // rules that throw are taken off, and would keep the old width
+  const todo = !there || wide !== 3 || !(narrow < wide) ? '. The fourth start of the Steps lab is no longer a lane 3 m wide that grading beside its middle narrows: give this check such a lane'
+    : untold !== wide ? '. Before they were told, the rules gave another width than the one they began with: if they keep no widths any more, they need not be told, and this check can go'
+      : !on || told !== narrow || !fresh || a.side !== narrow ? ". On 'ground' the rules have to forget the widths and the attempts, say nothing of it in `news`, and throw nothing (event in mods/challenges/rules.js)" : '';
+  check(there && wide === 3 && narrow < wide && untold === wide && on && told === narrow && fresh && a.side === narrow, `sides: with the 50 cm step of the Steps lab graded away beside the lane's middle, the lane is ${narrow} m to either side where it was ${wide} m; the rules keep ${untold} m until they are told that the ground changed, and then give ${told} m, and a fresh attempt ${a.side} m wide${todo}`);
 }
 
-// Gold: there for every timed lane, and never for flooring it where there is something to drive over.
+// Gold: there for every timed lane, not out of date for the ground or for the way the truck drives, and never for flooring it where there is something to drive over.
 {
-  const { labs } = await rebuildIndex(ROOT, false), missing = [], old = [], floored = [], OBSTACLES = ['breakover', 'climbs', 'rocks', 'steps', 'twist', 'wading']; let n = 0;
+  const { labs } = await rebuildIndex(ROOT, false), rows = await benchRows(), fresh = [], missing = [], old = [], drove = [], floored = [], OBSTACLES = ['breakover', 'climbs', 'rocks', 'steps', 'twist', 'wading']; let n = 0;
+  // What the first check says of the labs on other ground, the lanes without a result and the labs that the truck drives differently.
+  const says = (o, m, d) => {
+    const parts = [[...o, ...m].slice(0, 5).join(', '), d.length ? `${d.join(', ')}: the truck drives them differently since they were measured` : ''].filter((p) => p);
+    return parts.length ? `gold: out of date for ${parts.join('; and for ')}. Measure again with: make gold` : 'gold: measured for every timed lane, on the ground as it is now and with the truck as test/baseline.json records it';
+  };
   for (const { id } of labs) {
     const t = await ground(id), g = gold[id], timed = t.zones.filter((z) => z.goal);
     if (timed.length && g && g.ground !== groundHash(t)) old.push(id);
+    if (timed.length && outOfDate(g, t, rows) === 'drove') drove.push(id);
+    if (timed.length) fresh.push([t, { ground: groundHash(t), drove: droveOf(id, rows), lanes: Object.fromEntries(timed.map((z) => [z.name, {}])) }]);
     for (const z of timed) { if (!g || !g.lanes[z.name]) { missing.push(`${id}/${z.name}`); continue; } if (OBSTACLES.includes(id)) { n++; if (g.lanes[z.name].pace === 250) floored.push(`${id}/${z.name}`); } }
   }
-  check(!missing.length && !old.length, missing.length || old.length ? `gold: out of date for ${[...old, ...missing].slice(0, 5).join(', ')}. Measure again with: make gold` : `gold: measured for every timed lane, on the ground as it is now`);
+  check(!missing.length && !old.length && !drove.length, says(old, missing, drove));
   check(n === 23 && !floored.length, floored.length ? `gold: flat out is best on ${floored.join(', ')}, so eggs are too cheap there` : `gold: flat out is best on none of the ${n} lanes with an obstacle`);
   const again = await measureLab('steps'), off = Object.entries(again.lanes).filter(([k, l]) => l.pace === 250 || Math.abs(l.best - gold.steps.lanes[k].best) > Math.max(5.1, l.best * 0.1));   // another JavaScript engine may break an egg more or less
   check(!off.length, 'gold: measured again, the steps lab gives what the file says');
+  // What other rows would do, asked of `fresh`: every lab as the tool would mark it now, not as gold.js has it, so that a gold.js that is out of date fails the first check alone.
+  // The rows are copies: test/baseline.json itself is only ever read.
+  const rowOf = (lab) => Object.keys(rows).find((k) => k.startsWith(`${lab}/`)), KEY = rowOf('rocks'), MUDDY = rowOf('muddy-ruts');   // whichever lane the baseline holds first: a lane may get another name
+  if (!KEY || !MUDDY) check(false, 'gold: test/baseline.json holds no rows for the labs rocks and muddy-ruts, which the next checks change in a copy. Record them with: make baseline');
+  else {
+    const other = structuredClone(rows), fewer = structuredClone(rows), muddy = structuredClone(rows), named = Object.fromEntries(Object.entries(structuredClone(rows)).map(([k, row]) => [k === KEY ? `${k}, renamed` : k, row]));
+    other[KEY].hash = muddy[MUDDY].hash = '0123456789abcdef'; delete fewer[KEY];
+    const verdicts = (bench) => fresh.map(([t, was]) => `${t.lab.id}: ${outOfDate(was, t, bench)}`), real = verdicts(rows), changed = (bench) => verdicts(bench).filter((v, i) => v !== real[i]).join(', ');   // every lab is asked, as the tool asks
+    const lab = (id) => fresh.find(([t]) => t.lab.id === id), [t, was] = lab('rocks');
+    check(changed(other) === 'rocks: drove' && changed(fewer) === 'rocks: drove' && changed(named) === 'rocks: drove' && changed(muddy) === 'muddy-ruts: drove' && changed({}) === '' && droveOf('rocks', {}) === null && outOfDate({ ...was, drove: 'another' }, t, {}) === '' && /^[0-9a-f]{16}$/.test(was.drove),
+      'gold: when the baseline has another fingerprint for a lane, another name for it, or no longer has it, that lab is out of date and no other; a lab that the baseline does not hold goes by its ground alone');
+    check(outOfDate(was, t, rows) === '' && outOfDate(undefined, t, rows) === 'new' && outOfDate({ ...was, ground: 'another' }, t, other) === 'ground' && outOfDate({ ...was, lanes: { 'Another lane': {} } }, t, other) === 'ground' && outOfDate({ ground: was.ground, lanes: was.lanes }, t, rows) === 'drove'
+      && outOfDate(again, lab('steps')[0], rows) === '' && Object.keys(again).join() === 'ground,drove,lanes'
+      && says([], [], ['rocks']) === 'gold: out of date for rocks: the truck drives them differently since they were measured. Measure again with: make gold' && says(['mud'], ['ruts/Mud ruts, 30 cm'], []) === 'gold: out of date for mud, ruts/Mud ruts, 30 cm. Measure again with: make gold'
+      && says(['mud'], [], ['steps', 'rocks']) === 'gold: out of date for mud; and for steps, rocks: the truck drives them differently since they were measured. Measure again with: make gold',
+      'gold: a lab without results is new, changed ground or lanes come before changed driving, results from before the driving was marked are out of date, and what the tool measures now stands; the check names the labs that the truck drives differently and says how to measure them again');
+  }
 }
 
 // The referee, with a clock of the test's own: a match from opening to podium.
@@ -90,6 +174,62 @@ const steps = await ground('steps');
   check(end === 'podium' && v.me === 1 && v.table.length === 4 && v.table.find((p) => p.name === 'Ann').whole === 10 && m.phase === 'idle' && m.open('b', 'Ben', 5, 0), 'match: after the last round comes the podium, and then another match can be opened');
   m.join('r', 'Robot', true); m.leave('b'); pass(70); const deserted = m.phase; m.open('c', 'Cy', 3, 0); m.leave('c', true);
   check(deserted === 'idle' && m.phase === 'idle', 'match: one with nobody but robots left ends by itself');
+}
+
+// What the page says of matches while it has no line to the referee, by where the page is (game.server): in an online game on the game server neither
+// "make dev" nor "make robot" is of any use to the driver. On the dev server, and on a page without a server, the words are the ones they have always been.
+{
+  const WAS = ['A match needs the dev server. Start it with "make dev", then reload the page.', 'Matches against others need the dev server ("make dev").', 'Or drive a match against the others on this track. A robot plays too: make robot LAB=steps MODS=challenges.'];
+  const all = (h) => [h.key, h.card, h.invite], online = hints('game', 'steps'), wrong = all(online).filter((t) => !t || /make (dev|robot)/.test(t)), down = [online.key, online.card].filter((t) => /game server cannot be reached/.test(t) && /reload the page/.test(t)).length;
+  const same = [['dev', hints('dev', 'steps')], ['no', hints(null, 'steps')]].filter(([, h]) => all(h).join('\n') !== WAS.join('\n')).map(([where]) => where);
+  check(!wrong.length && down === 2 && !same.length, wrong.length || down < 2 ? `hints: in an online game Challenges has to say that the game server cannot be reached and to reload the page, when J is pressed and on the start card, and to name neither "make dev" nor "make robot" (hints in mods/challenges/matchView.js). It says: ${all(online).join(' | ')}`
+    : same.length ? `hints: with ${same.join(' and with ')} server the three hints are no longer word for word what they were (hints in mods/challenges/matchView.js). They were: ${WAS.join(' | ')}`
+      : 'hints: in an online game, Challenges without a line says that the game server cannot be reached and to reload the page, and names neither "make dev" nor "make robot"; on the dev server and without a server its three hints are word for word what they were');
+}
+
+// A match on a page that has one start fewer than the lab as it is saved, which the referee goes by (server.js): the last start was taken away in the editor and not saved, and
+// the ground's fingerprint leaves the starts out, so the page stays in its room. The match view is made as page.js makes it, with stand-ins for the page's elements and for what
+// a page part is handed, on the real rules of a world and a ground of the check's own. The views are those of a real referee, on the test's clock.
+{
+  const pad = await ground('steps'), saved = await readLab(ROOT, 'steps'), gone = saved.starts.length - 1; pad.lab.starts.pop(); pad.zones = labZones(pad.lab);   // as _starts in src/editor/editor.js takes a start away
+  const world = new World(pad); world.add(); const rules = world.use('challenges', new Rules(world)), c = world.vehicles[0].chassis, at = (i) => Math.hypot(c.px - pad.zones[i].x, c.pz - pad.zones[i].z) < 0.01;
+  const el = (tag, cls = '', inside = '') => {
+    const n = { tag, className: cls, textContent: '', hidden: false, kids: [], classList: { toggle() {} }, setAttribute() {}, blur() {}, append: (...k) => { n.kids.push(...k); }, replaceChildren: (...k) => { n.kids = k; },
+      querySelector: (s) => { const [head, inner] = s.split(' '); return n.kids.find((k) => `.${k.className}` === head)?.kids.find((k) => k.tag === inner) ?? null; } };
+    if (Array.isArray(inside)) n.append(...inside); else n.textContent = inside;
+    return n;
+  };
+  const words = (n) => [n.textContent, ...n.kids.map(words)].join(' '), sent = [], toasts = [], tried = () => sent.filter((x) => x.do === 'attempt');
+  const game = { car: 0, server: 'dev', lab: pad.lab, layer: el('div'), card: el('div'), driving: true, get zones() { return pad.zones; }, net: { online: true, send: (x) => { sent.push(x); return true; } },
+    send: (cmd) => world.send(cmd), toast: (text) => { toasts.push(text); }, key() {}, listen() {}, lockEditor() {}, fadeOthers() {}, behind() {}, drive() {} };
+  let t = 0; const m = new Match({ lanes: saved.starts.map((s, index) => ({ index, name: s.name, goal: s.goal, length: s.goal ? lineOf(s).length : 0 })).filter((l) => l.goal), now: () => t, random: () => 0 });
+  const pass = (s) => { for (let i = 0; i < s * 5; i++) { t += 0.2; m.tick(); } }, to = (phase) => { for (let i = 0; i < 1000 && m.phase !== phase; i++) pass(0.2); }, out = {}, on = {}; let threw = null;
+  try {
+    const view = matchView(game, { el, rules, side: el('div'), lanes: [...pad.zones.keys()].filter((i) => pad.zones[i].goal) }), [big, board] = game.layer.kids;
+    const frame = () => { for (const n of rules.news.splice(0)) if (n.type === 'end' && view.racing) view.report(n); view.tick(); }, show = () => { view.take(m.view('a')); frame(); };   // as frame in page.js passes the ends on
+    world.send({ type: 'start', value: 1 }); world.send({ type: 'transfer', value: '4H' }); show();
+    m.open('a', 'Ann', 3, gone); m.join('b', 'Ben'); show(); m.begin('a'); const was = [c.px, c.pz];
+    // The round on the lane the page does not have: the count, the driving, the bell.
+    show(); pass(0.2); show(); out.count = m.lane === gone && !big.hidden && words(big).includes('Round 1: the lane'); out.still = c.px === was[0] && c.pz === was[1]; out.free = rules.only === null && !rules.held;
+    to('drive'); show(); out.free &&= rules.only === null && !rules.held;
+    out.start = world.send({ type: 'start', value: 0 }) === null && at(0); go(world, 3, 0.8); const driven = rules.attempt(0).along;
+    out.again = driven > 0.02 && world.send({ type: 'recover' }) === null && at(0) && /ten fresh eggs/.test(world.said); frame(); go(world, 3, 0.8);
+    to('pick'); show(); out.board = !board.hidden && words(board.kids[0]).trim() === 'the lane'; out.quiet = tried().length === 0; out.told = toasts.length === 1;
+    // The next one, on a lane the page has.
+    pass(2); m.pick(m.picker, 1); show(); on.stood = m.round === 2 && at(1) && rules.only === 1 && rules.held && words(big).includes(`Round 2: ${pad.zones[1].name}`);
+    to('drive'); show(); world.send({ type: 'start', value: 0 }); on.led = !rules.held && at(1) && world.said === `This round is on ${pad.zones[1].name}.`; go(world, 3, 0.8); world.send({ type: 'recover' }); frame();
+    on.reported = tried().length === 1 && tried()[0].round === 2 && tried()[0].along > 0.02; to('pick'); show(); on.named = words(board.kids[0]).trim() === pad.zones[1].name && rules.only === null; on.once = toasts.length === 1;
+    to('count'); show(); to('podium'); show(); to('idle'); show(); on.ended = m.round === 0 && rules.only === null && !rules.held && world.mods.length === 1;
+    // And the rules by themselves, should anything else set `only` to a lane that is not there: the words for it must not end them.
+    rules.only = gone; world.send({ type: 'start', value: 0 }); out.rules = world.mods.length === 1 && world.said === 'This round is on the lane.'; rules.only = null;
+  } catch (e) { threw = e; }
+  const OUT = { count: 'the big count says "the lane"', still: 'the truck stays where it was', free: 'rules.only is null and rules.held false', start: 'a start of the page\'s own takes the truck there', again: 'R puts the truck back with ten fresh eggs', board: 'the board says "the lane"', quiet: 'nothing is reported as an attempt, also not at the bell', told: `the driver is told once (it was ${toasts.length} times)`, rules: 'rules whose `only` is set to a lane that is not there stay on, and say "the lane" (command in mods/challenges/rules.js)' };
+  const ON = { stood: 'the truck stands at that start and is held', led: 'every start leads to it once the round is let go', reported: 'an attempt is reported', named: 'the lane\'s name is on the board', once: 'nothing more is said of the round before', ended: 'the match goes on to its end with the rules on' };
+  const not = (got, names) => (threw ? `it stopped: ${threw.stack || threw}` : `what does not hold: ${Object.keys(names).filter((k) => !got[k]).map((k) => names[k]).join('; ')}`), okOut = !threw && Object.keys(OUT).every((k) => out[k]), okOn = !threw && Object.keys(ON).every((k) => on[k]);
+  check(okOut, okOut ? 'a round the page has no lane for: when the round is on a start the page does not have, as after one was taken away in the editor and not saved, the count and the board say "the lane", the truck stays where it was, R and a start of the page\'s own work as outside a match, nothing is reported as an attempt, also not at the bell, and the driver is told once; and rules whose `only` names such a lane, whoever set it, stay on'
+    : `a round the page has no lane for: ${not(out, OUT)}. When game.zones has no timed start in the place the referee names, line in mods/challenges/matchView.js has to sit the round out, and every name of a lane has to be read with "the lane" in its place`);
+  check(okOn, okOn ? `a round after it, on a lane the page has, goes as ever: the truck stands at ${pad.zones[1].name} and is held, every start leads there, its name is on the count and the board, an attempt is reported, and the match goes on to its end`
+    : `a round on a lane the page has, after one it has no lane for: ${not(on, ON)}. It has to go as in a match where every lane is there (take and line in mods/challenges/matchView.js)`);
 }
 
 // A whole match through a real server: two robots, each in a process of its own, against a driver who mostly watches.

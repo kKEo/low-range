@@ -1,7 +1,7 @@
 // Checks the game server through its door: what it hands out and what not, games over real connections, players' tracks
 // from saving to the library, signing in with a stand-in for Google, the operator's tool, what goes on record, what pages
 // tell for it and who is recognised,
-// what the server measures, and closing down.
+// what the server measures, how it names a game whose mod failed, and closing down.
 // Run: node test/server.test.mjs
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -38,6 +38,7 @@ const free = () => new Promise((r) => { const s = http.createServer().listen(0, 
   let now = 0; const l = new Limits({ x: [3, 30] }, () => now), four = [1, 2, 3, 4].map(() => l.take('x', 'a')); now = 10000;
   const days = ['', '0', '1', '400'].map((d) => readConfig({ ACTIVITY_DAYS: d }).activityDays), odd = await Promise.all([{ ACTIVITY_DAYS: '401' }, { ACTIVITY_DAYS: '-1' }, { ACTIVITY_DAYS: 'none' }, { ADMIN_TOKEN: 'too-short' }, { ADMIN_TOKEN: `${'k'.repeat(30)} x` }].map((env) => why(() => readConfig(env))));
   check(days.join() === '90,0,1,400' && readConfig({}).activityDays === 90 && readConfig({ ADMIN_TOKEN: '' }).adminToken === '' && odd.slice(0, 3).every((t) => /ACTIVITY_DAYS.*0 to 400/.test(t)) && odd.slice(3).every((t) => /openssl rand -hex 24/.test(t) && !t.includes('kkk')), `settings: how long the record is kept, and the token of the dashboard (${odd[3]})`);
+  check(JSON.stringify([{}, { MODS: '' }, { MODS: 'none' }, { MODS: ' horn, challenges ,horn' }].map((env) => readConfig(env).mods)) === '[null,null,[],["horn","challenges"]]', 'settings: MODS left out or left empty is every game mod, none is none of them, and of a list each name is taken once');
   // The example of the settings names those there are, and is itself one the server can start with.
   const example = Object.fromEntries((await fs.readFile(path.join(ROOT, 'deploy', 'low-range.env.example'), 'utf8')).split('\n').filter((l) => /^\w/.test(l)).map((l) => l.split(/=(.*)/).slice(0, 2))), known = await fs.readFile(path.join(ROOT, 'server', 'config.mjs'), 'utf8'), c1 = readConfig(example);
   check(Object.keys(example).every((k) => known.includes(k.replace(/^(GOOGLE|DISCORD)/, ''))) && 'ADMIN_TOKEN' in example && c1.activityDays === 90 && c1.adminToken === '' && c1.signIn.google === null, 'settings: the example for a server names only settings there are, and holds as it is');
@@ -63,6 +64,8 @@ const service = `http://127.0.0.1:${provider.address().port}`;
 
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-test-')), port = await free();
 const config = { ...readConfig({ PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, DATA_DIR: data, WORKERS: '1', CONTACT: 'help@example.com', OPERATOR: 'A <b>Tester</b>', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'hush' }), endpoints: { google: { token: `${service}/token`, who: `${service}/who` } } };
+// Every server listens on the process for errors nobody caught while it is up (guard in tools/modRooms.mjs): what there was before the first one, to compare.
+const listeners = () => ['uncaughtException', 'unhandledRejection'].map((e) => process.listenerCount(e)), unheard = listeners();
 const printed = [], s = await start(config, { say: (...what) => printed.push(what) }), url = `http://localhost:${port}/`;
 // A worker that comes late gets no new games for a while. That is right for players, but here only the machine is busy with something else.
 for (const w of s.online.workers) Object.defineProperty(w, 'slowUntil', { get: () => 0, set() {} });
@@ -427,6 +430,42 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   const events = (await recorded('game', { id: bad.id }, (x) => x?.game.ended)).events; check(s.online.get(g.code) && events.some((e) => e.type === 'game failed'), 'errors: the game that broke has it among its events as well');
 }
 
+// A game mod that fails on the game server. There a mod's room goes by the game's code (the join in server/online.mjs), and the code lets people in: what the server
+// says, which is printed and put on record, names the game as the record knows it. Both ways a mod can fail: a function of its part throws, and an error of its
+// own that nobody caught, as the guard hands it on (tools/modRooms.mjs). The horn fails in the games of this check alone; in the last of them after the game is over.
+{
+  const at = printed.length, rooms = s.online.mods, roomOf = (g) => rooms.rooms.get(`${g.code} horn`), since = () => printed.slice(at).flat().map((w) => (w instanceof Error ? `${w.message}\n${w.stack}` : String(w)));
+  await until(() => ![...rooms.rooms.values()].some((x) => x.id === 'horn' && !x.dead), 65000);   // the horn's room of a game further up closes a minute after its last driver left: it is not to fail with these
+  const games = [], def = await readLab(ROOT, 'steps'), driven = async () => { const g = s.online.open({ track: { kind: 'lab', id: 'steps', name: 'Steps' }, def, drivers: 2, contact: true, listed: false, mods: ['horn'] }), r = join(g.code); games.push(g); await r.hear((m) => m.t === 'welcome'); await until(() => roomOf(g)?.drivers.size === 1); return { g, r, id: g.id }; };
+  const one = await driven(), two = await driven(), three = await driven(), told = (x) => x.r.hear((m) => m.t === 'mod-off' && m.mod === 'horn' && m.why === 'failed').then(() => true, () => false);
+  const mine = [...rooms.rooms.values()].filter((x) => x.id === 'horn' && !x.dead).map((x) => x.name).sort().join() === games.map((g) => g.code).sort().join();
+  roomOf(one.g).part.message = () => { throw new Error('the horn is stuck'); }; one.r.say({ t: 'mod', mod: 'horn', m: { honk: true } }); const off1 = await told(one), thrown = since().filter((t) => t.includes('the horn is stuck'));
+  s.online.end(s.online.get(three.g.code), 'empty'); await three.r.closed; const lingers = !!roomOf(three.g) && !roomOf(three.g).dead;
+  rooms.failed('horn', new Error('the horn broke loose')); const off2 = await told(two), stray = since().filter((t) => t.includes('the horn broke loose')), all = since().join('\n'), codes = [...new Set([...games.map((g) => g.code), ...s.online.games.keys()])].filter((c) => all.includes(c));
+  const helps = (t) => t.includes('The mod "horn" failed on the server') && t.includes('mods/horn/server.js') && /To use it again, correct mods\/horn\/server\.js and start the server afresh\./.test(t);
+  check(mine && off1 && off2 && thrown.length === 1 && stray.length === 1 && helps(thrown[0]) && helps(stray[0]) && thrown[0].includes(one.id) && !thrown[0].includes(two.id) && stray[0].includes(two.id) && !stray[0].includes(one.id) && !codes.length,
+    `mods: when a game mod fails on the game server, by a function of its part that throws and by an error of its own that nobody caught, its drivers are told and the server says which mod, which file and what to do, and names the game by its name in the record, never by its code, which lets people in (${thrown.length && stray.length ? [thrown[0], stray[0]].map((t) => t.split('\n')[0].replaceAll(one.id, '<id>').replaceAll(two.id, '<id>')).join(' | ') : 'it said nothing'}${codes.length ? `; ${codes.length} of the codes of its games are in what it said` : ''})`);
+  check(lingers && stray.length === 1 && /a game that is over/.test(stray[0]) && !stray[0].includes(three.id) && !all.includes(three.g.code), `mods: of a game that is over when its mod fails, the server says that it is over, and not its code (${(stray[0] || 'it said nothing').split('\n')[0].replaceAll(two.id, '<id>')})`);
+  for (const x of [one, two]) { x.r.say({ t: 'leave' }); await x.r.closed; }
+}
+
+// Whoever runs the server says with MODS which game mods it offers. A second server each time, with a folder of its own.
+{
+  const another = async (MODS) => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-test-mods-')), p = await free(), at = `http://localhost:${p}/`;
+    try {
+      const x = await start(readConfig({ PORT: String(p), PUBLIC_URL: `http://localhost:${p}`, DATA_DIR: dir, WORKERS: '1', MODS }), { say: () => {} }).catch((e) => e);
+      if (x instanceof Error) return { stopped: x, left: await fs.readdir(dir), pairs: listeners() };
+      try { return { offered: (await (await fetch(`${at}api/online`)).json()).mods.map((m) => m.id).join(), game: (await newGame(at, { kind: 'world', mods: ['challenges', 'horn'] })).mods.join(), pairs: listeners() }; } finally { await x.close(); }
+    } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  };
+  const all = (await bob.ask('GET', '/api/online')).body.mods.map((m) => m.id).join(), horn = await another('horn'), none = await another('none'), hron = await another('hron'), told = hron.stopped?.message || '', one = unheard.map((n) => n + 1).join();
+  check(all === 'challenges,horn' && horn.offered === 'horn' && horn.game === 'horn', `mods: with MODS=horn the server lists the horn alone, and a game that asked for Challenges and the horn is made with the horn only (it lists ${horn.offered || 'none'}, and the game has ${horn.game || 'none'})`);
+  check(none.offered === '' && none.game === '', `mods: with MODS=none the server offers no mod, and such a game has none (it lists ${none.offered || 'none'}, and the game has ${none.game || 'none'})`);
+  check(hron.stopped?.friendly === true && /MODS/.test(told) && told.includes('"hron"') && told.includes('challenges, horn') && /\bnone\b/.test(told) && /leave it out/.test(told) && hron.left?.length === 0 && hron.pairs.join() === one, `mods: MODS=hron stops the start before anything is opened, with nothing in the data folder, and says which mods there are (${told || 'it started'})`);
+  check(listeners().join() === one && horn.pairs.join() === one && none.pairs.join() === one, `listeners: with one server up, and with two, the process has one pair of listeners more than before the first (${unheard.join(' and ')} before, ${horn.pairs.join(' and ')} with two up, ${listeners().join(' and ')} with one)`);
+}
+
 // Closing down for a new version.
 let ending;
 {
@@ -446,6 +485,7 @@ let ending;
   check(info.body.activity === null && kept0 === 0 && codes0[0].code === 404 && codes0[1].body.follow === false && max.jar.size === 0, 'off: pages are told that nothing is recorded, their reports find nobody, and no cookie is set; an old one goes');
   check(well === 200 && in0.id && !o.meters.on && !o.meters.timer && !o.meters.delay && !Object.keys(o.meters.c).length && !(await fs.readdir(data)).some((f) => f.startsWith('activity.db')), 'off: without a record the server runs as ever, and measures nothing');
 }
+check(listeners().join() === unheard.join(), `listeners: after the last server has closed, the process listens for what nobody caught as before the first (${listeners().join(' and ')}, and ${unheard.join(' and ')} before)`);
 provider.close();
 await fs.rm(data, { recursive: true, force: true });
 process.exit();

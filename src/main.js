@@ -266,6 +266,7 @@ async function boot() {
       rejoin();   // the ground may have changed under the editor's hands
       hud.zone(terrain.placeName(c.px, c.pz));
       hud.toast(x === null ? 'Back in the truck.' : touching ? 'Dropped in.' : 'Dropped in. Press L to go back to the editor.', 2.5);
+      mods.ground();   // the ground and its starts may be other ones now, and the mods work with both. Last, so that what a mod that stops over it has to say stays on the dash
     },
   });
   const noEditor = new Map();   // mod id -> why the editor is closed just now
@@ -472,9 +473,10 @@ async function boot() {
     });
   }
 
-  // What the mods may use (see README.md, "Game mods"). Each gets a layer, a section, a scene group, keys and storage of its own on top.
+  // What the page has for every mod (see README.md, "Game mods"). What a page part is handed is put together from it name by name, in pageGame (mods.js),
+  // with a layer, a section, a scene group, keys and storage of the mod's own (modHost.js). The starts are not listed here: pageGame asks the terrain for them.
   mods.start({
-    world, vehicle, terrain, lab, car: me, scene, zones: terrain.zones,
+    world, vehicle, terrain, lab, car: me, scene,
     send, toast: (text, seconds) => hud.toast(text, seconds),
     /** The camera at once behind the truck, after it was put somewhere else. */
     behind: () => rig.behind(vehicle.heading),
@@ -486,6 +488,8 @@ async function boot() {
     /** play((ctx, out) => ...) makes a sound with the Web Audio API, once the driver has the sound on. */
     play: (fn) => { if (sound.ctx && sound.ctx.state === 'running' && !sound.muted) fn(sound.ctx, sound.master); },
     line: () => line || net,
+    /** Where the page is: 'game' in an online game on the game server, 'dev' on the dev server, null otherwise. Both lines are made above, or not at all. */
+    server: line ? 'game' : net ? 'dev' : null,
     lockEditor: (id, why) => { if (why) noEditor.set(id, why); else noEditor.delete(id); },
     fadeOthers: (id, near) => { if (near > 0) fades.set(id, near); else fades.delete(id); others.fade = Math.max(0, ...fades.values()); },
     release: (id) => { noEditor.delete(id); fades.delete(id); others.fade = Math.max(0, ...fades.values()); },

@@ -1,5 +1,6 @@
 // Checks online games without a network: what is said over the line, trucks that push each other, a game as the server
-// runs it, what is told of each drive, and a page that drives ahead of it over a slow line.
+// runs it, what is told of each drive, a page that drives ahead of it over a slow line, and that the server's correction
+// of that page breaks no egg in the Challenges mod.
 // Run: node test/online.test.mjs
 import { World } from '../src/world.js';
 import { VEHICLE } from '../src/physics/config.js';
@@ -12,6 +13,8 @@ import { poseSize, checkPose } from '../src/together.js';
 import { Predictor } from '../src/predict.js';
 import { Game, LINGER, IDLE } from '../server/game.mjs';
 import { Tally } from '../src/tally.js';
+import { Rules } from '../mods/challenges/rules.js';
+import { EGGS } from '../mods/challenges/score.js';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const flat = (await buildLab(newLab('flat', 'Flat', { size: 256 }))).terrain;
@@ -175,14 +178,18 @@ const surfaces = (await buildLab(await readLab(ROOT, 'surfaces'))).terrain;
   check(none === 0 && news.length === 1 && news[0].type === 'trouble' && news[0].stack.includes('Error: broken') && odd.tick === 2 && odd.size === 1, 'a game: with nothing to be recorded nothing is told, and a tally that breaks does not end the game, but is told of once');
 }
 
-/** Pages on a line that takes `lag` seconds each way, and up to `jitter` more. */
-function online(terrain, lag, jitter, drivers, seconds, each = () => {}) {
+/**
+ * Pages on a line that takes `lag` seconds each way, and up to `jitter` more. While still(now) answers true the line stands
+ * still: nothing arrives, and what was held comes at once afterwards, in order. A driver may bring use(world), for the rules
+ * of a game mod: it is called with the page's world once its truck is in it, before the game.
+ */
+function online(terrain, lag, jitter, drivers, seconds, each = () => {}, still = () => false) {
   let now = 0, seed = 7; const wire = [], order = new Map(), pages = new Map();
   const random = () => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296; };
   const post = (line, fn) => { const at = Math.max(now + lag + random() * jitter, order.get(line) || 0); order.set(line, at); wire.push([at, fn]); };
   const g = new Game({ code: 'AAAAAA', terrain, say: (id, m) => { for (const p of pages.values()) if (!id || id === p.id) post(`to ${p.id}`, () => p.hear(m)); }, sendBytes: (id, b) => post(`to ${id}`, () => pages.get(id).p.snapshot(readSnapshot(b.buffer))) });
   drivers.forEach((d, i) => {
-    const id = i + 1, w = new World(terrain); w.add();
+    const id = i + 1, w = new World(terrain); w.add(); if (d.use) d.use(w);
     const page = { id, w, p: new Predictor(w, (m) => post(`from ${id}`, () => g.input(id, m.l))), jumps: 0, hear(m) { if (m.t === 'welcome') { page.p.start(m.tick, lag * 2); for (const q of m.peers) page.p.meet(q.id, VEHICLE); } else if (m.t === 'peer' && m.id !== id) page.p.meet(m.id, VEHICLE); } };
     pages.set(id, page); g.join(id, { name: 'x', car: 'stock', kit: '', key: `page${id}aaaaaa`, cfg: VEHICLE });
     if (d.put) g.drivers.get(id).world.send({ type: 'place', ...d.put });
@@ -190,7 +197,7 @@ function online(terrain, lag, jitter, drivers, seconds, each = () => {}) {
   const dt = 1 / 60;
   for (let k = 0; k < seconds * 60; k++) {
     now += dt; wire.sort((a, b) => a[0] - b[0]);
-    while (wire.length && wire[0][0] <= now) wire.shift()[1]();
+    while (wire.length && wire[0][0] <= now && !still(now)) wire.shift()[1]();
     g.advance(now);
     drivers.forEach((d, i) => { const page = pages.get(i + 1), c = page.p.v.chassis, was = [c.px, c.pz]; page.p.frame(dt, d.drive(now, page)); if (now > 3) page.jumps = Math.max(page.jumps, Math.abs(Math.hypot(c.px - was[0], c.pz - was[1]) - Math.hypot(c.vx, c.vz) * dt)); });
     if (k === 180) for (const p of pages.values()) p.p.stats.most = p.p.stats.corrections = 0;
@@ -216,6 +223,39 @@ function online(terrain, lag, jitter, drivers, seconds, each = () => {}) {
   });
   const page = pages.get(1), { p } = page;
   check(before === 0 && p.stats.corrections > 0 && p.stats.corrections < 12 && page.jumps < 0.2 && Math.hypot(...p.off) < 0.02, `prediction: what only the server knew of is taken over (${p.stats.corrections} corrections, ${(p.stats.most * 100).toFixed(0)} cm at most), and the picture glides there`);
+}
+// The rules of a game mod are called for the page's own steps, not for the ticks that a correction drives again. Challenges breaks eggs by the
+// change of speed between two steps, so it has to be told that the truck was moved (World.moved), or the correction would count as a knock.
+{
+  class Deaf extends Rules { event(e) { if (e.type !== 'moved') super.event(e); } }   // rules that are not told: what they lose shows that the line corrects hard enough to break an egg
+  // The page waits 3.5 s, so that every correction of its drive is counted, then drives off the first start of the Surfaces lab flat out, brakes fully at 40 km/h,
+  // and holds the handbrake once it stands: `back` held on would drive it backwards. stall: seconds for which the line stands still from the moment the brake goes on.
+  const stop = (stall) => {
+    let rules, deaf, braked = 0, stood = false, threw = '', driving = false, told = 0;
+    const { pages } = online(surfaces, 0.05, 0.01, [{
+      use: (w) => {
+        const failed = (e) => { threw = e.message; }; rules = w.use('challenges', new Rules(w), failed); deaf = w.use('deaf', new Deaf(w), failed);
+        w.use('count', { event: (e) => { if (e.type === 'moved' && driving) told++; } });   // how often the rules are told of a move while the truck drives: once for every correction, and not for a snapshot that found the truck where the server has it
+      },
+      drive: (t, page) => {
+        const c = page.p.v.chassis, kmh = Math.hypot(c.vx, c.vz) * 3.6;
+        if (t < 3.5) return [0, 0, 0, 0];
+        driving = true;
+        if (!braked && kmh >= 40) braked = t;
+        if (braked && kmh < 0.5) stood = true;
+        return stood ? [0, 0, 0, 1] : braked ? [0, 1, 0, 0] : [1, 0, 0, 0];
+      },
+    }], 9, undefined, (now) => braked > 0 && now < braked + stall);
+    // Rules that threw and were taken off, or whose attempt is not on a timed lane and running, break no egg whatever happens: then nothing was counted, and `why` says so.
+    const a = rules.attempt(0), counted = !threw && stood && a.lane >= 0 && a.on;
+    const why = counted ? '' : threw ? `. Rules threw "${threw}" and were taken off, so no egg was counted: put that right first` : '. The truck did not come to a stand on a timed lane, so no egg was counted: give this check a timed lane on which it reaches 40 km/h and stands again before the 9 s are over';
+    return { corrections: pages.get(1).p.stats.corrections, told, counted, why, broken: EGGS - a.eggs, unheard: EGGS - deaf.attempt(0).eggs };
+  };
+  const calm = stop(0), late = stop(0.3);
+  const often = (r) => (r.told > r.corrections ? ". Predictor.snapshot may tell the world of a move only on the path that took the server's state over, not when the server's truck was this one" : r.told < r.corrections ? ". Predictor.snapshot has to tell the world of a move each time it took the server's state over" : '');
+  check(calm.counted && calm.corrections === 0 && calm.told === 0 && calm.broken === 0, `prediction: with the rules of Challenges on, the page stops from 40 km/h over a line of 100 to 120 ms without being corrected, the rules are told of no move, and no egg breaks (${calm.corrections} corrections, ${calm.told} moves told, ${calm.broken} broken)${calm.why || often(calm)}`);
+  const todo = late.broken > calm.broken ? ". Predictor.snapshot has to tell the world that it moved the truck (World.moved), and the rules have to take the truck's speed from there" : late.broken || late.unheard ? '' : '. A line that breaks no egg shows nothing here: let it stand still for longer';
+  check(late.counted && late.corrections > 0 && late.told === late.corrections && late.unheard > 0 && late.broken === 0, `prediction: when the line stands still for 0.3 s as the brake goes on, the page is corrected ${late.corrections} times and the rules are told of ${late.told} moves. That costs rules that are not told of them ${late.unheard} eggs, and the rules of Challenges ${late.broken || 'none'}${late.why || todo || often(late)}`);
 }
 
 // A small file that unpacks to a great deal.

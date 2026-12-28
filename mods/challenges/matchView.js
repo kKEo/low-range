@@ -27,19 +27,48 @@ export const STYLE = `
 .ch-board p { margin: 8px 0 0; line-height: 1.35; } .ch-board .ch-table { font-size: 17px; gap: 5px 12px; margin: 12px 0 4px; }
 `;
 
+/**
+ * What to tell a driver while the page has no line to the referee: `key` when J is pressed, `card` on the start card, and `invite` on the start card while there is a line
+ * and no match. server: where the page is (game.server); lab: the id of the lab that is driven on. In an online game the driver runs no server and can start no robot,
+ * and the page tries for a while to take a line that dropped up again (src/gameLine.js); once it has given up, reloading the page is what is left.
+ */
+export function hints(server, lab) {
+  if (server === 'game') return {
+    key: 'The game server cannot be reached just now, and a match needs it. If the line does not come back by itself, reload the page.',
+    card: 'The game server cannot be reached just now, and matches against others need it. If the line does not come back by itself, reload the page.',
+    invite: 'Or drive a match against the others in this game.',
+  };
+  return {
+    key: 'A match needs the dev server. Start it with "make dev", then reload the page.',
+    card: 'Matches against others need the dev server ("make dev").',
+    invite: 'Or drive a match against the others on this track. A robot plays too: make robot LAB=' + lab + ' MODS=challenges.',
+  };
+}
+
+/**
+ * What to tell a driver whose page has no timed start in the place of the round's lane. The referee goes by the starts of the lab as the server read it when it opened
+ * the mod's room for the track (server.js), and reads them once. The page goes by the ones it was loaded with or the editor left, and a reload alone brings a draft
+ * kept in the browser back as it is. So on the dev server it takes three things for all to agree again: Save lab puts the page's starts into the project, a server
+ * started again reads them, and the other pages load them. In an online game the page gets its track from the game, and fetches it again when it is reloaded.
+ */
+const sitOut = (server) => (server === 'game' ? 'This round is on a lane this page does not have, so you sit it out. Reload the page to fetch the game\'s track again.'
+  : 'This round is on a lane this page does not have, so you sit it out: the match goes by the starts of the lab as the dev server read it from the project, and this page has other ones. To drive every round, open the editor (L) after the match and press Save lab, then start the dev server again ("make dev") and have everyone reload the page.');
+
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-/** el: makes elements; rules: the rules of this page's world; side: the column the panel goes into. */
+/** el: makes elements; rules: the rules of this page's world; side: the column the panel goes into; lanes: the timed lanes, the page part's own list, which it fills again when the ground changed. */
 export function matchView(game, { el, rules, side, lanes }) {
-  const { zones } = game, me = game.car;
+  const me = game.car, hint = hints(game.server, game.lab.id);
   const panel = el('section', 'ch panel ch-match'), big = el('div', 'ch-big'), board = el('section', 'ch-board'), menu = el('div');
   panel.setAttribute('aria-label', 'Match'); board.setAttribute('aria-label', 'Results'); big.setAttribute('role', 'status');
   panel.hidden = big.hidden = board.hidden = true;
   side.append(panel); game.layer.append(big, board); menu.className = 'ch-menu'; game.card.append(menu);
 
-  let view = null, got = 0, round = 0, going = 0, rounds = 5, drawn = '';
+  let view = null, got = 0, round = 0, going = 0, rounds = 5, drawn = '', out = false;   // out: the round is on a lane this page does not have, and is sat out
   const clock = () => performance.now() / 1000, left = () => (view && view.left !== null ? Math.max(0, view.left - (clock() - got)) : 0);
   const mine = () => !!view && view.me > 0, player = (n) => view.table.find((p) => p.n === n);
+  /** A lane's name. The referee names lanes by their place among the starts of the saved lab, and the page may have fewer: the editor takes a start away without saving. */
+  const laneName = (i) => game.zones[i]?.name ?? 'the lane';
   const button = (text, fn, main = false) => { const b = el('button', main ? 'main' : '', text); b.type = 'button'; game.listen(b, 'click', () => { b.blur(); fn(); }); return b; };
   const open = () => { const at = rules.attempt(me).lane; game.net.send({ do: 'open', rounds, lane: at >= 0 ? at : lanes[0] }); };
   const send = (what) => () => game.net.send({ do: what });
@@ -52,16 +81,20 @@ export function matchView(game, { el, rules, side, lanes }) {
     if (view.phase === 'lobby' && view.host === view.me) return view.table.filter((p) => p.here).length > 1 ? ['Begin', send('begin')] : null;
     return null;
   };
-  game.key('KeyJ', () => { const n = next(); if (n) n[1](); else if (!game.net.online) game.toast('A match needs the dev server. Start it with "make dev", then reload the page.', 4); });
+  game.key('KeyJ', () => { const n = next(); if (n) n[1](); else if (!game.net.online) game.toast(hint.key, game.server === 'game' ? 6 : 4); });
 
-  const release = () => { rules.only = null; rules.held = false; round = 0; game.fadeOthers(0); };
-  /** Stand at the start of the round's lane, with fresh eggs. */
+  const release = () => { rules.only = null; rules.held = false; round = 0; out = false; game.fadeOthers(0); };
+  /**
+   * Stand at the start of the round's lane, with fresh eggs. Where the page has no timed start in that place, the round is sat out: the truck stays, and the rules are left
+   * as outside a match, for with `only` on a lane that is not there R and the number keys would do nothing until the bell. `round` is set all the same, so that the driver is told once.
+   */
   const line = () => {
-    round = view.round; rules.only = view.lane; rules.held = true;
+    if (!game.zones[view.lane]?.goal) { release(); round = view.round; out = true; game.toast(sitOut(game.server), 14); return; }
+    round = view.round; out = false; rules.only = view.lane; rules.held = true;
     game.send({ type: 'start', value: view.lane }); rules.news.length = 0;
     game.behind(); game.drive(); game.fadeOthers(5);
   };
-  const report = (n) => { if (round && (n.cleared || n.along > 0.02)) game.net.send({ do: 'attempt', round, cleared: n.cleared, time: n.time, eggs: n.eggs, along: n.along }); };
+  const report = (n) => { if (round && !out && (n.cleared || n.along > 0.02)) game.net.send({ do: 'attempt', round, cleared: n.cleared, time: n.time, eggs: n.eggs, along: n.along }); };
 
   function take(v) {
     const was = view; view = v; got = clock();
@@ -71,9 +104,12 @@ export function matchView(game, { el, rules, side, lanes }) {
       if (v.round !== round) line();
       if (v.phase === 'drive' && rules.held) { rules.held = false; going = clock(); }
     } else if (v.phase === 'pick' && round) {
-      rules.close(me);   // the bell: what this attempt got counts
-      for (const n of rules.news) if (n.type === 'end' && n.car === me) report(n);
-      rules.news.length = 0; release();
+      if (!out) {   // a round that is sat out has no attempt: what the truck is on is its own, and goes on
+        rules.close(me);   // the bell: what this attempt got counts
+        for (const n of rules.news) if (n.type === 'end' && n.car === me) report(n);
+        rules.news.length = 0;
+      }
+      release();
     }
     if (was && v.phase === 'lobby' && was.phase !== 'lobby' && !mine()) game.toast(`${player(v.host)?.name || 'Someone'} opens a match. Press J to join.`, 8);
     if (was && was.phase !== 'idle' && v.phase === 'idle' && was.phase !== 'podium') game.toast('The match is over: nobody is left in it.', 4);
@@ -96,7 +132,7 @@ export function matchView(game, { el, rules, side, lanes }) {
     if (key === drawn) return;
     drawn = key;
     menu.replaceChildren(); board.replaceChildren(); panel.replaceChildren(); board.hidden = true; panel.hidden = true;
-    if (!view || !game.net.online) { menu.append(el('p', '', game.net.online ? 'A match needs a lab that is saved in the project: open the editor (L), press Save lab, then reload the page.' : 'Matches against others need the dev server ("make dev").')); return; }
+    if (!view || !game.net.online) { menu.append(el('p', '', game.net.online ? 'A match needs a lab that is saved in the project: open the editor (L), press Save lab, then reload the page.' : hint.card)); return; }
     const on = view.phase !== 'idle' && view.phase !== 'podium', drive = game.driving;
 
     // the start card
@@ -107,7 +143,7 @@ export function matchView(game, { el, rules, side, lanes }) {
     }
     if (n) row.append(button(n[0], n[1]));
     if (mine() && on) row.append(button('Leave the match', send('quit')));
-    menu.append(el('p', '', on ? `A match is on: ${view.table.map((p) => p.name).join(', ')}.` : 'Or drive a match against the others on this track. A robot plays too: make robot LAB=' + game.lab.id + ' MODS=challenges.'), row);
+    menu.append(el('p', '', on ? `A match is on: ${view.table.map((p) => p.name).join(', ')}.` : hint.invite), row);
     if (!drive) return;
 
     // the panel at the side
@@ -125,10 +161,10 @@ export function matchView(game, { el, rules, side, lanes }) {
     if ((view.phase === 'pick' || view.phase === 'podium') && mine()) {
       if (view.phase === 'pick') {
         const mineNow = player(view.me), picks = view.picker > 0, my = view.picker === view.me;
-        board.append(el('h2', '', zones[view.lane].name), table(view.table, (p) => `+${p.gained} (${p.points})`));
+        board.append(el('h2', '', laneName(view.lane)), table(view.table, (p) => `+${p.gained} (${p.points})`));
         if (mineNow?.best?.cleared) board.append(el('p', '', `Your best: ${inWords(mineNow.best)}.`));
-        if (picks) board.append(el('p', '', my ? 'You are last, so you pick the next lane:' : `${player(view.picker).name} is last and picks the next lane.`));
-        if (my) board.append(el('div', 'ch-row', lanes.map((i) => button(zones[i].name, () => game.net.send({ do: 'pick', lane: i })))));
+        if (picks) board.append(el('p', '', my ? 'You are last, so you pick the next lane:' : `${player(view.picker)?.name || 'Someone'} is last and picks the next lane.`));
+        if (my) board.append(el('div', 'ch-row', lanes.map((i) => button(laneName(i), () => game.net.send({ do: 'pick', lane: i })))));
       } else {
         const by = [...view.table].sort((a, b) => b.points - a.points), top = by.filter((p) => p.points === by[0].points), most = (f) => { const m = Math.max(...view.table.map(f)); return m > 0 ? `${view.table.filter((p) => f(p) === m).map((p) => p.name).join(' and ')} (${m})` : ''; };
         board.append(el('h2', '', top.length > 1 ? `${top.map((p) => p.name).join(' and ')} share the win` : `${top[0].name} wins`));
@@ -148,13 +184,13 @@ export function matchView(game, { el, rules, side, lanes }) {
     const s = left(), b = panel.querySelector('.ch-head b');
     if (b) { const text = !view || view.phase === 'lobby' ? '' : view.phase === 'pick' ? `${Math.ceil(s)} s` : mmss(Math.ceil(s)); if (b.textContent !== text) b.textContent = text; b.classList.toggle('last', view.phase === 'drive' && s < 10); }
     const text = !mine() || !game.driving ? '' : view.phase === 'count' ? String(Math.max(1, Math.ceil(s))) : view.phase === 'drive' && clock() - going < 1.2 ? 'Go' : '';
-    if (text !== bigText) { bigText = text; big.replaceChildren(...(text ? [el('b', '', text), el('span', '', text === 'Go' ? '' : `Round ${view.round}: ${zones[view.lane].name}`)] : [])); big.hidden = !text; }
+    if (text !== bigText) { bigText = text; big.replaceChildren(...(text ? [el('b', '', text), el('span', '', text === 'Go' ? '' : `Round ${view.round}: ${laneName(view.lane)}`)] : [])); big.hidden = !text; }
   }
 
   return {
     take, tick, report,
-    /** In a round just now? Then R and the number keys lead to its lane. */
-    get racing() { return round > 0; },
+    /** In a round just now, and driving it? Then R and the number keys lead to its lane. */
+    get racing() { return round > 0 && !out; },
     get hint() { const n = next(); return n && view.phase === 'idle' ? 'J opens a match.' : ''; },
     line(online) { if (!online) { view = null; if (round) release(); game.lockEditor(null); } drawn = ''; draw(); },
   };
