@@ -5,6 +5,9 @@ import { Vehicle } from '../src/physics/vehicle.js';
 import { ENV } from '../src/physics/config.js';
 import { SURFACES, SURF, RUTS } from '../src/surfaces.js';
 import { fillRuts } from '../src/terrainEdit.js';
+import { PROPS } from '../src/props.js';
+import { groundHash } from '../src/together.js';
+
 
 const DT = ENV.substep;
 let t0 = performance.now();
@@ -41,6 +44,7 @@ if (places.join() !== 'Base camp,Twist course,Rock garden,Hill climbs,Mud pit,As
     if (!ok) process.exitCode = 1;
   }
   const P = T.roads[0]; let sq = 0, m = 0;
+  G.laid = null;   // and without what lies on it
   for (let i = 0; i < P.length - 1; i++) {
     if (Math.abs(P[i][0] - riverX(P[i][1])) < 45) continue;   // the fords keep the river's own profile
     const dx = P[i + 1][0] - P[i][0], dz = P[i + 1][1] - P[i][1], l = Math.hypot(dx, dz) || 1;
@@ -51,6 +55,40 @@ if (places.join() !== 'Base camp,Twist course,Rock garden,Hill climbs,Mud pit,As
   const kink = Math.sqrt(sq / m) * 100;
   console.log(`${kink < 3 ? 'ok  ' : 'FAIL'} trail surface: slope changes by ${kink.toFixed(1)} % rms between points half a metre apart`);
   if (!(kink < 3)) process.exitCode = 1;
+}
+// What lies on the trails: the same every time, clear of the proving ground, the strip and the fords, and nothing on a trail that the stock truck cannot get past in low range.
+{
+  const say = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
+  const lies = T.trees.filter((o) => PROPS[o.kind].lies), again = await new Terrain().generate(), same = groundHash(again) === groundHash(T) && again.trees.length === T.trees.length && again.trees.every((o, i) => ['x', 'z', 'y', 'r', 'h', 'kind', 'rot'].every((k) => o[k] === T.trees[i][k]));
+  const wrong = lies.filter((o) => Math.hypot(o.x, o.z) < 170 + o.r || (Math.abs(o.z + 80) < 8 + o.r && Math.abs(o.x) < 175) || WORLD.fords.some((f) => Math.hypot(o.x - riverX(f), o.z - f) < 30 + o.r));
+  const kinds = {}; for (const o of lies) { const id = PROPS[o.kind].id; kinds[id] = (kinds[id] || 0) + 1; }
+  say(same && !wrong.length && Object.keys(kinds).length === 5 && !T.heaped && !T.treesEdited, wrong.length ? `strewn: ${wrong.length} things lie where the ground is to be kept clear, the first at ${wrong[0].x.toFixed(0)}, ${wrong[0].z.toFixed(0)}` : `strewn: ${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')}; the same the second time, with the same fingerprint, and none on the proving ground, the strip or within 30 m of a ford`);
+  // Each trail in pieces: from 12 m before something that lies on it to 10 m past it, following the trail. Things close together are one piece.
+  const stuck = []; let pieces = 0, over = 0;
+  for (const P of T.roads) {
+    const far = [0]; for (let i = 1; i < P.length; i++) far.push(far[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    const hits = []; P.forEach(([x, z], i) => { for (const o of lies) if (Math.hypot(o.x - x, o.z - z) < 2.2 + (PROPS[o.kind].lies === 'log' ? 0 : 0.8 * o.r)) hits.push([far[i], o]); });
+    hits.sort((a, b) => a[0] - b[0]);
+    for (let a = 0; a < hits.length;) {
+      let b = a; while (b + 1 < hits.length && hits[b + 1][0] - hits[b][0] < 14) b++;
+      const from = Math.max(0, hits[a][0] - 12), to = Math.min(far[far.length - 1] - 6, hits[b][0] + 10), at = (d) => { let i = 1; while (i < P.length - 1 && far[i] < d) i++; const u = (d - far[i - 1]) / (far[i] - far[i - 1] || 1); return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * u, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * u]; };
+      const [x, z] = at(from), [x1, z1] = at(from + 2), q = new Vehicle(T); let done = from, secs = 0;
+      q.reset(x, z, Math.atan2(x1 - x, z1 - z)); q.drive.transfer = 2; q.drive.lockF = q.drive.lockR = true;
+      const limit = 12 + (to - from) * 1.2;
+      for (let i = 0; done < to && secs < limit; i++, secs += DT) {
+        if (i % 16 === 0) {
+          for (let d = done; d < done + 3; d += 0.25) { const [ax, az] = at(d), c = q.chassis; const [bx, bz] = at(d + 0.25); if ((c.px - ax) * (bx - ax) + (c.pz - az) * (bz - az) > 0) done = d; }
+          const [gx, gz] = at(done + 5), turn = Math.atan2(gx - q.chassis.px, gz - q.chassis.pz) - Math.atan2(q.chassis.r02, q.chassis.r22);
+          q.applyDriver(secs < 0.5 || q.kmh > 6 ? 0 : 0.45, 0, Math.max(-1, Math.min(1, 2.2 * Math.atan2(Math.sin(turn), Math.cos(turn)))), 0, 0.016);
+        }
+        q.step(DT);
+      }
+      pieces++; over += new Set(hits.slice(a, b + 1).map((h) => h[1])).size;
+      if (done < to || q.upsideDown || !Number.isFinite(q.chassis.px)) stuck.push(`${[...new Set(hits.slice(a, b + 1).map(([, o]) => `${PROPS[o.kind].id} ${(o.h * 100).toFixed(0)} cm`))].join(' and ')} near ${at(hits[a][0]).map((c) => c.toFixed(0)).join(', ')} on trail ${T.roads.indexOf(P) + 1} (${(done - from).toFixed(0)} of ${(to - from).toFixed(0)} m)`);
+      a = b + 1;
+    }
+  }
+  say(!stuck.length && pieces > 12, stuck.length ? `trails: in low range the stock truck does not get past ${stuck.join('; ')}. See _strew in src/terrain.js` : `trails: in low range the stock truck gets past all ${over} things that lie on the two trails, at ${pieces} places`);
 }
 const v = new Vehicle(T);
 const go = (zone, setup, seconds, fwd, opts = {}) => {
