@@ -23,7 +23,7 @@ import { Sound } from './audio.js';
 import { snapshotBase, applyEdits, isEmpty, isStale } from './terrainEdit.js';
 import { loadEdits } from './editor/store.js';
 import { Editor } from './editor/editor.js';
-import { buildLab, checkLab, labDef, newLab, slug, SIZES, CELLS, NEW_LAB } from './lab.js';
+import { buildLab, checkLab, labDef, newLab, slug, cellsFor, SIZES, CELLS, NEW_LAB } from './lab.js';
 import { listLabs, loadLab, keepLab, openLab, freeId, hosted, askServer } from './editor/labs.js';
 import { listVehicles, loadVehicle } from './garage.js';
 import { kitText, parseKit } from './upgrades.js';
@@ -324,7 +324,7 @@ async function boot() {
     ...about, track: { ...about.track, mark: about.track.mark || (!lab && editor.own ? 'Edited' : '') },
     starts: terrain.zones.length, notes: [labError, carError, modelError, ...mods.notes].filter(Boolean),
     tracks: listLabs, vehicles: () => fleet,
-    nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], sizes: SIZES, cells: CELLS, surfaces: GROUND_SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
+    nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], sizes: SIZES, cells: CELLS, cellsFor, surfaces: GROUND_SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
     /** To the wheel. On a phone Drive fills the screen by itself, until the driver leaves full screen. */
     drive: () => { begin(); if (handheld.matches && wantFull && canFill && !installed()) setFull(true); },
     /** The main button: "Load Climbs and drive". The mark it leaves takes the driver straight to the wheel on the page as it loads again (see the end of boot). */

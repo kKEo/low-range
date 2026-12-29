@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { readConfig } from './config.mjs';
 import { Store, SWITCHES } from './store.mjs';
 import { ActivityStore } from './activityStore.mjs';
+import { ROOM } from './api.mjs';
 import { clean } from '../src/online.js';
 
 const HELP = `Tracks
@@ -20,6 +21,9 @@ const HELP = `Tracks
   reports                    open reports
   done <report>              a report is dealt with
   ban <track>                its maker may make nothing more here; their tracks are taken down
+  room [n]                   how much room the tracks take, and the n that take the most (30 unless told)
+  delete <track> [more]      delete tracks for good, with all their versions, which makes room. Hiding and banning do not
+  delete <track> all         every track of its maker. To keep them out as well, ban them first
 Players
   erase <player>             take a player off the record of activity, for good. The dashboard has the whole line to type
                              on the player's page. Their account and tracks stay
@@ -36,6 +40,7 @@ class Wrong extends Error {}
 const PATIENCE = 15e3;           // ms to try while the server is writing. It never writes for long
 const KNOWN = { a: 'known by an account', g: 'a browser that agreed to be recognised', v: 'one browser tab' };
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const mega = (n) => `${(n / 1e6).toFixed(1)} MB`;
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /**
@@ -79,7 +84,7 @@ async function erase(store, id, { file, days, patience = PATIENCE }) {
 /** One command. Returns the text to print. record: { file, days }, the record of activity; only "erase" needs it. */
 export async function admin(store, [what, ...rest], record = {}) {
   const wrong = (text) => { throw new Wrong(text); };
-  const track = () => store.track(String(rest[0] || '').toUpperCase()) || wrong(`There is no track "${rest[0] || ''}".`);
+  const track = (id = rest[0] || '') => store.track(String(id).toUpperCase()) || wrong(`There is no track "${id}".`);
   const reason = () => clean(rest.slice(1).join(' '), 300) || wrong('Give a reason: the track\'s maker sees it.');
   const row = (t) => `${t.id}  ${t.name}  by ${t.author}  version ${t.version}`;
   switch (what) {
@@ -105,6 +110,19 @@ export async function admin(store, [what, ...rest], record = {}) {
     case 'reports': return store.list('SELECT r.*, t.name FROM reports r JOIN tracks t ON t.id = r.track WHERE done = 0 ORDER BY made').map((r) => `${r.id}  ${day(r.made)}  ${r.track}  ${r.name}: ${r.why}. ${r.said}`).join('\n') || 'No open reports.';
     case 'done': return store.run('UPDATE reports SET done = 1 WHERE id = ?', Number(rest[0]) || 0).changes ? 'Done.' : wrong('There is no such report.');
     case 'ban': { const t = track(); store.all(() => { store.run('UPDATE accounts SET banned = 1 WHERE id = ?', t.account); store.run("UPDATE tracks SET hidden = 'Account closed' WHERE account = ? AND hidden = ''", t.account); }); return `The maker of "${t.name}" is kept out.`; }
+    case 'room': {
+      const n = Math.max(1, Math.min(1000, Number(rest[0]) || 30)), rows = store.largest(n);
+      return [`${mega(store.size())} of ${mega(ROOM.all)} are in use. When that is full, no track can be saved until some are deleted: "delete <track>".`,
+        ...rows.map((t) => `${mega(t.bytes).padStart(9)}  ${row(t)}, saved ${day(t.changed)}, ${many(t.plays, 'game')}${t.listed ? ', in the library' : ''}${t.hidden ? ', taken down' : ''}${t.others ? `, and ${many(t.others, 'more track')} of its maker` : ''}`)].join('\n');
+    }
+    case 'delete': {
+      const all = rest.at(-1) === 'all', names = all ? rest.slice(0, -1) : rest;
+      if (!names.length) wrong('Say which tracks, for example: delete <track>, or delete <track> all for every track of its maker. "room" lists the largest.');
+      // Each is found before the first is deleted, so that a slip of the pen deletes nothing.
+      const found = names.map((id) => track(id)), gone = new Map((all ? found.flatMap((t) => store.tracksOf(t.account)) : found).map((t) => [t.id, t])), before = store.size();
+      for (const id of gone.keys()) store.deleteTrack(id);   // one by one: the server waits while one goes
+      return [...[...gone.values()].map((t) => `Deleted ${row(t)}`), `That made room for ${mega(Math.max(0, before - store.size()))}. Games on ${gone.size === 1 ? 'it' : 'them'} end within half a minute.`].join('\n');
+    }
     case 'erase': return erase(store, rest[0] || '', record);
     case 'switch': {
       const names = Object.keys(SWITCHES).filter((n) => n !== 'notice');

@@ -1,4 +1,4 @@
-// How much one address may ask for. Counted in memory only, and forgotten within the hour: no list of addresses is kept.
+// How much one address may ask for, and how much may be on its way at once. Counted in memory only, and forgotten within the hour: no list of addresses is kept.
 import net from 'node:net';
 
 /** An IPv6 customer has a whole network of addresses, so there the network is what counts. */
@@ -35,4 +35,12 @@ export class Limits {
   }
 
   tidy() { const now = this.now(); for (const [key, b] of this.seen) { const [, seconds] = this.rules[key.split(' ')[0]]; if (now - b.at > seconds * 1000) this.seen.delete(key); } }
+}
+
+/** Bytes that are on their way: `all` of them at most, and `each` from one address, so that nobody can fill the memory with what never quite gets there. */
+export class Room {
+  constructor(all, each) { this.all = all; this.each = each; this.held = 0; this.by = new Map(); }
+  /** Is there room for n more bytes of `who`? They are held when there is, until give(who, n). */
+  take(who, n) { const had = this.by.get(who) || 0; if (this.held + n > this.all || had + n > this.each) return false; this.held += n; this.by.set(who, had + n); return true; }
+  give(who, n) { this.held -= n; const left = this.by.get(who) - n; if (left > 0) this.by.set(who, left); else this.by.delete(who); }
 }

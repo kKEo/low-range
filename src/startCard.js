@@ -257,7 +257,7 @@ export class StartCard {
    *   game: the online game the page is in, or null; server: 'game' on the game server, '' otherwise (see serve)
    *   mods: the game mods there are to pick; notes: what went wrong while loading, each saying what to do
    *   tracks(): the labs as editor/labs.js lists them; vehicles(): the vehicles as garage.js lists them, for their names
-   *   nature, graphics: the levels to pick from; sizes, cells, surfaces, newLab: what a new lab can be, and what it is unless told
+   *   nature, graphics: the levels to pick from; sizes, cells, cellsFor(size), surfaces, newLab: what a new lab can be, and what it is unless told
    * and what it may do
    *   drive(); load(choice): load the page again at the choice's address, and call depart() just before; edit(); garage(): show the garage on the picked truck (the card has covered itself before, see cover)
    *   makeLab({ name, size, cell, surface, copy }): keep a new lab and open it in the editor, or throw an Error that says what to do
@@ -497,6 +497,14 @@ export class StartCard {
     const { page } = this, form = $('lab-form'), d = page.newLab;
     const sets = [['lab-size', page.sizes.map((m) => [m, `${m} m`]), d.size], ['lab-cell', page.cells.map((c) => [c, `${c} m`]), d.cell], ['lab-surface', page.surfaces.map((s, i) => [i, s]), d.surface]];
     for (const [id, items, picked] of sets) segments($(id), id, items, picked);
+    // A large pad has no fine grid. One that was picked comes back with a smaller pad.
+    let fine = d.cell;
+    $('lab-cell').addEventListener('change', (e) => { fine = Number(e.target.value); });
+    $('lab-size').addEventListener('change', (e) => {
+      const can = page.cellsFor(Number(e.target.value)), cell = can.includes(fine) ? fine : can[0];
+      for (const x of form.querySelectorAll('input[name="lab-cell"]')) { x.disabled = !can.includes(Number(x.value)); x.checked = Number(x.value) === cell; }
+      $('lab-why').textContent = can.length < page.cells.length ? `A pad of ${e.target.value} m has the ${can.join(' or ')} m grid only, for a finer one would be more ground than can be drawn. For the finer grid, pick a smaller pad.` : '';
+    });
     $('lab-copy-row').hidden = !page.lab;
     $('lab-copy').addEventListener('change', (e) => { for (const [id] of sets) $(id).closest('fieldset').disabled = e.target.checked; });
     $('lab-new').addEventListener('click', () => this.form('newlab', $('lab-name'), $('lab-new')));

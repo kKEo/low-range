@@ -181,8 +181,8 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 /* On the game server the Track sheet has tabs: the labs, the tracks players share, and one's own. */
 .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
 .tabs button { flex: 1; }
-#sheet fieldset:disabled .seg span { color: var(--khaki); background: rgba(236, 229, 208, 0.05); }
-#sheet fieldset:disabled .seg input { cursor: default; }
+#sheet fieldset:disabled .seg span, #sheet .seg input:disabled + span { color: var(--khaki); background: rgba(236, 229, 208, 0.05); }
+#sheet fieldset:disabled .seg input, #sheet .seg input:disabled { cursor: default; }
 
 /* A list to pick one from. */
 .pick { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--pad)); }
@@ -643,7 +643,7 @@ body.touching #sheet .opt input { margin: 0; }
         <form id="lab-form" novalidate hidden>
           <label class="field">Name of the new lab<input id="lab-name" class="text" type="text" maxlength="60" autocomplete="off" placeholder="Logs, 30 cm"></label>
           <fieldset class="gap"><legend>Pad</legend><div class="seg" id="lab-size"></div></fieldset>
-          <fieldset class="gap"><legend>Grid</legend><div class="seg" id="lab-cell"></div></fieldset>
+          <fieldset class="gap"><legend>Grid</legend><div class="seg" id="lab-cell"></div><p class="hint" id="lab-why" role="status"></p></fieldset>
           <fieldset class="gap"><legend>Ground</legend><div class="seg" id="lab-surface"></div></fieldset>
           <label class="check gap" id="lab-copy-row" hidden><input id="lab-copy" type="checkbox">Start as a copy of the lab that is open</label>
           <div class="btns gap"><button id="lab-create" type="submit" class="btn">Create and edit</button><button id="lab-cancel" type="button" class="btn">Cancel</button></div>

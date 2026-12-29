@@ -88,7 +88,7 @@ In the garage the seat is empty.
 
 ## Lab tracks
 
-A lab is a level pad, 64 to 256 m across, with one obstacle or a short track on it. Pick one under **Track** on
+A lab is a level pad, 64 to 512 m across, with one obstacle or a short track on it. Pick one under **Track** on
 the start card (`H` brings the card back while driving) and press the main button, which then reads
 **Load Steps and drive**, for example; the address then reads `#lab=<id>`, so a lab can be bookmarked. Loading
 takes a moment, because no world is generated.
@@ -128,7 +128,8 @@ to begin from that lab. The lab editor is the terrain editor (below) on the pad,
   the Track sheet marks such a lab "This browser only", or "Unsaved changes" when the project has it as it was before.
 - **Reset** goes back to the lab as it is saved in the project.
 
-A 0.25 m grid gives steps and ledges faces of about 60°; 0.5 m is enough for ramps, mud and long tracks. The
+A 0.25 m grid gives steps and ledges faces of about 60°; 0.5 m is enough for ramps, mud and long tracks,
+and is the only one a pad of 384 or 512 m can have. The
 **Block** tool makes steps, kerbs, logs and trenches of an exact height, and the **Ruts** tool lays a rutted
 track.
 
@@ -412,6 +413,15 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   anyone else drives a track the server checks it: its size, how much is on it, and that a truck can be driven on it. To
   get it into the library, *Player tracks*, drive one of its lanes to the finish in a game, sign in, and press *Publish*;
   whoever runs the server looks at it first. A later change is not shown there until it has been looked at too.
+- **How large tracks may be.** A track may have a pad of up to 512 m and take 6 MB as it is sent: a trail map of 512 m has up
+  to 2.7 MB, and 5.6 MB once all of its ground was worked over by hand. Whoever joins a game on it loads that much, or three
+  quarters of it where the proxy packs it. An account may have 20 tracks and 40 MB, earlier versions included, which make room
+  for new ones by themselves; one address may send 12 tracks and 40 MB an hour. The server takes no more tracks when
+  `low-range.db` has 4 GB, as much as a hundred full accounts. With the nightly copies of two weeks beside it that is about
+  50 GB of disk. To make room again, `make admin DO="room"` lists the largest tracks and `make admin DO="delete <track>"`
+  deletes one for good, or all of its maker with `all` behind it; hiding a track or banning its maker frees nothing.
+  The numbers are `ROOM` in `server/api.mjs`, `LIMITS` in `server/check.mjs` and `server/server.mjs`. **A proxy in front has a
+  limit of its own**: the one in `deploy/caddy/Caddyfile`, `max_size`, has to be 6 MB or more for the largest tracks.
 - **Without an account** you can do everything but publish. Your tracks then belong to your browser.
 - **Game mods** are picked when a game is made, and hold for everyone in it. **The editor** is closed in a game.
 - **A record of activity.** The server writes down who played what: games, drives with their sums, timed runs and the way over
@@ -937,7 +947,7 @@ runs it, a page that drives ahead of it over a slow line, that the server's corr
 Challenges, and that a truck near the page's own rides the ground where it is drawn, over rocks, ruts, a log and a ledge, down
 a hill, against a bank and through the air.
 `test/server.test.mjs` checks the game server through its door: files, games and which mods it offers them, players' tracks from saving to the library,
-signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
+how large they may be, signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
 `test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one
 file, and that whatever happens to it the server goes on.
 `test/report.test.mjs` checks what the page tells the server about itself and about driving alone, that nothing is told twice or

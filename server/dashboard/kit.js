@@ -137,6 +137,7 @@ const WHY = {
   full: 'the game was full', gone: 'there was no such game any more', busy: 'the server was full', vehicle: 'the vehicle is not known here', malformed: 'the page and the server did not understand each other',
   'no track': 'there is no such track', moving: 'the server was being updated', 'switched off': 'the operator has switched it off', banned: 'the account is kept out', 'too many': 'too many in a short time', invite: 'the invite code was missing or wrong',
   'not theirs': 'the track is not theirs', 'taken down here': 'the track was taken down', 'not signed in': 'not signed in', 'no timed lane': 'the track has no timed lane', 'not driven yet': 'its maker has not driven it to a finish yet', 'has the most there can be': 'they have as many tracks as there can be',
+  'has the most bytes there can be': 'their tracks have as many megabytes as there can be', 'too large': 'the track is too large', 'too much': 'too many megabytes in a short time', 'many at once': 'too many tracks were on their way at once', 'no room': 'the server has no room for more tracks',
   copied: 'it is somebody else\'s work', offensive: 'its name or text is offensive', broken: 'it cannot be driven', illegal: 'it breaks the law', other: 'something else',
 };
 /** A reason in words. One that is not known here is shown as it is; '' stays ''. */

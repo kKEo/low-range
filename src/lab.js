@@ -11,13 +11,18 @@ import { SURF, FILE_VERSION, surfaceTable, surfaceMap } from './surfaces.js';
 import { snapshotBase, applyEdits, collectEdits, isEmpty, encode, decode, MUD_VERSION, POOL_VERSION } from './terrainEdit.js';
 
 export const FORMAT = 'low-range-lab';
-export const SIZES = [64, 96, 128, 192, 256];   // pad edge, metres
+export const SIZES = [64, 96, 128, 192, 256, 384, 512];   // pad edge, metres
 export const CELLS = [0.25, 0.5];                // grid, metres: the finer one gives steeper steps and ledges
+const MOST = 1024;                               // squares along an edge: more ground than that is too much to draw and to send
+/** The grids a pad of this size can have. One over 256 m has the coarser one only. */
+export const cellsFor = (size) => CELLS.filter((cell) => size / cell <= MOST);
 export const NEW_LAB = { size: 128, cell: 0.25, level: 10, surface: SURF.DIRT };
 export const MAX_STARTS = 10;
 export const EDGE = 6;                           // the truck is put back this far from the pad's edge
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** What to do about a pad there cannot be. */
+export const PADS = `Use a pad of ${SIZES.join(', ')} m with a grid of ${CELLS[1]} m, or one of up to ${MOST * CELLS[0]} m with a grid of ${CELLS[0]} m.`;
 const NOT_LAB = 'This is not a Low Range lab file. Pick a file made with Save lab or Export in the lab editor.';
 const DAMAGED = 'is cut short or damaged. Save or export the lab again from the editor.';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -68,7 +73,7 @@ export function checkLab(raw) {
   const id = String(raw.id ?? '');
   if (!ID.test(id)) fail('The lab file has no usable id. Give it an "id" of lower-case letters, digits and hyphens, 40 characters at most.');
   const name = clean(raw.name, 60) || id, size = Number(raw.size), cell = Number(raw.cell), n = size / cell;
-  if (!(cell >= 0.125 && cell <= 1) || !Number.isInteger(n) || n % 64 !== 0 || n < 128 || n > 1024) fail(`The lab "${name}" has a ${raw.size} m pad on a ${raw.cell} m grid, which the simulator cannot draw. Use a pad of ${SIZES.join(', ')} m with a grid of ${CELLS.join(' or ')} m.`);
+  if (!(cell >= 0.125 && cell <= 1) || !Number.isInteger(n) || n % 64 !== 0 || n < 128 || n > MOST) fail(`The lab "${name}" has a ${raw.size} m pad on a ${raw.cell} m grid, which the simulator cannot draw. ${PADS}`);
   // "surface" counts along the file's own list of surface ids, "surfaces"; a file without the list is in the first order.
   let map;
   try { map = surfaceMap(raw.surfaces); } catch (e) { fail(`The lab "${name}" cannot be opened. ${e.message}`); }

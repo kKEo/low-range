@@ -195,6 +195,18 @@ const namesIn = (code, opener) => {
   const opened = [...new Set([...html.matchAll(/data-sheet="([\w-]+)"/g)].map((m) => m[1]))], panes = opened.filter((n) => !ids.includes(`pane-${n}`)), old = ['lab-pick', 'lab-load', 'car-pick', 'lede', 'mods-list'].filter((id) => ids.includes(id));
   check(opened.length >= 5 && !panes.length && !old.length, panes.length ? `sheets: these sheets are opened by a row and have no pane in index.html: ${panes.join(', ')}` : old.length ? `sheets: these parts of the old card are still in index.html: ${old.join(', ')}` : `sheets: each of the ${opened.length} sheets a row or a button opens has its pane in index.html: ${opened.join(', ')}`);
 
+  // Saving a track on the game server (src/onlineCard.js): what a proxy in front refuses in its own words, and a button pressed twice.
+  globalThis.window ??= {}; const { OnlineCard, unanswered, ask } = await import('../src/onlineCard.js');
+  const proxy = [[413, 2.7e6], [502, 2.7e6], [0, 2.7e6]].map((a) => unanswered(...a)), others2 = [unanswered(502, 90), unanswered(0, 90), unanswered(200, 90)], real = globalThis.fetch, sent = [];
+  let through; try {
+    globalThis.fetch = async () => new Response('', { status: 413 }); through = await ask('POST', 'tracks', { def: 'x'.repeat(2.7e6) }).catch((e) => e.message);
+    globalThis.fetch = async (at, { body }) => { sent.push(body); await new Promise((r) => { setTimeout(r, 20); }); return Response.json({ id: 'T', name: 'Twice' }); };
+    const lab = Object.assign(Object.create(OnlineCard.prototype), { page: { def: async () => ({ id: 'twice' }), driver: () => 'Ann' }, say() {}, _mine: async () => {} });
+    await Promise.all([lab._save(), lab._save()]); const once = sent.length; await lab._save(); sent.push(once);
+  } finally { globalThis.fetch = real; }
+  check(proxy.every((t) => /The track has 2\.7 MB/.test(t) && /smaller pad, or shape less/.test(t)) && !/minute/.test(proxy[0]) && /in a minute/.test(proxy[1]) && through === proxy[0] && others2.every((t) => !/track/.test(t) && /try again/i.test(t)), `online: a track that a proxy in front refuses for its size is told so, and what to do ("${through}")`);
+  check(sent.at(-1) === 1 && sent.length === 3, `online: "Save this track" pressed twice in a row sends the track once, and once more when it is pressed later (${sent.at(-1)}, then ${sent.length - 1})`);
+
   // The Truck row opens no sheet but the garage (src/workshop.js), which has the vehicles as a group above the kits, the card's main button and "Back".
   const garage = (/<section id="workshop"[\s\S]*?<\/section>/.exec(html) || [''])[0], shop = await text('src/workshop.js'), row = (/<button[^>]*id="row-truck"[^>]*>/.exec(html) || [''])[0];
   const parts = (/\[((?:'[\w-]+',\s*)+'[\w-]+')\]\.map\(\(n\) => \[n, \$\(n\)\]\)/.exec(shop) || ['', ''])[1].split(',').map((x) => x.trim().slice(1, -1)).filter(Boolean), absent = parts.filter((n) => !garage.includes(`data-ws="${n}"`));

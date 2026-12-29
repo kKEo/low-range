@@ -12,7 +12,7 @@ import { SignIn } from './signin.mjs';
 import { Limits, place } from './limits.mjs';
 import { readFiles, policy } from './files.mjs';
 import { pages } from './pages.mjs';
-import { Api, Answer } from './api.mjs';
+import { Api, Answer, ROOM } from './api.mjs';
 import { Activity, fingerprint } from './activity.mjs';
 import { Meters, groupOf } from './meters.mjs';
 import { Errors } from './errors.mjs';
@@ -21,7 +21,10 @@ import { upgrade, refuse } from '../tools/ws.mjs';
 import { rebuildIndex as readMods } from '../tools/mods.mjs';
 import { guard } from '../tools/modRooms.mjs';
 
-const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200], visit: [40, 120], told: [600, 1200], come: [120, 1200], did: [1800, 1200], follow: [30, 600], admin: [10, 600] };
+// How many in how many seconds, for one address. Of what it sends as tracks (sent) and loads as ground (down), how many bytes.
+const LIMITS = { request: [600, 60], game: [12, 600], upload: [12, 3600], sent: [40e6, 3600], down: [150e6, 600], report: [10, 3600], sign: [20, 600], line: [60, 60], note: [120, 1200], visit: [40, 120], told: [600, 1200], come: [120, 1200], did: [1800, 1200], follow: [30, 600], admin: [10, 600] };
+const JSON_TYPE = 'application/json; charset=utf-8';
+const SENDING = 90e3;                    // ms a request may take to arrive: the largest track at half a megabit a second
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** say: where the server prints what goes wrong. It goes on record as well. */
@@ -82,9 +85,9 @@ export async function start(config, { root = ROOT, say: print = console.error } 
     if (String(req.headers['if-none-match'] || '').replace(/W\/|-(gzip|zstd|br)/g, '') === f.etag) { res.writeHead(304, { ...headers, ...all }); return res.end(); }
     return answer(req, res, 200, f.body, f.type, all);
   };
-  const json = (req, res, code, value, more) => answer(req, res, code, JSON.stringify(value), 'application/json; charset=utf-8', more);
+  const json = (req, res, code, value, more) => answer(req, res, code, JSON.stringify(value), JSON_TYPE, more);
 
-  const server = http.createServer({ requestTimeout: 30000, headersTimeout: 15000, maxHeaderSize: 16384 }, async (req, res) => {
+  const server = http.createServer({ requestTimeout: SENDING, headersTimeout: 15000, maxHeaderSize: 16384 }, async (req, res) => {
     // 'close' comes after the whole answer, and also when whoever asked does not wait for it.
     if (meters.on) { const t0 = performance.now(), group = groupOf(req.url); res.once('close', () => meters.request(group, res.headersSent ? res.statusCode : 0, performance.now() - t0)); }
     const who = place(from(req));
@@ -101,7 +104,8 @@ export async function start(config, { root = ROOT, say: print = console.error } 
         if (req.method !== 'GET' && !fromPage(req)) throw new Answer(403, { error: 'This can only be done from the game\'s own page.' });
         const r = await api.handle(req, url, { who, token: cookie(req, 'lr_session'), browser: cookie(req, 'lr_signin'), guest: guest(req), gpc: gpc(req), ours: ours(req) });
         if (r.to) { res.writeHead(303, { ...headers, Location: r.to, 'Cache-Control': 'no-store', ...(r.cookies ? { 'Set-Cookie': r.cookies } : {}) }); return res.end(); }
-        return json(req, res, r.code || 200, r.body, r.cookies?.length ? { 'Set-Cookie': r.cookies } : {});
+        if (r.text) { if (res.closed) r.gone(); else { const late = setTimeout(() => res.destroy(), ROOM.taking); res.once('close', () => { clearTimeout(late); r.gone(); }); } }
+        return answer(req, res, r.code || 200, r.text ?? JSON.stringify(r.body), JSON_TYPE, r.cookies?.length ? { 'Set-Cookie': r.cookies } : {});
       }
       if (dashboard && /^\/admin(\/|$)/.test(p)) {
         const r = await dashboard.handle(req, { url, who, session: cookie(req, 'lr_admin'), fromPage: fromPage(req) });
@@ -165,7 +169,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
     while (!closing && online.games.size && Date.now() < until) await new Promise((r) => { setTimeout(r, 1000); });
     return close();
   };
-  return { server, store, online, activity, meters, close, drain, config, port: server.address().port };
+  return { server, store, api, online, activity, meters, close, drain, config, port: server.address().port };
 }
 
 /** Where to look at what goes on, for the first words of the server. The token is never among them: they stay in the log. */

@@ -5,6 +5,7 @@ import { Online, tabOf } from './online.mjs';
 import { readLab, rebuildIndex } from '../tools/labs.mjs';
 import { MAX_DRIVERS, KEY, clean } from '../src/online.js';
 import { LIMITS } from './check.mjs';
+import { Room } from './limits.mjs';
 import { fingerprint } from './activity.mjs';
 import { readReport, weigh, deviceOf } from './visit.mjs';
 import { checkLab } from '../src/lab.js';
@@ -13,7 +14,14 @@ export class Answer extends Error { constructor(code, body) { super(body.error |
 const TOO_MUCH = 'This page tells the server too much. It goes on later.';
 const no = (code, error, more = {}) => { throw new Answer(code, { error, ...more }); };
 
-const TRACKS = 20;                       // per account
+/**
+ * What tracks may take. tracks, bytes: per account, earlier versions included. all: of low-range.db, which is as much as a hundred
+ * accounts can have. A copy of it is made every night and kept for two weeks, at three quarters of its size, so the disk needs 13 times as much.
+ * coming, leaving: bytes on their way at once, being checked included, and how many of these for one address. Ten players at one address can load the largest track together.
+ * taking: ms a page may take to load a track, the largest at half a megabit a second. Without an end, a few pages that read a little now and then would keep every large track from everybody.
+ */
+export const ROOM = { tracks: 20, bytes: 40e6, all: 4e9, coming: [48e6, 12e6], leaving: [240e6, 60e6], taking: 120e3 };
+const PLAIN = 64e3;                      // bytes a track may have besides its ground
 const REPORT = 16000;                    // bytes a page may tell of itself at once
 const ID = /^[A-HJ-NP-Z2-9]{10}$/;
 const YEAR = 180 * 86400;
@@ -21,14 +29,17 @@ const NO_TRACK = 'There is no such track, or it is no longer shared.';
 const WHY = { copied: 'It is somebody else\'s work', offensive: 'Its name or text is offensive', broken: 'It cannot be driven', illegal: 'It breaks the law', other: 'Something else' };
 
 const tooLarge = (most) => `That is too large. The limit is ${most < 1e6 ? `${Math.round(most / 1e3)} kB` : `${most / 1e6} MB`}.`;
-/** The JSON a request brings, of `most` bytes at most. */
-export function body(req, most) {
+const mega = (n) => `${Math.ceil(n / 1e5) / 10} MB`;
+/** The bytes of a track's JSON that are not its packed ground, the one long text in it. To read a long text costs next to nothing; as many bytes of brackets make millions of things, and hold everybody up. */
+const besides = (b) => { const at = b.indexOf('"data":"'), end = at < 0 ? -1 : b.indexOf('"', at + 8); return end < 0 ? b.length : b.length - (end - at); };
+/** The JSON a request brings, of `most` bytes at most, and of `plain` besides the ground of a track. */
+export function body(req, most, plain = Infinity) {
   return new Promise((resolve, reject) => {
     const parts = []; let size = 0;
     const stop = (code, text) => { reject(new Answer(code, { error: text })); req.removeAllListeners('data'); req.resume(); };
     if (Number(req.headers['content-length']) > most) { stop(413, tooLarge(most)); return; }
     req.on('data', (c) => { size += c.length; if (size > most) stop(413, tooLarge(most)); else parts.push(c); });
-    req.on('end', () => { try { const v = JSON.parse(Buffer.concat(parts).toString('utf8')); if (v && typeof v === 'object') resolve(v); else throw new Error(); } catch { reject(new Answer(400, { error: 'The request did not arrive whole. Try again.' })); } });
+    req.on('end', () => { try { const b = Buffer.concat(parts); if (besides(b) > plain) { stop(400, 'This is not a track as the game saves it. Open it in the lab editor, save it there, then send it again.'); return; } const v = JSON.parse(b.toString('utf8')); if (v && typeof v === 'object') resolve(v); else throw new Error(); } catch { reject(new Answer(400, { error: 'The request did not arrive whole. Try again.' })); } });
     req.on('error', () => reject(new Answer(400, { error: 'The request did not arrive whole. Try again.' })));   // whoever sent it is gone, so nobody reads this
   });
 }
@@ -36,6 +47,7 @@ export function body(req, most) {
 export class Api {
   constructor(parts) {
     Object.assign(this, parts);
+    this.room = new Room(...ROOM.coming); this.leaving = new Room(...ROOM.leaving); this.weights = new WeakMap();
     this.labs = rebuildIndex(this.root, false).then((r) => new Map(r.labs.map((l) => [l.id, l])));
   }
 
@@ -71,12 +83,12 @@ export class Api {
       case 'GET games': return { body: { games: this.online.list() } };
       case 'POST games': return this._newGame(await body(req, 4096), ask);
       case 'GET games/:': return { body: Online.card(this._game(p[1])) };
-      case 'GET games/:/track': { const g = this._game(p[1]); return { body: { track: g.track, def: g.def } }; }
+      case 'GET games/:/track': { const g = this._game(p[1]); return this._ground(this._weight(g.def), () => `{"track":${JSON.stringify(g.track)},"def":${JSON.stringify(g.def)}}`, ask); }
       case 'GET library': return this._library(url.searchParams);
       case 'GET tracks': return { body: { tracks: me ? this.store.tracksOf(me.id).map((t) => this._mine(t)) : [] } };
-      case 'POST tracks': return this._save(await body(req, LIMITS.bytes), ask);
+      case 'POST tracks': return this._save(req, ask);
       case 'GET tracks/:': { const t = this._track(p[1], me); const v = this._version(t, me); return { body: { ...this._seen(t, v), version: v } }; }
-      case 'GET tracks/:/file': { const t = this._track(p[1], me); return { body: JSON.parse(this.store.version(t.id, this._version(t, me)).def) }; }
+      case 'GET tracks/:/file': { const t = this._track(p[1], me); const v = this._version(t, me); return this._ground(this.store.bytes(t.id, v), () => this.store.version(t.id, v).def, ask); }
       case 'POST tracks/:': return this._change(p[1], await body(req, 4096), ask);
       case 'DELETE tracks/:': { const t = this._own(p[1], ask); this.store.deleteTrack(t.id); this._did(ask, 'track deleted', { track: t.id, name: t.name }); this.online.sweep(); return { body: { ok: true } }; }
       case 'POST tracks/:/report': return this._report(p[1], await body(req, 4096), ask);
@@ -141,7 +153,7 @@ export class Api {
     if (kind !== 'shared') return { kind: 'own', track: '', version: 0, trackName: name || 'A lab of their own' };
     const t = this._find(id, me);
     if (!t || !this.store.get('SELECT 1 FROM versions WHERE track = ? AND version = ?', id, version)) return null;
-    return { kind, track: id, version, trackName: version === t.version ? t.name : JSON.parse(this.store.version(id, version).def).name };
+    return { kind, track: id, version, trackName: version === t.version ? t.name : this.store.words(id, version).name };
   }
 
   /**
@@ -210,9 +222,20 @@ export class Api {
 
   _own(id, ask) { const { me } = ask, t = ID.test(String(id)) ? this.store.track(id) : null; return t && me && t.account === me.id ? t : this._refusing(ask, 'track refused')('not theirs', 404, 'This track is not yours, or it is gone. Tracks belong to the browser they were saved in, until you sign in.'); }
 
+  /** Bytes of a game's ground as it is sent. Worked out once, for it means writing all of it down. */
+  _weight(def) { if (!def) return 0; if (!this.weights.has(def)) this.weights.set(def, Buffer.byteLength(JSON.stringify(def))); return this.weights.get(def); }
+
+  /** The ground of a track or a game, which can be megabytes: as the text it is, and only so much of it for one address. n: its bytes; read(): the text, asked for only when it may be sent. gone: to be called when it has left, or whoever asked has. */
+  _ground(n, read, { who }) {
+    if (!this.leaving.take(who, n)) { this.limits.hit('loading'); no(503, 'Many tracks are being loaded just now. Load the page again in a minute.'); }
+    if (!this.limits.take('down', who, n)) { this.leaving.give(who, n); no(429, 'Many large tracks were loaded from here in a short time. Wait a few minutes, then load the page again.'); }
+    const gone = () => this.leaving.give(who, n);
+    try { return { text: Buffer.from(read()), gone }; } catch (e) { gone(); throw e; }
+  }
+
   /** What anyone may know of a track. Its name is that of the version they get, too: a new name has yet to be approved. */
   _seen(t, version = t.version) {
-    const { name, tip } = version === t.version ? t : JSON.parse(this.store.version(t.id, version).def);
+    const { name, tip } = version === t.version ? t : this.store.words(t.id, version);
     return { id: t.id, name, tip, author: t.author, plays: t.plays, listed: t.listed > 0 };
   }
   _mine(t) {
@@ -220,19 +243,39 @@ export class Api {
     return { ...this._seen(t), version: t.version, sharing: t.sharing, listing: t.listing, inLibrary: t.listed, note: t.note, hidden: t.hidden, lanes: facts.lanes, proof: v.proof };
   }
 
-  async _save(b, ask) {
-    const { who, me } = ask, no = this._refusing(ask, 'track refused');
+  /** Everything that can be said without the track is said before it is read. */
+  async _save(req, ask) {
+    const { who, me } = ask, no = this._refusing(ask, 'track refused'), size = Number(req.headers['content-length'] ?? LIMITS.bytes);   // who does not say how much is coming is taken to send the most
+    if (!(size <= LIMITS.bytes)) no('too large', 413, `This track has ${mega(size)}, and a shared track may have ${mega(LIMITS.bytes)}. The more of its ground is shaped, the larger it is: use a smaller pad, or shape less of it.`);
     if (this._switch('uploads') !== 'on') no('switched off', 503, 'No tracks can be saved on the server just now. Yours is kept in this browser.');
     if (me?.banned) no('banned', 403, 'This account may not save tracks.');
-    if (!this.limits.take('upload', who)) no('too many', 429, 'You have saved many tracks in a short time. Try again in an hour.');
+    if (this.store.size() + size > ROOM.all) no('no room', 503, 'The server has no room for more tracks just now. Yours is kept in this browser. Tell whoever runs the server, then try again later.');
+    if (!this.room.take(who, size)) no('many at once', 503, 'Many tracks are on their way to the server just now. Try again in a minute.');
+    try {
+      if (!this.limits.take('upload', who)) no('too many', 429, 'You have saved many tracks in a short time. Try again in an hour.');
+      if (!this.limits.take('sent', who, size)) no('too much', 429, 'You have saved many large tracks in a short time. Try again in an hour.');
+      return await this._take(await body(req, LIMITS.bytes, PLAIN), ask, no);
+    } finally { this.room.give(who, size); }
+  }
+
+  /** Check a track that has arrived, and keep it. */
+  async _take(b, ask, no) {
+    const { me } = ask;
     const id = b.id ? this._own(b.id, ask).id : null;
-    if (!id && me && this.store.get('SELECT count(*) AS n FROM tracks WHERE account = ?', me.id).n >= TRACKS) no('has the most there can be', 409, `You have ${TRACKS} tracks on the server, which is the most there can be. Delete one first.`);
+    if (!id && me && this.store.get('SELECT count(*) AS n FROM tracks WHERE account = ?', me.id).n >= ROOM.tracks) no('has the most there can be', 409, `You have ${ROOM.tracks} tracks on the server, which is the most there can be. Delete one first.`);
+    /** Is there room for it beside what the account has? Asked before the check, which takes long, and after it. */
+    const fits = (account, def) => {
+      const has = this.store.held(account.id, id), more = Buffer.byteLength(typeof def?.data === 'string' ? def.data : '');
+      if (has + more > ROOM.bytes) no('has the most bytes there can be', 409, `Your other tracks on the server have ${mega(has)} and this one has ${mega(more)}, and together they may have ${mega(ROOM.bytes)}. Delete one first.`);
+    };
+    if (me) fits(me, b.def);
     let got;
     try { got = await this.checker.check(b.def); } catch (e) { if (!e.friendly) throw e; this.store.count('tracks refused'); no(e.message.slice(0, 200), e.busy ? 503 : 422, e.message); }
     let account = me, cookies;
     if (!account) { const g = this.store.guest(''); account = g.account; cookies = [this._cookie('lr_session', g.token, YEAR)]; }
     // The track may have been deleted while it was checked.
-    const had = id && this._own(id, ask), t = this.store.saveTrack(account.id, clean(b.author, 24) || 'Somebody', got.def, got.facts, id);
+    const had = id && this._own(id, ask); fits(account, got.def);
+    const t = this.store.saveTrack(account.id, clean(b.author, 24) || 'Somebody', got.def, got.facts, id, ROOM.bytes);
     this.store.count('tracks saved'); if (t.version !== had?.version) this._did(ask, 'track saved', { track: t.id, name: t.name, version: t.version }, { account });
     return { code: 201, body: this._mine(t), cookies };
   }
