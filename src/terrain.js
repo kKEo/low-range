@@ -8,7 +8,8 @@ import { SURF, FLUID, RUTS } from './surfaces.js';
 import { mudBelow, mudHole, mudThin } from './rutMud.js';
 import { PROP, PROPS } from './props.js';
 import { layDown, over, HEAP } from './lying.js';
-import { ruts, lying, carveRoads } from './terrainEdit.js';
+import { flood, POOLS } from './pools.js';
+import { ruts, lying, carveRoads, digPool, layMudAlong } from './terrainEdit.js';
 
 const { GRASS, DIRT, GRAVEL, ROCK, MUD, SAND, ASPHALT } = SURF;
 const DEG = Math.PI / 180;
@@ -74,8 +75,14 @@ export class Terrain {
     this.laid = null;           // what lies on the ground (lying.js), by squares of 4 x 4 grid cells: a list for each, or null. null when nothing lies anywhere
     this.laidN = Math.ceil(this.n / 4);
     this.heaped = null;         // the first thing for which a square was full (HEAP in lying.js), or null
+    this.pools = [];            // water that stands at any height, { x, z, y } each: a point and the level asked for (pools.js). What becomes of it on this ground is in the next three
+    this.pooled = null;         // for each ground point the pool whose water covers it, its place in `pools` plus one, or 0; null when no pool holds water
+    this.poolY = new Float64Array(POOLS + 1).fill(-Infinity);   // by the same number the level it stands at, -Infinity for none
+    this.poolWet = [];          // the ground points that are covered
+    this.poolWork = 0;          // how many ground points were looked at to find that
     // roads: the centre lines [[x, z], ...] of the rutted tracks, the generated trails and those laid in the editor
     this.mudPits = []; this.trees = []; this.roads = [];
+    this.byways = [];           // the same for the ways round the pools on the generated trails: nothing is worn there, but no bush grows on them (habitat.js)
     this.treesEdited = false;   // set once trees are planted or removed by hand; then the whole list is saved
     this.changes = 0;           // goes up when the ground, or what is on it, has changed (rebuildFluid, indexTrees): what was worked out from it before is out of date
     this.lab = null;            // on a lab pad: its name, starts and pad (see lab.js); null in the open world
@@ -171,7 +178,10 @@ export class Terrain {
     return s & 7;
   }
 
-  /** What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to out[0]; out[1] says how thin the mud in a rut is, -1 for any other fluid. */
+  /**
+   * What stands on the ground at (x, z): a place in FLUIDS (surfaces.js), 0 for dry. The level it stands at goes to out[0]; out[1] says how thin the mud in a rut is, -1 for any other fluid.
+   * A mud pit answers before all else, then the highest of a pool, the mud in a rut and the water at 0 m.
+   */
   fluidAt(x, z, out) {
     const m = this.fmask[((z + this.half) >> 3) * this.gridN + ((x + this.half) >> 3)];
     if (!m) return FLUID.NONE;
@@ -179,10 +189,34 @@ export class Terrain {
     if (m & 2) {
       for (const p of this.mudPits) { const a = (x - p.x) / p.rx, b = (z - p.z) / p.rz; if (a * a + b * b < 1) { out[0] = p.y; return FLUID.MUD; } }
     }
+    if (m & 16) { const f = this._inPool(m, x, z, out); if (f !== 0) return f; }
     if (m & 8 && this._rutMud(x, z, out) && !(m & 1 && out[0] < this.waterY)) return FLUID.MUD;
     if (m & 1) { out[0] = this.waterY; out[1] = -1; return FLUID.WATER; }
     return FLUID.NONE;
   }
+
+  /** What fluidAt answers under the water of a pool: that water, or the mud in a rut that stands higher. NONE beside it. (A function of its own, or fluidAt would be too long for the engine to build it into the step.) */
+  _inPool(m, x, z, out) {
+    const level = this.poolLevel(x, z);
+    if (level === -Infinity) return FLUID.NONE;
+    if (m & 8 && this._rutMud(x, z, out) && out[0] >= level) return FLUID.MUD;
+    out[0] = level; out[1] = -1;
+    return FLUID.WATER;
+  }
+
+  /**
+   * Which pool has its water at (x, z), as its place in `pools` plus one; 0 for none. It is there where it covers a corner of the ground's
+   * triangle: as with the water at 0 m, the ground may still come out of it at the point itself.
+   */
+  poolAt(x, z) {
+    const P = this.pooled;
+    if (P === null) return 0;
+    const n = this.n, nv = this.nv, fx = clamp((x + this.half) * this.inv, 0, n - 0.001), fz = clamp((z + this.half) * this.inv, 0, n - 0.001), ix = fx | 0, iz = fz | 0, i = iz * nv + ix;
+    return P[fx - ix + fz - iz <= 1 ? i : i + nv + 1] || P[i + 1] || P[i + nv];
+  }
+
+  /** The level of the pool water at (x, z), also over a mud pit; -Infinity where there is none. */
+  poolLevel(x, z) { return this.poolY[this.poolAt(x, z)]; }
 
   /**
    * The mud standing in a rut at (x, z): its level to out[0], how thin it is to out[1]. False where the ground is dry
@@ -309,15 +343,14 @@ export class Terrain {
     this.roads.forEach((P, i) => ruts(this, P, TRAIL_WEAR, { fade: [true, i === 0] }));
     await tick(0.9);
 
-    this.rebuildFluid();
-
     this._plantTrees(rand, nA);
     this._strew(mulberry32(this.seed + 909));   // a stream of its own, so the trees stay where they are
+    this._puddles(mulberry32(this.seed + 1313));   // another, and last of all: it looks for places where nothing stands or lies, so all that stays where it is
     await tick(1);
     return this;
   }
 
-  /** Where there is water (1), a mud pit (2) or mud in ruts (8), on an 8 m grid. Run again after the ground, the mud pits or that mud change. */
+  /** Where there is water at 0 m (1), a mud pit (2), mud in ruts (8) or a pool (16), on an 8 m grid. Run again after the ground, the mud pits, that mud or the pools change. */
   rebuildFluid() {
     const nv = this.nv, c = this.cell, half = this.half, H = this.heights, M = this.mud, gn = this.gridN, level = this.waterY + 0.02;
     this.changes++; this.fmask.fill(0);
@@ -340,6 +373,18 @@ export class Terrain {
         const gx = (x + half) >> 3, gz = (z + half) >> 3;
         if (gx >= 0 && gz >= 0 && gx < gn && gz < gn) this.fmask[gz * gn + gx] |= 2;
       }
+    }
+    this.rebuildPools();
+  }
+
+  /** The water of the pools alone: enough when only `pools` changed. */
+  rebuildPools() {
+    const { fmask: F, nv, cell: c, gridN: gn } = this, { on, levels, wet, looked } = flood(this, this.pools);
+    this.pooled = on; this.poolY = levels; this.poolWet = wet; this.poolWork = looked;
+    for (let i = 0; i < F.length; i++) F[i] &= ~16;
+    for (const k of wet) {   // as with the mud: the cells round a ground point, which may lie in the next square
+      const ix = k % nv, iz = (k - ix) / nv;
+      for (let a = -0.5; a < 1; a++) for (let b = -0.5; b < 1; b++) F[(((iz + b) * c) >> 3) * gn + (((ix + a) * c) >> 3)] |= 16;
     }
   }
 
@@ -540,5 +585,86 @@ export class Terrain {
       }
     }
     this.trees = this.trees.concat(things); this.indexTrees();
+  }
+
+  /**
+   * Lay puddles and pools along the trails: puddles where a trail sags and here and there where it is level, and every few hundred metres a
+   * pool over soft mud, with a way round it. Run after all else, for the water keeps clear of whatever stands or lies on the ground.
+   * That comes to some 20 of the 255 waters a ground can hold (POOLS): the rest is for the player.
+   */
+  _puddles(rand) {
+    const H = this.heights, o = new Float64Array(3), bare = (x, z) => { this.bare(x, z, o); return o[0]; };
+    const ends = this.roads.flatMap((P) => [P[0], P[P.length - 1]]), hollows = [];
+    /** Kept clear: the proving ground, the asphalt strip, the river, and where a trail ends or meets another. room: how far the ground is changed. */
+    const open = (x, z, room) => Math.hypot(x, z) > 170 + room && !(Math.abs(z + 80) < 8 + room && Math.abs(x) < 175 + room) && Math.abs(x - riverX(z)) > 45 + room && ends.every(([a, c]) => Math.hypot(a - x, c - z) > 24);
+    /** Is nothing within `room` metres of (x, z), neither a trunk nor what lies there? */
+    const free = (near, x, z, room) => near.every((t) => Math.hypot(t.x - x, t.z - z) > t.r + room);
+
+    /** Dig a hollow under the ruts at (x, z), which stay: `deep` metres in the middle, `long` to either end along the trail (ux, uz), with more of it under one rut than the other when `lean` is not 0. */
+    const hollow = (x, z, ux, uz, deep, long, lean) => {
+      const was = [], from = [null, null];   // the heights before, and for each rut the ground point that went down the most
+      this._stamp(x - long - 3, x + long + 3, z - long - 3, z + long + 3, (px, pz, k) => {
+        const s = (px - x) * ux + (pz - z) * uz, u = (px - x) * uz - (pz - z) * ux, side = u < 0 ? 0 : 1;
+        if (Math.abs(s) >= long || Math.abs(u) >= 2.6) return;
+        const dug = deep * Math.cos(Math.PI / 2 * s / long) ** 2 * (1 - smooth(1.4, 2.6, Math.abs(u))) * (1 - Math.max(0, lean * clamp(u, -1, 1)));
+        was.push([k, H[k]]); H[k] -= dug;
+        if (Math.abs(Math.abs(u) - RUT.gauge / 2) < 0.4 && !(from[side]?.dug >= dug)) from[side] = { x: px, z: pz, k, dug };
+      });
+      hollows.push({ was, pools: from.filter(Boolean).map((p) => ({ x: p.x, z: p.z, y: H[p.k] + p.dug })) });
+    };
+
+    /** The way past a pool of radius r at P[i], on that side (-1 or 1), as a list of points, or null when the truck cannot drive there. It leaves the trail some metres before the water and comes back behind it, over ground that leans little and has nothing on it. */
+    const wayRound = (P, i, r, side, near) => {
+      const n = Math.ceil((r + 9) / 2), way = [];
+      let last = null;
+      for (let j = i - n; j <= i + n; j++) {
+        const [ax, az] = P[j], l = Math.hypot(P[j + 1][0] - ax, P[j + 1][1] - az) || 1, ux = (P[j + 1][0] - ax) / l, uz = (P[j + 1][1] - az) / l;
+        for (let s = 0; s < l; s += 0.5) {
+          const off = side * (r + 1.9) * (1 - smooth(r * 0.9, r + 9, Math.hypot(ax + ux * s - P[i][0], az + uz * s - P[i][1]))), at = (u) => [ax + ux * s + uz * (off + u), az + uz * s - ux * (off + u)];
+          const a = bare(...at(-0.8)), b = bare(...at(0.8));
+          if (Math.abs(a - b) > 0.36 || (last && Math.max(Math.abs(a - last[0]), Math.abs(b - last[1])) > 0.17) || !free(near, ...at(0), 1.5)) return null;   // 13 degrees across, some 18 along
+          last = [a, b]; way.push(at(0));
+        }
+      }
+      return way;
+    };
+
+    for (const P of this.roads) {
+      const y = P.map(([x, z]) => bare(x, z));
+      let gone = 0, puddle = 20 + rand() * 30, pool = 40 + rand() * 60, dry = 0;   // how far along the trail the next of each is due, and up to where there is none, for the last one is near
+      for (let i = 12; i < P.length - 12; i++) {
+        const [x, z] = P[i], dx = P[i + 1][0] - P[i - 1][0], dz = P[i + 1][1] - P[i - 1][1], l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
+        gone += l / 2;
+        const slope = Math.abs(y[i + 2] - y[i - 2]) / Math.hypot(P[i + 2][0] - P[i - 2][0], P[i + 2][1] - P[i - 2][1]), sags = y[i] <= Math.min(...y.slice(i - 5, i + 6));
+        if (gone < dry || slope > 0.055 || !open(x, z, 6)) continue;
+        const near = this.trees.filter((t) => Math.abs(t.x - x) < 24 && Math.abs(t.z - z) < 24);
+        if (gone >= pool && slope < 0.035 && open(x, z, 14)) {
+          const r = 3.5 + rand() * 0.8, water = 0.2 + rand() * 0.2, mud = Math.min(0.15 + rand() * 0.15, 0.55 - water), had = [this.pools, this.mudPits], was = [];
+          if (free(near, x, z, r * 1.5 + 1) && P.slice(i - 7, i + 8).every(([a, c]) => free(near, a, c, 2))) {
+            this._stamp(x - 9, x + 9, z - 9, z + 9, (_x, _z, k) => was.push([k, H[k], this.surf[k]]));
+            digPool(this, x, z, r, water, mud);
+            const past = wayRound(P, i, r, 1, near) || wayRound(P, i, r, -1, near);
+            if (past) {
+              this.byways.push(past);
+              for (const way of [P.slice(i + 2, i + 7), P.slice(i - 6, i - 1)]) layMudAlong(this, way, { depth: 0.07, thin: 0.8 });   // the trail is driven both ways
+              pool = gone + 130 + rand() * 90; dry = gone + 25; continue;
+            }
+            for (const [k, h, s] of was) { H[k] = h; this.surf[k] = s; }
+            [this.pools, this.mudPits] = had;
+          }
+        }
+        const deep = 0.07 + rand() * 0.08, long = 2 + rand() * 2.2, lean = rand() < 0.6 ? 0 : rand() * 1.6 - 0.8;
+        if ((gone >= puddle || sags) && deep - slope * long > 0.05 && free(near, x, z, long + 1)) { hollow(x, z, ux, uz, deep, long, lean); puddle = gone + 12 + rand() * 24; dry = gone + 9; }
+      }
+    }
+
+    // What holds in the hollows? The water of a rut runs off along it, down to where the hollow ends, and only a deep hollow makes one water of both ruts. A hollow with less than 5 cm in it is filled in again, and so is one with more than 16: there the trail runs through a dip in the land, and the water would fill that too.
+    const basins = this.pools, asked = hollows.flatMap((h) => h.pools);
+    this.pools = basins.concat(asked); this.rebuildPools();
+    const deepest = new Float64Array(POOLS + 1); for (const k of this.poolWet) { const i = this.pooled[k]; deepest[i] = Math.max(deepest[i], this.poolY[i] - H[k]); }
+    const holds = new Set(asked.filter((p, j) => { const i = basins.length + j + 1; return deepest[i] >= 0.05 && deepest[i] <= 0.16 && this.poolAt(p.x, p.z) === i; }));
+    asked.forEach((p, j) => { if (holds.has(p)) p.y = Math.floor(this.poolY[basins.length + j + 1] * 1000) / 1000; });
+    for (const h of hollows) if (!h.pools.some((p) => holds.has(p))) for (const [k, was] of h.was) H[k] = was;
+    this.pools = basins.concat(asked.filter((p) => holds.has(p))); this.rebuildFluid();
   }
 }

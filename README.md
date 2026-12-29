@@ -1,7 +1,7 @@
 # Low Range
 
 A 3D 4x4 simulator that runs in a web browser. You drive a body-on-frame truck with live axles over a
-1 km² world: a proving ground with purpose-built obstacles, a river, trails, hills and boundary mountains.
+1 km² world: a proving ground with purpose-built obstacles, a river, trails with puddles and pools, hills and boundary mountains.
 Next to the world there are **lab tracks**: small pads with one kind of obstacle each, for finding out what
 the truck can do on a given ground. They are kept in the project and loaded when you pick one.
 
@@ -102,6 +102,7 @@ takes a moment, because no world is generated.
 | Ridges and ditches | Ridges with 12°, 18° and 25° faces, ditches with 20° and 30° faces, 1 m high or deep |
 | Mud | Troughs of mud 30, 50 and 80 cm deep |
 | Wading | Fords 40 cm, 70 cm and 1 m deep |
+| Puddles and pools | Puddles 5, 10 and 15 cm deep to take at speed, one under the left wheels only, pools 30, 50 and 70 cm deep, two with soft mud on the bottom, and one with holes in it |
 | Surfaces | 100 m from a standstill on asphalt, gravel, dirt, grass and sand |
 | Rocks | Rock fields with rocks up to 25, 40 and 60 cm |
 | Ruts | Rutted tracks on grass, dirt, sand and mud, 7 to 30 cm deep, to follow and to steer out of |
@@ -217,7 +218,7 @@ In a wood in the open world, that is about 0.8, 1.2, 1.4 and 2.4 million triangl
 The numbers are for full graphics; light graphics keep a choice of their own, and start with trees only (see Graphics).
 
 **Plants** grow where they belong: ferns and mushrooms under trees, flowers and tall grass in the open, reeds along
-the water, heather on poor ground. They keep off the trails and the proving ground, follow the ground when it is edited, and
+the water, heather on poor ground. They keep off the trails, the ways round their pools and the proving ground, follow the ground when it is edited, and
 come up by themselves where trees are planted. They lie down under the truck and do not slow it. `src/flora.js` lists
 them: where each grows, how thickly, how large. They are worked out from the place, so nothing of them is saved.
 
@@ -439,7 +440,7 @@ no mod, and says which mods there are: a slip of the pen would otherwise switch 
 another; every broken egg adds 5 seconds to the time. Low poles mark the sides of the lane, which is a straight line or a
 road (see Lab tracks, Lanes): leave it and the attempt does not count. `R` goes back to the start with ten fresh eggs.
 There is a bronze medal for getting through, silver for ten whole eggs, and gold for beating the best result of the bench
-driver. On the three lanes that it cannot clear, getting through is gold. Medals are kept in the browser, and stay there
+driver. On the four lanes that it cannot clear, getting through is gold. Medals are kept in the browser, and stay there
 while the mod is off.
 
 **Matches.** On the dev server, `J`, or **Match** on a touch screen, opens a match on the lab you are on, and the others
@@ -507,7 +508,7 @@ The rules get the `world` (`src/world.js`), in the page as on the bench and in a
 | `'edge'` | A truck went off the map and was put back at the first start: `e.car`, `e.zone` |
 | `'start'` | A truck was put at a start: `e.car`, `e.zone` |
 | `'moved'` | A truck was put somewhere without being driven there, as by the server's correction in an online game: `e.car`. Its speed may jump with it |
-| `'ground'` | The ground or its starts were changed under the trucks, as in the editor: what the rules worked out from the ground is out of date |
+| `'ground'` | The ground, the water on it or its starts were changed under the trucks, as in the editor: what the rules worked out from the ground is out of date |
 
 Two functions of `src/lanes.js` go with the lanes, and a mod may import them. `where(lane, x, z, from, out)` writes into
 `out` how far along a lane a truck at `x`, `z` is and how far off it; `from` is how far along it was the last time, and it
@@ -670,7 +671,7 @@ drops the truck at the spot you are looking at, with no reload.
 
 | Tool | Key | What it does |
 | --- | --- | --- |
-| Raise, Lower | `1`, `2` | Lift or dig while the button is held. `Shift` swaps the two. Ground below 0 m fills with water. |
+| Raise, Lower | `1`, `2` | Lift or dig while the button is held. `Shift` swaps the two. Ground below 0 m fills with water; for water higher up there is the Water tool. |
 | Smooth | `3` | Rounds off edges and bumps |
 | Flatten | `4` | Levels the ground to the height where the stroke starts; "Keep the level" reuses it for the next strokes |
 | Ramp | `5` | Drag from the foot to the top: an evenly graded strip as wide as the brush. The readout shows length, rise and gradient. |
@@ -680,6 +681,7 @@ drops the truck at the spot you are looking at, with no reload.
 | Mud pit | `9` | Digs a round basin of deep mud; `Shift`-click drains one |
 | Block | `0` | Drag along it: a level-topped block as wide as the brush, at a set height (10 cm to 1.5 m) above where the drag starts, with faces as steep as the grid allows. `Shift` digs a trench. |
 | Ruts | `-` | Drag along a road: a pair of wheel ruts follows the pointer, as worn as the Wear slider says and as deep as each surface makes them. Start on a road to carry it on or branch off it; let go on a road to join it. `Shift` fills ruts in under the brush. **Muddy** lays them with mud inside; **Mud only** puts mud into ruts that are already there, and with `Shift` drains it. |
+| Water | `=` | **Fill**: set the ring round a pit and click, and the pit is full, up to the ring or to its brim if that is lower; a drag fills every hollow whose lowest point the brush passes to its brim, which is how a rutted road gets its puddles. **Depth** starts at *Full*; for less water set it to the most centimetres you want over the lowest point. **Pool**: a click digs a basin with a level rim and fills it, so that the water reaches the ring, with mud on its bottom if **Mud under it** says so; **Depth** is in the middle. `Shift`-click drains a pool. |
 
 **Ruts** are part of the surface, not a shape dug by hand: every ground point holds its surface type and how
 worn it is, and sits that share of the surface's rut depth below the ground. So one road is deep in mud,
@@ -742,11 +744,47 @@ host each keep their own. **Export** writes a `.lrt` file you can keep or move; 
 save prompt and writes the same data as a `.json` file; Import reads both.)
 
 A saved terrain is not a copy of the world but the difference from the generated one: the 64 × 64 vertex
-tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits and roads if those were touched
+tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits, pools and roads if those were touched
 (`src/terrainEdit.js`). If the world generator in `src/terrain.js` is changed later, old edits are laid over
-the new ground and the simulator says so.
+the new ground and the simulator says so. Pools and mud pits of a terrain from before the trails had water are laid beside those of the trails.
 
-The water level is one plane at 0 m for the whole world, so a pond on high ground means digging down to it.
+**Puddles and pools on the trails.** The two trails of the generated world have water standing on them (`_puddles` in `src/terrain.js`): puddles 5 to 15 cm deep
+where a trail sags and here and there where it is near level, and four pools, 20 to 40 cm of water over 15 to 30 cm of mud, with thin mud in the
+ruts on either side. The stock truck gets through each of those in any drive mode, without low range or locked differentials, and beside each is a way round. None is on the proving ground,
+the asphalt strip or within 45 m of the river. They take 18 of the 255 pools a ground can hold, are the same every time, and can be drained and changed in the editor like
+your own.
+
+**Water** stands at 0 m in the whole world: ground dug below that fills by itself. Puddles and pools stand at any height besides.
+A pool is a point and a level, and its water finds its own way from there (`src/pools.js`): over all ground that is joined to the
+point and lies lower than the level, or, where that would run off, up to a centimetre below its lowest rim. So water cannot hang on
+a slope or spread over an open plain, and one pool covers 2,500 m² at most. It is worked out again whenever the ground changes: cut
+the rim and the water is gone, undo that and it is back. The truck wades in a pool as it does at 0 m. Where a mud pit lies under one,
+the wheels feel the mud alone. Nothing grows in a pool, and ducks and trout keep to the water at 0 m. Terrain and lab files with pools
+say version 4, so an older copy of the simulator asks to be updated instead of showing dry hollows.
+
+They are made with the editor's **Water** tool (`src/poolEdit.js`), whose readout says what came of a click and why the water stands where it does: "Water 38 cm deep over 77 m². It is full up to the ring. For more,
+make the radius wider.", or why no water holds there and what to do. A hollow counts when it can hold a centimetre of water under a centimetre of brim.
+A click fills the one that the pointer is in, under its brim, or else one further down the slope that has its lowest point in the ring; so
+a click on the dry side of a pit fills the pit. If neither holds water, it fills the deepest hollow of 3 cm or more that has its lowest point in the ring, so
+the pointer may also be beside the pit; on level ground with none in the ring it fills nothing. Where the ring cuts through a pit, the water rises until
+its edge meets the ring at the lowest place there, so on a steeper side, or behind a sill, its edge stays inside; with the lowest point of the pit
+outside the ring there is none, and the readout says to widen the radius. It says so too when only a dip in the floor of a larger pit was filled. A click on water raises it to the ring, but one with a narrower ring leaves it as it is: only a Depth in
+centimetres lowers it, counted from the water's own lowest point. A drag never lowers any. The water of a dug pool stands a centimetre under its rim, and its
+edge is on the ring, give or take a grid cell. Where there is mud, in a pit or in ruts, depth counts
+from the top of the mud, in Fill as in Pool. Mud in a rut keeps no water back: where a rut leads out of a hollow, the water stands no higher than the
+bottom of the rut. While you work on the ground the water stays where it was, and is worked out again when you let go; if a pool has run
+out, sunk or been built over by then, a message says so. Raise the ground in the middle of a pool and the water stays round the hump. A pool that ran
+out keeps its place and fills again as soon as its rim is back. Nothing on the ground shows it meanwhile, so with the Water tool in hand a second ring marks the nearest one,
+and `Shift`-click there takes it out. A ground holds 255 pools, dry ones included.
+
+The water of a pool is murky: from 5 cm down nothing under it is seen, no rut, no hole and no rock, and only what is higher comes out of
+it, such as mud in a rut. So the picture shows where the water is, and the dash how deep: under each wheel it names the depth, "water 12 cm", down to the
+ground there, holes included. In a mud pit under a pool it is "mud 67 cm",
+from the water down to the ground under the mud. (On a phone and from the driver's seat, where that
+panel is not shown, nothing tells the depth.) The river and the lake stay clear. The editor's map shows pools too, and the
+readout tells the depth under the pointer. The water is drawn from the same triangles as the ground (`src/render/pools.js`), so its edge is where the
+wheels find it; 20 puddles in view are 16 more draw calls and some 5,000 more triangles, with light graphics as well.
+
 The obstacle names and jump points (`1` … `0`) are fixed in `src/terrain.js`.
 
 ## How the physics works
@@ -840,12 +878,12 @@ make test            # or: npm test
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
-to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle, and
-follows both trails from end to end, there and back.
-`test/editor.test.mjs` checks every brush, ruts and roads, undo and redo, the saved record and its file format,
+to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle,
+follows both trails from end to end, there and back, and checks the puddles and pools on them: that they are the same every time, hold water, stand where they may, and that the stock truck gets through each pool and round it.
+`test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
-Block tool, surface ids in files, how ruts steer the truck, the timed lanes, straight ones and one that follows a road in
-a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
+Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands, what it does to the truck and what the dash says of it, that
+the lanes of Puddles and pools teach what their tips say, on the middle and beside it, the timed lanes, straight ones and one that follows a road in a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
 `test/trail.test.mjs` checks the trail maps: that a recipe always gives the same ground, that no trail is too steep, bends too
 sharply, leans or has a tree in the way, that the road shows in the snow, that a saved map stays as it is when the generator
 changes, and that the stock truck gets to the finish.
@@ -866,7 +904,8 @@ wheel, the door or the roof, leaning or not.
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
 `test/nature.test.mjs` checks the undergrowth and the animals: that each is where it belongs, that the animals get out of a
 truck's way, that a bush leaves the driving alone, and that every shape is sound.
-`test/graphics.test.mjs` checks which graphics level is drawn when, and what counts as slow.
+`test/graphics.test.mjs` checks which graphics level is drawn when, what counts as slow, and the water of pools as it is drawn: that
+its edge is where the ground meets its level, or the mud in a rut, near and far, that it is drawn anew when it changes, and that the camera stays over it.
 `test/touch.test.mjs` checks the touch controls: how far a finger steers and presses, how keys, gamepad and fingers add up, and the
 buttons of game mods, down to a horn that another driver hears, and that none of the controls lies over another.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
@@ -949,6 +988,8 @@ src/nature.js           brings those together for the page
 src/graphics.js         the graphics levels, and the watch on slow frames (runs under Node)
 src/terrain.js          world generation and ground queries
 src/rutMud.js           how a ground point holds the mud in a rut
+src/pools.js            puddles and pools: how far the water of each spreads, and how high it holds
+src/poolEdit.js         the Water tool: which hollows a click or a drag fills, what it says, and the pools after a stroke (runs under Node)
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/trail.js            trail maps: a lab grown from a recipe (no drawing, runs under Node)
@@ -975,7 +1016,7 @@ tools/                  the build of the public site, dev server with its WebSoc
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             terrain mesh, the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
+src/render/             terrain mesh and the water of pools (pools), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)

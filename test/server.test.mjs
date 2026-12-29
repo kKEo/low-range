@@ -19,7 +19,7 @@ import { Robot, newGame } from '../server/load.mjs';
 import { admin } from '../server/admin.mjs';
 import { pages } from '../server/pages.mjs';
 import { readLab } from '../tools/labs.mjs';
-import { newLab, pack, checkLab, buildLab } from '../src/lab.js';
+import { newLab, pack, checkLab, buildLab, labDef } from '../src/lab.js';
 import { lanesOf } from '../src/lanes.js';
 import { fingerprint } from '../server/activity.mjs';
 import { ActivityStore } from '../server/activityStore.mjs';
@@ -169,6 +169,14 @@ const lab = async (more = {}) => ({ ...(await readLab(ROOT, 'surfaces')), id: 'm
   // What a start says of its lane goes through the check like the rest of it.
   const lane = (x, o) => ({ name: 'Lane', x, z: -20, goal: [x, 20, 3], ...o }), { def } = await checker.check({ ...level, starts: [lane(0, { side: 1.5 }), lane(9, { side: 40, follow: true }), lane(18, {})] });
   check(def.starts.map((x) => `${x.side ?? '-'} ${x.follow ?? '-'}`).join() === '1.5 -,10 true,- -', `tracks: a start that says how wide its lane is, or that it follows a road, still says so after the check (${def.starts.map((x) => `${x.side ?? '-'} ${x.follow ?? '-'}`).join(', ')})`);
+  // Pools: one beside the pad, one out of all heights, too many, and more water than may be looked for while other games wait. One in a hollow is taken.
+  const pools = async (list) => why(async () => checker.check({ ...level, version: 4, data: await edits({ pools: list }) })), one = { x: 0, z: 0, y: 10 }, { terrain: t, base } = await buildLab(newLab('bowls', 'Bowls', { size: 256, cell: 0.25 })), bowl = 256.5 / 16;
+  const off = await pools([one, { x: 90, z: 3, y: 10 }]), near = [await pools([{ ...one, x: 64.04 }]), await pools([{ ...one, y: 400.3 }])], high = await pools([{ ...one, y: -1e300 }]), many = await pools(Array.from({ length: LIMITS.pools + 1 }, () => one));
+  for (let k = 0; k < t.heights.length; k++) t.heights[k] = 10 + 4 * Math.hypot(((k % t.nv) / 4 / bowl) % 1 - 0.5, (Math.floor(k / t.nv) / 4 / bowl) % 1 - 0.5);
+  t.pools = Array.from({ length: LIMITS.pools }, (_, i) => ({ x: (i % 16 + 0.5) * bowl - 128, z: ((i >> 4) + 0.5) * bowl - 128, y: 100 }));
+  const deep = await why(async () => checker.check(await labDef(t, base))); t.pools = t.pools.slice(0, 20); const taken = await checker.check(await labDef(t, base)).catch((e) => ({ error: e.message }));
+  check(/x 90 m, z 3 m, with its water at 10 m\. Take it out, or move it onto the pad: x and z go from -64 to 64 m/.test(off) && /at x 64\.04 m, /.test(near[0]) && /with its water at 400\.3 m\./.test(near[1]) && /out of place/.test(high) && /has 256 pools\. Take some out: a shared track may have 255/.test(many) && /runs off over too much ground\. Take some pools out, or make them smaller/.test(deep) && taken.def?.version === 4,
+    `tracks: a pool off the pad, 256 of them and too much water are refused ("${off}", "${deep}"), and one a little outside is not told a number that looks allowed ("${near[0].slice(0, 90)}"); a track with 20 full bowls is taken${taken.error ? `, but: ${taken.error}` : ''}`);
 }
 let id;
 {

@@ -85,7 +85,7 @@ export class Mods {
   /** Call a function of every page part that has it. */
   tell(hook, ...args) { for (const mod of [...this.on]) this._call(mod, hook, ...args); }
 
-  /** The ground or its starts were changed under the trucks, as in the editor. The rules are told first, through the world, so that a page part that asks them gets what holds now. */
+  /** The ground, the water on it or its starts were changed under the trucks, as in the editor. The rules are told first, through the world, so that a page part that asks them gets what holds now. */
   ground() { if (this.world) this.world.groundChanged(); this.tell('ground'); }
 
   /** A key went down, or its button was pressed. Returns true when it is a mod's. */

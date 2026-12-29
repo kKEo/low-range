@@ -359,5 +359,52 @@ export default {
     "pace": 250
    }
   }
+ },
+ "puddles-and-pools": {
+  "ground": "493123f85e36aa06",
+  "drove": "8dac7d28951663ed",
+  "said": "One side wet: 1.25 m to either side; Soft pool: 1.25 m to either side; Deep soft pool: 1.25 m to either side; Hidden holes: 2 m to either side",
+  "lanes": {
+   "5 cm puddles": {
+    "best": 7.8,
+    "pace": "own"
+   },
+   "10 cm puddles": {
+    "best": 8.5,
+    "pace": "own"
+   },
+   "15 cm puddles": {
+    "best": 9,
+    "pace": "own"
+   },
+   "One side wet": {
+    "best": 9.8,
+    "pace": "own"
+   },
+   "30 cm pool": {
+    "best": 4,
+    "pace": 35
+   },
+   "50 cm pool": {
+    "best": 4.6,
+    "pace": 35
+   },
+   "70 cm pool": {
+    "best": 6.6,
+    "pace": 25
+   },
+   "Soft pool": {
+    "best": 27.1,
+    "pace": "own"
+   },
+   "Deep soft pool": {
+    "best": null,
+    "pace": "own"
+   },
+   "Hidden holes": {
+    "best": 9.1,
+    "pace": 12
+   }
+  }
  }
 };

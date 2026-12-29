@@ -112,7 +112,7 @@ export class Wildlife {
     const lim = reach(this.t);
     if (Math.abs(x) > lim || Math.abs(z) > lim) return false;
     const c = this.h.at(x, z, this._c);
-    if (c.country === 'water') return s.way === 'walks' || s.way === 'flies' ? c.depth <= (s.wade || 0) : c.depth > (s.deep || 0) * 0.7;
+    if (c.depth > 0) return s.way === 'walks' || s.way === 'flies' ? c.depth <= (s.wade || 0) : c.country === 'water' && c.depth > (s.deep || 0) * 0.7;
     return (s.way === 'walks' || s.way === 'flies') && c.slope <= s.steep * 1.25;
   }
 

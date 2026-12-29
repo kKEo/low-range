@@ -56,6 +56,28 @@ const T = await new Terrain().generate(), H = new Habitat(T);
     `rocks and logs: with 60 of them in a wood ${bare.all - covered.all} of ${bare.all} plants are gone, and none stands on one; the stones for show are ${(Math.max(...tallest) * 100).toFixed(0)} cm high at most`);
 }
 
+// A pool is water, not country: nothing grows in it and no tree is planted in it, and no trout or duck is put in it, for those keep to the water at 0 m. A lake of the same shape at 0 m has reeds, trout and ducks.
+{
+  const found = {}, wades = [];
+  for (const [name, level] of [['lake', 1.2], ['pool', 11.2]]) {
+    const { terrain: t } = await buildLab(newLab(name, name, { size: 192, cell: 0.5, level, surface: 0 })), top = level - 1.2, out = new Float64Array(2), under = (x, z) => { const f = t.fluidAt(x, z, out); return f === 1 ? out[0] - t.heightAt(x, z) : 0; };
+    for (let k = 0; k < t.heights.length; k++) { const x = (k % t.nv) * t.cell - t.half, z = Math.floor(k / t.nv) * t.cell - t.half; t.heights[k] = level - 2.4 * Math.max(0, Math.min(1, 1.5 - Math.hypot(x / 30, z / 24))); }
+    if (name === 'pool') t.pools = [{ x: 0, z: 0, y: top }];
+    t.rebuildFluid(); for (const x of [-60, 60]) plantTrees(t, x, 0, 25, 40, PROP.CONIFER, rnd(4));
+    const h = new Habitat(t), n = found[name] = { deep: under(0, 0), plants: 0, planted: plantTrees(t, 0, 0, 16, 60, PROP.CONIFER, rnd(6)), swim: 0, others: 0, country: h.at(0, 0).country, shore: h.at(32, 0).country };
+    for (const plant of PLANTS) for (let j = -2; j < 2; j++) for (let i = -3; i < 3; i++) { const l = scatter(h, plant, i, j, 3); for (let a = 0; a < l.length; a += FIELDS) if (under(l[a], l[a + 2]) > 0) n.plants++; }
+    for (let seed = 0; seed < 12; seed++) {   // half of the time a truck drives what is there towards the water
+      const W = new Wildlife(h, seed), viewer = { x: 0, z: -80, dx: 0, dz: 1 }, truck = { x: 90, z: 0, heading: -Math.PI / 2, speed: 9 };
+      for (let i = 0; i < 60 * 8; i++) { truck.x -= 9 / 60; W.update(1 / 60, viewer, seed % 2 ? [truck] : []); W.events.length = 0; for (const a of i % 60 ? [] : W.animals) { const deep = under(a.x, a.z); if (a.spec.way === 'swims' || a.spec.way === 'floats') n.swim++; else n.others++; if (a.spec.way === 'walks' && deep > a.spec.wade + 0.15) wades.push(a.spec.id); } }
+    }
+  }
+  const { lake, pool } = found, { terrain: low } = await buildLab(newLab('low', 'Low', { size: 96, cell: 0.5, level: 0.9, surface: 0 }));
+  for (let k = 0; k < low.heights.length; k++) if (Math.hypot((k % low.nv) / 2 - 48, Math.floor(k / low.nv) / 2 - 48) < 5) low.heights[k] = 0.6;
+  low.pools = [{ x: 0, z: 0, y: 0.85 }]; low.rebuildFluid(); const bank = new Habitat(low), puddle = [bank.at(0, 0).country, bank.at(7, 0).country, bank.nearWater(7, 0)].join();
+  check(Math.abs(lake.deep - 1.2) < 1e-5 && Math.abs(pool.deep - 1.2) < 1e-5 && lake.swim > 50 && lake.plants > 20 && lake.country === 'water' && lake.shore === 'shore' && pool.swim === 0 && pool.plants === 0 && pool.planted === 0 && lake.planted === 0 && pool.others > 50 && pool.country === 'pool' && pool.shore !== 'shore' && puddle === 'pool,meadow,false' && !wades.length,
+    `pools: in a lake at 0 m ${lake.plants} reeds stand, and trout and ducks are met ${lake.swim} times; in the same water as a pool at 10 m ${pool.plants} and ${pool.swim}, no tree is planted in either (${lake.planted}, ${pool.planted}), none of the animals round it wades in too deep, also with a truck behind them (${[...new Set(wades)].join(', ') || pool.others}), and a puddle at 0.85 m has no shore (${puddle})`);
+}
+
 // Shapes of plants: sound, 1 m tall, and light enough to draw by the hundred.
 {
   const bad = [];

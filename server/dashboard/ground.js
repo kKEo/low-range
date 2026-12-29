@@ -28,7 +28,8 @@ function paint(t) {
     const i = iz * nv + ix, s = surf[i] & 7, worn = (surf[i] >> 3) / RUT.levels; let [r, g, b] = TONES[s], on = s;
     if (worn) { const w = WORN[s]; r += (w[0] - r) * worn; g += (w[1] - g) * worn; b += (w[2] - b) * worn; }
     if (mud[i] && dugDepth(t, i) > mudBelow(mud[i])) { [r, g, b] = PIT; on = MUD; }
-    if (H[i] < t.waterY) { const deep = clamp((t.waterY - H[i]) / 1.5, 0, 1); [r, g, b] = WET.map((c) => c * (1.15 - 0.5 * deep)); on = WATER; }
+    const level = t.pooled && t.pooled[i] ? t.poolY[t.pooled[i]] : t.waterY;
+    if (H[i] < level) { const deep = clamp((level - H[i]) / 1.5, 0, 1); [r, g, b] = WET.map((c) => c * (1.15 - 0.5 * deep)); on = WATER; }
     const near = slope(i, 1, ix, 1) * 0.6 + slope(i, nv, iz, 1) * 0.8, wide = slope(i, 1, ix, far) * 0.6 + slope(i, nv, iz, far) * 0.8, light = on === WATER ? 1 : clamp(1 - 0.55 * near - 0.75 * wide, 0.35, 1.7);
     const o = 4 * ((n - 1 - iz) * n + (n - 1 - ix));
     pixels[o] = r * light; pixels[o + 1] = g * light; pixels[o + 2] = b * light; pixels[o + 3] = 255; floor[iz * n + ix] = on;

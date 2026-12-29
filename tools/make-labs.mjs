@@ -5,7 +5,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SURF, SURFACES, RUTS } from '../src/surfaces.js';
-import { snapshotBase, settle, ruts, addRoad, layMudAlong, plantTrees, layThing } from '../src/terrainEdit.js';
+import { RUT } from '../src/physics/config.js';
+import { snapshotBase, settle, ruts, addRoad, layMud, layMudAlong, plantTrees, layThing, paint, digPool, fillPool } from '../src/terrainEdit.js';
 import { NEW_LAB, labDef } from '../src/lab.js';
 import { Terrain, simplex } from '../src/terrain.js';
 import { PROP, MIXED } from '../src/props.js';
@@ -39,11 +40,13 @@ function rootsTo(t, x, z, off, r, h) {
 // Mud ruts 30 cm deep are deeper than the axles clear, so the truck grounds on the crown between them; and
 // mud has too little grip to climb the wall of a 15 cm rut, so the truck cannot steer out of those.
 // The holes under the mud of the last muddy track ground the axles in the same way.
-// The short-wheelbase truck (vehicles/swb.js) and the truck drawn from a model (vehicles/truck-model.js) stop at the same seven.
+// In the deep soft pool the bottom rises too steeply for what little grip there is under 1.6 m of mud. (It takes that much: with 50 cm the truck is out in 26 s, with 90 cm in 40 s. From 1.1 m on it stays in.)
+// The short-wheelbase truck (vehicles/swb.js) and the truck drawn from a model (vehicles/truck-model.js) stop at the same eight.
+// The short one also stops on the way out of the soft pool, which takes both differentials locked: it has a rear locker only.
 // The bench driver steers straight at the finish, so it takes the boulders as they come: the long truck grounds on one of
 // 35 cm that the short one gets over, and both on one of 50 cm. A driver who picks a line gets through.
-const STOPS = ['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts', 'muddy-ruts/Hidden holes'];
-const LONG = [...STOPS, 'boulders/Rocks to 35 cm', 'boulders/Rocks to 50 cm'], SHORT = [...STOPS, 'boulders/Rocks to 50 cm'];
+const STOPS = ['climbs/35° climb', 'climbs/40° climb', 'side-slopes/40° bank', 'mud/80 cm of mud', 'ruts/Mud ruts, 30 cm', 'ruts/Out of mud ruts', 'muddy-ruts/Hidden holes', 'puddles-and-pools/Deep soft pool'];
+const LONG = [...STOPS, 'boulders/Rocks to 35 cm', 'boulders/Rocks to 50 cm'], SHORT = [...STOPS, 'boulders/Rocks to 50 cm', 'puddles-and-pools/Soft pool'];
 const NOT_CLEARED = { stock: new Set(LONG), swb: new Set(SHORT), 'truck-model': new Set(LONG) };
 
 const LABS = [
@@ -327,6 +330,62 @@ const LABS = [
       add({ name: 'Between the trees', x: -22, z: 1, tip: `Roots from the trees on both sides, up to 22 cm. ${LOW} The trunks are solid.`, goal: [-22, 41, 3], run: { throttle: 0.4, cap: 6, seconds: 70 } });
       add({ name: 'Rocks and stumps', x: 10, z: 68, heading: ACROSS, tip: `Loose rocks to 28 cm, and three low stumps between the wheel tracks. ${LOW}`, goal: [62, 68, 3], run: { throttle: 0.4, cap: 6, seconds: 80 } });
       add({ name: 'The whole trail', x: -46, z: -85, tip: 'From the south end to the east one, 230 m. Not timed: follow the ruts.' });
+    },
+  },
+  {
+    id: 'puddles-and-pools', name: 'Puddles and pools', surface: SURF.GRASS, size: 192, cell: 0.25,
+    tip: 'Puddles to take at speed, and pools to cross at a crawl. Murky water hides the bottom: watch the depth on the dash.',
+    build(t, L, add) {
+      const speed = { mode: '4H', locks: false, throttle: 1 }, column = (i) => -51 + i * 17;
+      const strip = (x, z0, z1, s) => lane(t, x, 10, z0, z1, (_u, _z, k) => { t.surf[k] = s; });
+      // As long as the dirt lane of Surfaces and driven in the same way, so that lane is the time without a puddle. Behind every finish there are 40 m and more to stop in:
+      // a truck that runs off the pad is put back at the first start, and its time goes from the screen.
+      [0.05, 0.1, 0.15].forEach((d, i) => {
+        const x = column(i);
+        strip(x, -90, 90, SURF.DIRT);
+        for (let j = 0; j < 5; j++) digPool(t, x, -60 + j * 16, 6, d);
+        add({ name: `${cm(d)} puddles`, x, z: -84, tip: `100 m of dirt from a standstill, with five puddles ${cm(d)} deep. High range. The dirt lane of Surfaces is the same run without them.`, goal: [x, 16, 4], run: { ...speed, cap: 250 } });
+      });
+      // The water begins 75 cm right of the middle. So a truck on the middle has its right wheels dry, and one at the right side of the lane still has its left wheels wet: there is no dry way through.
+      const wet = column(3);
+      strip(wet, -90, 90, SURF.DIRT);
+      t._stamp(wet - 1, wet + 5.5, -58, -16, (x, z, k) => { const deep = 2.9 - Math.hypot(x - wet - 2.3, z - clamp(z, -55.1, -18.9)); if (deep > 0) t.heights[k] = L - Math.min(0.16, deep / 4); });
+      fillPool(t, wet + 2.3, -37, L);
+      add({ name: 'One side wet', x: wet, z: -84, tip: 'A puddle 15 cm deep and 42 m long, under the left wheels only. It pulls the truck to the left: hold about 40 km/h and steer against it.', goal: [wet, 16, 4], side: 1.25, run: { ...speed, cap: 40 } });
+
+      const gravel = (x, z) => { strip(x, z - 18, z + 18, SURF.GRAVEL); paint(t, x, z, 9, SURF.GRAVEL); };
+      [0.3, 0.5, 0.7].forEach((d, i) => {
+        const x = column(4 + i);
+        gravel(x, 26); digPool(t, x, 26, 7, d);
+        add({ name: `${cm(d)} pool`, x, z: 10, tip: `A pool ${cm(d)} deep over firm gravel. ${LOW} Go in at a crawl and keep the wheels turning.`, goal: [x, 42, 3], run: { throttle: 0.5, cap: 6, seconds: 45 } });
+      });
+      // The way out of a soft pool: a bank of 14°, 3.5 m high, churned to the depth of its ruts over its whole width. Thin mud and stiff mud lie on it like the squares of a chessboard, one wheel
+      // track wide and 3 m long, so on every line up the bank the left and the right wheel of an axle stand on different mud. With one differential open the truck has only the thin mud's grip on
+      // that axle, and the grip of the other alone is not enough for the bank. The numbers are tuned: a little more or a little thinner mud stops the truck with both locked as well.
+      [['Soft pool', 0.4, 0.3, 'The churned bank behind it, a chessboard of thin mud and stiff mud, takes both differentials locked and a steady throttle.'], ['Deep soft pool', 0.2, 1.6, 'The stock truck does not get out of it: leave this one alone.']].forEach(([name, water, mud, tip], i) => {
+        const x = column(4 + i), z = -40, foot = z + 7.75, top = foot + 3.5 / tan(14), end = top + 8, line = [];
+        strip(x, -60, z, SURF.DIRT); paint(t, x, z, 9, SURF.DIRT); digPool(t, x, z, 7, water, mud);
+        lane(t, x, 10, foot, end + 3.5 / tan(20), (u, pz, k) => {
+          const h = Math.min((pz - foot) * tan(14), 3.5, (end - pz) * tan(20) + 3.5, 5 - Math.abs(u));
+          t.heights[k] = L + Math.max(0, h); if (Math.abs(u) < 1.6) t.surf[k] = SURF.DIRT;
+        });
+        for (let q = foot; q <= top + 2; q += 0.5) line.push([x, q]);
+        addRoad(t, line);
+        lane(t, x, 6.4, foot, top + 2, (_u, _z, k) => { t.heights[k] -= RUTS[SURF.DIRT].depth; t.surf[k] = SURF.DIRT | RUT.levels << 3; });
+        for (const [, q] of line) for (let c = 0; c < 4; c++) {
+          const o = (c + Math.floor((q - foot) / 3)) % 2 ? { depth: 0.12, thin: 1.1 } : { depth: 0.1, thin: -0.3 };   // past 1 and under 0, so that the drier and the wetter spots differ less
+          for (let u = -0.55; u < 0.6; u += 0.275) layMud(t, x - 2.4 + c * 1.6 + u, q, 0.3, o);
+        }
+        add({ name, x, z: -56, tip: `${cm(mud)} of mud under ${cm(water)} of water. ${tip}`, goal: [x, top + 5, 3], side: 1.25, run: { throttle: 0.6, cap: 10, seconds: 45 } });
+      });
+      // Holes 30 cm deep in the bottom of a pool, on the left and on the right in turn. Each is as wide as its half of the lane, so that no line through the pool misses them.
+      const x = column(6), z = -40;
+      gravel(x, z); digPool(t, x, z, 8, 0.2);
+      for (let j = 0; j < 5; j++) {
+        const cx = x + (j % 2 ? 1.8 : -1.8), cz = z - 5 + j * 2.5;
+        t._stamp(cx - 2.3, cx + 2.3, cz - 1.1, cz + 1.1, (px, pz, k) => { t.heights[k] -= 0.3 * (1 - smooth(0.5, 1.1, Math.hypot(Math.max(0, Math.abs(px - cx) - 1.2), pz - cz))); });
+      }
+      add({ name: 'Hidden holes', x, z: -56, tip: `A pool 20 cm deep, with five holes of 30 cm in its bottom. The water does not show them: go slowly and watch the depth at each wheel on the dash. ${LOW}`, goal: [x, -24, 3], side: 2, run: { throttle: 0.4, cap: 5, seconds: 45 } });
     },
   },
 ];

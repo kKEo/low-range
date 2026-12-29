@@ -207,7 +207,7 @@ async function boot() {
   const trees = buildTrees(scene, terrain), markers = buildMarkers(scene, terrain);
   // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
   const { view: truck, error: modelError } = await vehicleView(scene, vehicle);
-  const effects = new Effects(scene, terrain);
+  const effects = new Effects(scene);
   let graphicsPick = pickedGraphics(), tooSlow = false;   // tooSlow: automatic graphics went down to light on this visit
   const phone = window.matchMedia('(pointer: coarse)').matches;
   let graphics = levelFor(graphicsPick, phone);

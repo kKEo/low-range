@@ -1,8 +1,15 @@
-// Checks the graphics levels without a screen: which one is drawn for a pick, and when frames count as slow.
+// Checks the drawing without a screen: which graphics level is drawn for a pick, when frames count as slow, and the water of puddles
+// and pools: its shape, its look, and that it is drawn anew when it changes.
 // Run: node test/graphics.test.mjs
 import { GRAPHICS, FULL, LIGHT, AUTO, SLOW, LATE, Pace, levelFor, pickedGraphics, keepGraphics } from '../src/graphics.js';
 import { World } from '../src/world.js';
 import { Terrain } from '../src/terrain.js';
+import * as THREE from '../vendor/three.module.js';
+import * as E from '../src/terrainEdit.js';
+import { TerrainView } from '../src/render/terrainMesh.js';
+import { CameraRig } from '../src/render/cameraRig.js';
+import { poolMesh, MURKY } from '../src/render/pools.js';
+import { Vehicle } from '../src/physics/vehicle.js';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 
@@ -23,3 +30,155 @@ check(run([...of(45, 3), 60000, ...of(45, 3)]).length === 0, 'pace: a page that 
 
 const w = new World(Terrain.flat({ size: 64, cell: 0.5, level: 10, surface: 0 })), at = (ms) => { const was = w.step; for (let i = 0; i < 10; i++) w.update(ms / 1000); return (w.step - was) * w.dt * 1000 / (10 * ms); };
 check(at(LATE - 1) > 0.97 && at(LATE * 1.5) < 0.7, 'pace: from the limit on, the world really does fall behind the clock');
+
+// --- the water of puddles and pools (src/render/pools.js and terrainMesh.js) ---
+
+const CH = 64;   // ground cells along the side of a chunk
+const rnd = (seed) => { let s = seed; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); };
+/** A pad at 10 m, shaped: fn(x, z) is how high its ground is over the pad there, metres. */
+const pad = (cell, fn, size = 64) => { const t = Terrain.flat({ size, cell, level: 10, surface: 1 }); for (let k = 0; k < t.heights.length; k++) t.heights[k] += fn((k % t.nv) * cell - t.half, Math.floor(k / t.nv) * cell - t.half); return t; };
+const dish = (r, deep, x0 = 0, z0 = 0) => (x, z) => -deep * Math.max(0, 1 - ((x - x0) ** 2 + (z - z0) ** 2) / (r * r));
+const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+
+/** Hold the water that is drawn on all of t against the ground and what stands on it: at `spots` points, near the pools. covers(x, z): is there water drawn? */
+function drawnWater(t, spots) {
+  const cells = new Map(), edges = new Map(), out = new Float64Array(3), r = rnd(5), said = { tris: 0, off: 0, deep: 0, open: 0, down: 0, wrong: 0, wet: 0, shallow: 0 };
+  for (let cz = 0; cz < t.n / CH; cz++) for (let cx = 0; cx < t.n / CH; cx++) {
+    const geo = poolMesh(t, cx * CH, cz * CH, CH); if (!geo) continue;
+    const p = geo.attributes.position, d = geo.attributes.aDepth, I = geo.index.array;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); t.bare(x, z, out); said.deep = Math.max(said.deep, Math.abs(p.getY(i) - out[0] - d.getX(i))); }
+    for (let i = 0; i < I.length; i += 3) {
+      const V = [I[i], I[i + 1], I[i + 2]], q = V.map((v) => [p.getX(v), p.getZ(v), p.getY(v), d.getX(v)]), mx = (q[0][0] + q[1][0] + q[2][0]) / 3, mz = (q[0][1] + q[1][1] + q[2][1]) / 3;
+      const area = (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]);
+      if (area < -1e-9) said.down++;
+      if (area > 1e-6) said.off = Math.max(said.off, ...q.map((c) => Math.abs(c[2] - t.poolLevel(mx, mz))));
+      const cell = Math.floor((mz + t.half) * t.inv) * t.n + Math.floor((mx + t.half) * t.inv); if (area > 1e-6) { if (!cells.has(cell)) cells.set(cell, []); cells.get(cell).push(q); }
+      for (let e = 0; e < 3; e++) { const a = q[e], b = q[(e + 1) % 3], key = [a, b].map((c) => c.slice(0, 3).join()).sort().join(' '), was = edges.get(key); edges.set(key, was ? { n: was.n + 1 } : { n: 1, deep: Math.max(a[3], b[3]) }); }
+      said.tris++;
+    }
+  }
+  for (const { n, deep } of edges.values()) if (n === 1 && deep > 0) said.open++;   // the water ends there, and not on the ground
+  const within = (q, x, z) => { let s = 0; for (let e = 0; e < 3; e++) { const a = q[e], b = q[(e + 1) % 3]; if ((b[1] - a[1]) * (x - a[0]) - (b[0] - a[0]) * (z - a[1]) >= 0) s++; } return s === 3; };
+  said.covers = (x, z) => (cells.get(Math.floor((z + t.half) * t.inv) * t.n + Math.floor((x + t.half) * t.inv)) || []).some((q) => within(q, x, z));
+  for (let i = 0; i < spots; i++) {
+    const near = t.pools[Math.floor(r() * t.pools.length)], x = near.x + (r() - 0.5) * 14, z = near.z + (r() - 0.5) * 14, deep = t.fluid(x, z) === 1 ? t.fluidY - t.heightAt(x, z) : 0;
+    if (Math.abs(deep) < 1e-5) { if (deep !== 0) continue; t.bare(x, z, out); if (Math.abs(t.poolLevel(x, z) - out[0]) < 1e-5) continue; }   // too near the edge to tell
+    if (deep > 0) said.wet++; if (said.covers(x, z) !== deep > 0) said.wrong++;
+  }
+  return said;
+}
+const sound = (w) => w.tris > 100 && w.off < 1e-4 && w.deep < 1e-4 && !w.open && !w.down && !w.wrong && w.wet > 200;
+const asDrawn = (w) => `${w.tris} triangles, level to ${mm(w.off)}, each corner's depth right to ${mm(w.deep)}, ${w.open} open edges off the ground, ${w.wrong} of ${w.wet} wet spots wrong${sound(w) ? '' : '. See poolMesh in src/render/pools.js'}`;
+
+// The edge of the water is where the ground meets its level: on rough pads with a fine and a coarse grid, across the borders of chunks, and on a trail of the open world.
+{
+  const lumps = (seed) => { const r = rnd(seed), at = Array.from({ length: 40 }, () => dish(1 + r() * 5, 0.1 + r() * 0.7, (r() - 0.5) * 50, (r() - 0.5) * 50)); return (x, z) => at.reduce((h, f) => h + f(x, z), 0.05 * x + 0.04 * Math.sin(x * 7.1) * Math.cos(z * 5.3)); };
+  for (const cell of [0.25, 0.5]) {
+    const t = pad(cell, lumps(3)), r = rnd(9); t.pools = Array.from({ length: 60 }, () => { const x = (r() - 0.5) * 50, z = (r() - 0.5) * 50; return { x, z, y: t.heightAt(x, z) + r() * 0.6 }; }); t.rebuildFluid();
+    const w = drawnWater(t, 20000); check(sound(w), `water: on a rough pad with a ${cell} m grid it ends where the ground meets its level (${asDrawn(w)})`);
+  }
+  const t = new Terrain(); await t.generate();
+  t.mudPits = []; E.drainMud(t, 0, 0, 2 * t.half);   // the mud in and by the world's own pools would come out of the water: that is looked at below
+  const road = t.roads[0], held = []; for (let i = 60; i + 12 < road.length && held.length < 8; i += 25) { const [x, z] = road[i], y = E.fillPool(t, x + 0.8, z, t.heightAt(x + 0.8, z) + 0.12); if (y !== null) held.push(y); if (E.digPool(t, ...road[i + 12], 2.5, 0.3)) t.rebuildFluid(); }
+  const w = drawnWater(t, 20000); check(sound(w) && t.pools.length > 8, `water: so does that of ${t.pools.length} puddles on a trail of the open world (${asDrawn(w)})`);
+}
+
+// Mud in a rut is ground too: where it stands higher than the water it comes out of it, also where the ground under the mud is lower.
+{
+  const said = [];
+  for (const y of [9.94, 9.955, 9.985]) {   // under most of the mud, under some of it, and over it all
+    const t = pad(0.25, () => 0), line = Array.from({ length: 41 }, (_, i) => [0, i - 20]), r = rnd(4); E.ruts(t, line, 1); E.layMudAlong(t, line, { depth: 0.12, thin: 0.6 }); t.rebuildFluid();
+    for (const x of [-0.75, 0.75]) E.fillPool(t, x, 0, y);
+    const { covers } = drawnWater(t, 0), at = { mud: 0, water: 0, wrong: 0 };
+    for (let i = 0; i < 20000; i++) {
+      const x = (r() < 0.5 ? -0.75 : 0.75) + (r() - 0.5) * 1.2, z = (r() - 0.5) * 24, level = t.poolLevel(x, z), h = t.heightAt(x, z); if (!(level > h + 0.004)) continue;
+      const f = t.fluid(x, z), over = f === 2 ? t.fluidY - level : -1; if (f === 2 && over < 0.004) continue;
+      if (f === 1 && t._rutMud(x, z, t._out) && level - t._out[0] < 0.004) continue;   // too near the edge to tell: mud is drawn a few millimetres off where the wheels find it
+      at[f === 2 ? 'mud' : 'water']++; if (covers(x, z) !== (f === 1)) at.wrong++;
+    }
+    said.push(at);
+  }
+  check(said[0].mud > 1000 && said[2].water > 1000 && said.every((s) => s.wrong === 0), `water: in muddy ruts the mud that stands higher comes out of it (water at 9.94, 9.955 and 9.985 m: ${said.map((s) => `${s.wrong} of ${s.mud} muddy and ${s.water} wet spots wrong`).join('; ')})${said.some((s) => s.wrong) ? '. See poolMesh in src/render/pools.js' : ''}`);
+}
+
+/** A canvas that takes everything and shows nothing: the ground's texture is painted on one. */
+globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }) }) };
+const viewOf = (t) => new TerrainView(t, new THREE.Scene(), { capabilities: { getMaxAnisotropy: () => 1 } });
+const settled = (view, eye, near = null) => { for (let i = 0; i < 200 && (view.update(eye, 40, near) || view.dirty.length); i++); return view; };
+const sheets = (view) => view.chunks.filter((c) => c.water?.visible).map((c) => c.water.geometry);
+
+// How it is drawn at each distance: close by as a sheet over its bed, far off as a layer on ground that takes its level. Where the two meet there is no step.
+{
+  const t = pad(0.5, dish(14, 1.2), 256); t.pools = [{ x: 0, z: 0, y: 9.8 }]; t.rebuildFluid();
+  const view = viewOf(t), ends = new Map(); view.detail = 0.4; settled(view, { x: -40, z: 0 });
+  const mixed = view.chunks.filter((c) => Math.abs(c.wx) < 20 && Math.abs(c.wz) < 20), wrong = [];
+  for (const c of mixed) {
+    const p = c.mesh.geometry.attributes.position, water = c.water?.visible ? c.water.geometry : null, s = [1, 2, 4, 8][c.lod], n = (CH / s + 1) ** 2; let covered = 0;
+    for (let v = 0; v < n; v++) {
+      const x = p.getX(v), z = p.getZ(v), k = Math.round((z + t.half) * t.inv) * t.nv + Math.round((x + t.half) * t.inv), wet = t.pooled[k] !== 0; if (wet) covered++;
+      if (Math.abs(p.getY(v) - (wet && s > 1 ? 9.8 : t.heights[k])) > 1e-5) wrong.push(`${x}, ${z} at ${p.getY(v)}`);
+      if (s > 1 && water && ((far) => (far < 11 ? water.attributes.aDepth.getX(v) < MURKY - 1e-6 : far > 15 && water.attributes.aDepth.getX(v) > 0))(Math.hypot(x, z))) wrong.push(`${x}, ${z} is covered ${water.attributes.aDepth.getX(v)}`);
+    }
+    if (!water || !covered || (s > 1 && water.attributes.position !== p)) { wrong.push(`the chunk at ${c.wx}, ${c.wz} has ${water ? 'water that is not the shape of its ground' : 'no water'}`); continue; }
+    if (s === 1) for (let v = 0, w = c.water.geometry.attributes.position; v < w.count; v++) if (Math.abs(w.getX(v)) < 1e-6) ends.set(w.getZ(v), w.getY(v));
+  }
+  check(!wrong.length && new Set(mixed.map((c) => c.lod)).size === 2 && ends.size > 20 && [...ends.values()].every((y) => y === Math.fround(9.8)),
+    wrong.length ? `water: far off it is not drawn as it stands: ${wrong.slice(0, 3).join('; ')} (${wrong.length} faults). See _build in src/render/terrainMesh.js` : `water: far off the ground takes the level of a pool and the water lies on it, so it goes on from the sheet close by without a step (${ends.size} points along the border)`);
+}
+
+// Far off a puddle is as strong as close by: a film of water is a faint spot, and so is a puddle smaller than a cell of the coarse ground.
+{
+  const dip = (x0, r, deep) => (x, z) => (Math.hypot(x - x0, z) < r ? -deep : 0), parts = [dip(-40, 6, 0.05), dip(0, 6, 0.3), dip(40, 0.6, 0.3)], t = pad(0.5, (x, z) => parts.reduce((h, f) => h + f(x, z), 0), 128);
+  t.pools = [{ x: -40, z: 0, y: 9.965 }, { x: 0, z: 0, y: 9.965 }, { x: 40, z: 0, y: 9.965 }]; t.rebuildFluid();
+  const view = viewOf(t); view.detail = 0.1; settled(view, { x: 0, z: -150 });
+  const most = (x) => Math.max(0, ...view.chunks.filter((c) => c.lod >= 2 && c.water?.visible).flatMap((c) => { const g = c.water.geometry, p = g.attributes.position, d = g.attributes.aDepth; return Array.from({ length: d.count }, (_, v) => (Math.abs(p.getX(v) - x) < 8 && Math.abs(p.getZ(v)) < 8 ? d.getX(v) : 0)); })), [film, deep, small] = [-40, 0, 40].map(most);
+  check(Math.abs(film - 0.015) < 1e-4 && Math.abs(deep - MURKY) < 1e-6 && small > 0 && small < MURKY / 2, `water: far off 1.5 cm of it counts for ${mm(film)}, a deep pool for ${mm(deep)}, from where on nothing shows through, and a puddle of 0.6 m for ${mm(small)}${film > 0.02 || small >= MURKY / 2 ? '. See share in _build, src/render/terrainMesh.js' : ''}`);
+}
+
+// Whatever changes the water, the next frame draws it, also far from where the ground was changed; and nothing is left of a pool that is gone.
+{
+  const long = (x, z) => (x > 53 ? -2 : Math.abs(x) < 50 && Math.abs(z) < 3 ? -0.4 : 0), t = pad(0.5, long, 256), view = settled(viewOf(t), { x: 0, z: 0 }), eye = { x: 0, z: 0 };
+  const log = [], look = () => { settled(view, eye); const s = sheets(view); log.push(s.length ? `${s.length} at ${s.map((g) => { const d = g.attributes.aDepth.array; return g.attributes.position.getY(d.indexOf(Math.max(...d))).toFixed(2); }).filter((y, i, all) => all.indexOf(y) === i).join(' and ')} m` : 'none'); };
+  look(); E.fillPool(t, 0, 0, 9.9); look(); E.fillPool(t, 0, 0, 9.8); look();
+  const cut = E.brushRect(t, 51, 0, 4), was = t.heights.slice(); E.raise(t, 51, 0, 4, 1, -0.3); E.settle(t, cut); view.invalidate(cut); look();   // the rim is cut at one end: the water at the other sinks as well
+  t.heights.set(was); E.settle(t, cut); view.invalidate(cut); look(); E.drainPool(t, 0, 0); look();
+  const left = view.chunks.some((c) => c.geos.some((g) => g?.userData.water));
+  check(log[0] === 'none' && log[1] === '8 at 9.90 m' && log[2] === '8 at 9.80 m' && log[3] === '8 at 9.69 m' && log[4] === log[2] && log[5] === 'none' && !left, `water: filled, let down to 9.8 m, its rim cut 50 m away, mended, drained, ${log[1] === log[0] || left ? 'it is not drawn as it stands. See _syncPools in src/render/terrainMesh.js' : 'it is drawn as it stands each time'} (${log.join('; ')})`);
+}
+
+// What it costs, and that light graphics draw it too: 20 puddles around the truck.
+{
+  const at = Array.from({ length: 20 }, (_, i) => [(i % 5) * 11 - 22, Math.floor(i / 5) * 11 - 16]), t = pad(0.25, (x, z) => at.reduce((h, [a, b]) => h + dish(1.5, 0.2, a, b)(x, z), 0)); t.pools = at.map(([x, z]) => ({ x, z, y: 9.95 })); t.rebuildFluid();
+  const count = (light) => { const view = viewOf(t); view.detail = light ? LIGHT.ground : FULL.ground; settled(view, { x: 0, z: -8 }, light ? { x: 0, z: 0 } : null); const s = sheets(view); return [s.length, s.reduce((n, g) => n + g.index.count / 3, 0), view.chunks.reduce((n, c) => n + c.mesh.geometry.index.count / 3, 0)]; };
+  const full = count(false), light = count(true);
+  check(full[0] === 16 && full[1] > 1000 && full[1] < full[2] / 10 && light[0] > 0, `water: 20 puddles on a pad add ${full[0]} meshes and ${full[1]} triangles to the ${full[2]} of the ground, with light graphics ${light[0]} and ${light[1]} to ${light[2]}`);
+}
+
+// In which order it is drawn. What is seen through hides nothing, so what lies on the ground has to come before all of it: a name tag, a truck drawn thin, a window. And the water before the
+// clods that fly under it, the mud before the water behind it. The ground at its edge is wet, it mirrors the sky, and a piece of ground that goes takes its water with it.
+{
+  const t = pad(0.25, () => 0), line = Array.from({ length: 41 }, (_, i) => [20, i - 20]); E.ruts(t, line, 1); E.layMudAlong(t, line, { depth: 0.12, thin: 0.6 }); E.digPool(t, 0, 0, 6, 0.3); t.rebuildFluid();
+  const sky = new THREE.Texture(), scene = new THREE.Scene(); scene.environment = sky;
+  const view = settled(new TerrainView(t, scene, { capabilities: { getMaxAnisotropy: () => 1 } }), { x: 0, z: 0 }), wet = view.chunks.filter((c) => c.water?.visible), muddy = view.chunks.filter((c) => c.mud?.visible);
+  const orders = (list, what) => [...new Set(list.map((c) => c[what].renderOrder))], [w, m] = [orders(wet, 'water'), orders(muddy, 'mud')];
+  check(w.length === 1 && m.length === 1 && m[0] < w[0] && w[0] < 0 && view.water.depthWrite && view.rutMud.depthWrite, `water: it is drawn at ${w}, after the mud in ruts at ${m} and before all that stands over the ground and is seen through, which is at 0 or more; both hide what is behind them (${view.water.depthWrite}, ${view.rutMud.depthWrite})`);
+  const c = wet[0], g = c.mesh.geometry, p = g.attributes.position, C = g.attributes.color, shade = (inside) => { let s = 0, n = 0; for (let v = 0; v < 65 * 65; v++) if (inside(Math.hypot(p.getX(v), p.getZ(v)))) { s += C.getX(v); n++; } return s / n; }, dark = shade((d) => d < 4) / shade((d) => d > 8 && d < 12);
+  let freed = 0; for (const q of wet) q.water.geometry.addEventListener('dispose', () => freed++); view.invalidate([0, 0, t.n, t.n]); settled(view, { x: 0, z: 0 });
+  check(view.water.envMap === sky && dark < 0.75 && freed === wet.length && wet.length === 4, `water: it mirrors the sky, its bed is wet (${dark.toFixed(2)} times as light as the ground beside it), and when the ground is drawn anew the ${wet.length} old pieces are let go (${freed})`);
+}
+
+// The camera stays over murky water: from below it is not there, and the bed and the wheels are in plain view. Where the pool ends the ground holds the eye as before.
+{
+  const t = pad(0.5, () => 0, 128); E.digPool(t, 0, 0, 25, 1.3); t.rebuildFluid();
+  const v = new Vehicle(t), camera = new THREE.PerspectiveCamera(), rig = new CameraRig(camera, { addEventListener() {} }, t); v.reset(0, 0, 0); for (let i = 0; i < 2500; i++) v.step(0.001);
+  const over = (mode, pitch = 0) => { rig.mode = mode; rig.pitch = pitch; rig.ready = false; rig.update(v, 0.016, 0, true); const p = camera.position; return p.y - t.poolLevel(p.x, p.z); }, low = over(0, -0.12), axles = [over(3), over(4)];
+  v.reset(45, 45, 0); rig.mode = 0; rig.pitch = -0.12; rig.ready = false; rig.update(v, 0.016, 0, true); const dry = camera.position.y - t.heightAt(camera.position.x, camera.position.z);
+  check(low > 0.69 && axles.every((y) => y > 0.24) && Math.abs(dry - 0.7) < 1e-6, `camera: in 1.3 m of murky water the lowest eye behind the truck is ${(low * 100).toFixed(0)} cm over it, and at the axles ${axles.map((y) => (y * 100).toFixed(0)).join(' and ')} cm${low < 0 ? ', so the water is not seen. See update in src/render/cameraRig.js' : ''}; on dry ground ${(dry * 100).toFixed(0)} cm over that`);
+}
+
+// Murky: the depth goes into how much shows through and into nothing else, and from 5 cm on nothing does. So a hole under the water cannot be told from the picture.
+{
+  const m = viewOf(pad(0.5, () => 0)).water, shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} }; m.onBeforeCompile(shader);
+  const uses = shader.fragmentShader.split('\n').filter((l) => l.includes('vDepth') && !l.includes('varying'));
+  check(MURKY > 0.02 && MURKY <= 0.05 && m.transparent && m.opacity === 1 && uses.length === 1 && uses[0].trim() === `diffuseColor.a *= smoothstep(0.0, ${MURKY}, vDepth);` && /vDepth = aDepth;/.test(shader.vertexShader) && /uBrushCol;/.test(shader.fragmentShader), `water: ${MURKY * 100} cm down nothing under it is seen, and nothing else in its look tells how deep it is (${uses.length} uses of the depth); the brush of the editor shows on it`);
+}

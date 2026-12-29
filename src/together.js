@@ -70,6 +70,8 @@ export function groundHash(t) {
     if (PROPS[o.kind]?.lies) { add(Math.round(o.r * 1000) | 0); add(Math.round(o.h * 1000) | 0); add(Math.round(o.rot * 1000) | 0); }   // it is ground, so its size and turn count too
   }
   for (const p of t.mudPits) { add(Math.round(p.x * 100) | 0); add(Math.round(p.z * 100) | 0); add(Math.round(p.y * 100) | 0); }
+  if (t.pools.length) add(t.pools.length);   // a ground without any keeps the fingerprint it had before there were pools
+  for (const p of t.pools) { add(Math.round(p.x * 100) | 0); add(Math.round(p.z * 100) | 0); add(Math.round(p.y * 1000) | 0); }
   return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
 }
 

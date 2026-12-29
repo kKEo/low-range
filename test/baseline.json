@@ -540,6 +540,86 @@
    "pitch": 3.8,
    "left": 3,
    "hash": "748b49cd255bd99f"
+  },
+  "puddles-and-pools/5 cm puddles": {
+   "cleared": true,
+   "time": 7.816,
+   "roll": 2.8,
+   "pitch": 3.8,
+   "left": 3.99,
+   "hash": "aa44b590d1708142"
+  },
+  "puddles-and-pools/10 cm puddles": {
+   "cleared": true,
+   "time": 8.472,
+   "roll": 2.8,
+   "pitch": 5.7,
+   "left": 3.99,
+   "hash": "72a342732ec3de3d"
+  },
+  "puddles-and-pools/15 cm puddles": {
+   "cleared": true,
+   "time": 9.025,
+   "roll": 2.8,
+   "pitch": 4.9,
+   "left": 3.99,
+   "hash": "c954f7b0823cbb0a"
+  },
+  "puddles-and-pools/One side wet": {
+   "cleared": true,
+   "time": 9.796,
+   "roll": 7.8,
+   "pitch": 4.6,
+   "left": 3.99,
+   "hash": "3bccac79aee4a8d1"
+  },
+  "puddles-and-pools/30 cm pool": {
+   "cleared": true,
+   "time": 17.317,
+   "roll": 1.3,
+   "pitch": 7.6,
+   "left": 3,
+   "hash": "73ea26200c239d7a"
+  },
+  "puddles-and-pools/50 cm pool": {
+   "cleared": true,
+   "time": 17.349,
+   "roll": 1.3,
+   "pitch": 12,
+   "left": 3,
+   "hash": "b308d6a1d2793dbd"
+  },
+  "puddles-and-pools/70 cm pool": {
+   "cleared": true,
+   "time": 17.423,
+   "roll": 1.3,
+   "pitch": 14.5,
+   "left": 3,
+   "hash": "7ce3c8623ea1eb54"
+  },
+  "puddles-and-pools/Soft pool": {
+   "cleared": true,
+   "time": 27.105,
+   "roll": 3.1,
+   "pitch": 17.6,
+   "left": 3,
+   "hash": "df1892dfe089ed4d"
+  },
+  "puddles-and-pools/Deep soft pool": {
+   "cleared": false,
+   "time": 43.802,
+   "roll": 2.1,
+   "pitch": 26.4,
+   "left": 22.13,
+   "hash": "43342879237cdea5"
+  },
+  "puddles-and-pools/Hidden holes": {
+   "cleared": true,
+   "time": 21.066,
+   "roll": 10.3,
+   "pitch": 8.7,
+   "left": 3,
+   "hash": "74c9b99855a1b5b4"
   }
  },
  "mixed": [
@@ -1146,6 +1226,86 @@
      "pitch": 4.9,
      "left": 3,
      "hash": "385f88cd4ac8f07d"
+    },
+    "puddles-and-pools/5 cm puddles": {
+     "cleared": true,
+     "time": 7.637,
+     "roll": 2.4,
+     "pitch": 5.3,
+     "left": 3.99,
+     "hash": "fa356a938f0f56f3"
+    },
+    "puddles-and-pools/10 cm puddles": {
+     "cleared": true,
+     "time": 8.45,
+     "roll": 2.4,
+     "pitch": 6.2,
+     "left": 3.99,
+     "hash": "b7dae2c630786b38"
+    },
+    "puddles-and-pools/15 cm puddles": {
+     "cleared": true,
+     "time": 9.394,
+     "roll": 2.4,
+     "pitch": 6.5,
+     "left": 4,
+     "hash": "aeb5acf89048e8d4"
+    },
+    "puddles-and-pools/One side wet": {
+     "cleared": true,
+     "time": 9.768,
+     "roll": 7.3,
+     "pitch": 5.5,
+     "left": 3.99,
+     "hash": "2e3bf5541c93d1c2"
+    },
+    "puddles-and-pools/30 cm pool": {
+     "cleared": true,
+     "time": 17.301,
+     "roll": 1.3,
+     "pitch": 9.4,
+     "left": 3,
+     "hash": "8c921b8a21ec6910"
+    },
+    "puddles-and-pools/50 cm pool": {
+     "cleared": true,
+     "time": 17.305,
+     "roll": 1.3,
+     "pitch": 14.1,
+     "left": 3,
+     "hash": "49b6037f3217abc3"
+    },
+    "puddles-and-pools/70 cm pool": {
+     "cleared": true,
+     "time": 17.394,
+     "roll": 1.3,
+     "pitch": 14.9,
+     "left": 3,
+     "hash": "fa229920d7ceeee2"
+    },
+    "puddles-and-pools/Soft pool": {
+     "cleared": false,
+     "time": 43.805,
+     "roll": 6.8,
+     "pitch": 18.8,
+     "left": 17.4,
+     "hash": "640d04968fc8af04"
+    },
+    "puddles-and-pools/Deep soft pool": {
+     "cleared": false,
+     "time": 43.805,
+     "roll": 2.1,
+     "pitch": 27.4,
+     "left": 22.29,
+     "hash": "f3d21ace203cf9ee"
+    },
+    "puddles-and-pools/Hidden holes": {
+     "cleared": true,
+     "time": 20.93,
+     "roll": 10,
+     "pitch": 9.9,
+     "left": 3,
+     "hash": "3284aecd57654541"
     }
    },
    "mixed": [
@@ -1752,6 +1912,86 @@
      "pitch": 3.8,
      "left": 3,
      "hash": "fa78c383c765d29d"
+    },
+    "puddles-and-pools/5 cm puddles": {
+     "cleared": true,
+     "time": 7.816,
+     "roll": 2.8,
+     "pitch": 3.8,
+     "left": 3.99,
+     "hash": "0b1d6aafc7d08565"
+    },
+    "puddles-and-pools/10 cm puddles": {
+     "cleared": true,
+     "time": 8.472,
+     "roll": 2.8,
+     "pitch": 5.7,
+     "left": 3.99,
+     "hash": "3f77ce94128c1924"
+    },
+    "puddles-and-pools/15 cm puddles": {
+     "cleared": true,
+     "time": 9.025,
+     "roll": 2.8,
+     "pitch": 4.9,
+     "left": 3.99,
+     "hash": "3a722ddf0bd69eb5"
+    },
+    "puddles-and-pools/One side wet": {
+     "cleared": true,
+     "time": 9.796,
+     "roll": 7.8,
+     "pitch": 4.6,
+     "left": 3.99,
+     "hash": "7f7914bb2b4445df"
+    },
+    "puddles-and-pools/30 cm pool": {
+     "cleared": true,
+     "time": 17.317,
+     "roll": 1.3,
+     "pitch": 7.6,
+     "left": 3,
+     "hash": "448d25d185d3b23b"
+    },
+    "puddles-and-pools/50 cm pool": {
+     "cleared": true,
+     "time": 17.349,
+     "roll": 1.3,
+     "pitch": 12,
+     "left": 3,
+     "hash": "410b9cd1a04d4a67"
+    },
+    "puddles-and-pools/70 cm pool": {
+     "cleared": true,
+     "time": 17.423,
+     "roll": 1.3,
+     "pitch": 14.5,
+     "left": 3,
+     "hash": "6da59bb770a8fbd7"
+    },
+    "puddles-and-pools/Soft pool": {
+     "cleared": true,
+     "time": 27.105,
+     "roll": 3.1,
+     "pitch": 17.6,
+     "left": 3,
+     "hash": "4845b329c30fd3b9"
+    },
+    "puddles-and-pools/Deep soft pool": {
+     "cleared": false,
+     "time": 43.802,
+     "roll": 2.1,
+     "pitch": 26.4,
+     "left": 22.13,
+     "hash": "925387a42f267c9c"
+    },
+    "puddles-and-pools/Hidden holes": {
+     "cleared": true,
+     "time": 21.067,
+     "roll": 10.3,
+     "pitch": 8.7,
+     "left": 3,
+     "hash": "72e88009d917d6c3"
     }
    },
    "mixed": [
@@ -2360,6 +2600,86 @@
      "pitch": 4,
      "left": 3,
      "hash": "079589660cd12b56"
+    },
+    "puddles-and-pools/5 cm puddles": {
+     "cleared": true,
+     "time": 7.82,
+     "roll": 2.4,
+     "pitch": 4.5,
+     "left": 4,
+     "hash": "25fcede487427d92"
+    },
+    "puddles-and-pools/10 cm puddles": {
+     "cleared": true,
+     "time": 8.328,
+     "roll": 2.4,
+     "pitch": 5.8,
+     "left": 3.99,
+     "hash": "4e4f193b55734f53"
+    },
+    "puddles-and-pools/15 cm puddles": {
+     "cleared": true,
+     "time": 8.693,
+     "roll": 2.4,
+     "pitch": 5.1,
+     "left": 3.99,
+     "hash": "e8f26d2c48f6d9da"
+    },
+    "puddles-and-pools/One side wet": {
+     "cleared": true,
+     "time": 9.798,
+     "roll": 7.9,
+     "pitch": 4.9,
+     "left": 3.99,
+     "hash": "a990c4c77fa1ea71"
+    },
+    "puddles-and-pools/30 cm pool": {
+     "cleared": true,
+     "time": 17.352,
+     "roll": 1.4,
+     "pitch": 7.7,
+     "left": 3,
+     "hash": "f8a626edfd03abe9"
+    },
+    "puddles-and-pools/50 cm pool": {
+     "cleared": true,
+     "time": 17.38,
+     "roll": 1.4,
+     "pitch": 11.9,
+     "left": 3,
+     "hash": "93295586896ab7b2"
+    },
+    "puddles-and-pools/70 cm pool": {
+     "cleared": true,
+     "time": 17.443,
+     "roll": 1.4,
+     "pitch": 15.6,
+     "left": 3,
+     "hash": "f8b534497c309b2b"
+    },
+    "puddles-and-pools/Soft pool": {
+     "cleared": true,
+     "time": 22.987,
+     "roll": 2.7,
+     "pitch": 18,
+     "left": 3,
+     "hash": "6f03edbaeb1b8270"
+    },
+    "puddles-and-pools/Deep soft pool": {
+     "cleared": false,
+     "time": 43.796,
+     "roll": 2.3,
+     "pitch": 26.2,
+     "left": 22.05,
+     "hash": "17e94553a5892c37"
+    },
+    "puddles-and-pools/Hidden holes": {
+     "cleared": true,
+     "time": 20.929,
+     "roll": 10.6,
+     "pitch": 9.1,
+     "left": 3,
+     "hash": "b83f2fe9286a4679"
     }
    },
    "mixed": [
@@ -2966,6 +3286,86 @@
      "pitch": 4.4,
      "left": 3,
      "hash": "b7ae3eda6d550e90"
+    },
+    "puddles-and-pools/5 cm puddles": {
+     "cleared": true,
+     "time": 7.671,
+     "roll": 3.6,
+     "pitch": 6,
+     "left": 3.99,
+     "hash": "91726bdc0146ab52"
+    },
+    "puddles-and-pools/10 cm puddles": {
+     "cleared": true,
+     "time": 8.383,
+     "roll": 3.8,
+     "pitch": 6,
+     "left": 3.99,
+     "hash": "2776a13056f106ca"
+    },
+    "puddles-and-pools/15 cm puddles": {
+     "cleared": true,
+     "time": 9.001,
+     "roll": 4.2,
+     "pitch": 6,
+     "left": 4,
+     "hash": "0905032898a845d8"
+    },
+    "puddles-and-pools/One side wet": {
+     "cleared": true,
+     "time": 9.747,
+     "roll": 7.3,
+     "pitch": 6,
+     "left": 4,
+     "hash": "7facfe2724c2c349"
+    },
+    "puddles-and-pools/30 cm pool": {
+     "cleared": true,
+     "time": 17.341,
+     "roll": 2.5,
+     "pitch": 8.1,
+     "left": 3,
+     "hash": "4a283c3e2f524b58"
+    },
+    "puddles-and-pools/50 cm pool": {
+     "cleared": true,
+     "time": 17.342,
+     "roll": 2.5,
+     "pitch": 12.6,
+     "left": 3,
+     "hash": "da1dbafd077e204f"
+    },
+    "puddles-and-pools/70 cm pool": {
+     "cleared": true,
+     "time": 17.312,
+     "roll": 2.5,
+     "pitch": 16.4,
+     "left": 3,
+     "hash": "aa1c3ce921510143"
+    },
+    "puddles-and-pools/Soft pool": {
+     "cleared": true,
+     "time": 21.902,
+     "roll": 4.8,
+     "pitch": 18.6,
+     "left": 3,
+     "hash": "6a3594b99c9820ed"
+    },
+    "puddles-and-pools/Deep soft pool": {
+     "cleared": false,
+     "time": 43.782,
+     "roll": 5,
+     "pitch": 26.5,
+     "left": 22,
+     "hash": "8cb9c0cceb897d8c"
+    },
+    "puddles-and-pools/Hidden holes": {
+     "cleared": true,
+     "time": 21.166,
+     "roll": 10.9,
+     "pitch": 9.8,
+     "left": 3,
+     "hash": "b98c7654bd542f50"
     }
    },
    "mixed": [
@@ -3572,6 +3972,86 @@
      "pitch": 5.2,
      "left": 3,
      "hash": "b1ef796b252a00df"
+    },
+    "puddles-and-pools/5 cm puddles": {
+     "cleared": true,
+     "time": 7.644,
+     "roll": 2.3,
+     "pitch": 6,
+     "left": 3.99,
+     "hash": "a424314a48de3bb6"
+    },
+    "puddles-and-pools/10 cm puddles": {
+     "cleared": true,
+     "time": 8.323,
+     "roll": 2.3,
+     "pitch": 6,
+     "left": 4,
+     "hash": "f3990c6000b6b84a"
+    },
+    "puddles-and-pools/15 cm puddles": {
+     "cleared": true,
+     "time": 9.225,
+     "roll": 2.5,
+     "pitch": 6.7,
+     "left": 3.99,
+     "hash": "e7343d042972adde"
+    },
+    "puddles-and-pools/One side wet": {
+     "cleared": true,
+     "time": 9.775,
+     "roll": 7.7,
+     "pitch": 6,
+     "left": 4,
+     "hash": "8dcc8e5b1f4ac23d"
+    },
+    "puddles-and-pools/30 cm pool": {
+     "cleared": true,
+     "time": 17.3,
+     "roll": 1.4,
+     "pitch": 9.4,
+     "left": 3,
+     "hash": "aa0fb516115cd752"
+    },
+    "puddles-and-pools/50 cm pool": {
+     "cleared": true,
+     "time": 17.303,
+     "roll": 1.4,
+     "pitch": 14.4,
+     "left": 3,
+     "hash": "320bb6f6140117e8"
+    },
+    "puddles-and-pools/70 cm pool": {
+     "cleared": true,
+     "time": 17.354,
+     "roll": 1.4,
+     "pitch": 15.6,
+     "left": 3,
+     "hash": "3294fe7517ec4f61"
+    },
+    "puddles-and-pools/Soft pool": {
+     "cleared": false,
+     "time": 43.798,
+     "roll": 3,
+     "pitch": 19,
+     "left": 15.18,
+     "hash": "3ca00e751178b25f"
+    },
+    "puddles-and-pools/Deep soft pool": {
+     "cleared": false,
+     "time": 43.798,
+     "roll": 2.2,
+     "pitch": 28.1,
+     "left": 22.14,
+     "hash": "7631b547247081e1"
+    },
+    "puddles-and-pools/Hidden holes": {
+     "cleared": true,
+     "time": 20.924,
+     "roll": 10.3,
+     "pitch": 10,
+     "left": 3,
+     "hash": "5509f415bab567bb"
     }
    },
    "mixed": [
@@ -4178,6 +4658,86 @@
      "pitch": 6.3,
      "left": 3,
      "hash": "00b039c9ed821a99"
+    },
+    "puddles-and-pools/5 cm puddles": {
+     "cleared": true,
+     "time": 7.521,
+     "roll": 3.2,
+     "pitch": 7.7,
+     "left": 3.99,
+     "hash": "5758db305523ff12"
+    },
+    "puddles-and-pools/10 cm puddles": {
+     "cleared": true,
+     "time": 8.379,
+     "roll": 3.5,
+     "pitch": 7.7,
+     "left": 4,
+     "hash": "6558dc83df1dd01d"
+    },
+    "puddles-and-pools/15 cm puddles": {
+     "cleared": true,
+     "time": 9.044,
+     "roll": 3.7,
+     "pitch": 7.8,
+     "left": 3.99,
+     "hash": "c33fadd1f2d44deb"
+    },
+    "puddles-and-pools/One side wet": {
+     "cleared": true,
+     "time": 9.665,
+     "roll": 6.3,
+     "pitch": 7.7,
+     "left": 4,
+     "hash": "a9b3993bf8d1d0a1"
+    },
+    "puddles-and-pools/30 cm pool": {
+     "cleared": true,
+     "time": 17.132,
+     "roll": 2.3,
+     "pitch": 10.4,
+     "left": 3,
+     "hash": "565a00b3a20117df"
+    },
+    "puddles-and-pools/50 cm pool": {
+     "cleared": true,
+     "time": 17.144,
+     "roll": 2.3,
+     "pitch": 15.4,
+     "left": 3,
+     "hash": "6ae89d8e25fd3b44"
+    },
+    "puddles-and-pools/70 cm pool": {
+     "cleared": true,
+     "time": 17.165,
+     "roll": 2.3,
+     "pitch": 17.7,
+     "left": 3,
+     "hash": "73d84d5d086efc07"
+    },
+    "puddles-and-pools/Soft pool": {
+     "cleared": false,
+     "time": 43.781,
+     "roll": 4.6,
+     "pitch": 18,
+     "left": 15.32,
+     "hash": "0ddbb44fe9cea7af"
+    },
+    "puddles-and-pools/Deep soft pool": {
+     "cleared": false,
+     "time": 43.781,
+     "roll": 5.3,
+     "pitch": 29.2,
+     "left": 21.86,
+     "hash": "e12c9f2585745c29"
+    },
+    "puddles-and-pools/Hidden holes": {
+     "cleared": true,
+     "time": 20.855,
+     "roll": 11.3,
+     "pitch": 10.3,
+     "left": 3,
+     "hash": "8ffadb5471f3ad30"
     }
    },
    "mixed": [

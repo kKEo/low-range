@@ -82,7 +82,7 @@ const steps = await ground('steps');
   check(lanes >= 50 && !odd.length, `sides: ${lanes} lanes, the truck's middle may stray ${Math.min(...widths)} to ${Math.max(...widths)} m${odd.length ? `: ${odd.join(', ')}` : ''}`);
   // The widths that are right for the labs as they are, metres to either side of the middle: one for a lab whose lanes are all alike, otherwise one for each lane in turn.
   // The results to beat for gold were driven inside them, so another way of asking the ground has to give the same. A lab that is not in the table, such as one of your own, is held to nothing.
-  const SIDES = { steps: 3, climbs: 3, breakover: 3, mud: 3, rocks: 3, surfaces: 3, twist: 1.25, 'side-slopes': 2.5, wading: 2.5, ruts: [3, 2, 2, 2, 2, 2, 6, 6], 'muddy-ruts': [2, 2, 2, 2, 2, 6], logs: [3, 3, 3, 2.5, 3, 3], roots: [3, 3, 3, 1.25], boulders: [3, 3, 3, 1.25], 'forest-trail': 3 }, moved = [], bent = []; let held = 0;
+  const SIDES = { steps: 3, climbs: 3, breakover: 3, mud: 3, rocks: 3, surfaces: 3, twist: 1.25, 'side-slopes': 2.5, wading: 2.5, ruts: [3, 2, 2, 2, 2, 2, 6, 6], 'muddy-ruts': [2, 2, 2, 2, 2, 6], logs: [3, 3, 3, 2.5, 3, 3], roots: [3, 3, 3, 1.25], boulders: [3, 3, 3, 1.25], 'forest-trail': 3, 'puddles-and-pools': [3, 3, 3, 1.25, 3, 3, 3, 1.25, 1.25, 2] }, moved = [], bent = []; let held = 0;
   for (const [id, wide] of Object.entries(SIDES)) {
     if (!labs.some((l) => l.id === id)) { moved.push(`the lab ${id} is not there (make starter-labs puts it back)`); continue; }
     const t = await ground(id), timed = lanesOf(t), was = Array.isArray(wide) ? wide : timed.map(() => wide);
@@ -190,7 +190,8 @@ const { terrain: winding } = await serpentine();
 // Gold: there for every timed lane, not out of date for the ground or for the way the truck drives, and never for flooring it where there is something to drive over.
 {
   const { labs } = await rebuildIndex(ROOT, false), rows = await benchRows(), fresh = [], missing = [], old = [], drove = [], floored = [], OBSTACLES = ['breakover', 'climbs', 'rocks', 'steps', 'twist', 'wading',   // a lab, or one lane of a lab whose others are easy enough to floor
-    'logs/20 cm log', 'logs/30 cm log', 'logs/40 cm log', 'logs/Two 30 cm logs', 'boulders/Rocks to 35 cm', 'forest-trail/Fallen logs']; let n = 0;
+    'logs/20 cm log', 'logs/30 cm log', 'logs/40 cm log', 'logs/Two 30 cm logs', 'boulders/Rocks to 35 cm', 'forest-trail/Fallen logs',
+    'puddles-and-pools/One side wet', 'puddles-and-pools/70 cm pool', 'puddles-and-pools/Soft pool', 'puddles-and-pools/Hidden holes']; let n = 0;   // of that lab only these: nothing clears the deep soft pool, and the others can be taken flat out with ten whole eggs
   // What the first check says of the labs on other ground, the lanes without a result and the labs that the truck drives differently.
   const says = (o, m, d) => {
     const parts = [[...o, ...m].slice(0, 5).join(', '), d.length ? `${d.join(', ')}: the truck drives them differently since they were measured` : ''].filter((p) => p);
@@ -204,7 +205,15 @@ const { terrain: winding } = await serpentine();
     for (const z of timed) { if (!g || !g.lanes[z.name]) { missing.push(`${id}/${z.name}`); continue; } if (OBSTACLES.includes(id) || OBSTACLES.includes(`${id}/${z.name}`)) { n++; if (g.lanes[z.name].pace === 250) floored.push(`${id}/${z.name}`); } }
   }
   check(!missing.length && !old.length && !drove.length, says(old, missing, drove));
-  check(n === 29 && !floored.length, floored.length ? `gold: flat out is best on ${floored.join(', ')}, so eggs are too cheap there` : `gold: flat out is best on none of the ${n} lanes with an obstacle`);
+  check(n === 33 && !floored.length, floored.length ? `gold: flat out is best on ${floored.join(', ')}, so eggs are too cheap there` : `gold: flat out is best on none of the ${n} lanes with an obstacle`);
+  // The results are driven along the middle of a lane. Beside it, too, flooring it through the hidden holes has to cost more than going slowly.
+  const pools = await readLab(ROOT, 'puddles-and-pools').catch(() => null), best = gold['puddles-and-pools']?.lanes['Hidden holes']?.best ?? 0, beside = [];
+  if (pools) for (const u of [-1.4, -1, -0.7, -0.4, 0, 0.4, 0.7, 1, 1.4]) {
+    const { terrain } = await buildLab({ ...pools, starts: pools.starts.map((s) => ({ ...s, x: s.x + u, goal: [s.goal[0] + u, s.goal[1], s.goal[2]] })) }), a = attempt(terrain, terrain.zones.find((z) => z.name === 'Hidden holes'), 250);
+    beside.push({ u, all: a.cleared ? a.total : Infinity });
+  }
+  const by = beside.filter((b) => b.all <= best);
+  check(beside.length && !by.length, !beside.length ? 'gold: the lab puddles-and-pools is not there. Put it back with: make starter-labs' : by.length ? `gold: flat out through the hidden holes is as good as gold ${by.map((b) => `${b.u} m left of the middle (${b.all.toFixed(1)} s)`).join(', ')}. The holes in tools/make-labs.mjs have to reach across the lane` : `gold: flat out through the hidden holes takes ${Math.min(...beside.map((b) => b.all)).toFixed(1)} s with the broken eggs, on the best line in the lane, against ${best} s for gold`);
   const again = await measureLab('steps'), off = Object.entries(again.lanes).filter(([k, l]) => l.pace === 250 || Math.abs(l.best - gold.steps.lanes[k].best) > Math.max(5.1, l.best * 0.1));   // another JavaScript engine may break an egg more or less
   check(!off.length, 'gold: measured again, the steps lab gives what the file says');
   // What other rows would do, asked of `fresh`: every lab as the tool would mark it now, not as gold.js has it, so that a gold.js that is out of date fails the first check alone.

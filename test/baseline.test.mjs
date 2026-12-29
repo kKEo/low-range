@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { Vehicle } from '../src/physics/vehicle.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
 import { expected, buildLab, newLab } from '../src/lab.js';
-import { layThing } from '../src/terrainEdit.js';
+import { layThing, digPool, settle } from '../src/terrainEdit.js';
 import { PROP } from '../src/props.js';
 import { loadVehicle, rebuildIndex } from '../tools/vehicles.mjs';
 import { ROOT } from '../tools/labs.mjs';
@@ -29,10 +29,11 @@ const ground = await mixedGround(), first = mixedDrive(ground), again = mixedDri
 // nothing: garbage collection would show as stutter. Two checks. What 10,000 steps allocate: the engine boxes
 // some numbers itself (about 1 KB a step on V8), so the limit sits well above that and catches an array or an
 // object made per contact point. And what they leave behind once the collector has run: nothing.
-for (const field of [false, true]) {
-  // On the bare pad, and in a field of rocks and logs, which are looked up on their own (see lying.js).
-  const { terrain } = field ? await buildLab(newLab('field', 'Field of rocks', { size: 256, cell: 0.5 })) : { terrain: ground }, where = field ? ' in a field of rocks' : '';
-  if (field) for (let x = -14; x <= 14; x += 1.4) for (let z = -74; z <= -46; z += 1.4) layThing(terrain, (x * 5 + z) % 7 < 1 ? PROP.LOG : PROP.ROCK, x, z, x + z, 0.2, 0.1);
+for (const where of ['', ' in a field of rocks', ' in a pool']) {
+  // On the bare pad, in a field of rocks and logs, which are looked up on their own (see lying.js), and in a pool, which fluidAt has a function of its own for.
+  const { terrain } = where ? await buildLab(newLab('field', 'Field', { size: 256, cell: 0.5 })) : { terrain: ground };
+  if (where === ' in a pool') settle(terrain, digPool(terrain, 0, -60, 20, 0.4));
+  if (where === ' in a field of rocks') for (let x = -14; x <= 14; x += 1.4) for (let z = -74; z <= -46; z += 1.4) layThing(terrain, (x * 5 + z) % 7 < 1 ? PROP.LOG : PROP.ROCK, x, z, x + z, 0.2, 0.1);
   const v = new Vehicle(terrain);
   v.reset(0, -60, 0);
   const go = (n) => { for (let i = 0; i < n; i++) { if (i % 16 === 0) v.applyDriver(0.3, 0, 1, 0, 0.016); v.step(DT); } };   // a tight circle on the pad
@@ -46,6 +47,7 @@ for (const field of [false, true]) {
   v8.setFlagsFromString('--expose-gc');
   const gc = vm.runInNewContext('gc'), used = () => { gc(); gc(); return process.memoryUsage().heapUsed; };
   const before = used(); go(10000); const grown = used() - before;
+  if (where === ' in a pool' && !v.wheels.every((w) => w.fluid === 1)) check(false, 'heap: the truck that was to circle in the pool has left it, so nothing was measured there');
   check(grown < 65536 && Number.isFinite(v.chassis.px), `heap: 10,000 steps${where} leave ${Math.max(0, grown)} bytes behind${grown < 65536 ? '' : '. Something keeps a record that grows with every step: give it a fixed size, or record outside the step.'}`);
 }
 

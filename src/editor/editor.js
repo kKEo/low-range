@@ -7,6 +7,7 @@ import { SURFACES, GROUND_SURFACES, RUTS, FLUIDS } from '../surfaces.js';
 import { PROPS, PROP, MIXED, sizeOf } from '../props.js';
 import { HEAP } from '../lying.js';
 import * as E from '../terrainEdit.js';
+import * as W from '../poolEdit.js';
 import { History } from './history.js';
 import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft } from './store.js';
 import { askServer, saveToProject } from './labs.js';
@@ -33,6 +34,7 @@ const TOOLS = [
   { id: 'mud', name: 'Mud pit', uses: 's', hint: 'Click to dig a pit of deep mud the size of the brush; strength sets its depth. Shift-click drains a pit.' },
   { id: 'block', name: 'Block', uses: 's', hint: 'Drag along the block: as wide as the brush, level on top, the set height above where the drag starts. Shift digs a trench.' },
   { id: 'ruts', name: 'Ruts', uses: 's', hint: 'Drag along the road: two wheel ruts follow, as deep as each surface wears. Start on a road to carry it on. Shift fills ruts in.' },
+  { id: 'water', name: 'Water', uses: '', hint: '' },
 ];
 // What the Ruts tool lays: ruts, ruts with mud in them, or only the mud, into ruts that are there already.
 const MUD_MODES = [
@@ -40,7 +42,12 @@ const MUD_MODES = [
   { name: 'Muddy', hint: 'Drag along the road: two wheel ruts follow, with mud in them. Depth and slipperiness are the average: both change from patch to patch. Shift fills ruts in.' },
   { name: 'Mud only', hint: 'Drag over ruts to put mud in them. Depth and slipperiness are the average: both change from patch to patch. Shift drains the mud and leaves the ruts.' },
 ];
-const KEYS = '1234567890-';   // the key of each tool, in order
+// The Water tool: into a hollow that is there, or into a basin of its own.
+const WATER_MODES = [
+  { name: 'Fill', hint: 'Click in a hollow to fill it up to the ring, or to its brim if it is narrower. Drag to fill every hollow under the brush to its brim. For less water, set Depth to the most you want over the lowest point. Shift-click drains a pool.' },
+  { name: 'Pool', hint: 'Click to dig a basin with a level rim and fill it: the water reaches the ring, and Depth is in the middle. Shift-click drains a pool; its basin stays.' },
+];
+const KEYS = '1234567890-=';   // the key of each tool, in order; the last two by where they are, right of the 0
 // What the Objects tool puts down: each kind in props.js, with a mix of the trees after the trees.
 const KINDS = PROPS.flatMap((p, kind) => [{ kind, name: p.name }, ...(kind === PROP.BROADLEAF ? [{ kind: MIXED, name: 'Mixed' }] : [])]);
 // What lies on the ground can be put down one by one, each of the size and the way it should have, or scattered.
@@ -76,9 +83,10 @@ export class Editor {
     this.metaDirty = false; this.atSaved = false; this.saveJob = null;
     this.tool = 0; this.size = this.lab ? 2 : 8; this.strength = 0.5; this.hard = 0.4;
     this.surface = 3; this.feature = 2; this.kind = MIXED; this.layMode = 0; this.laying = null; this.mudMode = 0; this.mud = { depth: 0.12, thin: 0.6 }; this.level = 0; this.lock = false;
+    this.waterMode = 0; this.water = { depth: [W.FULL, 0.4], mud: 0 }; this.pour = null; this.still = null; this.came = null; this.dry = null;   // depth: for each way of working. pour: a stroke that fills. still: where the last click was, { hit, px, py, view }. came: what the last one came to, { text, x, z }. dry: the nearest pool without water
     this.cam = { x: 0, z: 0, y: 10, yaw: 0, pitch: 0.75, dist: 70 };
     this.target = new THREE.Vector3(); this.hit = null; this.over = false; this.px = 0; this.py = 0;
-    this.drag = null; this.stroke = null; this.rampFrom = null; this.road = null; this.snap = null; this.shift = false; this.keys = new Set();
+    this.drag = null; this.pointer = 0; this.stroke = null; this.rampFrom = null; this.road = null; this.snap = null; this.shift = false; this.keys = new Set();
     this.saveAt = 0; this.saving = false; this.mapT = 0; this.readT = 0;
     this._b = new Float64Array(3);
     this.ray = { o: new THREE.Vector3(), d: new THREE.Vector3() };
@@ -137,10 +145,11 @@ export class Editor {
     c.x += (fx * ahead + fz * left) * speed; c.z += (fz * ahead - fx * left) * speed;
     c.yaw += ((k.has('KeyQ') ? 1 : 0) - (k.has('KeyE') ? 1 : 0)) * dt * 1.4;
     this._place(dt);
-    if (this.over && !this.drag || this.drag === 'tool') this.hit = this._pick(this.px, this.py); else if (!this.drag) this.hit = null;
+    if (this.over && !this.drag || this.drag === 'tool') this.hit = this._aim(); else if (!this.drag) this.hit = null;
     if (this.stroke) this._applyStroke(dt);
     if (this.road) this._layRoad(false);
     if (this.laying) this._layThing();
+    if (this.pour) this._pour();
     // Where a road laid from here would join one that is already there.
     this.snap = this.hit && !this.drag && !this.shift && this._laysRoad() ? E.nearRoad(this.terrain, this.hit.x, this.hit.z, SNAP) : null;
     this._overlay();
@@ -157,11 +166,11 @@ export class Editor {
   _place(dt) {
     const c = this.cam, t = this.terrain, lim = t.half - 2;
     c.x = clamp(c.x, -lim, lim); c.z = clamp(c.z, -lim, lim);
-    c.y += (Math.max(t.heightAt(c.x, c.z), t.waterY) - c.y) * Math.min(1, dt * 8);
+    c.y += (Math.max(t.heightAt(c.x, c.z), t.waterY, t.poolLevel(c.x, c.z)) - c.y) * Math.min(1, dt * 8);
     this.target.set(c.x, c.y, c.z);
     const cp = Math.cos(c.pitch), cam = this.camera;
     const px = c.x - Math.sin(c.yaw) * cp * c.dist, pz = c.z - Math.cos(c.yaw) * cp * c.dist;
-    cam.position.set(px, Math.max(c.y + Math.sin(c.pitch) * c.dist, t.heightAt(px, pz) + 1.5), pz);
+    cam.position.set(px, Math.max(c.y + Math.sin(c.pitch) * c.dist, Math.max(t.heightAt(px, pz), t.poolLevel(px, pz)) + 1.5), pz);   // never under the water of a pool, which is not seen from there
     cam.up.set(0, 1, 0); cam.fov = 58; cam.lookAt(this.target); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
 
@@ -192,14 +201,28 @@ export class Editor {
     return null;
   }
 
+  /**
+   * Where the brush is. After a click of the Water tool that is where the click was, until the pointer or the view is moved: the view rises with
+   * the water and the ground sinks under a new pool, and the ring would slide away from the water that has just come up to it.
+   */
+  _aim() {
+    const S = this.still;
+    if (S && Math.hypot(this.px - S.px, this.py - S.py) < 6 && this._view() === S.view) return S.hit;
+    this.still = null;
+    return this._pick(this.px, this.py);
+  }
+
+  /** What the user has set the view to, to tell whether it is still the same. */
+  _view() { const c = this.cam; return `${c.x} ${c.z} ${c.yaw} ${c.pitch} ${c.dist}`; }
+
   _overlay() {
     const u = this.ground.overlay, h = this.hit, tool = TOOLS[this.tool], soft = tool.uses.includes('e');
     // A road is as wide as the truck's track makes it, whatever the brush size; the brush is for filling ruts in.
-    const size = this._laysRoad() && !this.shift && !this.stroke ? E.roadReach(this.terrain) : this._single() ? (this.shift ? CLEAR : PROPS[this.kind].lies === 'log' ? Math.max(CLEAR, this._thing()[1]) : this._thing()[0]) : this.size, f = this.rampFrom || this.snap;
+    const size = this._laysRoad() && !this.shift && !this.stroke ? E.roadReach(this.terrain) : this._single() ? (this.shift ? CLEAR : PROPS[this.kind].lies === 'log' ? Math.max(CLEAR, this._thing()[1]) : this._thing()[0]) : this.size, f = this.rampFrom || this.snap || this.dry;
     u.uEd.value.set($('ed-contours').checked ? 1 : 0, $('ed-steep').checked ? 1 : 0, h || f ? 1 : 0);
     if (h) u.uBrush.value.set(h.x, h.z, size, size * (soft ? Math.min(this.hard, 0.98) : 0.98)); else u.uBrush.value.set(1e6, 1e6, 1, 0.5);
     if (f) u.uMark.value.set(f.x, f.z, size); else u.uMark.value.set(0, 0, 0);
-    u.uBrushCol.value.set(this.shift && 'raise lower objects mud paint block ruts'.includes(tool.id) ? 0xff5a36 : 0xffb320);
+    u.uBrushCol.value.set(this.shift && 'raise lower objects mud paint block ruts water'.includes(tool.id) ? 0xff5a36 : 0xffb320);
   }
 
   // --- strokes -----------------------------------------------------------------------------------
@@ -219,6 +242,7 @@ export class Editor {
       this._finish(this.history.commit());
       return;
     }
+    if (tool === 'water') { this._startWater(h); return; }
     if (this._single()) {
       this.history.begin('Objects');
       if (this.shift) {
@@ -269,6 +293,69 @@ export class Editor {
     else if (tool === 'ruts' && this.mudMode === 2) s.mud += this.shift ? E.drainMud(t, x, z, r) : E.layMud(t, x, z, r, this.mud);
     else if (tool === 'ruts') E.fillRuts(t, x, z, r);   // only a Shift stroke comes here: laying is _layRoad
     return rc;
+  }
+
+  // --- water -------------------------------------------------------------------------------------
+  // What a click and a drag do to the ground is in poolEdit.js. A stroke that fills is a click until the pointer has moved a little.
+
+  /** What the Depth slider goes through, for each way of working. */
+  _depths() { return this.waterMode === 0 ? W.FILL_DEPTHS : W.DEPTHS; }
+
+  _startWater(h) {
+    const t = this.terrain, H = this.history, say = (text) => { this.came = { text, x: h.x, z: h.z }; }, depth = this.water.depth[this.waterMode];
+    this.came = null;
+    if (!this.shift && this.waterMode === 0) { H.begin('Water'); this.pour = { hit: h, x: h.x, z: h.z, px: this.px, py: this.py, moved: false, on: W.newPour(t), told: false }; return; }
+    H.begin(this.shift ? 'Drain' : 'Pool');
+    if (this.shift) {
+      const wet = t.poolAt(h.x, h.z) !== 0, n = t.pools.length;
+      if (!E.drainPool(t, h.x, h.z, wet ? 0 : this.size)) { H.cancel(); this.hud.toast(t.heightAt(h.x, h.z) < t.waterY ? 'The water at 0 m cannot be drained. Raise the ground out of it.' : 'There is no pool under the pointer to drain.', 3); return; }
+      const gone = n - t.pools.length;
+      this._finish(H.commit()); say(wet ? 'Drained.' : `Took out ${gone === 1 ? 'a pool' : `${gone} pools`} that held no water.`); return;
+    }
+    H.touch(E.brushRect(t, h.x, h.z, 1.5 * (this.size + t.cell)));
+    const { rect, why } = W.digAt(t, h.x, h.z, this.size, depth, this.water.mud);
+    if (why) { H.cancel(); if (why === 'full') this.hud.toast(W.fullText(t), 7); else say(W.NONE[why]); return; }
+    E.pruneRoads(t, rect); this.ground.invalidate(rect);
+    this._finish(H.commit()); say(W.waterText(t, t.pools.slice(-1)));
+    this.still = { hit: h, px: this.px, py: this.py, view: this._view() };
+  }
+
+  /** Fill the hollows that the brush has come to. */
+  _pour() {
+    const P = this.pour, h = this.hit, t = this.terrain;
+    if (!h || (!P.moved && Math.hypot(this.px - P.px, this.py - P.py) < 6) || (P.moved && h.x === P.x && h.z === P.z)) return;
+    P.moved = true;
+    W.fillAlong(t, P.x, P.z, h.x, h.z, this.size, this.water.depth[0], P.on);
+    P.x = h.x; P.z = h.z;
+    if (P.on.full && !P.told) { P.told = true; this.hud.toast(W.fullText(t), 7); }
+  }
+
+  /** The stroke that fills is over. A click fills the one hollow under the pointer. */
+  _closePour(cancel) {
+    const P = this.pour, t = this.terrain;
+    let text = '';
+    if (!cancel) this._pour();
+    this.pour = null;
+    if (!P.moved && !cancel) {
+      const { pool, limit, why } = W.fillAt(t, P.x, P.z, this.water.depth[0], this.size);
+      if (why === 'full') this.hud.toast(W.fullText(t), 7); else text = why ? W.NONE[why] : W.waterText(t, [pool], limit);
+    } else if (P.moved) { const full = this.water.depth[0] === W.FULL; text = W.waterText(t, [...P.on.pools], full ? 'brims' : null) || W.NONE[P.on.mud ? 'mud' : full ? 'brims' : 'none']; }
+    const entry = this.history.commit();
+    if (entry) this._finish(entry);
+    if (!P.moved && !cancel) this.still = { hit: P.hit, px: P.px, py: P.py, view: this._view() };
+    if (text) this.came = { text, x: P.x, z: P.z };
+  }
+
+  /** The line of the readout on the water: what the last stroke came to while the pointer is about there, or the pool under it, or where one without water is. */
+  _waterLine() {
+    const t = this.terrain, h = this.hit, C = this.came;
+    if (this.pour?.moved) return W.waterText(t, [...this.pour.on.pools]);
+    if (C && (!h || Math.hypot(h.x - C.x, h.z - C.z) <= Math.max(1, this.size))) return C.text;
+    const id = h ? t.poolAt(h.x, h.z) : 0;
+    if (id !== 0) { if (this.wet?.on !== t.pooled || this.wet.id !== id) this.wet = { on: t.pooled, id, text: W.waterText(t, [h]) }; return this.wet.text; }
+    if (!this.dry) return '';
+    const n = W.dryPools(t).length;
+    return h && Math.hypot(this.dry.x - h.x, this.dry.z - h.z) <= this.size ? 'A pool that holds no water has its place here. Shift-click takes it out.' : `${n === 1 ? 'One pool holds' : `${n} pools hold`} no water now. The second ring shows ${n === 1 ? 'where it is' : 'the nearest'}.`;
   }
 
   // --- what lies on the ground -------------------------------------------------------------------
@@ -399,6 +486,7 @@ export class Editor {
     }
     if (this.road) { if (!cancelRamp) this._layRoad(true); this._closeRoad(); }
     if (this.laying) this._closeThing(cancelRamp);
+    if (this.pour) this._closePour(cancelRamp);
     if (this.stroke) {
       const rect = this.history.open && this.history.open.rect;
       if (rect && TOOLS[this.tool].id === 'ruts' && this.mudMode !== 2) E.pruneRoads(t, rect);   // a road whose ruts were filled in is no road
@@ -415,8 +503,14 @@ export class Editor {
   /** After a stroke, an undo or a redo: bring everything that hangs off the ground back in line. */
   _finish(entry, redraw = false) {
     if (!entry) return;
-    const t = this.terrain;
+    const t = this.terrain, was = entry.rect && !redraw ? W.waterOf(t, entry.pools) : null;
+    this.came = null;
     if (entry.rect) { E.settle(t, entry.rect); if (redraw) this.ground.invalidate(entry.rect); } else t.rebuildFluid();
+    if (was) {   // a stroke that changed the ground: what became of the pools in it
+      const news = W.newsText(W.keepWater(t, was));
+      entry.poolsAfter = t.pools;
+      if (news) this.hud.toast(news, 7);
+    }
     this.trees.refresh(); this.ground.syncMud(); this._marks();
     this._drawMap(); this._buttons();
     this.atSaved = false; this._touch();
@@ -599,7 +693,7 @@ export class Editor {
     E.restoreBase(t, this.base); E.applyEdits(t, edits);
     this._finish(h.commit(), true);
     this.hud.toast(E.isStale(edits, this.base)
-      ? 'Imported. This file was made on a different version of the generated world, so the changes may not sit exactly as they did. Undo brings back what was here.'
+      ? 'Imported. This file was made on a different version of the generated world, so the changes may not sit exactly as they did: look them over. Undo brings back what was here.'
       : 'Imported. Undo brings back what was here.', 6);
   }
 
@@ -641,13 +735,14 @@ export class Editor {
       if (t.surf[k] > 7) { const m = rutShow(t.surf[k] >> 3), c = RUT_TONES[sf][0], e = RUT_TONES[sf][1]; r += ((c.r + e.r) * 0.5 - r) * m; gr += ((c.g + e.g) * 0.5 - gr) * m; bl += ((c.b + e.b) * 0.5 - bl) * m; }
       if (t.mud[k] !== 0 && E.dugDepth(t, k) > mudBelow(t.mud[k])) { const q = mudThin(t.mud[k]), c = MUD_TONES[0], e = MUD_TONES[1]; r = c.r + (e.r - c.r) * q; gr = c.g + (e.g - c.g) * q; bl = c.b + (e.b - c.b) * q; }
       if (h > 70 && snowy(sf)) { const s = clamp((h - 70) / 45, 0, 1); r += (0.9 - r) * s; gr += (0.92 - gr) * s; bl += (0.93 - bl) * s; }
-      if (h < t.waterY) { r = 0.05; gr = 0.22; bl = 0.26; }
+      if (h < t.waterY || E.poolDepth(t, k) > 0) { r = 0.05; gr = 0.22; bl = 0.26; }
       const o = (v * MAP + u) * 4;   // tones are linear light; the square root is near enough to the screen curve
       d[o] = Math.sqrt(r) * shade * 255; d[o + 1] = Math.sqrt(gr) * shade * 255; d[o + 2] = Math.sqrt(bl) * shade * 255; d[o + 3] = 255;
     }
     g.putImageData(img, 0, 0);
-    // What lies on the ground: a dot each, and a log as long as it is.
+    // A dot for each pool that holds water, and for what lies on the ground; a log is as long as it is.
     const s = MAP / t.size, X = (x) => (t.half - x) * s, Y = (z) => (t.half - z) * s;
+    g.fillStyle = '#36727c'; t.pools.forEach((p, i) => { if (t.poolY[i + 1] > -Infinity) { g.beginPath(); g.arc(X(p.x), Y(p.z), 1.1, 0, 6.3); g.fill(); } });   // a puddle may be smaller than what one point of the map stands for
     g.lineCap = 'round';
     for (const o of t.trees) {
       const p = PROPS[o.kind]; if (!p?.lies) continue;
@@ -689,6 +784,7 @@ export class Editor {
     KINDS.forEach((k) => $('ed-kinds').append(radio(() => { this._endStroke(true); this.kind = k.kind; this._tool(this.tool); }, k.name)));
     LAY_MODES.forEach((name, i) => $('ed-laymode').append(radio(() => { this._endStroke(true); this.layMode = i; this._tool(this.tool); }, name)));
     MUD_MODES.forEach((mode, i) => $('ed-mudmode').append(radio(() => { this._endStroke(true); this.mudMode = i; this._tool(this.tool); }, mode.name)));
+    WATER_MODES.forEach((mode, i) => $('ed-watermode').append(radio(() => { this._endStroke(true); this.waterMode = i; this._tool(this.tool); }, mode.name)));
     const slider = (id, get, set) => { const input = $(id); input.value = get(); input.addEventListener('input', () => { set(Number(input.value)); this._labels(); }); };
     const S = this.sizes;
     slider('ed-size', () => Math.round(100 * Math.log(this.size / S.lo) / Math.log(S.hi / S.lo)), (v) => { this.size = S.lo * Math.pow(S.hi / S.lo, v / 100); });
@@ -697,6 +793,8 @@ export class Editor {
     slider('ed-feature', () => Math.round(100 * Math.log(this.feature / 0.6) / Math.log(20 / 0.6)), (v) => { this.feature = 0.6 * Math.pow(20 / 0.6, v / 100); });
     slider('ed-muddepth', () => Math.round(this.mud.depth * 100), (v) => { this.mud.depth = v / 100; });
     slider('ed-mudthin', () => this.mud.thin * 100, (v) => { this.mud.thin = v / 100; });
+    slider('ed-water', () => 0, (v) => { this.water.depth[this.waterMode] = this._depths()[v]; });
+    slider('ed-watermud', () => 0, (v) => { this.water.mud = v / 100; });
     // The size of a rock or a log: r and h each over what its kind may have, finer for small ones, to the centimetre.
     const span = (i) => { const [a, b] = PROPS[this.kind].size[i ? 'h' : 'r']; return i ? [a, b, 100] : [a, b, 20]; };
     for (const [id, i] of [['ed-thing', 0], ['ed-thingh', 1]]) $(id).addEventListener('input', (e) => { const [a, b, fine] = span(i), size = [...(this.things.get(this.kind) || this._thing())]; size[i] = Math.max(a, Math.round(a * Math.pow(b / a, Number(e.target.value) / 100) * fine) / fine); this.things.set(this.kind, size); this._labels(); });
@@ -728,10 +826,13 @@ export class Editor {
     const tool = TOOLS[i];
     [...$('ed-tools').children].forEach((b, j) => b.setAttribute('aria-checked', j === i));
     [...$('ed-kinds').children].forEach((b, j) => b.setAttribute('aria-checked', KINDS[j].kind === this.kind));
-    const ruts = tool.id === 'ruts', mud = ruts ? this.mudMode : 0, objects = tool.id === 'objects', lying = objects && PROPS[this.kind]?.lies, one = this._single();
+    const ruts = tool.id === 'ruts', mud = ruts ? this.mudMode : 0, water = tool.id === 'water', objects = tool.id === 'objects', lying = objects && PROPS[this.kind]?.lies, one = this._single();
     [...$('ed-laymode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.layMode));
     [...$('ed-mudmode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.mudMode));
-    $('ed-hint').textContent = MUD_MODES[mud].hint || (lying ? (one ? LAY_HINTS[lying] || LAY_HINTS.one : LAY_HINTS.scatter) : tool.hint);
+    [...$('ed-watermode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.waterMode));
+    this.came = this.still = null; if (!water) this.dry = null;
+    $('ed-watermode').hidden = $('ed-water-row').hidden = !water; $('ed-watermud-row').hidden = !water || this.waterMode === 0;
+    $('ed-hint').textContent = water ? WATER_MODES[this.waterMode].hint : MUD_MODES[mud].hint || (lying ? (one ? LAY_HINTS[lying] || LAY_HINTS.one : LAY_HINTS.scatter) : tool.hint);
     $('ed-laymode').hidden = $('ed-thing-row').hidden = $('ed-thingh-row').hidden = !lying; $('ed-size-row').hidden = one;
     $('ed-mudmode').hidden = !ruts;
     $('ed-muddepth-row').hidden = $('ed-mudthin-row').hidden = mud === 0;
@@ -752,6 +853,10 @@ export class Editor {
   _labels() {
     const tool = TOOLS[this.tool].id, m = (v) => (v < 10 ? v.toFixed(1) : v.toFixed(0));
     const strip = tool === 'ramp' || tool === 'block';
+    if (tool === 'water' && this.waterMode === 1) { const [least, most] = E.poolSizes(this.terrain); this.size = clamp(this.size, least, most); }
+    const deep = this.water.depth[this.waterMode], under = Math.round(this.water.mud * 100);
+    $('ed-water').max = this._depths().length - 1; $('ed-water').value = this._depths().indexOf(deep); $('ed-water-out').textContent = deep === W.FULL ? 'Full' : `${this.waterMode === 0 ? 'At most ' : ''}${Math.round(deep * 100)} cm`;
+    $('ed-watermud-out').textContent = under ? `${under} cm` : 'None';
     $('ed-size-name').textContent = strip ? 'Width' : 'Radius';
     $('ed-size-out').textContent = `${m(strip ? this.size * 2 : this.size)} m`;
     $('ed-strength-name').textContent = tool === 'objects' ? 'Density' : tool === 'mud' ? 'Depth' : tool === 'block' ? 'Height' : tool === 'ruts' ? 'Wear' : 'Strength';
@@ -796,10 +901,18 @@ export class Editor {
       // With the Ruts tool: what a road would come to on this surface, and whether it would join one.
       if (this._laysRoad() && !this.shift) text += `\n${RUTS[sf].depth > 0 ? `Ruts wear ${cm(RUTS[sf].depth * this._wear())} into ${name.toLowerCase()}` : `${name} does not rut`}${this.snap ? (this.snap.end ? '. From here the road is carried on.' : '. From here a road branches off this one.') : '.'}`;
     }
+    if (TOOLS[this.tool].id === 'water') {
+      const { x, z } = h || this.cam, far = (p) => Math.hypot(p.x - x, p.z - z);
+      this.dry = W.dryPools(t).reduce((a, p) => (a && far(a) <= far(p) ? a : p), null);
+      const line = this._waterLine(); if (line) text = h ? `${text}\n${line}` : line;
+    }
     if (out.textContent !== text) out.textContent = text;
   }
 
   // --- mouse and keys ----------------------------------------------------------------------------
+
+  /** Is this another finger than the one that is dragging? It has no say until that one is lifted: a stroke it began would take the place of the open one, whose undo step would be lost. */
+  _other(e) { return !!this.drag && e.pointerId !== this.pointer; }
 
   _events() {
     const cv = this.canvas, c = this.cam;
@@ -809,14 +922,16 @@ export class Editor {
     cv.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
       e.preventDefault(); cv.focus();
+      if (this._other(e)) return;
+      this.pointer = e.pointerId;
       try { cv.setPointerCapture(e.pointerId); } catch { /* a pointer the browser no longer tracks: carry on without capture */ }
       this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.over = true;
       if (e.button === 2 || (e.button === 0 && e.altKey)) this.drag = 'orbit';
       else if (e.button === 1 || (e.button === 0 && this.keys.has('Space'))) this.drag = 'pan';
-      else if (e.button === 0) { this.drag = 'tool'; this.hit = this._pick(this.px, this.py); this._startStroke(); }
+      else if (e.button === 0) { this.drag = 'tool'; this.hit = this._aim(); this._startStroke(); }
     });
     cv.addEventListener('pointermove', (e) => {
-      if (!this.active) return;
+      if (!this.active || this._other(e)) return;
       const dx = e.clientX - this.px, dy = e.clientY - this.py;
       this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey;
       if (this.drag === 'orbit') { c.yaw -= dx * 0.005; c.pitch = clamp(c.pitch + dy * 0.004, 0.12, 1.5); }
@@ -826,13 +941,13 @@ export class Editor {
       }
     });
     const up = (e) => {
-      if (!this.active) return;
+      if (!this.active || this._other(e)) return;
       // A ramp, block or road ends where the pointer is let go, even when no frame was drawn since it last moved.
-      if (this.drag === 'tool') { if (this.rampFrom || this.road) { this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.hit = this._pick(this.px, this.py); } this._endStroke(); }
+      if (this.drag === 'tool') { if (this.rampFrom || this.road || this.pour) { this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.hit = this._aim(); } this._endStroke(); }
       this.drag = null;
     };
     cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', () => { if (this.active) { this._endStroke(true); this.drag = null; } });
+    cv.addEventListener('pointercancel', (e) => { if (this.active && !this._other(e)) { this._endStroke(true); this.drag = null; } });
     cv.addEventListener('wheel', (e) => {
       if (!this.active) return;
       e.preventDefault();
@@ -864,6 +979,7 @@ export class Editor {
       const digit = /^Digit(\d)$/.exec(e.code);
       if (digit) this._tool((Number(digit[1]) + 9) % 10);
       else if (e.code === 'Minus') this._tool(KEYS.indexOf('-'));
+      else if (e.code === 'Equal') this._tool(KEYS.indexOf('='));
       else if (e.code === 'BracketLeft' || e.code === 'BracketRight') { this.size = clamp(this.size * (e.code === 'BracketRight' ? 1.15 : 1 / 1.15), this.sizes.lo, this.sizes.hi); this._labels(); }
       else if (e.code === 'KeyC') { $('ed-contours').checked = !$('ed-contours').checked; }
       else if (e.code === 'KeyV') { $('ed-steep').checked = !$('ed-steep').checked; }
