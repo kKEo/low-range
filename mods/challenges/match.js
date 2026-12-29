@@ -13,6 +13,8 @@ export const SECONDS = { count: 6, drive: 90, pick: 15, last: 8, podium: 45 };  
 // What a lane needs. SECONDS.drive is enough for one of `metres`, which is 12 km/h, or one with a result to beat of `best` seconds. A lane that takes longer by either of the
 // two gets as much more time, but never more than `most` times as much: a quarter of an hour, so that nobody is held in a round for an hour.
 export const ROUND = { metres: 300, best: 60, most: 10 };
+/** How much more time than SECONDS.drive a round on a lane of this length and with this result to beat gets: 1 or more. */
+export const needs = ({ length = 0, best } = {}) => Math.min(ROUND.most, Math.max(1, length / ROUND.metres, (best || 0) / ROUND.best));
 export const ROUNDS = [3, 5, 7];
 export const POINTS = [5, 3, 2];   // for the three best of a round; 1 for everyone else who tried
 export const MOST = 16;
@@ -33,8 +35,7 @@ export class Match {
 
   get on() { return this.phase === 'count' || this.phase === 'drive' || this.phase === 'pick'; }
   _to(phase) { this.phase = phase; this.until = this.now() + (this.seconds[phase] ?? Infinity) * (phase === 'drive' ? this._needs() : 1); if (phase === 'drive') this.began = this.now(); this.changed(); }
-  /** How much more time than the usual the round's lane needs: 1 or more. */
-  _needs() { const { length = 0, best } = this.lanes.find((l) => l.index === this.lane) || {}; return Math.min(ROUND.most, Math.max(1, length / ROUND.metres, (best || 0) / ROUND.best)); }
+  _needs() { return needs(this.lanes.find((l) => l.index === this.lane)); }
   _humans() { return [...this.players.values()].filter((p) => p.here && !p.robot); }
 
   /** Open a match on a lane, as its host. Returns false when one is on already. */

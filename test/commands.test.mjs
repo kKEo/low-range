@@ -1,19 +1,22 @@
 // Checks the command layer and the world: what a truck refuses, that a recorded list of commands plays back
 // to the same state, that a command waits for its step, that trucks sharing a world do not disturb each
-// other, the world's rules (timed runs, recoveries, the edge of the pad), and the bench driver: its law, and
-// that the bench, the gold times and the robots steer by no other.
+// other, the world's rules (timed runs, recoveries, the edge of the pad), and the bench driver: its law, how it
+// follows a road, and that the bench, the gold times and the robots steer by no other.
 // Run: node test/commands.test.mjs
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { World } from '../src/world.js';
 import { REFUSED } from '../src/commands.js';
-import { steer } from '../src/driver.js';
+import { steer, driverFor, secondsFor } from '../src/driver.js';
+import { driveStart, line as benchLine } from '../tools/bench.mjs';
 import { VEHICLE, STOCK, ENV } from '../src/physics/config.js';
 import { buildVehicle, mergeSpec } from '../src/physics/build.js';
 import { buildLab, newLab, checkLab } from '../src/lab.js';
+import { where } from '../src/lanes.js';
 import { digest } from '../tools/digest.mjs';
 import { mixedGround } from '../tools/baseline.mjs';
-import { ROOT } from '../tools/labs.mjs';
+import { ROOT, readLab } from '../tools/labs.mjs';
+import { serpentine, START } from './serpentine.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const ticks = (world, n) => { for (let i = 0; i < n; i++) world.tick(); };
@@ -146,6 +149,38 @@ let alone;
     : `bench driver: nothing on the pedal in the first second, then the throttle it is given while the truck is no faster than its cap; the wheel at 2.5 times the angle to the finish (${cmd(-0.2).steer.toFixed(2)} for 0.2 rad to the left), taken the short way round, and never past its stops; a drive command, which the caller gives its dt`);
 }
 
+// On a lane that is a road the driver follows the road: round hairpins of 10 m radius, past a fork, slowly and as fast as it dares. On any other lane it is `steer`, to the last bit.
+{
+  const { terrain } = await serpentine(), [zone] = terrain.zones, straight = { ...START, follow: false }, runs = [];
+  for (const how of [{ mode: '4L', throttle: 0.5, cap: 8, seconds: 30 }, { mode: '4H', throttle: 1, cap: 250, seconds: 60 }]) {
+    const world = new World(terrain), v = world.add(VEHICLE, zone), [lane] = world.lanes, drive = driverFor(world, zone), at = new Float64Array(2), run = world.runs[0], given = secondsFor(world, zone, how); let off = 0, most = 0, bend = 0, fwd = 0;
+    world.send({ type: 'transfer', value: how.mode });
+    for (let i = 0; i < given * 1000 && run.state !== 'done'; i++) {
+      if (i % 16 === 0) { const c = drive(v, how, i / 1000); fwd = Math.max(fwd, c.fwd); world.send({ ...c, dt: 0.016 }); }
+      world.tick(); where(lane, v.chassis.px, v.chassis.pz, at[0], at); off = Math.max(off, at[1]); most = Math.max(most, v.kmh); if (Math.hypot(v.chassis.px + 40, v.chassis.pz - 60) < 3) bend = v.kmh;
+    }
+    runs.push({ done: run.state === 'done' && !world.events.some((e) => e.type === 'edge'), off, most, bend, time: run.time, given, fwd, how });
+  }
+  const [slow, fast] = runs;
+  check(runs.every((r) => r.done && r.off < 1.5 && r.fwd <= r.how.throttle) && slow.most < 12 && fast.most > 30 && fast.bend < 22 && slow.given > slow.time, `follower: the stock truck follows a serpentine of 755 m to the finish, ${slow.off.toFixed(1)} m off its middle at most where it may do 8 km/h (${slow.time.toFixed(0)} s of the ${slow.given.toFixed(0)} it is given) and ${fast.off.toFixed(1)} m where it goes as it dares: ${fast.most.toFixed(0)} km/h, and ${fast.bend.toFixed(0)} in the first hairpin`);
+  const lane = Object.create(terrain); lane.zones = [straight]; const world = new World(lane), v = { chassis: { px: 3, pz: -7 }, heading: 0.4, kmh: 5 }, how = { throttle: 0.5, cap: 8, seconds: 30 };
+  check(JSON.stringify(driverFor(world, straight)(v, how, 5)) === JSON.stringify(steer(v, straight, how, 5)) && secondsFor(world, straight, how) === 30 && !world._lanes, 'follower: from a start that does not follow a road the driver steers straight at the finish, by the law above, in the time it was given');
+  // A start with its back to the road: the place it aims at is right behind the truck, which has to turn round. It is on the road and past the first 60 m of it before long.
+  const back = new World((await serpentine({ heading: Math.PI })).terrain), truck = back.add(VEHICLE, back.ground.zones[0]), [road] = back.lanes, turn = driverFor(back, back.ground.zones[0]), at = new Float64Array(2); let s = 0;
+  back.send({ type: 'transfer', value: '4L' }); for (const axle of ['front', 'rear']) back.send({ type: 'lock', axle, value: true });   // locked it goes straight on when the wheels are straight
+  for (let i = 0; i < 90000 && !(at[0] > 60 && at[1] < 1); i++) { if (i % 16 === 0) back.send({ ...turn(truck, how, i / 1000), dt: 0.016 }); back.tick(); where(road, truck.chassis.px, truck.chassis.pz, at[0], at); s = i / 1000; }
+  check(at[0] > 60 && at[1] < 1, `follower: from a start that faces away from its road the truck turns round and follows it (after ${s.toFixed(0)} s it is ${at[0].toFixed(0)} m along the road and ${at[1].toFixed(1)} m off its middle)${at[0] > 60 && at[1] < 1 ? '' : '. See follower in src/driver.js: the wheels have to go to the stop while the place it aims at is behind the truck'}`);
+  // The bench and the lane: the same drive in a lane that is wide enough for it, and in one that is not.
+  const drives = [3, 0.3].map((side) => { const g = Object.create(terrain); g.zones = [{ ...zone, side, run: { mode: '4H', locks: false, throttle: 1, cap: 250 } }]; const r = driveStart(g, g.zones[0]); return { r, said: benchLine({ ...r, lab: terrain.lab, zone }) }; }), [inside, off] = drives;
+  check(inside.r.cleared && !off.r.cleared && / left it at +\d+ m /.test(off.said), `bench: a truck that leaves the lane of a road has not cleared it, whether or not it gets to the finish. In a lane of 3 m to either side: "${inside.said.trim()}"; of 0.3 m: "${off.said.trim()}"`);
+}
+
+// The starter trail: a lab file like the others, baked from a recipe, whose one lane is its trail. The bench and the gold times drive it with the others.
+{
+  const def = await readLab(ROOT, 'pine-forest'), { terrain } = await buildLab(def), world = new World(terrain), [lane] = world.lanes, forks = terrain.roads.length - 1;
+  check(def.trail?.biome === 'pine-forest' && def.size === 256 && world.lanes.length === 1 && lane.road && lane.length > 600 && forks === 2 && ['stock', 'swb', 'truck-model'].every((id) => def.starts[0].expect[id] === true), `starter trail: ${def.name} has one lane, its trail of ${lane.length.toFixed(0)} m, with ${forks} forks beside it, and expects every vehicle to clear it`);
+}
+
 // One driver for all three. With a steering law of its own in the bench, the gold times or the robots, one of them could learn to follow a path and the others would still drive straight at the finish.
 {
   const DRIVE = ['tools/bench.mjs', 'mods/challenges/measure.mjs', 'mods/challenges/robot.js'], own = [];
@@ -153,5 +188,5 @@ let alone;
     const code = await fs.readFile(path.join(ROOT, f), 'utf8'), why = [/atan2/.test(code) && 'works out an angle itself (atan2)', DRIVE.includes(f) && !/^import [^;]+ from '(?:\.\.\/)+src\/driver\.js';$/m.test(code) && 'does not import src/driver.js'].filter((w) => w);
     if (why.length) own.push(`${f} ${why.join(' and ')}`);
   }
-  check(!own.length, own.length ? `one driver: ${own.join('; ')}. Steer with steer of src/driver.js there, so that the bench, the gold times and the robots drive the same way` : 'one driver: the bench, the gold times and the robots hold no steering law of their own, and all import src/driver.js');
+  check(!own.length, own.length ? `one driver: ${own.join('; ')}. Steer with driverFor of src/driver.js there, so that the bench, the gold times and the robots drive the same way` : 'one driver: the bench, the gold times and the robots hold no steering law of their own, and all import src/driver.js');
 }

@@ -111,6 +111,7 @@ takes a moment, because no world is generated.
 | Roots | Lanes between trees with roots 8, 15 and 22 cm high, and stumps to keep between the wheels |
 | Boulders | Single rocks up to 20, 35 and 50 cm to pick a line through, and a rock under each wheel track in turn |
 | Forest trail | A rutted track through the woods with logs across it, roots, rocks and stumps; three straights of it are timed |
+| Pine forest | A trail map (below): 640 m of winding trail with two hairpins, 19 m of climbs and two forks, timed from end to end |
 | Wildlife | Woods, a lake, crags and a wallow, with the animals of each. Nothing is timed here. |
 
 Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving
@@ -154,6 +155,12 @@ speed `cap` in km/h, `seconds`) and `"expect"` (`true`: the truck clears it; `fa
 fail when a start no longer does what its lab expects, so a change to the truck that costs it a climb shows
 up at once. Starts made in the editor have no `"expect"` and are only reported.
 
+The bench driver steers straight at the finish. From a start that follows a road (`"follow"`, see Lanes) it follows that
+road instead, and past the forks: it slows down for the bends, brakes where it has to, keeps to the speed `cap` and the
+`throttle` of the run, and gets as many seconds as the road takes. So a trail map can be driven by the bench as it is.
+A truck that slides out of the lane there has not cleared it: the drive ends, and the bench says how far along the road it left it
+(`left it at 234 m`). In mud that happens from about 15 km/h: lower the `cap`.
+
 **Lanes.** The timed run does not mind how the truck gets to the finish. Challenges and other game mods do (see Game
 mods), and for them a start with a finish begins a lane. It is the straight line between the two, and as wide as the
 ground suggests: so narrow that nobody drives round the obstacle. A start may say otherwise, in the lab's file:
@@ -181,6 +188,9 @@ The same seed with the same choices always gives the same map, so a seed you lik
 **Create and edit** packs the map you see, which takes up to half a second, and opens it in the lab editor. From there it is
 a lab like any other: edit it by hand, save it, export it, and **Reset** brings back the ground it was made with. Under **Track** it
 stands among the labs as "Trail: " and its name. Cancel keeps nothing, until the button says "Saving the lab": then it is too late to cancel.
+
+The lab **Pine forest** is a trail map too, a starter lab: `make starter-labs` grows it from a fixed recipe when its file is
+missing. Written afresh after the generator has changed it is another trail: then run `make baseline` and `make gold`.
 
 The rules of the form are in `src/trailForm.js`. A map takes about 0.1, 0.2 and 0.4 s to make in the three sizes on a desktop
 computer, and the page is never held up for much longer than 0.1 s at a time.
@@ -496,6 +506,9 @@ start a robot or two:
 ```sh
 make robot LAB=steps MODS=challenges NAME=Rosie
 ```
+
+A robot drives as the lab says at first, and then faster. On a road that would take too long that way it is faster from the
+first, and once it has slid off, slow.
 
 A match stays on one lab. The server (`mods/challenges/match.js`) keeps the clock and the points, but each page reports
 its own attempts: only what cannot be true is refused. That will do among friends, and is no protection against cheats.
@@ -980,8 +993,8 @@ game answers is one a mod cannot have. `node tools/mods.mjs test` runs the mods'
 rows, the address a choice is loaded at, when a load goes straight to the wheel and when the card stays up, and, read as
 text, that the page has every element the card, the garage, the game mods and the game server's parts reach for.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
-replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, and that the bench, the gold
-times and the robots steer by it and hold no law of their own.
+replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, that it follows a road round its
+hairpins, and that the bench, the gold times and the robots steer by it and hold no law of their own.
 `test/baseline.test.mjs` is the safety net for changes that are meant to leave the driving alone: it drives
 every lab start to its finish, checks that the same inputs give the same truck twice, that the step leaves no
 memory behind, that a saved state restores exactly, and that all of it still matches `test/baseline.json` to
@@ -1001,7 +1014,7 @@ index.html              page, dashboard markup and styles
 src/main.js             the page: loads the ground, wires keys, camera, dash, sound and editor to one truck
 src/world.js            the world: ground, vehicles, rules, fixed-step clock (no drawing, runs under Node)
 src/commands.js         driver commands as data, and what a truck does with each
-src/driver.js           the bench driver, not the one in the cab: steers a truck to a finish for the bench, the gold times and the robots in a match (no drawing, runs under Node)
+src/driver.js           the bench driver, not the one in the cab: steers a truck to a finish, straight or along a road, for the bench, the gold times and the robots in a match (no drawing, runs under Node)
 src/input.js            keyboard and gamepad, and the touch controls' axes
 src/touch.js            the controls on a touch screen
 src/fullscreen.js       filling the screen

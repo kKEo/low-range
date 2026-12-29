@@ -9,6 +9,7 @@ import { RUT } from '../src/physics/config.js';
 import { snapshotBase, settle, ruts, addRoad, layMud, layMudAlong, plantTrees, layThing, paint, digPool, fillPool } from '../src/terrainEdit.js';
 import { NEW_LAB, labDef } from '../src/lab.js';
 import { Terrain, simplex } from '../src/terrain.js';
+import { newTrailDef } from '../src/trail.js';
 import { PROP, MIXED } from '../src/props.js';
 import { ROOT, writeLab, rebuildIndex } from './labs.mjs';
 
@@ -388,20 +389,34 @@ const LABS = [
       add({ name: 'Hidden holes', x, z: -56, tip: `A pool 20 cm deep, with five holes of 30 cm in its bottom. The water does not show them: go slowly and watch the depth at each wheel on the dash. ${LOW}`, goal: [x, -24, 3], side: 2, run: { throttle: 0.4, cap: 5, seconds: 45 } });
     },
   },
+  {
+    // Grown from a recipe (src/trail.js), and baked into the file like any trail map. Of the seeds 1 to 400 this one climbs the most of those with two forks. Another generator makes another trail of it: then record its bench and its gold time again.
+    id: 'pine-forest', name: 'Pine forest', trail: { size: 256, seed: 240, biome: 'pine-forest', ground: 'hardpack', profile: 'mix' },
+    tip: 'A winding trail through a pine forest, 640 m from end to end, with two hairpins and 19 m of climbs. It forks twice, and the ways join again.',
+    run: { mode: '4H', locks: false, throttle: 0.6, cap: 25 },
+  },
 ];
+
+/** What the tests expect of every vehicle on a start with a finish. */
+const expect = (lab, start) => Object.fromEntries(Object.entries(NOT_CLEARED).map(([car, stops]) => [car, !stops.has(`${lab.id}/${start}`)]));
+/** The file of a trail map: grown from its recipe, with the lab's own tip and the run settings for its start. */
+async function trailDef(lab, order) {
+  const def = await newTrailDef({ id: lab.id, name: lab.name, ...lab.trail });
+  return { ...def, tip: lab.tip, order, starts: def.starts.map((s) => ({ ...s, run: lab.run, expect: expect(lab, s.name) })) };
+}
 
 const force = process.argv.includes('--force');
 let made = 0;
+const said = (def) => { console.log(`wrote  labs/${def.id}.js  ${def.name}: ${def.size} m pad on a ${def.cell} m grid, ${def.starts.length} start${def.starts.length === 1 ? '' : 's'}, ${(def.data.length / 1024).toFixed(0)} KB of ground`); made++; };
 for (const [order, lab] of LABS.entries()) {
   if (!force && await fs.stat(path.join(ROOT, 'labs', `${lab.id}.js`)).catch(() => null)) { console.log(`kept   labs/${lab.id}.js (already there; --force writes it afresh)`); continue; }
+  if (lab.trail) { said(await writeLab(ROOT, await trailDef(lab, order + 1))); continue; }
   const pad = { ...NEW_LAB, surface: lab.surface, ...(lab.size ? { size: lab.size, cell: lab.cell } : {}), ...(lab.level !== undefined ? { level: lab.level } : {}) };
   const t = Terrain.flat(pad), base = snapshotBase(t), starts = [];
-  lab.build(t, pad.level, (s) => starts.push({ heading: 0, ...s, ...(s.goal && { expect: Object.fromEntries(Object.entries(NOT_CLEARED).map(([car, stops]) => [car, !stops.has(`${lab.id}/${s.name}`)])) }) }));
+  lab.build(t, pad.level, (s) => starts.push({ heading: 0, ...s, ...(s.goal && { expect: expect(lab, s.name) }) }));
   settle(t);
   t.lab = { id: lab.id, name: lab.name, tip: lab.tip, order: order + 1, ...pad, starts };
-  const def = await writeLab(ROOT, await labDef(t, base));
-  console.log(`wrote  labs/${def.id}.js  ${def.name}: ${def.size} m pad on a ${def.cell} m grid, ${def.starts.length} starts, ${(def.data.length / 1024).toFixed(0)} KB of ground`);
-  made++;
+  said(await writeLab(ROOT, await labDef(t, base)));
 }
 const { labs } = await rebuildIndex(ROOT);
 console.log(`${made} written; labs/index.js lists ${labs.length}.`);
