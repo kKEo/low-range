@@ -24,7 +24,7 @@ import { snapshotBase, applyEdits, isEmpty, isStale } from './terrainEdit.js';
 import { loadEdits } from './editor/store.js';
 import { Editor } from './editor/editor.js';
 import { buildLab, checkLab, labDef, newLab, slug, cellsFor, SIZES, CELLS, NEW_LAB, SHARED_HEADER } from './lab.js';
-import { listLabs, loadLab, keepLab, openLab, freeId, hosted, askServer } from './editor/labs.js';
+import { listLabs, loadLab, keepLab, openLab, newId, hosted, askServer } from './editor/labs.js';
 import { listVehicles, loadVehicle } from './garage.js';
 import { kitText, parseKit } from './upgrades.js';
 import { Workshop } from './workshop.js';
@@ -274,7 +274,7 @@ async function boot() {
     // A lab file was imported: keep it under a name of its own, then open it.
     async onOpenLab(def) {
       try {
-        const { labs } = await listLabs(), id = freeId(def.id, labs);
+        const id = await newId(def.id);
         if (id !== def.id) { def = { ...def, id, name: `${def.name} (imported)`.slice(0, 60) }; delete def.order; }
         await keepLab(def);
         openLab(def.id, true);
@@ -334,7 +334,7 @@ async function boot() {
     /** The garage, on the picked truck. What is picked there is the card's choice from then on. */
     garage: () => workshop.show(card.picked.car, parseKit(card.picked.kit)),
     async makeLab({ name, size, cell, surface, copy }) {
-      const { labs } = await listLabs(), id = freeId(slug(name), labs);
+      const id = await newId(slug(name));
       let def;
       if (lab && copy) { def = { ...(await labDef(terrain, base)), id, name }; delete def.order; }
       else def = newLab(id, name, { size, cell, surface });
@@ -349,7 +349,7 @@ async function boot() {
     rename: (text) => { driver = text.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; try { localStorage.setItem('low-range-driver', driver); } catch { /* no storage */ } rejoin(); return driver; },
   });
 
-  new TrailForm(card, { free: async (id) => freeId(id, (await listLabs()).labs), keep: keepLab, open: async (id) => { await editor.flush(); openLab(id, true); } });
+  new TrailForm(card, { free: newId, keep: keepLab, open: async (id) => { await editor.flush(); openLab(id, true); } });
 
   // --- nature: how much of it is drawn, in Set-up on the start card and on the V key ------------
   const setNature = (level, animals) => { nature.set(level, animals); card.nature(nature.level, nature.on); };

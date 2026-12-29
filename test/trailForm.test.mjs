@@ -122,6 +122,10 @@ const made = await generateTrail(PLAIN);
   check(worked !== before && groundHash(again.terrain) === worked && said.length === 1 && /nothing was changed.*press Reset again/.test(said[0]), `kept: when the browser does not hand out the first ground, Reset leaves the ground as it is and says what to do ("${said[0]}")`);
   const had = !!(await loadFirst('ridge-run')); await clearDraft('ridge-run');
   check(had && !kept.size, `kept: once a lab is saved in the project, nothing of its draft stays in the browser${kept.size ? `, but these do: ${[...kept.keys()].join(', ')}. See clearDraft in src/editor/store.js` : ''}`);
+  // Save lab with "make dev" says where the lab is from then on, and of a pad that players do not find it there.
+  const { askServer } = await import('../src/editor/labs.js'), real = globalThis.fetch; globalThis.fetch = async () => Response.json({ writable: true, labs: [], ok: true }); said.length = 0;
+  try { await askServer(true); editor._saved = () => {}; await editor._saveLab(); const { trail, ...pad } = editor.lab; editor.terrain.lab = pad; await editor._saveLab(); } finally { globalThis.fetch = real; await askServer(true); }
+  check(said.length === 2 && said.every((t) => /under Track/.test(t)) && !/players/.test(said[0]) && /among the test labs, which players do not see/.test(said[1]), `kept: Save lab says of a trail map that it is under Track, and of any other lab that players do not see it there ("${said[1]}")`);
 }
 
 // The map from above: +X is to the left and +Z is up. A road is traced through its points in their order.

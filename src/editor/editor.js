@@ -11,7 +11,7 @@ import * as W from '../poolEdit.js';
 import { History } from './history.js';
 import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft, loadFirst } from './store.js';
 import { askServer, saveToProject } from './labs.js';
-import { labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
+import { forPlayers, labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
 import { roadless, BESIDE } from '../lanes.js';
 import { TONES } from '../render/terrainMesh.js';
 import { drawGround, onMap, traceRoad } from '../render/groundMap.js';
@@ -588,7 +588,7 @@ export class Editor {
       this.saved = def; this.metaDirty = false;
       try { await clearDraft(def.id); } catch { /* no storage, so no draft to clear */ }
       this._saved('project');
-      this.hud.toast(`Saved to labs/${def.id}.js in the project. It is under Track on the start card from now on.`, 5);
+      this.hud.toast(`Saved to labs/${def.id}.js in the project. It is under Track on the start card from now on${forPlayers(def) ? '' : ', among the test labs, which players do not see in their list. A link to it opens it for them'}.`, forPlayers(def) ? 5 : 8);
       if (this.onLabs) this.onLabs();
     } catch (e) { console.warn(e); await draft(); this.hud.toast(e.message, 10); }
   }

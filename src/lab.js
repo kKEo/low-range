@@ -20,6 +20,9 @@ export const NEW_LAB = { size: 128, cell: 0.25, level: 10, surface: SURF.DIRT };
 export const MAX_STARTS = 10;
 export const EDGE = 6;                           // the truck is put back this far from the pad's edge
 
+/** Whether a lab of the project is offered to players: a trail map is. Every other one is a test lab, which opens by its link (#lab=steps) and is listed with "make dev" only. */
+export const forPlayers = (lab) => !!lab.trail;
+
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** What to do about a pad there cannot be. */
 export const PADS = `Use a pad of ${SIZES.join(', ')} m with a grid of ${CELLS[1]} m, or one of up to ${MOST * CELLS[0]} m with a grid of ${CELLS[0]} m.`;

@@ -59,7 +59,7 @@ export default (game) => {
     lanes.length = 0; lanes.push(...game.lanes.map((l) => l.index));
     measured = lanes.length && gold[lab.id] && stands(gold[lab.id], terrain, game.lanes) ? gold[lab.id].lanes : {};
   };
-  const none = () => el('p', '', `Challenges are driven on lab tracks with timed lanes. ${lab ? 'This lab has none: give a start a finish in the lab editor (L). Or pick' : 'Pick'} a lab under Track, for example Steps, and press the main button, which then loads it.`);
+  const none = () => el('p', '', `Challenges are driven on tracks with timed lanes. ${lab ? 'This one has none: give a start a finish in the lab editor (L). Or pick' : 'Pick'} one under Track, for example Pine forest, and press the main button, which then loads it.`);
   read();
   game.layer.append(el('style', '', STYLE + MATCH_STYLE));
   if (!lanes.length) {

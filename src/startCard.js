@@ -17,6 +17,7 @@
 // player's track on the game server; car a vehicle's id; kit the upgrades as a text (upgrades.js); mods a list of ids.
 
 import { OPTIONS, KITS, kitText, parseKit } from './upgrades.js';
+import { forPlayers } from './lab.js';
 
 const clone = (pick) => ({ ...pick, mods: [...pick.mods] });
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -34,6 +35,16 @@ export const trackOf = (id, tracks = []) => tracks.find((t) => t.id === id) || (
 
 /** A track's name as the lists have it. A trail map says that it is one. */
 export const listName = (t) => (t.trail ? `Trail: ${t.name}` : t.name);
+
+/**
+ * The labs in the parts that the Track sheet lists them in. labs: as editor/labs.js lists them. tester: the page is served by "make dev". open: the id of the lab that is open.
+ * Gives { open, trails, tests, kept }: the open lab where it is in none of the other parts, the trail maps, the test labs for a tester, and what is kept in this
+ * browser. To a player that is also a test lab with changes, for they would be lost to them with the lab.
+ */
+export function trackLists(labs, { tester = false, open = '' } = {}) {
+  const part = (l) => (!l.inProject ? 'kept' : forPlayers(l) ? 'trails' : tester ? 'tests' : l.draft ? 'kept' : l.id === open ? 'open' : ''), of = (name) => labs.filter((l) => part(l) === name);
+  return { open: of('open'), trails: of('trails'), tests: of('tests'), kept: of('kept') };
+}
 
 /** What stands under a track's name: one line on what it is. A player's track says whose it is; one's own on the game server, how it is shared (state). */
 export function aboutTrack(t) {
@@ -260,7 +271,7 @@ export class StartCard {
    *   truck: { id, name } of the vehicle; lab: the open lab, or null; starts: how many starts the ground has
    *   game: the online game the page is in, or null; server: 'game' on the game server, '' otherwise (see serve)
    *   mods: the game mods there are to pick; notes: what went wrong while loading, each saying what to do
-   *   tracks(): the labs as editor/labs.js lists them; vehicles(): the vehicles as garage.js lists them, for their names
+   *   tracks(): the labs as listLabs of editor/labs.js gives them; vehicles(): the vehicles as garage.js lists them, for their names
    *   nature, graphics: the levels to pick from; sizes, cells, cellsFor(size), surfaces, newLab: what a new lab can be, and what it is unless told
    * and what it may do
    *   drive(); load(choice): load the page again at the choice's address, and call depart() just before; edit(); garage(): show the garage on the picked truck (the card has covered itself before, see cover)
@@ -371,16 +382,22 @@ export class StartCard {
    */
   leave(on = true) { this.leaving = on; for (const b of [$('sheet-close'), $('lab-cancel'), $('trail-cancel')]) b.disabled = on; this.refresh(); }
 
-  /** Fetch the labs and list the tracks afresh: the open world first, then the labs, then those kept in this browser. */
+  /** Fetch the labs and list the tracks afresh: the one that is open if it is in no other part, the open world, the trail maps, with "make dev" the test labs, then what is kept in this browser. */
   async tracks() {
     const { page } = this, list = $('track-list');
     try {
-      const { labs, writable } = await page.tracks(), at = page.loaded.track, here = at && !labs.some((l) => l.id === at) ? [{ ...(this.known.tracks.find((t) => t.id === at) || {}), ...page.track, id: at }] : [];   // a player's track, or a game's lab that is not in this list
-      const all = labs.map((l) => ({ ...l, kind: 'lab', mark: !l.inProject ? 'This browser only' : l.draft ? 'Unsaved changes' : '' })), kept = all.filter((l) => !l.inProject);
-      this.known.tracks = [...here, { ...WORLD, mark: this.mark }, ...all, ...this.known.tracks.filter((t) => t.kind === 'shared' && t.id !== at)];   // the tracks of the game server stay known (see know)
+      const { labs: found, writable, unread } = await page.tracks(), at = page.loaded.track, world = { ...WORLD, mark: this.mark };
+      // An online game is on the server's version of its lab, so what this browser holds of that lab is not what is open.
+      const labs = page.game ? found.filter((l) => l.inProject || l.id !== at).map((l) => (l.id === at ? { ...l, draft: false } : l)) : found;
+      const all = labs.map((l) => ({ ...l, kind: 'lab', mark: !l.inProject ? 'This browser only' : l.draft ? 'Unsaved changes' : '' })), { open, trails, tests, kept } = trackLists(all, { tester: writable, open: at });
+      const here = at && !labs.some((l) => l.id === at) ? [{ ...(this.known.tracks.find((t) => t.id === at) || {}), ...page.track, id: at }] : [];   // a player's track, or a game's lab that is not among the labs
+      this.known.tracks = [...here, world, ...all, ...this.known.tracks.filter((t) => t.kind === 'shared' && t.id !== at)];   // the tracks of the game server stay known (see know)
       const option = (t) => this.option('track', t, t.kind === 'shared' ? [aboutTrack(t), first(t.tip)].filter(Boolean).join('. ') : aboutTrack(t));
-      list.replaceChildren(...here.map(option), option(this.known.tracks[here.length]), ...all.filter((l) => l.inProject).map(option), ...(kept.length ? [h('p', { class: 'legend' }, 'Kept in this browser')] : []), ...kept.map(option),
-        ...(labs.length ? [] : [h('p', { class: 'say' }, 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.')]));
+      list.replaceChildren(...[...here, ...open, world, ...trails].map(option),
+        ...(unread ? [h('p', { class: 'say' }, 'The list of trail maps could not be loaded. Check your connection, then reload the page.')] : []),
+        ...(tests.length ? [h('div', { role: 'group', 'aria-labelledby': 'tests-head', 'aria-describedby': 'tests-note' }, h('p', { class: 'legend', id: 'tests-head' }, 'Test labs'), h('p', { class: 'hint', id: 'tests-note' }, 'Players do not see these in their list, but a link to one opens it for them.'), tests.map(option))] : []),
+        ...(kept.length ? [h('p', { class: 'legend' }, 'Kept in this browser')] : []), ...kept.map(option),
+        ...(unread || trails.length || tests.length || kept.length ? [] : [h('p', { class: 'say' }, writable ? 'No lab tracks yet. Run "make starter-labs" in the project folder for the starter set, or make your own with New lab.' : 'There are no trail maps here yet. Make your own with New trail.')]));
       // Under New lab: where a lab made here is kept. The dev server writes it into the project, so there is nothing to say; a driver on the game server has no project to save into, but can put it on the server.
       $('lab-hint').textContent = writable ? '' : this.server === 'game' ? 'A lab you make here is kept in this browser. "Save this track" under My tracks puts it on the server.' : 'Labs you make here are kept in this browser. Run the simulator with "make dev" to save them into the project.';
       this.refresh();
@@ -398,7 +415,7 @@ export class StartCard {
 
   // --- the sheets
 
-  /** On the game server, outside a game, the Track sheet has tabs: the labs, the tracks players share, and one's own. */
+  /** On the game server, outside a game, the Track sheet has tabs: the open world with the trail maps, the tracks players share, and one's own. */
   get tabbed() { return this.server === 'game' && !this.game; }
 
   /** Show one of the Track sheet's tabs: 'labs', 'players' or 'mine'. */

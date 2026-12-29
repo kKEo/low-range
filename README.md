@@ -2,8 +2,9 @@
 
 A 3D 4x4 simulator that runs in a web browser. You drive a body-on-frame truck with live axles over a
 1 km² world: a proving ground with purpose-built obstacles, a river, trails with puddles and pools, hills and boundary mountains.
-Next to the world there are **lab tracks**: small pads with one kind of obstacle each, for finding out what
-the truck can do on a given ground. They are kept in the project and loaded when you pick one.
+Next to the world there are **trail maps**, long winding trails to drive, and **test labs**: small pads with one kind of
+obstacle each, for finding out what the truck can do on a given ground. Both are kept in the project and loaded when they are
+opened. Players find the trail maps under **Track**; the test labs are listed with `make dev` only, and open anywhere by a link.
 
 ## Run it
 
@@ -16,7 +17,7 @@ make dev             # or: npm start
 Then open <http://127.0.0.1:8377/>. To use another port: `make dev PORT=8400`. Run `make` to list all tasks. No build step and no install: three.js r187 is vendored in `vendor/`, and the dev server (`tools/serve.mjs`) needs only Node.js 20 or newer.
 The fonts come from Google Fonts; offline, the page falls back to system fonts.
 
-Any static file server shows the simulator too, but only `make dev` can save lab tracks into the project.
+Any static file server shows the simulator too, but only `make dev` lists the test labs and can save lab tracks into the project.
 
 ## The public site
 
@@ -39,10 +40,13 @@ visitors is recorded there, nor by `make dev`: only the game server keeps a reco
 The page opens with a short card that says what is about to be driven, where and with whom: the rows **Track**,
 **Truck**, **Game mods** and **Company**, and one main button, **Drive**. A row opens a sheet beside the card, or in
 its place on a phone, and the choice is made there; **Truck** opens the garage. A choice that differs from what is
-loaded waits: its row turns amber and says "Not loaded yet", and the main button says what it will do, **Load Climbs
+loaded waits: its row turns amber and says "Not loaded yet", and the main button says what it will do, **Load Pine forest
 and drive** for example. One press loads it and puts you at the wheel; **Keep what is loaded** puts the choices back.
 At the card's foot, **Edit terrain** (on a lab: **Edit lab**) opens the editor, **Controls** lists the keys, and
 **Set-up** has graphics, nature and full screen. `H` brings the card back while driving.
+
+**Track** lists what there is to drive: the open world, the trail maps of the project and what is kept in this browser. With
+`make dev` the other labs of the project follow under a heading of their own, **Test labs** (see Lab tracks).
 
 Game mods has no row where the server offers none, and Company has none on a site without a server.
 
@@ -88,10 +92,16 @@ In the garage the seat is empty.
 
 ## Lab tracks
 
-A lab is a level pad, 64 to 512 m across, with one obstacle or a short track on it. Pick one under **Track** on
-the start card (`H` brings the card back while driving) and press the main button, which then reads
+A lab is a level pad, 64 to 512 m across, with one obstacle or a short track on it, or a trail map. With `make dev`, pick
+one under **Track** on the start card (`H` brings the card back while driving) and press the main button, which then reads
 **Load Steps and drive**, for example; the address then reads `#lab=<id>`, so a lab can be bookmarked. Loading
 takes a moment, because no world is generated.
+
+**What players see.** A lab of the project is for players when it is a trail map: today that is Pine forest. Every other one is
+a **test lab**. The public site and the game server (`make online` as well) leave the test labs out of the list, and so does any
+other server that shows the page; `make dev` lists them under the heading **Test labs**. The address opens them everywhere:
+`#lab=steps` is Steps on the public site too, and there it stands in the list for as long as it is open. A test lab that was
+changed in a browser stays under "Kept in this browser" there. The rule is `forPlayers` in `src/lab.js`.
 
 | Lab | What is on it |
 | --- | --- |
@@ -125,8 +135,8 @@ to begin from that lab. The lab editor is the terrain editor (below) on the pad,
 - **Add start** puts a start where the view is centred, facing the way you look; **Set finish** gives the
   start added last its finish; **Remove** takes the last start away.
 - **Save lab** writes the lab into the project as `labs/<id>.js`. From then on it is under **Track** for
-  good, for every browser that opens this project. Until you press it, your work is a draft in this browser:
-  the Track sheet marks such a lab "This browser only", or "Unsaved changes" when the project has it as it was before.
+  good, for every browser that opens this project with `make dev`; players see it there
+  only when it is a trail map. Until you press it, your work is a draft in this browser: the Track sheet marks such a lab "This browser only", or "Unsaved changes" when the project has it as it was before.
 - **Reset** goes back to the lab as it is saved in the project, or, while it is in this browser only, to the ground it had when
   it was made. Starts and finishes are not part of the ground: they stay as you left them.
 
@@ -188,7 +198,8 @@ at the start and a square at the finish, a strip with the height of the trail, a
 The same seed with the same choices always gives the same map, so a seed you like can be noted and typed again.
 **Create and edit** packs the map you see, which takes up to half a second, and opens it in the lab editor. From there it is
 a lab like any other: edit it by hand, save it, export it, and **Reset** brings back the ground it was made with. Under **Track** it
-stands among the labs as "Trail: " and its name. Cancel keeps nothing, until the button says "Saving the lab": then it is too late to cancel.
+stands as "Trail: " and its name: among the trail maps once it is saved in the project, and until then under "Kept in this browser".
+Cancel keeps nothing, until the button says "Saving the lab": then it is too late to cancel.
 
 The lab **Pine forest** is a trail map too, a starter lab: `make starter-labs` grows it from a fixed recipe when its file is
 missing. Written afresh after the generator has changed it is another trail: then run `make baseline` and `make gold`.
@@ -432,7 +443,8 @@ The robots of `make load` are left out there until you switch on *Robots too*.
 - **Reloading or losing the line** gives you your truck back within half a minute.
 - **Games** are under **Company** on the start card: join one with its code, make one on the track that is picked under
   **Track**, or join one of the open games. In a game the track and the mods are the game's, and their rows say so.
-- **Tracks.** The Track sheet has three tabs here: *Labs*, *Player tracks* and *My tracks*. Open a lab and press
+- **Tracks.** The Track sheet has three tabs here: *Trails*, with the open world, the trail maps and what is kept in this browser,
+  *Player tracks* and *My tracks*. A game can be made on a test lab too: open it by its link first. Open a lab and press
   *Save this track* under *My tracks*. It is for you alone until you copy its link. Before
   anyone else drives a track the server checks it: its size, how much is on it, and that a truck can be driven on it. To
   get it into the library, *Player tracks*, drive one of its lanes to the finish in a game, sign in, and press *Publish*;
@@ -496,7 +508,8 @@ another; every broken egg adds 5 seconds to the time. Low poles mark the sides o
 road (see Lab tracks, Lanes): leave it and the attempt does not count. `R` goes back to the start with ten fresh eggs.
 There is a bronze medal for getting through, silver for ten whole eggs, and gold for beating the best result of the bench
 driver. On the four lanes that it cannot clear, getting through is gold. Medals are kept in the browser, and stay there
-while the mod is off.
+while the mod is off. Of the project's labs players find one with timed lanes under **Track**, Pine forest; the test labs that have
+some are listed with `make dev`, and open by their links elsewhere.
 
 **Matches.** On the dev server, `J`, or **Match** on a touch screen, opens a match on the lab you are on, and the others
 who have Challenges on press the same to join, also while it is on; the one who opened it begins. A match has 3, 5 or 7
@@ -995,8 +1008,9 @@ changes how the trucks drive. It also holds what a mod may use in one piece: wha
 the rules are told have exactly the names of `API` in `src/mods.js`, the README has a row for each, and every key the
 game answers is one a mod cannot have. `node tools/mods.mjs test` runs the mods' own tests.
 `test/startCard.test.mjs` checks the start card: which choices wait to be loaded, the words of the main button and of the
-rows, the address a choice is loaded at, when a load goes straight to the wheel and when the card stays up, and, read as
-text, that the page has every element the card, the garage, the game mods and the game server's parts reach for.
+rows, the address a choice is loaded at, when a load goes straight to the wheel and when the card stays up, which tracks
+the Track sheet lists for players and which with `make dev`, and, read as text, that the page has every element the card, the
+garage, the game mods and the game server's parts reach for.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
 replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, that it follows a road round its
 hairpins, and that the bench, the gold times and the robots steer by it and hold no law of their own.
