@@ -64,7 +64,7 @@ function checkStart(raw, i, half) {
 }
 
 /** The recipe a trail map was grown from (trail.js), as a clean copy; null for anything that is not one. It is a note, and nothing is built from it: so it is kept also when it names a biome this version does not have. */
-const checkTrail = (r) => (r && typeof r === 'object' && Number.isInteger(r.v) && r.v >= 1 && r.v <= 99 && Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff && [r.biome, r.ground, r.profile].every((id) => typeof id === 'string' && ID.test(id)) ? { v: r.v, seed: r.seed, biome: r.biome, ground: r.ground, profile: r.profile } : null);
+const checkTrail = (r) => (r && typeof r === 'object' && Number.isInteger(r.v) && r.v >= 1 && r.v <= 99 && Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff && [r.biome, r.ground, r.profile, r.obstacles ?? 'none'].every((id) => typeof id === 'string' && ID.test(id)) ? { v: r.v, seed: r.seed, biome: r.biome, ground: r.ground, profile: r.profile, ...(r.obstacles != null && { obstacles: r.obstacles }) } : null);
 
 /** What a lab start expects of a vehicle: true (it gets to the finish), false, or undefined when the lab does not say. */
 export const expected = (zone, car = 'stock') => (typeof zone.expect === 'boolean' ? (car === 'stock' ? zone.expect : undefined) : zone.expect ? zone.expect[car] : undefined);

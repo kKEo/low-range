@@ -3,6 +3,7 @@
 //
 // Time alone would reward flooring it: at full throttle the bench driver is quickest on 21 of the 23 lanes with
 // an obstacle. Ten eggs on board change that. At 5 s an egg, no obstacle lane is best driven flat out.
+// The trail of Pine forest is: ten eggs are 50 s at most, and on 640 m a crawl costs more. Whoever steers round what lies there has both, the speed and the eggs, and beats the bench driver, which does not.
 
 export const EGGS = 10;
 export const KNOCK = 1.5;      // g: a knock harder than this breaks an egg, and each further g another

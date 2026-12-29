@@ -1,7 +1,7 @@
 // Checks the rules behind the New trail form (src/trailForm.js): what it offers and in which words, the seed, that a map is made of the newest choices only,
 // that the same choices give the same map, and that the lab it keeps is the ground it showed.
 // Run: node test/trailForm.test.mjs
-import { BIOMES, GROUNDS, PROFILES, TRAIL_SIZES, generateTrail } from '../src/trail.js';
+import { BIOMES, GROUNDS, PROFILES, OBSTACLES, TRAIL_SIZES, generateTrail } from '../src/trail.js';
 import { CHOICES, newSeed, readSeed, factsOf, viewWords, profileLine, whyNot, Previews, create } from '../src/trailForm.js';
 import { StartCard } from '../src/startCard.js';
 import { onMap, traceRoad } from '../src/render/groundMap.js';
@@ -16,9 +16,9 @@ const PLAIN = { size: 256, seed: 7, biome: 'pine-forest', ground: 'hardpack', pr
 // What there is to pick is what the generator has, each with words of its own that name no internals.
 {
   const offers = Object.fromEntries(CHOICES.map((c) => [c.key, c.items])), all = CHOICES.flatMap((c) => c.items), ids = (k) => offers[k].map((i) => i.value).join();
-  const same = ids('size') === TRAIL_SIZES.join() && ids('biome') === BIOMES.map((r) => r.id).join() && ids('ground') === GROUNDS.map((r) => r.id).join() && ids('profile') === PROFILES.map((r) => r.id).join();
+  const same = ids('size') === TRAIL_SIZES.join() && ids('biome') === BIOMES.map((r) => r.id).join() && ids('ground') === GROUNDS.map((r) => r.id).join() && ids('profile') === PROFILES.map((r) => r.id).join() && ids('obstacles') === OBSTACLES.map((r) => r.id).join() && CHOICES.find((c) => c.key === 'obstacles').first === 'many';
   const bare = all.filter((i) => !i.name || !/^[A-Z0-9].*\.$/.test(i.tip || '') || /undefined|biome|profile/i.test(`${i.name} ${i.tip}`)).map((i) => i.value);
-  check(same && !bare.length && new Set(all.map((i) => i.tip)).size === all.length, bare.length ? `choices: these have no words for a player: ${bare.join(', ')}. Give each a sentence in SAY in src/trailForm.js` : `choices: the form offers the sizes, countries, grounds and climbs that src/trail.js has, each of the ${all.length} with a sentence on it`);
+  check(same && !bare.length && new Set(all.map((i) => i.tip)).size === all.length, bare.length ? `choices: these have no words for a player: ${bare.join(', ')}. Give each a sentence in SAY in src/trailForm.js` : `choices: the form offers the sizes, countries, grounds, climbs and levels of obstacles that src/trail.js has, many of these to begin with, each of the ${all.length} with a sentence on it`);
   const off = [];
   for (const size of TRAIL_SIZES) {
     const says = Number(/([\d.]+) km/.exec(offers.size.find((i) => i.value === size).name)?.[1]), got = []; for (const seed of [100000, 107919, 115838, 123757, 131676, 139595]) got.push((await generateTrail({ ...PLAIN, size, seed, profile: PROFILES[seed % 3].id })).length / 1000);
@@ -40,6 +40,7 @@ const made = await generateTrail(PLAIN);
 {
   const as = (way, forks = 4) => factsOf({ length: 2640, climb: 149.6, forks, terrain: { lab: { trail: { profile: PROFILES.find((p) => p.way === way).id } } } }), said = [as(1), as(-1), as(0), as(1, 1)];
   check(said.join('|') === '2.6 km, climbs 150 m, 4 forks|2.6 km, drops 150 m, 4 forks|2.6 km, climbs 150 m in all, 4 forks|2.6 km, climbs 150 m, 1 fork', `facts: ${said.join('; ')}`);
+  const loaded = await generateTrail({ ...PLAIN, obstacles: 'many' }), facts = factsOf(loaded); check(loaded.obstacles > 10 && facts === `${factsOf(made)}, ${loaded.obstacles} obstacles` && viewWords(loaded).includes(facts), `facts: with obstacles on it the same trail is "${facts}"`);
   const words = viewWords(made), z = made.terrain.zones[0], where = `${z.z > 0 ? 'top' : 'bottom'}`;
   check(words.includes(factsOf(made)) && /starts at the (top|bottom|left|right)/.test(words) && /ends at the/.test(words) && (Math.abs(z.z) < Math.abs(z.x) || words.includes(`starts at the ${where}`)), `facts: whoever does not see the map is told "${words}"`);
   const { points, low, high } = profileLine(made.heights, 200, 50, 5), flat = profileLine([[0, 5], [500, 6], [1000, 5]], 200, 50, 5).points.map((p) => p[1]);
@@ -72,13 +73,13 @@ const made = await generateTrail(PLAIN);
 // The same choices give the same map, the dice change the seed alone, and a seed typed back brings its map back. And the lab that is kept is the ground that was shown.
 {
   const seen = [], p = new Previews({ make: generateTrail, show: () => {}, wait: 0 }), look = async (choice) => { p.ask(choice); const { made: m } = await p.settled(); seen.push(groundHash(m.terrain)); return m; };
-  const start = { ...PLAIN, biome: 'marsh-meadow', ground: 'muddy', profile: 'mix' };
+  const start = { ...PLAIN, biome: 'marsh-meadow', ground: 'muddy', profile: 'mix', obstacles: 'rough' };
   await look(start); await look({ ...start, seed: 8 }); await look({ ...start, seed: readSeed(' 7').seed }); await look({ ...start, ground: 'hardpack' });
   check(seen[0] === seen[2] && seen[0] !== seen[1] && seen[0] !== seen[3], `same choices, same map: ${seen[0]} for the seed 7 twice, ${seen[1]} for 8, and ${seen[3]} on another ground`);
   for (const size of [256, 512]) {
     const choice = { ...start, size }, shown = await look(choice), hash = groundHash(shown.terrain), kept = [], order = [];
     const def = await create(p, 'Bog ride', { free: async (id) => `${id}-2`, keep: async (d) => { kept.push(d); }, say: (t) => order.push(t) }), back = (await buildLab(labFromText(labToText(kept[0])))).terrain;
-    check(kept.length === 1 && def === kept[0] && groundHash(back) === hash && def.id === 'bog-ride-2' && def.name === 'Bog ride' && back.zones[0].goal && JSON.stringify(def.trail) === JSON.stringify({ v: 1, seed: 7, biome: 'marsh-meadow', ground: 'muddy', profile: 'mix' }) && order.slice(-2).join() === 'Packing the map,Saving the lab',
+    check(kept.length === 1 && def === kept[0] && groundHash(back) === hash && def.id === 'bog-ride-2' && def.name === 'Bog ride' && back.zones[0].goal && JSON.stringify(def.trail) === JSON.stringify({ v: 1, seed: 7, biome: 'marsh-meadow', ground: 'muddy', profile: 'mix', obstacles: 'rough' }) && order.slice(-2).join() === 'Packing the map,Saving the lab',
       `create: the ${size} m lab that is kept, "${def.name}", has the ground the preview showed (${groundHash(back)}, shown ${hash}), its start and finish, and the recipe`);
   }
 }

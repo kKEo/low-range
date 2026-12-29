@@ -156,7 +156,7 @@ export default [
   {
     "id": "pine-forest",
     "name": "Pine forest",
-    "tip": "A winding trail through a pine forest, 640 m from end to end, with two hairpins and 19 m of climbs. It forks twice, and the ways join again.",
+    "tip": "A winding trail through a pine forest, 640 m from end to end, with two hairpins and 19 m of climbs. Logs, roots and rocks lie on it: pick a line, and mind your speed. It forks twice, and the ways join again.",
     "size": 256,
     "cell": 0.5,
     "starts": 1,

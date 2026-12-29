@@ -4,9 +4,10 @@
 // test/trailForm.test.mjs calls it under Node. The class at the end is the form on the page: main.js makes it once the start card is up. The markup and the styles are in
 // index.html, the map is drawn as in the terrain editor (render/groundMap.js), and the maps come from trail.js.
 //
-// A choice is what generateTrail takes, without a name: { size, seed, biome, ground, profile }.
+// A choice is what generateTrail takes, without a name: { size, seed, biome, ground, profile, obstacles }.
 
-import { BIOMES, GROUNDS, PROFILES, generateTrail } from './trail.js';
+import { BIOMES, GROUNDS, PROFILES, OBSTACLES, onTrail, generateTrail } from './trail.js';
+import { PROPS } from './props.js';
 import { labDef, slug } from './lab.js';
 import { segments } from './startCard.js';
 import { drawGround, onMap, traceRoad } from './render/groundMap.js';
@@ -24,17 +25,22 @@ const SAY = {
   uphill: 'From the foot of a hill to its top.',
   downhill: 'From the top of a hill to its foot.',
   mix: 'Up and down by turns, and in the end about as high as at the start.',
+  none: 'Nothing lies on the trail. You can drive it fast.',
+  some: 'A rock, a log or roots now and then, as on the trails of the open world.',
+  many: 'Something to climb over or steer round every few truck lengths. Slow down, and pick a line.',
+  rough: 'Large rocks and logs, close together. Take low range and go at a crawl, or you will tip over.',
 };
 /** About how long the trail is on a pad of so many metres, in kilometres. test/trailForm.test.mjs measures it. */
 const KM = { 256: 0.6, 384: 1.6, 512: 3 };
 const offer = (rows) => rows.map(({ id, name }) => ({ value: id, name, tip: SAY[id] }));
 
-/** What the form asks besides the name and the seed, in its order: { key: what of a choice it is, items: [{ value, name, tip: a sentence on it }] }. The first item is picked unless the driver says otherwise. */
+/** What the form asks besides the name and the seed, in its order: { key: what of a choice it is, items: [{ value, name, tip: a sentence on it }] }. `first` is picked unless the driver says otherwise, and without one the first item. */
 export const CHOICES = [
   { key: 'size', items: Object.entries(KM).map(([m, km]) => ({ value: Number(m), name: `${m} m, ${km} km`, tip: `A square of ${m} by ${m} m, with about ${km} km of trail.` })) },
   { key: 'biome', items: offer(BIOMES) },
   { key: 'ground', items: offer(GROUNDS) },
   { key: 'profile', items: offer(PROFILES) },
+  { key: 'obstacles', items: offer(OBSTACLES), first: 'many' },
 ];
 
 /** A seed from the dice: six digits, which are soon typed on another device. Never `not`, the one that is there. random: as Math.random. */
@@ -46,10 +52,10 @@ export function readSeed(text) {
   return /^\d+$/.test(t) && seed <= 0xffffffff ? { seed } : { why: 'The seed is a whole number from 0 to 4294967295. Type one, or roll the dice.' };
 }
 
-/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks". */
-export function factsOf({ length, climb, forks, terrain }) {
+/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks, 12 obstacles". An obstacle is all that lies at one spot. */
+export function factsOf({ length, climb, forks, obstacles, terrain }) {
   const { way } = PROFILES.find((p) => p.id === terrain.lab.trail.profile);
-  return `${(length / 1000).toFixed(1)} km, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}, ${forks} ${forks === 1 ? 'fork' : 'forks'}`;
+  return `${(length / 1000).toFixed(1)} km, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}, ${forks} ${forks === 1 ? 'fork' : 'forks'}${obstacles ? `, ${obstacles} ${obstacles === 1 ? 'obstacle' : 'obstacles'}` : ''}`;
 }
 
 /** The preview in words, for whoever does not see it. */
@@ -145,9 +151,9 @@ export class TrailForm {
   constructor(card, page) {
     this.card = card; this.page = page; this.visit = 0; this.busy = false;
     this.previews = new Previews({ make: generateTrail, show: (now) => this._show(now) });
-    for (const { key, items } of CHOICES) {
+    for (const { key, items, first = items[0].value } of CHOICES) {
       const tip = () => { $(`trail-${key}-tip`).textContent = items.find((i) => String(i.value) === this._picked(key)).tip; };
-      segments($(`trail-${key}`), `trail-${key}`, items.map((i) => [i.value, i.name, i.tip]), items[0].value, () => { tip(); this._ask(); }); tip();
+      segments($(`trail-${key}`), `trail-${key}`, items.map((i) => [i.value, i.name, i.tip]), first, () => { tip(); this._ask(); }); tip();
     }
     $('trail-seed').value = newSeed();
     $('trail-seed').addEventListener('input', () => this._ask(400));
@@ -164,7 +170,7 @@ export class TrailForm {
 
   /** The choices as they stand go to the preview. */
   _ask(wait) {
-    const { seed, why } = readSeed($('trail-seed').value), choice = { size: Number(this._picked('size')), seed, biome: this._picked('biome'), ground: this._picked('ground'), profile: this._picked('profile') };
+    const { seed, why } = readSeed($('trail-seed').value), choice = { size: Number(this._picked('size')), seed, biome: this._picked('biome'), ground: this._picked('ground'), profile: this._picked('profile'), obstacles: this._picked('obstacles') };
     $('trail-seed').setAttribute('aria-invalid', String(!!why));
     if (why) this.previews.refuse(choice, why); else this.previews.ask(choice, wait);
   }
@@ -179,15 +185,26 @@ export class TrailForm {
     if (made) { this._map(made); this._profile(made); }
   }
 
-  /** The map from above, with the woods as dots, the forks as thin lines, the trail as a thick one, and its two ends. */
+  /** The map from above, with the woods as dots, the forks as thin lines, the trail as a thick one, what lies on them, and its two ends. */
   _map({ terrain: t }) {
     const c = $('trail-map'), g = c.getContext('2d'), at = onMap(t, c.width), [X, Y] = at, { x, z, goal } = t.zones[0];
     drawGround(c, t);
-    g.fillStyle = 'rgba(16, 34, 14, 0.75)'; for (const o of t.trees) g.fillRect(X(o.x) - 1.5, Y(o.z) - 1.5, 3, 3);
+    g.fillStyle = 'rgba(16, 34, 14, 0.75)'; for (const o of t.trees) if (!PROPS[o.kind].lies) g.fillRect(X(o.x) - 1.5, Y(o.z) - 1.5, 3, 3);
     g.lineJoin = g.lineCap = 'round';
     t.roads.forEach((P, i) => { g.strokeStyle = SOOT; g.lineWidth = i ? 5 : 8; traceRoad(g, P, at); });
     t.roads.slice().reverse().forEach((P, i, all) => { const trail = i === all.length - 1; g.strokeStyle = trail ? AMBER : BONE; g.lineWidth = trail ? 4.5 : 2.5; traceRoad(g, P, at); });
+    this._things(g, t, at);
     ends(g, [X(x), Y(z)], [X(goal[0]), Y(goal[1])], 9);
+  }
+
+  /** What lies on the trail and its forks, dark on the light line: a log as a bar across it, anything else as a dot. Larger than life, or none of it would show on a large pad. Not what lies in the woods. */
+  _things(g, t, [X, Y]) {
+    g.strokeStyle = g.fillStyle = SOOT; g.lineWidth = 3;
+    for (const o of onTrail(t)) {
+      const x = X(o.x), y = Y(o.z);
+      if (PROPS[o.kind].lies !== 'log') { g.beginPath(); g.arc(x, y, 2.2, 0, 6.3); g.fill(); continue; }
+      const dx = X(o.x + Math.sin(o.rot)) - x, dy = Y(o.z + Math.cos(o.rot)) - y, k = Math.max(o.r, 6 / Math.hypot(dx, dy)); g.beginPath(); g.moveTo(x - dx * k, y - dy * k); g.lineTo(x + dx * k, y + dy * k); g.stroke();
+    }
   }
 
   /** How high the trail is from its start to its finish. */

@@ -14,7 +14,7 @@ import { plantTrees, layThing, settle, carveRoads, ruts, fillRuts, digMudPit, br
 import { digAt } from '../src/poolEdit.js';
 import { buildLab, labDef, labToText, labFromText } from '../src/lab.js';
 import { lanesOf, where, spot } from '../src/lanes.js';
-import { BIOMES, GROUNDS, PROFILES, along, walkTrail, generateTrail, newTrailDef } from '../src/trail.js';
+import { BIOMES, GROUNDS, PROFILES, OBSTACLES, along, onTrail, walkTrail, generateTrail, newTrailDef } from '../src/trail.js';
 import { TerrainView } from '../src/render/terrainMesh.js';
 import { readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 
@@ -124,6 +124,52 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
   check(!bad.length, `${what}: ${bad.length ? [...new Set(bad)].join('; ') : `${percent(w.grade)} at the steepest of ${percent(cap)}, ${t.trees.length} trees and bushes, ${ground === 'muddy' ? `mud in the ruts of ${percent(wet)} of it and in ${t.mudPits.length} pits beside it` : 'no mud on it'}, the lowest ground at ${low.toFixed(1)} m; ruts of ${deep.toFixed(0)} cm, ${names(lies.slice(0, 2), SURFACES)} beside it, ${names(grows, PROPS)}, knolls of ${high.toFixed(1)} m`}`);
 }
 
+// What lies on the trail. With every country and every ground: the level of obstacles changes neither the line nor the ground, only what lies there and the trees that make room for it; it is the same every time;
+// what one meets is as high as the level says and no higher, nearer together from one level to the next, and what makes one country unlike another; and it keeps clear of start, finish and forks.
+{
+  const LIES = { 'pine-forest': ['log', 'roots', 'rock', 'stump'], 'mixed-woodland': ['log', 'roots', 'rock', 'stump'], 'rocky-upland': ['rock', 'slab'], 'marsh-meadow': ['log', 'rock'] }, HIGH = { some: 0.36, many: 0.41, rough: 0.46 }, bad = [], spots = { some: 0, many: 0, rough: 0 }, seen = new Set(); let n = 0, clear = Infinity;
+  const things = (t) => t.trees.filter((q) => PROPS[q.kind].lies), stand = (t) => t.trees.filter((q) => !PROPS[q.kind].lies);
+  for (const [i, { id: biome }] of BIOMES.entries()) for (const [j, { id: ground }] of GROUNDS.entries()) {
+    const recipe = { seed: 600 + 4 * i + j, biome, ground, profile: PROFILES[(i + j) % 3].id }, bare = await generateTrail({ ...recipe, obstacles: 'none' }), kinds = new Set(), many = {};
+    if (things(bare.terrain).length || bare.obstacles || 'obstacles' in bare.terrain.lab.trail || unlike(bare.terrain, (await generateTrail(recipe)).terrain).length) bad.push(`${biome}, ${ground}: "none" is not the bare trail that a recipe without a level gives`);
+    for (const level of ['some', 'many', 'rough']) {
+      const what = `${biome}, ${ground}, ${level}`, made = await generateTrail({ ...recipe, obstacles: level }), { terrain: t } = made, on = onTrail(t), woods = new Set(stand(bare.terrain).map((q) => JSON.stringify(q))), lost = woods.size - stand(t).length; n++;
+      const other = unlike(bare.terrain, t).filter((k) => k !== 'trees'); if (other.length) bad.push(`${what}: its ${other.join(', ')} are not those of the bare trail`);
+      if (stand(t).some((q) => !woods.has(JSON.stringify(q))) || lost > 0.15 * woods.size) bad.push(`${what}: other trees stand there, or ${lost} of ${woods.size} are gone`);
+      if (walkTrail(t).faults.length) bad.push(`${what}: ${walkTrail(t).faults.join('; ')}`);
+      if (level === 'many' && unlike(t, (await generateTrail({ ...recipe, obstacles: level })).terrain).length) bad.push(`${what}: it came out otherwise the second time`);
+      // Measured here on its own, and not taken from the walk: how high, how near to where it has to be clear, and whether a trunk stands in one.
+      for (const q of on) {
+        kinds.add(PROPS[q.kind].id); if (q.h > HIGH[level]) bad.push(`${what}: a ${PROPS[q.kind].id} ${(q.h * 100).toFixed(0)} cm high lies on it`);
+        for (const [x, z] of [[t.zones[0].x, t.zones[0].z], t.zones[0].goal, ...t.roads.slice(1).flatMap((P) => [P[0], P[P.length - 1]])]) clear = Math.min(clear, Math.hypot(q.x - x, q.z - z) - q.r);
+      }
+      if (things(t).some((s) => stand(t).some((q) => { const sn = Math.sin(s.rot), cs = Math.cos(s.rot), a = s.kind === PROP.LOG ? Math.max(-s.r, Math.min(s.r, (q.x - s.x) * sn + (q.z - s.z) * cs)) : 0; return Math.hypot(q.x - s.x - a * sn, q.z - s.z - a * cs) < (s.kind === PROP.LOG ? s.h / 2 : s.r) + q.r; }))) bad.push(`${what}: a tree stands in a rock or a log`);
+      if (things(t).length <= on.length) bad.push(`${what}: nothing lies off the trail`);
+      if (t.lab.trail.obstacles !== level || /undefined/.test(t.lab.tip)) bad.push(`${what}: the recipe or the tip does not say so`);
+      many[level] = made.obstacles; spots[level] += made.obstacles;
+    }
+    if (!(many.some > 3 && many.many > 1.2 * many.some && many.rough > many.many)) bad.push(`${biome}, ${ground}: ${many.some}, ${many.many} and ${many.rough} spots from some to rough`);
+    for (const k of kinds) seen.add(`${biome} ${k}`); if (kinds.has('slab') !== (biome === 'rocky-upland') || kinds.has('stump') && !LIES[biome].includes('stump')) bad.push(`${biome}, ${ground}: on it lie ${[...kinds].join(', ')}`);
+  }
+  for (const [biome, kinds] of Object.entries(LIES)) for (const k of kinds) if (!seen.has(`${biome} ${k}`)) bad.push(`${biome}: no ${k} on any of its trails`);
+  if (!(clear >= 14)) bad.push(`something lies ${clear.toFixed(1)} m from a start, a finish or a fork`);
+  check(!bad.length, bad.length ? `obstacles: ${[...new Set(bad)].slice(0, 6).join('; ')}` : `obstacles: on ${n} trails with rocks, logs and roots the line and the ground are those of the bare trail, to the last bit; ${spots.some}, ${spots.many} and ${spots.rough} spots on them from some to rough, ${clear.toFixed(1)} m or more from every start, finish and fork`);
+}
+
+// On the largest pad trees and things together stay under what a shared track may have. The woods get thinner for it, and what lies on the trail stays.
+{
+  const got = []; for (const [biome, ground] of [['mixed-woodland', 'hardpack'], ['rocky-upland', 'gravel-road']]) { const { terrain: t, obstacles, walk } = await generateTrail({ size: 512, seed: 11, biome, ground, obstacles: 'rough' }), lie = t.trees.filter((q) => PROPS[q.kind].lies).length; got.push({ biome, all: t.trees.length, lie, obstacles, faults: walk.faults }); }
+  check(got.every((g) => !g.faults.length && g.all <= 3500 && g.obstacles > 80 && g.lie > g.obstacles), `obstacles: at 512 m, ${got.map((g) => `${g.biome} has ${g.obstacles} spots, and ${g.all} trees and things of which ${g.lie} lie${g.faults.length ? ` (${g.faults.join('; ')})` : ''}`).join('; ')}`);
+}
+
+// Two spots in a row are never of one sort: a driver who found the way past one has to look again at the next. Told apart by what lies across: a log, half a log, rocks, roots.
+{
+  const { terrain: t } = await generateTrail({ seed: 77, biome: 'pine-forest', obstacles: 'rough' }), [line] = t.roads, s = along(line), at = (q) => { let k = 0, d = Infinity; line.forEach(([x, z], i) => { const e = Math.hypot(q.x - x, q.z - z); if (e < d) { d = e; k = i; } }); return [s[k], d]; };
+  const met = onTrail(t).map((q) => [...at(q), q]).filter(([, d]) => d < 4).sort((a, b) => a[0] - b[0]), groups = []; for (const [far, , q] of met) { const g = groups[groups.length - 1]; if (g && far - g.far < 10) { g.of.push(q); g.far = far; } else groups.push({ far, of: [q] }); }
+  const sort = ({ of }) => (of.some((q) => q.kind === PROP.LOG) ? (of.filter((q) => q.kind === PROP.LOG).length > 1 ? 'twin' : of[0].r > 2.5 ? 'log' : 'half') : of.some((q) => q.kind === PROP.ROOTS) ? 'stump' : 'rocks'), row = groups.map(sort), twice = row.filter((k, i) => i && k === row[i - 1]).length;
+  check(row.length > 12 && !twice && new Set(row).size >= 4, `obstacles: one after the other along a trail through the pines lie ${row.join(', ')}${twice ? `, ${twice} times the same twice in a row` : ''}`);
+}
+
 // Nobody starts or finishes beside a mud pit.
 try {
   let near = Infinity, n = 0;
@@ -157,6 +203,8 @@ try {
   const said = { 'a tree on the trail': [tree(line[60]), /a tree stands/], 'a tree on a fork': [tree(fork[mid]), /a tree stands/], 'a hump on the trail': [hump(k(line, 200)), /it climbs/], 'a hump on a fork': [hump(k(fork, mid)), /it climbs/], 'a trail by the edge of the pad': [moved(line, 60, t.half - 20, 0), /of the pad's edge/], 'a fork with a corner': [moved(fork, mid, fork[mid][0] + 3, fork[mid][1] + 3), /it turns/] };
   const pit = (n, x, z) => { t.mudPits = Array.from({ length: n }, () => ({ x, z, rx: 2, rz: 2, y: 5 })); const text = walkTrail(t).faults.join('; '); t.mudPits = []; return text; }, rock = (() => { const had = [...t.trees]; layThing(t, PROP.ROCK, ...line[60], 0, 0.3, 0.2); const text = walkTrail(t).faults.join('; '); t.trees = had; t.indexTrees(); return text; })();
   Object.assign(said, { 'a mud pit on a fork': [pit(1, ...fork[mid]), /a mud pit comes within/], 'mud pits on a ground without any': [pit(3, 0, 0), /3 mud pits beside it where 0 is the most/], 'a rock on the trail': [rock, /something lies/] });
+  // The same rock on a trail that has obstacles: it may lie there, but not a larger one than the level has, and not where the truck starts.
+  { const lay = (i, r, h) => { const had = [...t.trees]; layThing(t, PROP.ROCK, ...line[i], 0, r, h); const text = walkTrail(t).faults.join('; '); t.trees = had; t.indexTrees(); return text; }; t.lab.trail.obstacles = 'many'; Object.assign(said, { 'a rock too large for its level': [lay(60, 0.6, 0.5), /rock lies on it that comes 50 cm out of the ground/], 'a rock at the start': [lay(8, 0.3, 0.2), /m from where the truck starts/] }); if (lay(60, 0.3, 0.2)) said['no fault with a rock that may lie there'] = [lay(60, 0.3, 0.2), /^$/]; delete t.lab.trail.obstacles; }
   t.lab.trail.ground = 'muddy'; said['more than a muddy trail may climb'] = [walkTrail(t).faults.join('; '), /it climbs .* where 8\.7 % is the most/]; t.lab.trail.ground = 'hardpack';
   const missed = Object.keys(said).filter((w) => !said[w][1].test(said[w][0]));
   check(!clean && !missed.length, missed.length ? `walk: it does not find ${missed.join(', nor ')}. See walkTrail` : `walk: it finds ${Object.keys(said).join(', ')} (${said['a tree on a fork'][0]})`);
@@ -269,6 +317,13 @@ for (const [made, cap, gas] of [...muddy.slice(0, 1).map((m) => [m, 4, 0.5]), ..
   const world = new World(terrain), lane = lanesOf(terrain)[0]; world.add(VEHICLE, terrain.zones[0]);
   const { outcome, off, steps } = follow(world, lane, cap, gas), pace = lane.length / (steps * ENV.substep) * 3.6;
   check(outcome === 'cleared' && off < 1.5, outcome === 'cleared' ? `mud: through the ${terrain.lab.trail.biome} (seed ${terrain.lab.trail.seed}) the stock truck, locked and in low range, gets to the finish with ${pace.toFixed(1)} km/h on average ${gas === 1 ? 'at full throttle' : `where it may do ${cap}`}, ${off.toFixed(1)} m off the middle at most` : `mud: through the ${terrain.lab.trail.biome} (seed ${terrain.lab.trail.seed}) the stock truck did not get to the finish ${gas === 1 ? 'at full throttle' : `at ${cap} km/h`}: ${outcome}. See the mud of GROUNDS and steepestOf in src/trail.js`);
+}
+
+// With large things on it every trail can still be driven: on the roughest level the stock truck crawls over all of them, though it steers round none, in every country, on firm ground and in mud.
+for (const [i, { id: biome }] of BIOMES.entries()) for (const ground of ['hardpack', 'muddy']) {
+  const { terrain, obstacles } = await generateTrail({ seed: 900 + i, biome, ground, profile: PROFILES[i % 3].id, obstacles: 'rough' }), world = new World(terrain), lane = lanesOf(terrain)[0]; world.add(VEHICLE, terrain.zones[0]);
+  const { outcome, off } = follow(world, lane, 8);
+  check(outcome === 'cleared' && off < 1.5, `obstacles: ${biome}, ${ground}, rough: the stock truck, locked and in low range, ${outcome === 'cleared' ? `crawls over what lies at ${obstacles} spots and gets to the finish, ${off.toFixed(1)} m off the middle at most and rolled by ${(world.runs[0].roll * 180 / Math.PI).toFixed(0)} degrees` : `did not get to the finish: ${outcome}. See OBSTACLES and SPOTS in src/trail.js`}`);
 }
 
 // A trail with something dug on it is still one lane, also beside a fork, where the same hole cuts the fork as well and leaves four ends side by side. And the lane is the trail: the way through the fork is another one.
