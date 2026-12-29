@@ -772,12 +772,22 @@ export function encode(edits) {
   return buf;
 }
 
-/** Throws an Error whose message says, in plain words, what is wrong with the file. */
-export function decode(buf) {
+/**
+ * The longest header a file may have, bytes. It is mostly roads: a point for every metre (STEP in editor.js), of 16 characters at most. With roads side by side, one every 2 m, the largest pad comes
+ * to 2.1 MB and the open world to 8.4 MB. Nobody lays that many, and no pits and pools add up to anything beside it.
+ */
+const LONGEST = 10e6;
+
+/**
+ * Read a file. longest: the most its header may have, bytes. It is looked at before the header is read: ten megabytes of empty lists pack into 15 kB, and take half a second to read.
+ * Throws an Error whose message says, in plain words, what is wrong with the file.
+ */
+export function decode(buf, longest = LONGEST) {
   const damaged = 'The terrain file is cut short or damaged. Export it again from the editor.';
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 8 || new DataView(buf).getUint32(0, true) !== MAGIC) throw new Error('This is not a Low Range terrain file. Pick a file made with Export in the terrain editor.');
   const len = new DataView(buf).getUint32(4, true);
   if (8 + len > buf.byteLength) throw new Error(damaged);
+  if (len > longest) throw Object.assign(new Error(`Its list of roads, mud pits and pools is ${(len / 1e6).toFixed(1)} MB long, and ${(longest / 1e6).toFixed(1)} MB is the most. If it is yours, take some of them out in the editor and save it again. If not, pick another.`), { named: true });
   let h;
   try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))); } catch { throw new Error(damaged); }
   if (h.format !== 'low-range-terrain' || !Array.isArray(h.tiles)) throw new Error(damaged);

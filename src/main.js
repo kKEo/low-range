@@ -23,7 +23,7 @@ import { Sound } from './audio.js';
 import { snapshotBase, applyEdits, isEmpty, isStale } from './terrainEdit.js';
 import { loadEdits } from './editor/store.js';
 import { Editor } from './editor/editor.js';
-import { buildLab, checkLab, labDef, newLab, slug, cellsFor, SIZES, CELLS, NEW_LAB } from './lab.js';
+import { buildLab, checkLab, labDef, newLab, slug, cellsFor, SIZES, CELLS, NEW_LAB, SHARED_HEADER } from './lab.js';
 import { listLabs, loadLab, keepLab, openLab, freeId, hosted, askServer } from './editor/labs.js';
 import { listVehicles, loadVehicle } from './garage.js';
 import { kitText, parseKit } from './upgrades.js';
@@ -104,7 +104,7 @@ async function boot() {
     try {
       if (!online) throw new Error('Online games and shared tracks are on the game server only, and this page is served by something else.');
       const got = await loadOnline(route);
-      if (got.def) ({ terrain, base } = await buildLab(checkLab(got.def)));
+      if (got.def) ({ terrain, base } = await buildLab(checkLab(got.def), got.track || got.game.track.kind === 'shared' ? SHARED_HEADER : undefined));
       ({ game, track: shared } = got);
       card.progress(0.85);
     } catch (e) { console.warn('Not loaded from the game server:', e); terrain = null; labError = `${e instanceof Error ? e.message : 'The game could not be loaded.'} ${route.get('game') ? 'You are driving alone: make or join a game under Company.' : 'The open world is loaded instead: pick another under Track.'}`; }

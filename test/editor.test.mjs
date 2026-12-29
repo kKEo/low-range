@@ -305,6 +305,11 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   const good = E.encode(E.collectEdits(T, base));
   const a = said(new TextEncoder().encode('hello, not a terrain').buffer), b = said(good.slice(0, good.byteLength - 5000));
   check(/not a Low Range terrain file/.test(a) && /cut short or damaged/.test(b), `bad files: "${a.slice(0, 38)}…" and "${b.slice(0, 44)}…"`);
+  // A header is looked at for its length before it is read: a small file can hold a very long one. A player's own ground with roads side by side all over, 2 m apart with a point for every metre, still opens: no pad has more.
+  const headed = (n) => { const x = new ArrayBuffer(8 + n), v = new DataView(x), text = new TextEncoder().encode('{"format":"low-range-terrain","version":1,"tile":64,"tiles":[],"x":['); new Uint8Array(x, 8).fill(0x20); new Uint8Array(x, 8).set(text); new Uint8Array(x).set([0x30, 0x5d, 0x7d], x.byteLength - 3); v.setUint32(0, 0x3154524c, true); v.setUint32(4, n, true); return x; };
+  const parse = JSON.parse; let read = 0, long; JSON.parse = (...a) => { read++; return parse(...a); }; try { long = said(headed(11e6)); } finally { JSON.parse = parse; }
+  const roads = Array.from({ length: 256 }, (_, i) => Array.from({ length: 512 }, (_, k) => [i * 2 - 255.99, k - 255.99])), full = E.encode({ seed: 1, probe: [], tiles: [], trees: null, mudPits: null, pools: null, roads }), size = new DataView(full).getUint32(4, true), back = E.decode(full).roads;
+  check(!read && /list of roads, mud pits and pools is 11\.0 MB long, and 10\.0 MB is the most\. If it is yours, take some of them out/.test(long) && back.length === 256 && back[255][511][1] === 255.01, `bad files: a header of 11 MB is ${read ? 'read, though no ground needs one so long. See decode in src/terrainEdit.js' : `refused unread ("${long.slice(0, 60)}…")`}; one of ${(size / 1e6).toFixed(1)} MB, with roads all over the largest pad, opens`);
 }
 
 // The map shows water at any height: a pool as wide as it is, a puddle smaller than one of its points as a dot, one that holds no water not at all.

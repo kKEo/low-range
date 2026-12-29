@@ -439,11 +439,13 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   whoever runs the server looks at it first. A later change is not shown there until it has been looked at too.
 - **How large tracks may be.** A track may have a pad of up to 512 m and take 6 MB as it is sent: a trail map of 512 m has up
   to 2.7 MB, and 5.6 MB once all of its ground was worked over by hand. Whoever joins a game on it loads that much, or three
-  quarters of it where the proxy packs it. An account may have 20 tracks and 40 MB, earlier versions included, which make room
-  for new ones by themselves; one address may send 12 tracks and 40 MB an hour. The server takes no more tracks when
-  `low-range.db` has 4 GB, as much as a hundred full accounts. With the nightly copies of two weeks beside it that is about
-  50 GB of disk. To make room again, `make admin DO="room"` lists the largest tracks and `make admin DO="delete <track>"`
-  deletes one for good, or all of its maker with `all` behind it; hiding a track or banning its maker frees nothing.
+  quarters of it where the proxy packs it. Its list of roads, mud pits and pools may take 0.5 MB, more than as many of
+  them come to as a shared track may have; one with a longer list is refused, also when a game on it is opened. An account
+  may have 20 tracks and 40 MB, earlier versions included, which make room for new ones by themselves; one address may send
+  12 tracks and 40 MB an hour. The server takes no more tracks when `low-range.db` has 4 GB, as much as a hundred full
+  accounts. With the nightly copies of two weeks beside it that is about 50 GB of disk. To make room again,
+  `make admin DO="room"` lists the largest tracks and `make admin DO="delete <track>"` deletes one for good, or all of its
+  maker with `all` behind it; hiding a track or banning its maker frees nothing.
   The numbers are `ROOM` in `server/api.mjs`, `LIMITS` in `server/check.mjs` and `server/server.mjs`. **A proxy in front has a
   limit of its own**: the one in `deploy/caddy/Caddyfile`, `max_size`, has to be 6 MB or more for the largest tracks.
 - **Without an account** you can do everything but publish. Your tracks then belong to your browser.

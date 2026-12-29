@@ -2,7 +2,7 @@
 // time and its memory, for the file may have been made to cost as much as it can.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { checkLab, buildLab, unpack, SIZES, CELLS, PADS } from '../src/lab.js';
+import { checkLab, buildLab, unpack, SHARED_HEADER, SIZES, CELLS, PADS } from '../src/lab.js';
 import { clean } from '../src/online.js';
 import { PROPS, sizeOf } from '../src/props.js';
 import { POOLS } from '../src/pools.js';
@@ -23,7 +23,7 @@ export async function checkTrack(raw) {
   def.name = clean(def.name, 60) || 'Track'; def.tip = clean(def.tip, 300);
   for (const s of def.starts) { s.name = clean(s.name, 40) || 'Start'; s.tip = clean(s.tip, 200); }
   if (!SIZES.includes(def.size) || !CELLS.includes(def.cell)) no(`A shared track cannot have a ${def.size} m pad on a ${def.cell} m grid. ${PADS}`);
-  const edits = def.data ? await unpack(def.data, def.name) : { tiles: [], trees: null, mudPits: null, roads: null };
+  const edits = def.data ? await unpack(def.data, def.name, SHARED_HEADER) : { tiles: [], trees: null, mudPits: null, roads: null };
   const trees = edits.trees ? edits.trees.length / 6 : 0, pits = edits.mudPits ? edits.mudPits.length : 0, pools = edits.pools || [], roads = edits.roads || [];
   if (trees > L.trees) no(`The track has ${trees} trees, posts, rocks and the like. Take some out: a shared track may have ${L.trees}.`);
   if (pits > L.pits) no(`The track has ${pits} mud pits. Take some out: a shared track may have ${L.pits}.`);

@@ -1,7 +1,7 @@
 // A core's share of the games. The main thread has the connections; it passes on what the pages send, and sends on
 // what comes back from here. Everything that happened in one round goes over in one message.
 //
-//   in    { open, track, contact, drivers, mods, record }    track: a lab's def, or null for the open world; mods: whether it has game mods, which are to know the lanes and where everyone is
+//   in    { open, track, shared, contact, drivers, mods, record }    track: a lab's def, or null for the open world; shared: whether a player shares it; mods: whether it has game mods, which are to know the lanes and where everyone is
 //         { join, id, hello }, { lose, id, line }, { leave, id }, { input, id, l }, { contact, on }, { close }   each names its game by its code
 //   out   { ready }, { out: [[code, id, text or bytes], ...], happened: [{ code, type, ... }] }, { load: { games, drivers, busy, late, lost } }
 // What happened: lanes (once, before anybody is in), joined, refused, left, run, tally, poses, trouble, failed, and closed, the answer to { close }, after which nothing more comes of a game.
@@ -9,7 +9,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { Game } from './game.mjs';
 import { Vehicles } from './vehicles.mjs';
 import { Terrain } from '../src/terrain.js';
-import { buildLab } from '../src/lab.js';
+import { buildLab, SHARED_HEADER } from '../src/lab.js';
 import { lanesOf } from '../src/lanes.js';
 import { TICK } from '../src/online.js';
 import { packPose } from '../src/together.js';
@@ -27,7 +27,7 @@ async function open(m) {
   const code = m.open, slot = { game: null, waiting: [], poses: m.mods, sent: 0 };
   games.set(code, slot);
   try {
-    const terrain = m.track ? (await buildLab(m.track)).terrain : world;
+    const terrain = m.track ? (await buildLab(m.track, m.shared ? SHARED_HEADER : undefined)).terrain : world;
     if (games.get(code) !== slot) return;
     slot.game = new Game({
       code, terrain, contact: m.contact, drivers: m.drivers, record: m.record,

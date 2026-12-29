@@ -215,7 +215,7 @@ export class Online {
       id: newId(), drives: new Map(), keys: new Map(), most: 0, noted: 0,   // for the record: its name there, the drives by driver, each with the address it comes from ('' for one that is not on record), and by the key of the tab with the account
     };
     this.games.set(code, g);
-    worker.thread.postMessage({ open: code, track: def, contact: g.contact, drivers: g.limit, mods: g.mods.length > 0, record: this.activity.on });
+    worker.thread.postMessage({ open: code, track: def, shared: track.kind === 'shared', contact: g.contact, drivers: g.limit, mods: g.mods.length > 0, record: this.activity.on });
     this.activity.note('game', { id: g.id, code, kind: track.kind, track: track.id, version: track.version, name: track.name, places: g.limit, contact: g.contact, listed: g.listed, mods: g.mods, visit: maker.visit, account: maker.account, guest: maker.guest });
     this.count('games');
     return g;
