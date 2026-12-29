@@ -9,12 +9,12 @@ import { HEAP } from '../lying.js';
 import * as E from '../terrainEdit.js';
 import * as W from '../poolEdit.js';
 import { History } from './history.js';
-import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft } from './store.js';
+import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft, loadFirst } from './store.js';
 import { askServer, saveToProject } from './labs.js';
 import { labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
 import { roadless, BESIDE } from '../lanes.js';
-import { mudBelow, mudThin } from '../rutMud.js';
-import { TONES, RUT_TONES, MUD_TONES, rutShow, snowy } from '../render/terrainMesh.js';
+import { TONES } from '../render/terrainMesh.js';
+import { drawGround, onMap, traceRoad } from '../render/groundMap.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -700,9 +700,9 @@ export class Editor {
   async _reset() {
     const t = this.terrain, h = this.history, now = E.collectEdits(t, this.base);
     if (this.lab) {
-      // On a lab pad Reset goes back to the lab as the project has it, or to the bare pad for a lab not saved there yet.
+      // On a lab pad Reset goes back to the lab as the project has it, or, for a lab not saved there yet, as this browser first kept it: a trail map, a copy, or the bare pad of a new lab.
       let kept = null;
-      try { if (this.saved && this.saved.data) kept = await unpack(this.saved.data, this.lab.name); } catch (e) { console.warn(e); this.hud.toast(e.message, 7); return; }
+      try { const data = this.saved ? this.saved.data : await loadFirst(this.lab.id); if (data) kept = await unpack(data, this.lab.name); } catch (e) { console.warn(e); this.hud.toast(e.message, 7); return; }
       if (E.isEmpty(now) && !kept) { this.hud.toast('The pad is already bare.', 2.5); return; }
       this._endStroke(true);
       h.begin('Reset');
@@ -711,7 +711,7 @@ export class Editor {
       if (kept) E.applyEdits(t, kept);
       this._finish(h.commit(), true);
       this.atSaved = !this.metaDirty;
-      this.hud.toast(`${this.saved ? 'Back to the lab as it is saved in the project.' : 'Back to the bare pad.'} Undo brings your work back.`, 5);
+      this.hud.toast(`${this.saved ? 'Back to the lab as it is saved in the project.' : kept ? 'Back to the ground as it was when this lab was made.' : 'Back to the bare pad.'} Undo brings your work back.`, 5);
       return;
     }
     if (E.isEmpty(now)) { this.hud.toast('The terrain is already as generated.', 2.5); return; }
@@ -725,40 +725,16 @@ export class Editor {
   // --- the map -----------------------------------------------------------------------------------
 
   _drawMap() {
-    const t = this.terrain, g = this.mapBase.getContext('2d'), img = g.createImageData(MAP, MAP), d = img.data, step = t.n / MAP;
-    for (let v = 0; v < MAP; v++) for (let u = 0; u < MAP; u++) {
-      // +X is to the left and +Z is up, as seen from above with the truck's heading 0 pointing up the map.
-      const ix = Math.round(t.n - (u + 0.5) * step), iz = Math.round(t.n - (v + 0.5) * step), k = iz * t.nv + ix, h = t.heights[k];
-      const gx = (t.heights[k + (ix <= t.n - 4 ? 4 : 0)] - t.heights[k - (ix >= 4 ? 4 : 0)]) / 4, gz = (t.heights[k + (iz <= t.n - 4 ? 4 * t.nv : 0)] - t.heights[k - (iz >= 4 ? 4 * t.nv : 0)]) / 4;
-      const sf = t.surf[k] & 7, a = TONES[sf][0], b = TONES[sf][1], shade = clamp(0.95 - 0.9 * (gx * 0.52 + gz * 0.64), 0.45, 1.5);
-      let r = (a.r + b.r) * 0.5, gr = (a.g + b.g) * 0.5, bl = (a.b + b.b) * 0.5;
-      if (t.surf[k] > 7) { const m = rutShow(t.surf[k] >> 3), c = RUT_TONES[sf][0], e = RUT_TONES[sf][1]; r += ((c.r + e.r) * 0.5 - r) * m; gr += ((c.g + e.g) * 0.5 - gr) * m; bl += ((c.b + e.b) * 0.5 - bl) * m; }
-      if (t.mud[k] !== 0 && E.dugDepth(t, k) > mudBelow(t.mud[k])) { const q = mudThin(t.mud[k]), c = MUD_TONES[0], e = MUD_TONES[1]; r = c.r + (e.r - c.r) * q; gr = c.g + (e.g - c.g) * q; bl = c.b + (e.b - c.b) * q; }
-      if (h > 70 && snowy(sf)) { const s = clamp((h - 70) / 45, 0, 1); r += (0.9 - r) * s; gr += (0.92 - gr) * s; bl += (0.93 - bl) * s; }
-      if (h < t.waterY || E.poolDepth(t, k) > 0) { r = 0.05; gr = 0.22; bl = 0.26; }
-      const o = (v * MAP + u) * 4;   // tones are linear light; the square root is near enough to the screen curve
-      d[o] = Math.sqrt(r) * shade * 255; d[o + 1] = Math.sqrt(gr) * shade * 255; d[o + 2] = Math.sqrt(bl) * shade * 255; d[o + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    // A dot for each pool that holds water, and for what lies on the ground; a log is as long as it is.
-    const s = MAP / t.size, X = (x) => (t.half - x) * s, Y = (z) => (t.half - z) * s;
-    g.fillStyle = '#36727c'; t.pools.forEach((p, i) => { if (t.poolY[i + 1] > -Infinity) { g.beginPath(); g.arc(X(p.x), Y(p.z), 1.1, 0, 6.3); g.fill(); } });   // a puddle may be smaller than what one point of the map stands for
-    g.lineCap = 'round';
-    for (const o of t.trees) {
-      const p = PROPS[o.kind]; if (!p?.lies) continue;
-      const half = p.lies === 'log' ? o.r : 0, dx = Math.sin(o.rot) * half, dz = Math.cos(o.rot) * half;
-      g.strokeStyle = p.of === 'wood' ? '#5a3d22' : '#d9d4c8'; g.lineWidth = Math.max(1.6, (half ? o.h : 1.6 * o.r) * s);
-      g.beginPath(); g.moveTo(X(o.x - dx), Y(o.z - dz)); g.lineTo(X(o.x + dx) + 0.01, Y(o.z + dz)); g.stroke();
-    }
+    drawGround(this.mapBase, this.terrain);
     this._drawMarks();
   }
 
   _drawMarks() {
-    const g = this.map.getContext('2d'), t = this.terrain, c = this.cam, s = this.map.width / t.size;
-    const X = (x) => (t.half - x) * s, Y = (z) => (t.half - z) * s;
+    const g = this.map.getContext('2d'), t = this.terrain, c = this.cam;
+    const [X, Y] = onMap(t, this.map.width);
     g.imageSmoothingEnabled = true; g.drawImage(this.mapBase, 0, 0, this.map.width, this.map.height);
     g.strokeStyle = 'rgba(236, 229, 208, 0.6)'; g.lineWidth = 1; g.lineJoin = 'round';   // the roads
-    for (const P of t.roads.concat(this.road ? [this.road.pts] : [])) { g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); g.stroke(); }
+    for (const P of t.roads.concat(this.road ? [this.road.pts] : [])) traceRoad(g, P, [X, Y]);
     const [tx, tz] = this.truckAt();
     g.fillStyle = '#ece5d0'; g.strokeStyle = '#14140f'; g.lineWidth = 1.5;
     g.beginPath(); g.rect(X(tx) - 3.5, Y(tz) - 3.5, 7, 7); g.fill(); g.stroke();

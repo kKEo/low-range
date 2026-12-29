@@ -9,7 +9,7 @@ import { flatten } from '../../src/terrainEdit.js';
 import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { serpentine, driveAlong, lengthOf } from '../../test/serpentine.mjs';
-import { EGGS, total, better, medal, inWords } from './score.js';
+import { EGGS, total, better, medal, toBeat, inWords } from './score.js';
 import { Rules } from './rules.js';
 import { Poles } from './poles.js';
 import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
@@ -36,6 +36,10 @@ const ground = async (id) => (await buildLab(await readLab(ROOT, id))).terrain;
   const a = { cleared: true, time: 10, eggs: 10, total: total(10, 10), along: 1 }, b = { cleared: true, time: 4, eggs: 8, total: total(4, 8), along: 1 }, c = { cleared: false, along: 0.9 }, d = { cleared: false, along: 0.2 };
   check(b.total === 14 && [d, b, c, a].sort(better).map((x) => x.along + (x.total || 0)).join() === '11,15,0.9,0.2', 'score: 4 s with two broken eggs is 14 s and loses to 10 s with none; a lane not cleared comes after, by how far it was driven');
   check(medal(c, 20) === 0 && medal(b, 12) === 1 && medal(a, 9) === 2 && medal(b, 14.1) === 3 && medal(a, null) === 3 && medal(a, undefined) === 2 && /4\.0 s \+ 2 broken eggs \(10 s\) = 14\.0 s/.test(inWords(b)), 'medals: bronze for clearing, silver for ten eggs, gold for beating the bench driver, or for clearing what it cannot; no gold on a lane that was not measured');
+  const player = toBeat(undefined, false), own = toBeat(undefined, true);
+  check(!/make gold/.test(player) && /Silver/.test(player) && /ten eggs/.test(player) && /make gold/.test(own) && toBeat(null, false).startsWith('Gold: just clear it') && toBeat(12.34, true) === 'Gold: under 12.3 s', `medals: on a lane that was not measured a driver reads "${player}", and "make gold" is named only where the page runs from the project's folder`);
+  const asks = /wordsOf\(bestOf\(i\), game\.server === 'dev'\)/.test(await fs.readFile(new URL('./page.js', import.meta.url), 'utf8'));
+  check(asks, `medals: read as text, mods/challenges/page.js ${asks ? 'says "make gold" only where the dev server serves the page' : 'does not ask whether the dev server serves the page (game.server === \'dev\') before it says "make gold"'}`);
 }
 
 const steps = await ground('steps');

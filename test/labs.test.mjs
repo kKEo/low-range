@@ -499,6 +499,10 @@ try {
   check(labs.map((l) => l.id).join() === 'first,second,alpha' && listed.length === 3 && skipped.length === 1 && skipped[0].file === 'labs/broken.js' && (await readLab(tmp, 'first')).name === 'First',
     `labs folder: listed ${labs.map((l) => l.id).join(', ')}; left out ${skipped[0]?.file}`);
   await fs.rm(path.join(tmp, 'labs', 'broken.js'));
+  await writeLab(tmp, { ...newLab('ridge', 'Ridge'), trail: { v: 1, seed: 7, biome: 'pine-forest', ground: 'hardpack', profile: 'uphill' } });
+  const marked = (await rebuildIndex(tmp)).labs.filter((l) => l.trail !== undefined).map((l) => `${l.id} ${l.trail}`).join();
+  check(marked === 'ridge true', `labs folder: the list marks which labs are trail maps, and no other (${marked || 'none is marked'})`);
+  await fs.rm(path.join(tmp, 'labs', 'ridge.js')); await rebuildIndex(tmp);
 
   // The dev server: serves the project, saves labs, and refuses what it should.
   await fs.writeFile(path.join(tmp, 'index.html'), '<!doctype html><title>t</title>');

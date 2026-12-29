@@ -126,7 +126,8 @@ to begin from that lab. The lab editor is the terrain editor (below) on the pad,
 - **Save lab** writes the lab into the project as `labs/<id>.js`. From then on it is under **Track** for
   good, for every browser that opens this project. Until you press it, your work is a draft in this browser:
   the Track sheet marks such a lab "This browser only", or "Unsaved changes" when the project has it as it was before.
-- **Reset** goes back to the lab as it is saved in the project.
+- **Reset** goes back to the lab as it is saved in the project, or, while it is in this browser only, to the ground it had when
+  it was made. Starts and finishes are not part of the ground: they stay as you left them.
 
 A 0.25 m grid gives steps and ledges faces of about 60°; 0.5 m is enough for ramps, mud and long tracks,
 and is the only one a pad of 384 or 512 m can have. The
@@ -171,8 +172,20 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
   that crosses from one to the other may be called out or not, so give such a road a smaller `"side"`.
 
 **Trail maps.** `src/trail.js` grows a lab from a recipe: one trail that winds from one edge of the pad to the other, with
-hairpins and with forks that join it again, through country that fits it. There is no button for it yet, so it is for
-developers. From the project's folder, this puts one under **Track**:
+hairpins and with forks that join it again, through country that fits it.
+
+**New trail**, at the foot of the Track sheet, asks for a name, the size, the country, what the trail is made of, how it climbs
+(Uphill, Downhill or Mixed) and a seed, which **Roll the dice** changes. While you choose it shows the map from above, with a dot
+at the start and a square at the finish, a strip with the height of the trail, and its facts: "2.6 km, climbs 150 m, 4 forks".
+The same seed with the same choices always gives the same map, so a seed you like can be noted and typed again.
+**Create and edit** packs the map you see, which takes up to half a second, and opens it in the lab editor. From there it is
+a lab like any other: edit it by hand, save it, export it, and **Reset** brings back the ground it was made with. Under **Track** it
+stands among the labs as "Trail: " and its name. Cancel keeps nothing, until the button says "Saving the lab": then it is too late to cancel.
+
+The rules of the form are in `src/trailForm.js`. A map takes about 0.1, 0.2 and 0.4 s to make in the three sizes on a desktop
+computer, and the page is never held up for much longer than 0.1 s at a time.
+
+From the project's folder, this puts a trail map under **Track** without the page:
 
 ```sh
 node --input-type=module -e "
@@ -184,7 +197,7 @@ await rebuildIndex(ROOT);"
 
 | In the recipe | What it can be |
 | --- | --- |
-| `size` | 256, 384 or 512 m, for about 0.6, 1.7 and 3 km of trail |
+| `size` | 256, 384 or 512 m, for about 0.6, 1.6 and 3 km of trail |
 | `seed` | A whole number from 0 to 4294967295. Another one gives another map |
 | `biome` | The country the trail runs through, see below |
 | `ground` | What the trail is made of, see below |
@@ -490,7 +503,8 @@ its own attempts: only what cannot be true is refused. That will do among friend
 Without the eggs, full throttle is the quickest way over 21 of the 23 lanes that have an obstacle; with them, over
 none. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
 `make gold` measures the labs that are new or have changed, your own ones too; another `"side"` for a lane is a change
-as well. Until then a lab has no gold to win, and neither has a copy of a starter lab with other lanes.
+as well. Until then a lab has no gold to win, and neither has a copy of a starter lab with other lanes. A driver whose page does
+not run from the project's folder is told that silver is the most there.
 After `make baseline`, `make gold` also measures again the labs that the truck now drives differently, and `make test`
 fails until it has.
 
@@ -916,6 +930,8 @@ the lanes of Puddles and pools teach what their tips say, on the middle and besi
 sharply, leans or has a tree in the way, that every ground goes with every country and both look as the tables say, that mud
 lies only in ruts, pits and hollows, that the road shows in the snow, that a saved map stays as it is when the generator
 changes, and that the stock truck gets to the finish, through mud as well.
+`test/trailForm.test.mjs` checks the rules of the New trail form: its words, the seed, that only the newest choices are made and
+shown, that the lab it keeps is the ground it showed, what it says when something is in the way, and that Reset brings the trail back.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
 the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.
 `test/upgrades.test.mjs` checks the upgrades: what fits, that each one changes the driving the way it should, and
@@ -1022,6 +1038,7 @@ src/poolEdit.js         the Water tool: which hollows a click or a drag fills, w
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/trail.js            trail maps: a lab grown from a recipe (no drawing, runs under Node)
+src/trailForm.js        the New trail form: its choices and words, when the preview is made, what Create keeps (that part runs under Node)
 src/lanes.js            the timed lanes of a lab as data: the way from a start to its finish, its length and its width (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list
@@ -1045,7 +1062,7 @@ tools/                  the build of the public site, dev server with its WebSoc
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             terrain mesh and the water of pools (pools), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
+src/render/             terrain mesh and the water of pools (pools), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)

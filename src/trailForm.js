@@ -1,0 +1,218 @@
+// The New trail form in the Track sheet: what a trail map can be, a preview that follows every choice, and Create, which keeps the previewed ground as a lab.
+//
+// The first part needs no page: the choices and their words, the seed, what is said of a map, when a preview is made and when it is thrown away, and what Create does.
+// test/trailForm.test.mjs calls it under Node. The class at the end is the form on the page: main.js makes it once the start card is up. The markup and the styles are in
+// index.html, the map is drawn as in the terrain editor (render/groundMap.js), and the maps come from trail.js.
+//
+// A choice is what generateTrail takes, without a name: { size, seed, biome, ground, profile }.
+
+import { BIOMES, GROUNDS, PROFILES, generateTrail } from './trail.js';
+import { labDef, slug } from './lab.js';
+import { segments } from './startCard.js';
+import { drawGround, onMap, traceRoad } from './render/groundMap.js';
+
+/** What a player reads of each choice that trail.js has, by its id: what the country looks like, what the ground asks of the driver, where the trail goes. */
+const SAY = {
+  'pine-forest': 'Hills under tall conifers, on grass and earth.',
+  'mixed-woodland': 'Rolling hills, dense with leafy trees, conifers and bushes.',
+  'rocky-upland': 'Bare rock and gravel with ridges between the bends, and few trees. Without mud, the trail is steeper here.',
+  'marsh-meadow': 'Nearly level grass with muddy hollows and bushes. The trail climbs little.',
+  hardpack: 'Firm earth with light ruts. The easiest one to start with.',
+  rutted: 'Firm earth with deep ruts. They hold the wheels, and it takes a firm turn to get out of them.',
+  muddy: 'Mud in the ruts all the way, and mud pits beside them. Take low range and lock both differentials.',
+  'gravel-road': 'Loose stones with shallow ruts. The wheels slide sooner, so brake early.',
+  uphill: 'From the foot of a hill to its top.',
+  downhill: 'From the top of a hill to its foot.',
+  mix: 'Up and down by turns, and in the end about as high as at the start.',
+};
+/** About how long the trail is on a pad of so many metres, in kilometres. test/trailForm.test.mjs measures it. */
+const KM = { 256: 0.6, 384: 1.6, 512: 3 };
+const offer = (rows) => rows.map(({ id, name }) => ({ value: id, name, tip: SAY[id] }));
+
+/** What the form asks besides the name and the seed, in its order: { key: what of a choice it is, items: [{ value, name, tip: a sentence on it }] }. The first item is picked unless the driver says otherwise. */
+export const CHOICES = [
+  { key: 'size', items: Object.entries(KM).map(([m, km]) => ({ value: Number(m), name: `${m} m, ${km} km`, tip: `A square of ${m} by ${m} m, with about ${km} km of trail.` })) },
+  { key: 'biome', items: offer(BIOMES) },
+  { key: 'ground', items: offer(GROUNDS) },
+  { key: 'profile', items: offer(PROFILES) },
+];
+
+/** A seed from the dice: six digits, which are soon typed on another device. Never `not`, the one that is there. random: as Math.random. */
+export function newSeed(random = Math.random, not = -1) { let s; do s = 100000 + Math.floor(random() * 900000); while (s === not); return s; }
+
+/** The seed in a text: { seed }, or { why }, which says what to do. */
+export function readSeed(text) {
+  const t = String(text).trim(), seed = Number(t);
+  return /^\d+$/.test(t) && seed <= 0xffffffff ? { seed } : { why: 'The seed is a whole number from 0 to 4294967295. Type one, or roll the dice.' };
+}
+
+/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks". */
+export function factsOf({ length, climb, forks, terrain }) {
+  const { way } = PROFILES.find((p) => p.id === terrain.lab.trail.profile);
+  return `${(length / 1000).toFixed(1)} km, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}, ${forks} ${forks === 1 ? 'fork' : 'forks'}`;
+}
+
+/** The preview in words, for whoever does not see it. */
+export function viewWords(made) {
+  const { x, z, goal } = made.terrain.zones[0], edge = (a, b) => (Math.abs(b) >= Math.abs(a) ? (b > 0 ? 'top' : 'bottom') : a > 0 ? 'left' : 'right');   // as render/groundMap.js lays the map
+  return `Map of the trail from above, and how its height changes: ${factsOf(made)}. It starts at the ${edge(x, z)} and ends at the ${edge(goal[0], goal[1])}.`;
+}
+
+/**
+ * The line of a trail's height for a strip of w x h pixels: { points: [[x, y], ...], low, high }. heights: as generateTrail gives them. pad: what stays free all round.
+ * A trail that rises less than 30 m does not fill the strip, so that a meadow does not look like a mountain.
+ */
+export function profileLine(heights, w, h, pad) {
+  const all = heights.map((p) => p[1]), low = Math.min(...all), high = Math.max(...all), far = heights[heights.length - 1][0], tall = Math.max(30, high - low);
+  return { points: heights.map(([s, y]) => [pad + s / far * (w - 2 * pad), h - pad - (y - low) / tall * (h - 2 * pad)]), low, high };
+}
+
+/** What to do when no map came of a choice. e: what was thrown. The generator gives up with a plain Error; anything else is most likely a device short of memory. */
+export const whyNot = (e, { seed, size }) => (e?.name === 'Error' ? `No trail fits these choices with the seed ${seed}. Roll the dice for another one.` : `The map of ${size} m could not be made on this device. Pick a smaller size, or roll the dice.`);
+
+const LATE = Symbol('a newer choice');
+/**
+ * Makes a map of the newest choice, and of no other. make(choice, progress) gives a promise of the map, as generateTrail does. show(now) is told where it stands:
+ *   { state: 'working', choice }        one is about to be made, or being made
+ *   { state: 'ready', choice, made }    here it is
+ *   { state: 'failed', choice, text }   there is none, and text says what to do
+ * wait: how long a choice has to stand, in ms, before a map is made of it, for whoever types or rolls fast.
+ */
+export class Previews {
+  constructor({ make, show, wait = 250 }) { this.make = make; this.show = show; this.wait = wait; this.now = null; this.turn = 0; this.timer = 0; this.waiting = []; }
+
+  /** Make a map of this choice, after `wait` ms. What was being made for another one stops at its next pause, and never shows. */
+  ask(choice, wait = this.wait) { const turn = this._next(); this._say({ state: 'working', choice }); this.timer = setTimeout(() => this._make(turn, choice), wait); }
+
+  /** There can be no map of this choice; text says what to do. */
+  refuse(choice, text) { this._next(); this._say({ state: 'failed', choice, text }); }
+
+  /** Nobody looks any more: stop, and let go of the map. Whoever waits gets null. */
+  stop() { this._next(); this.now = null; this._tell(); }
+
+  /** How the newest choice came out, once it has: ready or failed, or null after stop. */
+  settled() { return this.now?.state === 'working' ? new Promise((ok) => { this.waiting.push(ok); }) : Promise.resolve(this.now); }
+
+  _next() { clearTimeout(this.timer); return ++this.turn; }
+  _tell() { for (const ok of this.waiting.splice(0)) ok(this.now); }
+  _say(now) { this.now = now; this.show(now); if (now.state !== 'working') this._tell(); }
+
+  async _make(turn, choice) {
+    try {
+      const made = await this.make(choice, () => { if (turn !== this.turn) throw LATE; });
+      if (turn === this.turn) this._say({ state: 'ready', choice, made });
+    } catch (e) {
+      if (turn !== this.turn) return;
+      console.warn('No trail map:', e); this._say({ state: 'failed', choice, text: whyNot(e, choice) });
+    }
+  }
+}
+
+/**
+ * Create was pressed: wait for the map of the newest choice, bake that very ground into a lab file (as newTrailDef does with a map of its own), and keep it. Returns the lab, or null when the form was left meanwhile.
+ * free(id) gives an id that no lab has yet; keep(def) keeps the lab, or throws an Error that says what to do; still(): is the form still open? say(text): what is being done.
+ * seal() is called right before the lab is written: from then on the form must not be left, for the lab would be there although it was cancelled.
+ * Throws an Error that says what to do. The preview is as it was then, so the driver can press Create again.
+ */
+export async function create(previews, name, { free, keep, still = () => true, say = () => {}, seal = () => {} }) {
+  say('Making the map');
+  const got = await previews.settled();
+  if (!got || !still()) return null;
+  if (got.state === 'failed') throw new Error(got.text);
+  say('Packing the map');
+  const { terrain, base } = got.made, id = await free(slug(name));
+  terrain.lab.id = id; terrain.lab.name = name;
+  const def = await labDef(terrain, base);
+  if (!still()) return null;
+  say('Saving the lab'); seal();
+  try { await keep(def); } catch (e) { throw new Error(`${e.message} The seed ${got.choice.seed} with the same choices makes this map again.`, { cause: e }); }
+  return def;
+}
+
+// --- the form on the page ------------------------------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+const AMBER = '#ffb320', BONE = '#ece5d0', GREEN = '#6fd16a', SOOT = '#14140f';
+/** The two ends of the trail, on the map and on its profile: a dot where it starts, a square where it finishes. */
+const ends = (g, [ax, ay], [bx, by], r) => {
+  g.lineWidth = r / 2.5; g.strokeStyle = SOOT;
+  g.fillStyle = BONE; g.beginPath(); g.arc(ax, ay, r, 0, 6.3); g.stroke(); g.fill();
+  g.fillStyle = GREEN; g.beginPath(); g.rect(bx - r, by - r, 2 * r, 2 * r); g.stroke(); g.fill();
+};
+
+export class TrailForm {
+  /** card: the start card. page: free and keep as create takes them, and open(id): load a lab in the editor. */
+  constructor(card, page) {
+    this.card = card; this.page = page; this.visit = 0; this.busy = false;
+    this.previews = new Previews({ make: generateTrail, show: (now) => this._show(now) });
+    for (const { key, items } of CHOICES) {
+      const tip = () => { $(`trail-${key}-tip`).textContent = items.find((i) => String(i.value) === this._picked(key)).tip; };
+      segments($(`trail-${key}`), `trail-${key}`, items.map((i) => [i.value, i.name, i.tip]), items[0].value, () => { tip(); this._ask(); }); tip();
+    }
+    $('trail-seed').value = newSeed();
+    $('trail-seed').addEventListener('input', () => this._ask(400));
+    $('trail-dice').addEventListener('click', () => { $('trail-seed').value = newSeed(Math.random, readSeed($('trail-seed').value).seed); card.settle(); this._ask(); });
+    // On a touch screen the field for the name would bring up the keyboard, which covers the preview: there the sizes come first.
+    $('trail-new').addEventListener('click', () => { card.form('newtrail', window.matchMedia('(pointer: coarse)').matches ? $('trail-size').querySelector('input:checked') : $('trail-name'), $('trail-new')); this._ask(0); });
+    $('trail-form').addEventListener('input', () => card.settle());   // what was wrong is being put right, and on a phone the note takes the room of the facts
+    $('trail-cancel').addEventListener('click', () => card.form(''));
+    card.onLeave = (sub) => { if (sub === 'newtrail') { this.visit++; this.previews.stop(); } };
+    $('trail-form').addEventListener('submit', (e) => { e.preventDefault(); this._create(); });
+  }
+
+  _picked(key) { return $(`trail-${key}`).querySelector('input:checked').value; }
+
+  /** The choices as they stand go to the preview. */
+  _ask(wait) {
+    const { seed, why } = readSeed($('trail-seed').value), choice = { size: Number(this._picked('size')), seed, biome: this._picked('biome'), ground: this._picked('ground'), profile: this._picked('profile') };
+    $('trail-seed').setAttribute('aria-invalid', String(!!why));
+    if (why) this.previews.refuse(choice, why); else this.previews.ask(choice, wait);
+  }
+
+  _show({ state, made, text }) {
+    const view = $('trail-view'), facts = $('trail-facts');
+    view.setAttribute('aria-busy', String(state === 'working')); $('trail-form').dataset.state = state;
+    if (state === 'working') return;   // the last map stays, dimmed, until the next one is there
+    facts.classList.toggle('wrong', state === 'failed');
+    facts.textContent = made ? factsOf(made) : text;
+    view.setAttribute('aria-label', made ? viewWords(made) : 'No map');
+    if (made) { this._map(made); this._profile(made); }
+  }
+
+  /** The map from above, with the woods as dots, the forks as thin lines, the trail as a thick one, and its two ends. */
+  _map({ terrain: t }) {
+    const c = $('trail-map'), g = c.getContext('2d'), at = onMap(t, c.width), [X, Y] = at, { x, z, goal } = t.zones[0];
+    drawGround(c, t);
+    g.fillStyle = 'rgba(16, 34, 14, 0.75)'; for (const o of t.trees) g.fillRect(X(o.x) - 1.5, Y(o.z) - 1.5, 3, 3);
+    g.lineJoin = g.lineCap = 'round';
+    t.roads.forEach((P, i) => { g.strokeStyle = SOOT; g.lineWidth = i ? 5 : 8; traceRoad(g, P, at); });
+    t.roads.slice().reverse().forEach((P, i, all) => { const trail = i === all.length - 1; g.strokeStyle = trail ? AMBER : BONE; g.lineWidth = trail ? 4.5 : 2.5; traceRoad(g, P, at); });
+    ends(g, [X(x), Y(z)], [X(goal[0]), Y(goal[1])], 9);
+  }
+
+  /** How high the trail is from its start to its finish. */
+  _profile({ heights }) {
+    const c = $('trail-height'), g = c.getContext('2d'), w = c.width, h = c.height = Math.round(w * c.clientHeight / c.clientWidth) || 112, { points } = profileLine(heights, w, h, 14), last = points[points.length - 1];
+    g.lineJoin = 'round'; g.lineWidth = 4.5; g.strokeStyle = AMBER; g.fillStyle = 'rgba(255, 179, 32, 0.22)';
+    const line = () => { g.beginPath(); points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); };
+    line(); g.lineTo(last[0], h); g.lineTo(points[0][0], h); g.fill(); line(); g.stroke();
+    ends(g, points[0], last, 9);
+  }
+
+  async _create() {
+    if (this.busy) return;
+    const name = $('trail-name').value.trim(), go = $('trail-create'), was = go.textContent, { visit } = this;
+    if (!name) { this.card.note('Give the new trail a name first, for example "Ridge run".', true); $('trail-name').focus(); return; }
+    let sealed = false; const hold = (on) => { this.busy = $('trail-picks').disabled = go.disabled = on; };
+    hold(true);
+    try {
+      const def = await create(this.previews, name, { ...this.page, still: () => visit === this.visit, say: (text) => { go.textContent = text; }, seal: () => { sealed = true; this.card.leave(); } });
+      if (def) { await this.page.open(def.id); return; }   // the page loads again
+    } catch (err) {
+      console.warn(err); if (this.previews.now?.state !== 'failed') this.card.note(err.message, true);   // why there is no map stands where its facts would be
+    }
+    if (sealed) this.card.leave(false);   // not otherwise: the driver may have left the form with the main button, and then the page is on its way
+    hold(false); go.textContent = was;
+    if (visit === this.visit) (this.previews.now?.state === 'failed' ? $('trail-seed') : go).focus();
+  }
+}

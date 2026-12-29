@@ -39,6 +39,7 @@ import { GameLine } from './gameLine.js';
 import { pageKey } from './online.js';
 import { OnlineCard, askOnline, loadOnline, tell } from './onlineCard.js';
 import { StartCard, addressOf } from './startCard.js';
+import { TrailForm } from './trailForm.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -348,6 +349,8 @@ async function boot() {
     rename: (text) => { driver = text.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; try { localStorage.setItem('low-range-driver', driver); } catch { /* no storage */ } rejoin(); return driver; },
   });
 
+  new TrailForm(card, { free: async (id) => freeId(id, (await listLabs()).labs), keep: keepLab, open: async (id) => { await editor.flush(); openLab(id, true); } });
+
   // --- nature: how much of it is drawn, in Set-up on the start card and on the V key ------------
   const setNature = (level, animals) => { nature.set(level, animals); card.nature(nature.level, nature.on); };
   setNature(nature.level, nature.on);
@@ -509,7 +512,7 @@ async function boot() {
     KeyV() { setNature((nature.level + 1) % NATURE.length, nature.on); hud.toast(`Nature: ${NATURE[nature.level].name}. ${NATURE[nature.level].tip}`, 3); },
     KeyP() { if (line) { hud.toast('An online game does not stop: the others drive on.'); return; } paused = !paused; hud.toast(paused ? 'Paused. Press P to carry on.' : 'Running.', paused ? 1e6 : 1.5); },
     KeyX() { fillScreen(!isFull()); },
-    KeyH() { if (!card.shown) { driving = false; card.show(); } else begin(); },
+    KeyH() { if (!card.shown) { driving = false; card.show(); } else if (!card.leaving) begin(); },
     Escape() { if (!card.escape()) actions.KeyH(); },   // a sheet of the start card closes first
   };
   // Full screen. On a phone Drive goes there by itself, until the driver leaves it.

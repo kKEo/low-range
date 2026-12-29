@@ -312,7 +312,7 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   const t = Terrain.flat({ size: 512, cell: 0.5, level: 10, surface: SURF.GRASS }), dots = []; for (const [x, r] of [[0, 20], [-100, 0.8]]) { E.digPool(t, x, 50, r, 0.3); t.rebuildFluid(); } t.pools = t.pools.concat({ x: 100, z: 0, y: 12 }); t.rebuildFluid();
   globalThis.window = {}; const { Editor } = await import('../src/editor/editor.js'); delete globalThis.window;   // the modules of the page look at it once
   let image; const canvas = { createImageData: (w, h) => (image = { data: new Uint8ClampedArray(4 * w * h) }), putImageData() {}, beginPath() {}, fill() {}, arc: (x, y, r) => dots.push([x, y, r]) };
-  Editor.prototype._drawMap.call({ terrain: t, mapBase: { getContext: () => canvas }, _drawMarks() {} });
+  Editor.prototype._drawMap.call({ terrain: t, mapBase: { width: 256, getContext: () => canvas }, _drawMarks() {} });
   const at = (x, z) => { const u = Math.floor((256 - x) / 2), v = Math.floor((256 - z) / 2); return [...image.data.slice(4 * (256 * v + u), 4 * (256 * v + u) + 3)]; }, wet = ([r, , b]) => b > 2 * r;
   check(wet(at(0, 50)) && wet(at(15, 50)) && !wet(at(24, 50)) && !wet(at(100, 0)) && dots.some(([x, y, r]) => Math.hypot(x - 178, y - 103) < 0.6 && r >= 1) && dots.every(([x]) => Math.abs(x - 78) > 2), `map: a pool of 20 m is seen (${at(0, 50)} on grass of ${at(24, 50)}), and so is a puddle of 0.8 m, less than one point of the map (${dots.length} dots); a pool without water is not`);
 }
