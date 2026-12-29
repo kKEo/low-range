@@ -1,7 +1,7 @@
 # Low Range
 
 A 3D 4x4 simulator that runs in a web browser. You drive a body-on-frame truck with live axles over a
-1 km² world: a proving ground with purpose-built obstacles, a river, trails, hills and boundary mountains.
+1 km² world: a proving ground with purpose-built obstacles, a river, trails with puddles and pools, hills and boundary mountains.
 Next to the world there are **lab tracks**: small pads with one kind of obstacle each, for finding out what
 the truck can do on a given ground. They are kept in the project and loaded when you pick one.
 
@@ -218,7 +218,7 @@ In a wood in the open world, that is about 0.8, 1.2, 1.4 and 2.4 million triangl
 The numbers are for full graphics; light graphics keep a choice of their own, and start with trees only (see Graphics).
 
 **Plants** grow where they belong: ferns and mushrooms under trees, flowers and tall grass in the open, reeds along
-the water, heather on poor ground. They keep off the trails and the proving ground, follow the ground when it is edited, and
+the water, heather on poor ground. They keep off the trails, the ways round their pools and the proving ground, follow the ground when it is edited, and
 come up by themselves where trees are planted. They lie down under the truck and do not slow it. `src/flora.js` lists
 them: where each grows, how thickly, how large. They are worked out from the place, so nothing of them is saved.
 
@@ -746,7 +746,13 @@ save prompt and writes the same data as a `.json` file; Import reads both.)
 A saved terrain is not a copy of the world but the difference from the generated one: the 64 × 64 vertex
 tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits, pools and roads if those were touched
 (`src/terrainEdit.js`). If the world generator in `src/terrain.js` is changed later, old edits are laid over
-the new ground and the simulator says so.
+the new ground and the simulator says so. Pools and mud pits of a terrain from before the trails had water are laid beside those of the trails.
+
+**Puddles and pools on the trails.** The two trails of the generated world have water standing on them (`_puddles` in `src/terrain.js`): puddles 5 to 15 cm deep
+where a trail sags and here and there where it is near level, and four pools, 20 to 40 cm of water over 15 to 30 cm of mud, with thin mud in the
+ruts on either side. The stock truck gets through each of those in any drive mode, without low range or locked differentials, and beside each is a way round. None is on the proving ground,
+the asphalt strip or within 45 m of the river. They take 18 of the 255 pools a ground can hold, are the same every time, and can be drained and changed in the editor like
+your own.
 
 **Water** stands at 0 m in the whole world: ground dug below that fills by itself. Puddles and pools stand at any height besides.
 A pool is a point and a level, and its water finds its own way from there (`src/pools.js`): over all ground that is joined to the
@@ -872,8 +878,8 @@ make test            # or: npm test
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
-to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle, and
-follows both trails from end to end, there and back.
+to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle,
+follows both trails from end to end, there and back, and checks the puddles and pools on them: that they are the same every time, hold water, stand where they may, and that the stock truck gets through each pool and round it.
 `test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
 Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands, what it does to the truck and what the dash says of it, that

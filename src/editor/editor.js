@@ -693,7 +693,7 @@ export class Editor {
     E.restoreBase(t, this.base); E.applyEdits(t, edits);
     this._finish(h.commit(), true);
     this.hud.toast(E.isStale(edits, this.base)
-      ? 'Imported. This file was made on a different version of the generated world, so the changes may not sit exactly as they did. Undo brings back what was here.'
+      ? 'Imported. This file was made on a different version of the generated world, so the changes may not sit exactly as they did: look them over. Undo brings back what was here.'
       : 'Imported. Undo brings back what was here.', 6);
   }
 

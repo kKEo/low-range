@@ -7,6 +7,8 @@ import { SURFACES, SURF, RUTS } from '../src/surfaces.js';
 import { fillRuts } from '../src/terrainEdit.js';
 import { PROPS } from '../src/props.js';
 import { groundHash } from '../src/together.js';
+import { POOLS } from '../src/pools.js';
+import { Habitat } from '../src/habitat.js';
 
 
 const DT = ENV.substep;
@@ -25,7 +27,7 @@ if (places.join() !== 'Base camp,Twist course,Rock garden,Hill climbs,Mud pit,As
 // Trails must be smooth along their length: a stepped trail throws the truck into the air on every gradient.
 // That is about how the trail was graded, so it is measured on the ground under the ruts.
 {
-  const G = Object.assign(Object.create(Object.getPrototypeOf(T)), T, { heights: T.heights.slice(), surf: T.surf.slice() });
+  const G = Object.assign(Object.create(Object.getPrototypeOf(T)), T, { heights: T.heights.slice(), surf: T.surf.slice(), mud: T.mud.slice() });
   fillRuts(G, 0, 0, 2000);
   // The ruts themselves: a pair along the whole trail, as deep as the dirt wears, and nowhere broken.
   {
@@ -35,6 +37,7 @@ if (places.join() !== 'Base camp,Twist course,Rock garden,Hill climbs,Mud pit,As
       for (const side of [-1, 1]) {
         const x = P[i][0] - dz / l * 0.8 * side, z = P[i][1] + dx / l * 0.8 * side;
         if (T.surface(x, z) !== SURF.DIRT) continue;   // the fords are gravel and sand, which wear differently
+        if (T.mudPits.slice(1).some((p) => Math.hypot(p.x - x, p.z - z) < 14)) continue;   // a pool is dug across the ruts, and the mud beside it lies in deeper ones
         let d = 0; for (const [ox, oz] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]]) { const qx = Math.floor(x * 2) / 2 + ox, qz = Math.floor(z * 2) / 2 + oz; d = Math.max(d, G.heightAt(qx, qz) - T.heightAt(qx, qz)); }
         lo = Math.min(lo, d); hi = Math.max(hi, d); n++;
       }
@@ -80,6 +83,66 @@ if (places.join() !== 'Base camp,Twist course,Rock garden,Hill climbs,Mud pit,As
     }
   });
   say(!steps.length, steps.length ? `trails: ${steps.length} steps under the wheels, the first of ${steps[0]}. A trail has to come to the height of what it meets: see _roads in src/terrain.js` : 'trails: no step under the wheels from end to end, not where they leave the proving ground, and not where the second meets the first');
+  // Puddles and pools: a pool has a mud pit in it, a puddle has none.
+  {
+    const cm = (m) => `${(m * 100).toFixed(0)} cm`, pits = T.mudPits.slice(1), byRiver = (x, z) => Math.abs(x - riverX(z)) < 45, deep = new Float64Array(T.pools.length + 1), spots = [], roads = T.roads.flat();
+    for (const k of T.poolWet) { const i = T.pooled[k]; deep[i] = Math.max(deep[i], T.poolY[i] - T.heights[k]); spots.push([(k % T.nv) * T.cell - T.half, Math.floor(k / T.nv) * T.cell - T.half]); }
+    const pools = pits.map((p) => ({ x: p.x, z: p.z, i: T.poolAt(p.x, p.z), water: T.poolLevel(p.x, p.z) - p.y, mud: p.y - bare(p.x, p.z) })), puddles = T.pools.map((p, i) => ({ ...p, i: i + 1 })).filter((p) => pools.every((q) => q.i !== p.i));
+    const alike = JSON.stringify([again.pools, again.mudPits]) === JSON.stringify([T.pools, T.mudPits]) && again.poolWet.length === T.poolWet.length;
+    say(alike && pools.length >= 3 && puddles.length >= 10 && T.pools.length <= 50 && new Set(T.poolWet.map((k) => T.pooled[k])).size === T.pools.length, `puddles: ${puddles.length} of them and ${pools.length} pools on the trails, ${T.pools.length} of the ${POOLS} a ground can hold, the same the second time, and all of them hold water`);
+    const steep = puddles.filter((p) => { const near = roads.filter(([x, z]) => Math.abs(Math.hypot(x - p.x, z - p.z) - 6) < 1).map(([x, z]) => bare(x, z)); return Math.max(...near) - Math.min(...near) > 14 * Math.tan(4 * Math.PI / 180); });
+    say(puddles.every((p) => deep[p.i] > 0.045 && deep[p.i] < 0.155) && !steep.length && pools.every((p) => p.water > 0.19 && p.water < 0.41 && p.mud > 0.1 && p.mud < 0.31), `puddles: ${cm(Math.min(...puddles.map((p) => deep[p.i])))} to ${cm(Math.max(...puddles.map((p) => deep[p.i])))} deep, none on a slope of more than 4°; pools: ${pools.map((p) => `${cm(p.water)} of water over ${cm(p.mud)} of mud`).join(', ')}`);
+    const badly = spots.filter(([x, z]) => Math.hypot(x, z) < 170 || (Math.abs(z + 80) < 8 && Math.abs(x) < 175) || byRiver(x, z) || roads.every(([a, c]) => Math.hypot(a - x, c - z) > 6)), stands = T.trees.filter((o) => T.poolAt(o.x, o.z) || spots.some(([x, z]) => Math.hypot(o.x - x, o.z - z) < o.r));
+    say(spots.length > 200 && !badly.length && !stands.length, badly.length ? `puddles: water where there is to be none, or off the trails, the first at ${badly[0].map((n) => n.toFixed(0)).join(', ')}` : `puddles: none on the proving ground, the strip or within 45 m of the river, and ${stands.length} trees, rocks or logs stand in them`);
+    // The mud a truck carries out of a pool: in the ruts 5 to 11 m from its middle, before it and behind it.
+    const muddy = pools.map((p) => {
+      const n = [0, 0], P = T.roads.find((R) => R.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 0.1)), i = P.findIndex(([x, z]) => Math.hypot(x - p.x, z - p.z) < 0.1), ux = P[i + 1][0] - P[i - 1][0], uz = P[i + 1][1] - P[i - 1][1];
+      for (let k = 0; k < T.mud.length; k++) if (T.mud[k]) { const x = (k % T.nv) * T.cell - T.half - p.x, z = Math.floor(k / T.nv) * T.cell - T.half - p.z, d = Math.hypot(x, z); if (d > 5 && d < 11) n[x * ux + z * uz > 0 ? 1 : 0]++; }
+      return n;
+    });
+    say(muddy.every((n) => Math.min(...n) >= 10), `pools: mud in the ruts at ${muddy.map((n) => n.join(' and ')).join(', ')} ground points before and behind them${muddy.every((n) => Math.min(...n) >= 10) ? '' : '. There is to be some on both sides: see layMudAlong in _puddles in src/terrain.js'}`);
+    // The same world without them: they move no tree, no rock and no log, and change the ground on the trails alone.
+    const dry = new Terrain(); dry._puddles = () => dry.rebuildFluid(); await dry.generate();
+    const things = (t) => JSON.stringify(t.trees.map((o) => [o.x, o.y, o.z, o.r, o.h, o.kind, o.rot])); let far = 0, dug = 0;
+    for (let k = 0; k < T.heights.length; k++) if (T.heights[k] !== dry.heights[k] || T.surf[k] !== dry.surf[k] || T.mud[k] !== dry.mud[k]) { dug++; const x = (k % T.nv) * T.cell - T.half, z = Math.floor(k / T.nv) * T.cell - T.half; if (Math.hypot(x, z) < 170 || byRiver(x, z) || roads.every(([a, c]) => Math.hypot(a - x, c - z) > 9)) far++; }
+    say(dug > 500 && !far && things(dry) === things(T), `puddles: ${things(dry) === things(T) ? 'every tree, rock and log is where it is without them' : 'they move trees, rocks or logs: they are to have a random stream of their own, see _puddles in src/terrain.js'}, and the ground is another one at ${dug} points, ${far} of them away from the trails, on the proving ground or by the river`);
+    // A hollow that holds no water is filled in again. (Mud lies in a hole of its own, which is no hollow.)
+    const dents = []; for (let k = 0; k < T.heights.length; k++) if (dry.heights[k] - T.heights[k] > 0.05 && !T.mud[k]) { const x = (k % T.nv) * T.cell - T.half, z = Math.floor(k / T.nv) * T.cell - T.half; if (spots.every(([a, c]) => Math.hypot(a - x, c - z) > 4)) dents.push([x, z]); }
+    say(!dents.length, dents.length ? `puddles: hollows were dug and left dry, at ${dents.length} ground points, the first at ${dents[0].join(', ')}. They are to be filled in again: see the end of _puddles in src/terrain.js` : 'puddles: no hollow was dug and left dry');
+    // Another world, where a trail runs through a dip in the land: the water of a puddle would fill all of that.
+    const wide = await new Terrain({ seed: 103 }).generate(), most = new Float64Array(wide.pools.length + 1), basins = new Set(wide.mudPits.slice(1).map((p) => wide.poolAt(p.x, p.z)));
+    for (const k of wide.poolWet) { const i = wide.pooled[k]; most[i] = Math.max(most[i], wide.poolY[i] - wide.heights[k]); }
+    const lakes = [...most].filter((d, i) => d > (basins.has(i) ? 0.57 : 0.165));
+    say(basins.size > 2 && wide.pools.length > 10 && !lakes.length, lakes.length ? `puddles: with another seed ${lakes.length} of them are lakes, up to ${cm(Math.max(...lakes))} deep: see the end of _puddles in src/terrain.js` : `puddles: with another seed too, none of ${wide.pools.length - basins.size} is a lake, nor any of ${basins.size} pools deeper than it was dug`);
+
+    /** The stock truck along a line of points at a walking pace. How long it takes, null when it does not get to the end, and whether a wheel was in the water of that pool. */
+    const follow = (way, transfer, lock, pool) => {
+      const { length, at } = line(way), q = new Vehicle(T), c = q.chassis, [x0, z0] = at(0), [x1, z1] = at(2); let done = 0, wet = false, lean = 0;
+      q.reset(x0, z0, Math.atan2(x1 - x0, z1 - z0)); q.drive.transfer = transfer; q.drive.lockF = q.drive.lockR = lock;
+      for (let i = 0; i * DT < 60; i++) {
+        if (i % 16 === 0) {
+          for (let d = done; d < done + 3; d += 0.25) { const [ax, az] = at(d), [bx, bz] = at(d + 0.25); if ((c.px - ax) * (bx - ax) + (c.pz - az) * (bz - az) > 0) done = d; }
+          if (done > length - 4) return { seconds: i * DT, wet, lean };
+          const [gx, gz] = at(done + 3.5), turn = Math.atan2(gx - c.px, gz - c.pz) - Math.atan2(c.r02, c.r22);
+          q.applyDriver(i * DT < 0.5 || q.kmh > 9 ? 0 : 0.5, 0, Math.max(-1, Math.min(1, 2.2 * Math.atan2(Math.sin(turn), Math.cos(turn)))), 0, 0.016);
+          for (const w of q.wheels) if (T.poolAt(w.px, w.pz) === pool && T.poolLevel(w.px, w.pz) > bare(w.px, w.pz)) wet = true;
+        }
+        q.step(DT); lean = Math.max(lean, Math.abs(q.roll));
+      }
+      return { seconds: null, wet, lean };
+    };
+    const plants = new Habitat(T);   // it keeps the trails and the ways round clear of bushes
+    for (const p of pools) {
+      const P = T.roads.find((R) => R.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 0.1)), i = P.findIndex(([x, z]) => Math.hypot(x - p.x, z - p.z) < 0.1), way = P.slice(i - 10, i + 11), back = [...way].reverse();
+      const r = Math.max(...T.poolWet.filter((k) => T.pooled[k] === p.i).map((k) => Math.hypot((k % T.nv) * T.cell - T.half - p.x, Math.floor(k / T.nv) * T.cell - T.half - p.z)));
+      const through = [way, back].map((w) => follow(w, 2, true, p.i));
+      /** The trail, but swung out beside the water to that side. */
+      const round = (side) => way.map(([x, z], j) => { const a = way[Math.max(0, j - 1)], b = way[Math.min(way.length - 1, j + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), d = Math.max(0, Math.hypot(x - p.x, z - p.z) - r * 0.9) / (r * 0.1 + 9), off = side * (r + 2) * (d >= 1 ? 0 : 1 - d * d * (3 - 2 * d)); return [x + (b[1] - a[1]) / l * off, z - (b[0] - a[0]) / l * off]; });
+      const dryWay = [-1, 1].filter((s) => round(s).every(([x, z]) => plants.onRoad(x, z))).map((s) => [round(s), [...round(s)].reverse()].map((w) => follow(w, 1, false, p.i))).find((s) => s.every((d) => d.seconds !== null && !d.wet && d.lean < 0.35));
+      say(through.every((d) => d.seconds !== null && d.wet), `pool at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}: ${through.every((d) => d.seconds !== null) ? `in low range with both differentials locked the stock truck drives through it, there and back, in ${through.map((d) => d.seconds.toFixed(0)).join(' and ')} s` : 'the stock truck does not get through it. Dig it shallower: see _puddles in src/terrain.js'}`);
+      say(!!dryWay, dryWay ? `pool at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}: there is a way round, clear of bushes, which it takes in high range with open differentials, wheels dry, and leans ${(Math.max(...dryWay.map((d) => d.lean)) * 57.3).toFixed(0)}° at most` : `pool at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}: there is no way round it on either side, or bushes grow there. See wayRound in src/terrain.js`);
+    }
+  }
   // The stock truck follows both trails from end to end, there and back, in low range. Where it gets no further for 12 s, that is noted, and it is put down 8 m on.
   const stuck = [], met = new Set(); let metres = 0, roll = 0;
   for (const P of T.roads.flatMap((R) => [R, [...R].reverse()])) {

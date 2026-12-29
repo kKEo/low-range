@@ -37,7 +37,7 @@ export class Habitat {
     this.wild = !t.lab || trees >= LAB_TREES;
     const m = this.rn = Math.ceil(t.size / ROAD);
     this.road = new Uint8Array(m * m);
-    for (const P of t.roads) for (const [x, z] of P) for (let dz = -3; dz <= 3; dz += 1.5) for (let dx = -3; dx <= 3; dx += 1.5) {
+    for (const P of t.roads.concat(t.byways)) for (const [x, z] of P) for (let dz = -3; dz <= 3; dz += 1.5) for (let dx = -3; dx <= 3; dx += 1.5) {
       const a = Math.floor((x + dx + t.half) / ROAD), b = Math.floor((z + dz + t.half) / ROAD);
       if (a >= 0 && b >= 0 && a < m && b < m) this.road[b * m + a] = 1;
     }

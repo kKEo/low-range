@@ -266,10 +266,26 @@ const stroke = (label, rc, fn) => { hist.begin(label); hist.touch(rc); const out
   const treesSame = T.trees.length === T2.trees.length && T.trees.every((o, i) => Math.abs(o.x - T2.trees[i].x) < 1e-3 && Math.abs(o.y - T2.trees[i].y) < 1e-3 && o.kind === T2.trees[i].kind);
   let fluidSame = true; for (let k = 0; k < T.fmask.length; k++) if (T.fmask[k] !== T2.fmask[k]) { fluidSame = false; break; }
   const roadsSame = T2.roads.length === T.roads.length && T2.roads.every((P, i) => P.length === T.roads[i].length && P.every((p, j) => Math.hypot(p[0] - T.roads[i][j][0], p[1] - T.roads[i][j][1]) < 0.01));
-  const poolsSame = T.pools.length === 3 && T2.pools.length === 3 && T.pools.every((p, i) => p.x === T2.pools[i].x && p.y === T2.pools[i].y && Math.abs(T2.poolLevel(p.x, p.z) - T.poolLevel(p.x, p.z)) < 1e-4);
+  const poolsSame = T.pools.length === base.pools.length + 3 && T2.pools.length === T.pools.length && T.pools.every((p, i) => p.x === T2.pools[i].x && p.y === T2.pools[i].y && Math.abs(T2.poolLevel(p.x, p.z) - T.poolLevel(p.x, p.z)) < 1e-4);
   check(!stale && worst < 1e-4 && surfSame && treesSame && fluidSame && roadsSame && poolsSame && T2.mudPits.length === T.mudPits.length,
     `save: ${edits.tiles.length} of ${E.tilesAcross(T) ** 2} tiles, ${(file.byteLength / 1024).toFixed(0)} KB; reloaded world differs by at most ${(worst * 1e6).toFixed(1)} micrometres, same surfaces, ruts, ${T2.roads.length} roads, trees, water, ${T2.pools.length} pools and mud`);
   check(edits.roads.length === 3 && E.collectEdits(T2, E.snapshotBase(T2)).roads === null, 'save: the roads go into the record when they differ from the generated ones, and only then');
+  // The world as it was before its trails had puddles: a terrain saved on that one still loads, with the water of the trails in it, and is known to be older.
+  const older = E.decode(E.encode({ ...edits, pools: null, probe: [...edits.probe.slice(0, -1), 4] })), T3 = await new Terrain().generate(), now = E.snapshotBase(T3);
+  E.applyEdits(T3, older);
+  const kept = T3.pools.filter((p) => T3.poolAt(p.x, p.z) !== 0).length;
+  check(E.isStale(older, now) && T3.pools.length > 10 && kept === T3.pools.length && T3.roads.length === T.roads.length, `save: a terrain saved before there were puddles on the trails ${E.isStale(older, now) ? 'is known to be older' : 'is taken for one of this world, so nobody is told to look at it: raise GENERATOR in src/terrainEdit.js'}, and loads with ${kept} of the ${T3.pools.length} waters of the trails in place`);
+  // The same with a pool and a mud pit of the player's own in it: those come beside the ones on the trails, not in their place.
+  {
+    const own = (list, had) => list.filter((p) => !had.some((q) => q.x === p.x && q.z === p.z)), pits = now.mudPits.slice(1), [px, pz] = [pits[0].x, pits[0].z], near = (t) => { let n = 0; for (let k = 0; k < t.mud.length; k++) if (t.mud[k] && Math.hypot((k % t.nv) * t.cell - t.half - px, Math.floor(k / t.nv) * t.cell - t.half - pz) < 14) n++; return n; };
+    E.restoreBase(T3, now); E.settle(T3); const mud = near(T3), rc = E.digPool(T3, 0, -150, 4, 0.3); E.digMudPit(T3, 20, -150, 4, 0.4); E.raise(T3, px, pz, 14, 0, 1e-3);   // and the ground by a pool on a trail touched, so that what the file says of it is laid over the pool
+    const e = E.collectEdits(T3, now), record = (n) => E.decode(E.encode({ ...e, probe: [...now.probe.slice(0, -1), n], tiles: e.tiles.map((x) => ({ ...x, m: null })), pools: own(T3.pools, now.pools), mudPits: [now.mudPits[0], ...own(T3.mudPits, now.mudPits)] })), file = record(4);
+    const load = (r) => { E.restoreBase(T3, now); E.applyEdits(T3, r); return [T3.pools.filter((p) => T3.poolAt(p.x, p.z) !== 0).length, pits.filter((p) => T3.fluid(p.x, p.z) && T3.mudPits.some((q) => q.x === p.x && q.z === p.z)).length, T3.mudPits.length, near(T3)]; };
+    const [wet, soft, all, left] = load(file), both = T3.poolAt(0, -150) !== 0 && T3.mudPits.some((p) => p.x === 20 && p.z === -150), [todays] = load(record(now.probe.at(-1)));
+    const good = rc && file.pools.length === 1 && file.mudPits.length === 2 && both && wet === now.pools.length + 1 && soft === pits.length && all === now.mudPits.length + 1 && mud > 20 && left === mud && todays === 1;
+    check(good,
+      `save: an older terrain with a pool and a mud pit of its own has both (${both}), and beside them ${wet - 1} of the ${now.pools.length} waters of the trails, the mud in ${soft} of their ${pits.length} pools and ${left} of ${mud} muddy points in the ruts by one; one of today's world has only what it lists (${todays} pool)${good ? '' : '. See applyEdits in src/terrainEdit.js'}`);
+  }
   const other = E.snapshotBase(await new Terrain({ seed: 77 }).generate());
   check(E.isStale(back, other), 'save: a record made on another generated world is recognised as such');
 }

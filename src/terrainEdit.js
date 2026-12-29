@@ -626,11 +626,11 @@ export function tileSpan(t, id) {
 
 // A few heights at fixed spots. If a saved record was made on a different generated world, they differ.
 // GENERATOR goes last: raise it when the generator builds something new that the spots may miss (2: ruts on the trails; 3: logs, roots and rocks on them; 4: trails that meet
-// each other and the proving ground level).
-const GENERATOR = 4;
+// each other and the proving ground level; 5: puddles and pools on them).
+const GENERATOR = 5, SPOTS = 48;
 function probe(t) {
   const out = [], len = t.heights.length;
-  for (let i = 0; i < 48; i++) out.push(Math.round(t.heights[(i * 86243 + 4099) % len] * 1000) / 1000);
+  for (let i = 0; i < SPOTS; i++) out.push(Math.round(t.heights[(i * 86243 + 4099) % len] * 1000) / 1000);
   out.push(GENERATOR);
   return out;
 }
@@ -682,9 +682,12 @@ export function isStale(edits, base) {
   return edits.probe.some((v, i) => Math.abs(v - base.probe[i]) > 0.005);
 }
 
-/** Lay a record over a freshly generated world. */
+/**
+ * Lay a record over a freshly generated world. One made before the trails had water knows nothing of that: what it says of water and mud is
+ * then laid beside the world's own, or the hollows on the trails would be left dry, or without their mud.
+ */
 export function applyEdits(t, edits) {
-  const H = t.heights, S = t.surf, nv = t.nv, nt = tilesAcross(t);
+  const H = t.heights, S = t.surf, nv = t.nv, nt = tilesAcross(t), older = !(edits.probe?.[SPOTS] >= 5);   // the first records of all had no number after the spots
   for (const tile of edits.tiles) {
     if (!(tile.id >= 0 && tile.id < nt * nt)) continue;
     const [x0, z0, x1, z1] = tileSpan(t, tile.id);
@@ -692,7 +695,7 @@ export function applyEdits(t, edits) {
       const k = iz * nv + ix, j = (iz - z0) * TILE + ix - x0;
       H[k] = bound(H[k] + tile.dh[j]);
       if ((tile.s[j] & 7) < GROUND_SURFACES.length) S[k] = tile.s[j];
-      t.mud[k] = tile.m ? tile.m[j] : 0;
+      t.mud[k] = tile.m?.[j] || (older && S[k] > 7 ? t.mud[k] : 0);
     }
   }
   if (edits.trees) {
@@ -704,8 +707,9 @@ export function applyEdits(t, edits) {
     }
     t.treesEdited = true;
   }
-  if (edits.mudPits) t.mudPits = edits.mudPits.map(copyPit);
-  if (edits.pools) t.pools = edits.pools.map(copyPool);
+  const laid = older ? t.pools : [], under = t.mudPits.filter((q) => laid.some((p) => p.x === q.x && p.z === q.z));   // under: the mud of the world's pools. Its other pit is in the older record too, unless the player took it out.
+  if (edits.mudPits) t.mudPits = edits.mudPits.map(copyPit).concat(under);
+  if (edits.pools) t.pools = edits.pools.map(copyPool).concat(laid);   // the player's own first: of more than POOLS the last hold no water
   // The editor lays no road beyond the edge, so a point out there was put into the file by hand. The road goes without it, in pieces: whoever walks along a road counts on its length being one that numbers can hold.
   if (edits.roads) t.roads = edits.roads.flatMap((P) => runs(P, ([x, z]) => Math.abs(x) <= t.half && Math.abs(z) <= t.half));
   t.indexTrees(); settle(t);

@@ -78,6 +78,7 @@ const asDrawn = (w) => `${w.tris} triangles, level to ${mm(w.off)}, each corner'
     const w = drawnWater(t, 20000); check(sound(w), `water: on a rough pad with a ${cell} m grid it ends where the ground meets its level (${asDrawn(w)})`);
   }
   const t = new Terrain(); await t.generate();
+  t.mudPits = []; E.drainMud(t, 0, 0, 2 * t.half);   // the mud in and by the world's own pools would come out of the water: that is looked at below
   const road = t.roads[0], held = []; for (let i = 60; i + 12 < road.length && held.length < 8; i += 25) { const [x, z] = road[i], y = E.fillPool(t, x + 0.8, z, t.heightAt(x + 0.8, z) + 0.12); if (y !== null) held.push(y); if (E.digPool(t, ...road[i + 12], 2.5, 0.3)) t.rebuildFluid(); }
   const w = drawnWater(t, 20000); check(sound(w) && t.pools.length > 8, `water: so does that of ${t.pools.length} puddles on a trail of the open world (${asDrawn(w)})`);
 }
