@@ -233,6 +233,18 @@ let id;
   check(early.code === 403 && early.body.signIn === true, 'tracks: the library takes them from players who are signed in');
 }
 
+// A track that goes private again: the games that others made on it end at once, as the terms say, and one that its maker made goes on, also through the next sweep.
+{
+  const maker = new Browser(), t = (await maker.ask('POST', '/api/tracks', { def: await lab({ id: 'back', name: 'Taken back' }), author: 'Dee' })).body.id, share = (sharing) => maker.ask('POST', `/api/tracks/${t}`, { sharing }), game = async (who) => (await who.ask('POST', '/api/games', { kind: 'shared', id: t })).body.code;
+  await share('link'); const [theirs, own] = [await game(bob), await game(maker)], there = async (code) => (await bob.ask('GET', `/api/games/${code}`)).code, r = join(theirs, { name: 'Bob' }); await r.hear((m) => m.t === 'welcome');
+  const before = [await there(theirs), await there(own)], other = await game(maker), near = join(other, { name: 'Eve' }); await near.hear((m) => m.t === 'welcome');
+  await share('private'); const bye = await r.hear((m) => m.t === 'bye', 2000).catch(() => null), after = [await there(theirs), await there(own)]; s.online.sweep(); const later = await there(own), again = (await bob.ask('POST', '/api/games', { kind: 'shared', id: t })).code;
+  check(before.join() === '200,200' && bye?.why === 'taken down' && after.join() === '404,200' && later === 200 && again === 404 && /games that others made on it then end/.test(pages(config)['/terms']), `tracks: when one goes private again, the game that somebody else made on it ends for whoever is in it (${bye?.why || 'it goes on'}; ${after[0]}), its maker's own goes on (${after[1]}), and nobody else can make another (${again})`);
+  // Whoever is in another game notices nothing of it, however often somebody does that, or deletes an account they do not have: no page is hung up on because it had no time to answer.
+  { const lost = near.hear((m) => m.t === 'bye', 1500).then(() => 'bye', () => ''); let closed = false; near.ws.addEventListener('close', () => { closed = true; }); await Promise.all(Array.from({ length: 12 }, (_, i) => (i % 2 ? share('private') : new Browser().ask('DELETE', '/api/account')))); check(await lost === '' && !closed && await there(other) === 200, 'tracks: twelve such requests at once hang up on nobody in another game'); }
+  await maker.ask('DELETE', `/api/tracks/${t}`); check(await there(own) === 404, 'tracks: when one is deleted, its maker\'s own game on it ends too');
+}
+
 // Signing in.
 const signIn = async (who, browser, change = (u) => u) => {
   subject = who;

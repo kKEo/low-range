@@ -32,7 +32,7 @@ export const tabOf = (key, ours) => ({ visit: fingerprint('tab', key), robot: ou
 export class Online {
   /**
    * config: from config.mjs. mods: ids of the game mods a game may have. ran({ game, driver, run }): a timed run ended.
-   * may(game): false for a game that has to end, for example since its track was taken down. activity: where it is all put on record. meters: how it goes, see meters.mjs.
+   * may(game): false for a game that has to end, for example since its track was taken down or is private again. activity: where it is all put on record. meters: how it goes, see meters.mjs.
    * limits: how much of it one address may have there (limits.mjs, 'come' and 'did'); left out, there is no limit.
    */
   constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY, meters = NO_METERS, limits = null }) {
@@ -202,15 +202,15 @@ export class Online {
   }
 
   /**
-   * Make a game. track: { kind: 'world' | 'lab' | 'shared', id, version, name }; def: its lab, or null for the open world.
+   * Make a game. track: { kind: 'world' | 'lab' | 'shared', id, version, name }; def: its lab, or null for the open world. own: it is a player's track, and its maker makes the game.
    * maker: { visit, account, guest }, who made it, for the record. Returns the game, or null when there is no room for one.
    */
-  open({ track, def, drivers, contact, listed, mods, maker = {} }) {
+  open({ track, def, own = false, drivers, contact, listed, mods, maker = {} }) {
     const worker = this.full() ? null : this._pick();
     if (!worker) return null;
     let code; do code = newCode(6); while (this.games.has(code) || this.ending.has(code));
     const g = {
-      code, track, def, worker, limit: Math.max(1, Math.min(MAX_DRIVERS, drivers)), contact: contact && this.contact, wanted: contact, listed,
+      code, track, def, own, worker, limit: Math.max(1, Math.min(MAX_DRIVERS, drivers)), contact: contact && this.contact, wanted: contact, listed,
       mods: mods.filter((id) => this.offered.includes(id)), lanes: [], drivers: new Map(), coming: new Map(), made: Date.now(), emptySince: Date.now(), seen: 0,
       id: newId(), drives: new Map(), keys: new Map(), most: 0, noted: 0,   // for the record: its name there, the drives by driver, each with the address it comes from ('' for one that is not on record), and by the key of the tab with the account
     };
@@ -303,13 +303,16 @@ export class Online {
 
   get(code) { return (CODE.test(code) && this.games.get(code)) || null; }
 
-  /** Hang up on pages that are gone, end games nobody is in or that may not go on. */
+  /** End the games that may not go on, for example since a track was deleted. Whoever is in another game notices nothing: a player can bring this about as often as they like. */
+  endBarred() { for (const g of [...this.games.values()]) if (!this.may(g)) this.end(g, 'taken down'); }
+
+  /** Hang up on pages that are gone, end games nobody is in or that may not go on. For the timer alone: a page that has not answered since the last time counts as gone, so twice in a row would hang up on everybody. */
   sweep() {
     const now = Date.now();
     for (const me of [...this.lines]) if (!me.conn.alive) this._hangUp(me, 1001, 'no answer'); else me.conn.ping();
+    this.endBarred();
     for (const g of [...this.games.values()]) {
-      if (!this.may(g)) this.end(g, 'taken down');
-      else if (!g.drivers.size && !g.coming.size && now - g.emptySince > (this.draining ? 45e3 : EMPTY)) this.end(g, 'empty');
+      if (!g.drivers.size && !g.coming.size && now - g.emptySince > (this.draining ? 45e3 : EMPTY)) this.end(g, 'empty');
     }
   }
 

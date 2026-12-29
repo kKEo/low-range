@@ -1,6 +1,6 @@
 // What the page can ask the game server for, besides driving. Every answer is JSON; one that says no has an `error` that
 // can be shown to the player as it is.
-import { SWITCHES, secret } from './store.mjs';
+import { SWITCHES, secret, isShared } from './store.mjs';
 import { Online, tabOf } from './online.mjs';
 import { readLab, rebuildIndex } from '../tools/labs.mjs';
 import { MAX_DRIVERS, KEY, clean } from '../src/online.js';
@@ -90,11 +90,11 @@ export class Api {
       case 'GET tracks/:': { const t = this._track(p[1], me); const v = this._version(t, me); return { body: { ...this._seen(t, v), version: v } }; }
       case 'GET tracks/:/file': { const t = this._track(p[1], me); const v = this._version(t, me); return this._ground(this.store.bytes(t.id, v), () => this.store.version(t.id, v).def, ask); }
       case 'POST tracks/:': return this._change(p[1], await body(req, 4096), ask);
-      case 'DELETE tracks/:': { const t = this._own(p[1], ask); this.store.deleteTrack(t.id); this._did(ask, 'track deleted', { track: t.id, name: t.name }); this.online.sweep(); return { body: { ok: true } }; }
+      case 'DELETE tracks/:': { const t = this._own(p[1], ask); this.store.deleteTrack(t.id); this._did(ask, 'track deleted', { track: t.id, name: t.name }); this.online.endBarred(); return { body: { ok: true } }; }
       case 'POST tracks/:/report': return this._report(p[1], await body(req, 4096), ask);
       case 'POST leave': if (token) this.store.endSession(token); if (me) this._did(ask, 'signed out'); return { body: { ok: true }, cookies: [this._cookie('lr_session', '', 0)] };
       case 'DELETE account': {   // the cookie goes in any case; but who has no account does not write to the record without a limit
-        if (me) this._forget(ask); this.online.sweep();
+        if (me) this._forget(ask); this.online.endBarred();
         return { body: { ok: true }, cookies: [this._cookie('lr_session', '', 0), ...(me || this.limits.take('follow', who) ? this._unfollow(ask) : [this._cookie('lr_guest', '', 0)])] };
       }
       case 'POST visit': this._limit('visit', who, TOO_MUCH); return this._visit(await body(req, REPORT), ask);
@@ -191,17 +191,17 @@ export class Api {
     if (!this.limits.take('game', who)) no('too many', 429, 'You have made many games in a short time. Wait a few minutes.');
     if (this.config.invites.length && !this.config.invites.includes(clean(b.invite, 60))) no('invite', 403, 'Making a game needs an invite code for now. Joining one does not.', { invite: true });
     const [kind, id] = [clean(b.kind, 10), clean(b.id, 40)];
-    let track, def = null;
+    let track, def = null, own = false;
     if (kind === 'world') track = { kind, id: '', name: 'Open world' };
     else if (kind === 'lab') {
       if (!(await this.labs).has(id)) no('no track', 404, 'There is no such track.');
       def = await readLab(this.root, id); track = { kind, id, name: def.name };
     } else if (kind === 'shared') {
       const t = this._find(id, me) || no('no track', 404, NO_TRACK), version = this._version(t, me);
-      def = checkLab(JSON.parse(this.store.version(t.id, version).def)); track = { kind, id: t.id, version, name: def.name, author: t.author };
+      def = checkLab(JSON.parse(this.store.version(t.id, version).def)); track = { kind, id: t.id, version, name: def.name, author: t.author }; own = !!me && t.account === me.id;
     } else no('no track', 400, 'Pick a track for the game.');
     const drivers = Number.isInteger(b.drivers) ? Math.max(1, Math.min(MAX_DRIVERS, b.drivers)) : MAX_DRIVERS;
-    const g = this.online.open({ track, def, drivers, contact: b.contact !== false, listed: b.listed === true, mods: Array.isArray(b.mods) ? b.mods.filter((x) => typeof x === 'string').slice(0, 8) : [], maker: { visit: key ? tabOf(key).visit : '', account: me?.who, guest } });
+    const g = this.online.open({ track, def, own, drivers, contact: b.contact !== false, listed: b.listed === true, mods: Array.isArray(b.mods) ? b.mods.filter((x) => typeof x === 'string').slice(0, 8) : [], maker: { visit: key ? tabOf(key).visit : '', account: me?.who, guest } });
     if (!g) { this.store.count('games refused'); no('busy', 503, 'The server is full just now. Try again in a few minutes, or join a game.'); }
     if (kind === 'shared') this.store.run('UPDATE tracks SET plays = plays + 1 WHERE id = ?', id);
     this._did(ask, 'game made', {}, { game: g.id });
@@ -213,7 +213,7 @@ export class Api {
   /** A track this player may see: their own, or one that is shared. null for any other. */
   _find(id, me) {
     const t = ID.test(String(id)) ? this.store.track(id) : null;
-    return t && ((me && t.account === me.id) || (!t.hidden && (t.sharing === 'link' || t.listed))) ? t : null;
+    return t && ((me && t.account === me.id) || (!t.hidden && isShared(t))) ? t : null;
   }
   _track(id, me) { return this._find(id, me) || no(404, NO_TRACK); }
 
@@ -286,7 +286,7 @@ export class Api {
     const set = (what, sql) => { if (store.run(`UPDATE tracks SET ${sql}`, t.id).changes) this._did(ask, what, { track: t.id, name: t.name }); };   // told only when it changed something
     const withdraw = () => set('track withdrawn', "listing = 'none', listed = 0 WHERE id = ? AND (listed > 0 OR listing <> 'none')");
     if (b.sharing === 'link') set('track shared', "sharing = 'link' WHERE id = ? AND sharing <> 'link'");
-    else if (b.sharing === 'private') { set('track private', "sharing = 'private' WHERE id = ? AND sharing <> 'private'"); withdraw(); }
+    else if (b.sharing === 'private') { set('track private', "sharing = 'private' WHERE id = ? AND sharing <> 'private'"); withdraw(); this.online.endBarred(); }   // the games that others made on it end, as the terms say
     if (b.list === true) {
       const v = store.version(t.id, t.version), facts = JSON.parse(v.facts);
       if (me.banned) no('banned', 403, 'This account may not publish tracks.');

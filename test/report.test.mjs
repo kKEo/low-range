@@ -175,7 +175,7 @@ const places = (p) => { const out = []; for (let i = 0; i < p.length; i += 4) ou
   }
   // Who has no account cannot fill the record with cookies they made up.
   {
-    const notes = [], own = new Api({ ...api, online: { sweep() {} }, activity: { on: true, note: (what) => notes.push(what) }, limits: new Limits({ follow: [3, 600] }, () => now) }), r = [];
+    const notes = [], own = new Api({ ...api, online: { endBarred() {} }, activity: { on: true, note: (what) => notes.push(what) }, limits: new Limits({ follow: [3, 600] }, () => now) }), r = [];
     for (let i = 0; i < 9; i++) r.push(await own.handle({ method: 'DELETE', headers: {} }, new URL('http://x/api/account'), { who: 'here', guest: `made up ${i}` })); check(notes.join() === 'unlink,unlink,unlink' && r.every((x) => x.cookies.some((c) => /^lr_guest=;/.test(c))), 'deleting an account that is not there clears the cookie, and writes to the record only so often');
   }
 
