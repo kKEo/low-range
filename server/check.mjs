@@ -10,8 +10,8 @@ import { World } from '../src/world.js';
 import { driveStart } from '../tools/bench.mjs';
 
 // bytes: of the whole track as it is sent. The heaviest trail map of 512 m has 2.7 MB as it was grown, and 5.6 MB once every metre of it was worked over by hand: raised, roughened, painted, rutted and filled with mud.
-// flood: ground points looked at to find the water of all pools (pools.js). A game that is made holds up the others on its core meanwhile: 250,000 take less than 0.1 s.
-export const LIMITS = { bytes: 6e6, trees: 4000, pits: 64, pools: POOLS, flood: 250e3, roads: 100, roadPoints: 20000, height: 200, seconds: 10, slow: 60 };
+// flood: ground points looked at to find the water of all pools (pools.js). The largest pad, with 255 hollows of some 10 m filled in the lab editor, comes to 290,000. A game that is made holds up the others on its core meanwhile. Measured on that pad: 0.07 s as a rule, 0.085 s the first time, 0.1 s at worst, of which the water takes 0.05 s. On a busy machine it is up to twice that, so there is no room left for more.
+export const LIMITS = { bytes: 6e6, trees: 4000, pits: 64, pools: POOLS, flood: 300e3, roads: 100, roadPoints: 20000, height: 200, seconds: 10, slow: 60 };
 /** ms this thread has been computing. By the clock on the wall, a track would cost more the more games run beside the check. */
 const computed = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
 const no = (text) => { throw Object.assign(new Error(text), { friendly: true }); };

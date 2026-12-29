@@ -23,6 +23,9 @@ import { readLab } from '../tools/labs.mjs';
 import { newLab, pack, unpack, checkLab, buildLab, labDef } from '../src/lab.js';
 import { lanesOf } from '../src/lanes.js';
 import { newTrailDef, BIOMES, GROUNDS, PROFILES } from '../src/trail.js';
+import { simplex } from '../src/terrain.js';
+import { settle } from '../src/terrainEdit.js';
+import { newPour, fillAlong } from '../src/poolEdit.js';
 import { fingerprint } from '../server/activity.mjs';
 import { ActivityStore } from '../server/activityStore.mjs';
 import { SECONDS } from '../mods/challenges/match.js';
@@ -179,6 +182,11 @@ const lab = async (more = {}) => ({ ...(await readLab(ROOT, 'surfaces')), id: 'm
   const deep = await why(async () => checker.check(await labDef(t, base))); t.pools = t.pools.slice(0, 20); const taken = await checker.check(await labDef(t, base)).catch((e) => ({ error: e.message }));
   check(/x 90 m, z 3 m, with its water at 10 m\. Take it out, or move it onto the pad: x and z go from -64 to 64 m/.test(off) && /at x 64\.04 m, /.test(near[0]) && /with its water at 400\.3 m\./.test(near[1]) && /out of place/.test(high) && /has 256 pools\. Take some out: a shared track may have 255/.test(many) && /runs off over too much ground\. Take some pools out, or make them smaller/.test(deep) && taken.def?.version === 4,
     `tracks: a pool off the pad, 256 of them and too much water are refused ("${off}", "${deep}"), and one a little outside is not told a number that looks allowed ("${near[0].slice(0, 90)}"); a track with 20 full bowls is taken${taken.error ? `, but: ${taken.error}` : ''}`);
+  // The largest pad, all hollows, filled with the lab editor's own tool until it has as many pools as it can: that is an honest track. And its water is found so fast that the games beside it do not notice.
+  const { terrain: wide, base: flat } = await buildLab(newLab('hollows', 'Hollows', { size: 512, cell: 0.5, level: 20 })), lumps = simplex(5); for (let k = 0; k < wide.heights.length; k++) wide.heights[k] += 2 * lumps(k % wide.nv / 20, Math.floor(k / wide.nv) / 20);
+  settle(wide); const pour = newPour(wide); for (let z = -236; z < 256; z += 40) fillAlong(wide, -256, z, 256, z, 21, Infinity, pour);
+  const filled = await checker.check(await labDef(wide, flat)).catch((e) => ({ error: e.message })); let held = Infinity; for (let i = 0; i < 8; i++) { const t0 = performance.now(); wide.rebuildPools(); held = Math.min(held, performance.now() - t0); }
+  check(filled.def && wide.pools.length === LIMITS.pools && wide.poolWork > 280e3 && held < 100, `tracks: a pad of 512 m with ${wide.pools.length} hollows filled in the editor takes ${wide.poolWork} looks at the ground and ${held.toFixed(0)} ms, and is ${filled.error ? `refused, though it is an honest one: "${filled.error}" See LIMITS.flood in server/check.mjs` : `taken: ${LIMITS.flood} are allowed`}`);
 }
 let id;
 {
