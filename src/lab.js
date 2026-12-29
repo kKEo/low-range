@@ -105,6 +105,12 @@ export async function pack(edits) {
 /** The most a packed record may unpack to. The largest pad there can be takes 8.3 MB, and its trees a little more. */
 export const MAX_UNPACKED = 12e6;
 
+/**
+ * The longest header (decode in terrainEdit.js) of a track that players share, bytes: the game server opens it while the games on the same core wait. The most a shared track may have
+ * (LIMITS in server/check.mjs) comes to 350 kB: 20,000 points of roads with 16 characters each, 255 pools, 64 mud pits and the numbers of the pieces of the largest pad.
+ */
+export const SHARED_HEADER = 500e3;
+
 /** Unpack gzip, but stop as soon as it gets larger than a lab can be: a small file can be made to unpack to gigabytes. */
 async function gunzip(buf, max) {
   const reader = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(), parts = [];
@@ -122,7 +128,8 @@ async function gunzip(buf, max) {
   return out.buffer;
 }
 
-export async function unpack(text, name = 'lab') {
+/** What a lab file holds in "data", as the record it was packed from. header: the longest header it may have, where that is not what any file may have (decode). */
+export async function unpack(text, name = 'lab', header = undefined) {
   let buf;
   try { const bin = atob(text), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); buf = bytes.buffer; } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
   const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
@@ -130,7 +137,7 @@ export async function unpack(text, name = 'lab') {
     if (typeof DecompressionStream !== 'function') fail('This browser cannot unpack lab files. Open the simulator in a current Chrome, Edge, Firefox or Safari.');
     try { buf = await gunzip(buf, MAX_UNPACKED); } catch { fail(`The lab file "${name}" ${DAMAGED}`); }
   }
-  try { return decode(buf); } catch (e) { fail(e && e.named ? `The lab "${name}" cannot be opened. ${e.message}` : `The lab file "${name}" ${DAMAGED}`); }
+  try { return decode(buf, header); } catch (e) { fail(e && e.named ? `The lab "${name}" cannot be opened. ${e.message}` : `The lab file "${name}" ${DAMAGED}`); }
 }
 
 // --- building and saving --------------------------------------------------------------------------
@@ -144,16 +151,16 @@ export function labZones(lab) {
 
 /**
  * The ground of a lab. Returns the terrain and `base`, the bare pad its edits are measured against.
- * `def` must have passed checkLab.
+ * `def` must have passed checkLab. header: SHARED_HEADER for a track that a player shares.
  */
-export async function buildLab(def) {
+export async function buildLab(def, header = undefined) {
   const terrain = Terrain.flat(def);
   const { id, name, tip, order, trail, size, cell, level, surface } = def;
   terrain.lab = { id, name, tip, order, trail, size, cell, level, surface, starts: def.starts.map((s) => ({ ...s })) };
   terrain.zones = labZones(terrain.lab);
   const base = snapshotBase(terrain);
   if (def.data) {
-    const edits = await unpack(def.data, name);
+    const edits = await unpack(def.data, name, header);
     if (edits.tiles.some((x) => !(x.id >= 0 && x.id < Math.ceil(terrain.nv / 64) ** 2))) fail(`The lab file "${name}" holds ground for a pad of another size. Check its "size" and "cell", or save the lab again from the editor.`);
     applyEdits(terrain, edits);
   }

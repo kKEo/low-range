@@ -4,13 +4,15 @@
 // game.lanes and room.lanes() (README.md, "Game mods").
 // Nothing here draws or keeps anything, so the page, the game server's workers, the tools and the tests all run it.
 
+import { goesOn } from './terrainEdit.js';
+
 const WIDEST = 3, NARROWEST = 1.25, SLANTED = 6;   // metres to either side of a lane that does not say how wide it is (laneSide)
 export const BESIDE = 10;   // how far beside its road a start that follows one may stand, and its finish, metres
 const APART = 0.5;     // how close together two points of a way may be, metres
 const MOST = 2000;     // how many points of a road a way may have: players share tracks, the roads on one may be of any length, and the lanes go from one thread to another
 const SPOTS = 4000;    // how many spots along one line beside a way are looked at, for the same reason
 const JOIN = 3;        // a road whose ends are this close is a ring, and two roads whose ends are go on in one another, metres
-const GAP = 30;        // how wide a gap a way goes over from one road to the next, metres, where the two point at each other: what a mud pit dug on a road takes out of it is a little wider than the pit
+const GAP = 30;        // how wide a gap a way goes over from one road to the next, metres, where the two point at each other: what a mud pit or a pool dug on a road takes out of it is a little wider than the pit or the pool
 const PIECES = 250;    // how many of a ground's roads are looked at for that: every end is held against every other, and a file may have any number of roads
 const LOOK = 4;        // how far along the way a truck is looked for, both ways from where it was last: this many times the lane's `side` (where)
 
@@ -38,17 +40,31 @@ function tip(P) {
 }
 
 /**
- * The roads that go on in one another, as one line each: [points, whether it is a ring]. A road comes to be in pieces when a mud pit is dug on it or some of its ruts are filled in
+ * The roads that go on in one another, as one line each: [points, whether it is a ring]. A road comes to be in pieces when a mud pit or a pool is dug on it or some of its ruts are filled in
  * (pruneRoads in terrainEdit.js), and when it is laid from both ends. Two ends belong together when they meet (JOIN), or when each points at the other over a gap (GAP). An end goes on
  * in one other at most: the nearest, and of those as near the one that is most nearly straight on.
+ * Beside a fork the nearest may be the fork's: whatever is dug there cuts both roads, and their ends lie side by side. But pruneRoads marks the pieces of a road it cuts (goesOn), so with `cut`
+ * two such ends that point at each other belong together, unless something laid between them leads from the one to the other over smaller gaps. Without it the marks are not asked. null when
+ * `cut` changes nothing.
  */
-function joined(roads) {
+function joined(roads, cut = false) {
   const of = roads.slice(0, PIECES), ends = of.flatMap((P) => [tip([...P].reverse()), tip(P)]), pairs = [], next = new Map(), seen = new Set(), lines = [];   // ends 2 i and 2 i + 1 are the first and the last point of road i
   for (let a = 0; a < ends.length; a++) for (let b = a + 1; b < ends.length; b++) {
     const [ax, az, ux, uz] = ends[a], [bx, bz, vx, vz] = ends[b], dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz), own = b === (a ^ 1);   // `own`: the two ends of one road. Where those meet it is a ring as it is (laid)
-    if (d < JOIN ? !own : d <= GAP && dx * ux + dz * uz > d / 2 && dx * vx + dz * vz < -d / 2) pairs.push([d + JOIN * (1 + ux * vx + uz * vz), a, b]);
+    const over = d <= GAP && dx * ux + dz * uz > d / 2 && dx * vx + dz * vz < -d / 2;   // each points at the other over a gap
+    if (d < JOIN ? !own : over) pairs.push([d + JOIN * (1 + ux * vx + uz * vz), a, b, over]);
   }
   for (const [, a, b] of pairs.sort((p, q) => p[0] - q[0])) if (!next.has(a) && !next.has(b)) { next.set(a, b); next.set(b, a); }
+  if (cut) {
+    const gap = (e, f) => Math.hypot(ends[f][0] - ends[e][0], ends[f][1] - ends[e][1]); let other = false;
+    const gaps = (e, b, k = 0) => { const f = next.get(e); return f === undefined || k > of.length ? Infinity : gap(e, f) + (f === b ? 0 : gaps(f ^ 1, b, k + 1)); };   // all the gaps on the way from end e to end b, metres
+    for (const [, a, b, over] of pairs) {
+      if (!over || !(a & 1) || b !== a + 1 || !goesOn(of[a >> 1], of[b >> 1]) || next.get(a) === b || gaps(a, b) < gap(a, b)) continue;
+      for (const end of [a, b]) { next.delete(next.get(end)); next.delete(end); }
+      next.set(a, b); next.set(b, a); other = true;
+    }
+    if (!other) return null;
+  }
   const follow = (end) => {
     let line = [];
     for (let e = end; e !== undefined && !seen.has(e >> 1); e = next.get(e ^ 1)) { seen.add(e >> 1); line = line.concat(e & 1 ? [...of[e >> 1]].reverse() : of[e >> 1]); }
@@ -79,7 +95,7 @@ export function lanesOf(terrain) {
   const lanes = []; let roads = null;
   if (terrain.lab) terrain.zones.forEach((zone, index) => {
     if (!zone.goal) return;
-    const [gx, gz, reach] = zone.goal, road = zone.follow ? roadOf(roads ??= [...terrain.roads.map((P) => laid(P)), ...joined(terrain.roads).map(([P, ring]) => ({ ...laid(P, ring || undefined), pieces: true }))], zone) : null, way = measured([[zone.x, zone.z], ...(road || []), [gx, gz]]);
+    const [gx, gz, reach] = zone.goal, road = zone.follow ? roadOf(roads ??= [...terrain.roads.map((P) => laid(P)), ...[...(joined(terrain.roads, true) || []), ...joined(terrain.roads)].map(([P, ring]) => ({ ...laid(P, ring || undefined), pieces: true }))], zone) : null, way = measured([[zone.x, zone.z], ...(road || []), [gx, gz]]);
     lanes.push({ index, name: zone.name, ...way, road: !!road, side: zone.side ?? laneSide(terrain, zone, way), reach });
   });
   return lanes;

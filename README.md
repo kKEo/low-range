@@ -170,7 +170,8 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
 - `"follow": true` makes the lane the road that leads from the start to the finish, one laid with the Ruts tool (below).
   The road may begin before the start, run on past the finish and have others branching off it, and it does not matter
   from which end it was laid. The start and the finish belong on it, or within 10 m of it. A road in pieces counts as one
-  where their ends meet, or point at each other over a gap of 30 m at most, as a mud pit dug on it leaves one. Where no
+  where their ends meet, or point at each other over a gap of 30 m at most, as a mud pit or a pool dug on it leaves one. Dug
+  where a fork leaves the road, it cuts both, and the road still goes on in its own other piece, not in the fork. Where no
   road leads from the start to the finish, the lane is the straight line after all, and the lab editor says so. On a
   level pad say `"side"` too: the ground beside a road is as easy as the road there, so what it suggests is narrow.
 
@@ -438,13 +439,16 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   whoever runs the server looks at it first. A later change is not shown there until it has been looked at too.
 - **How large tracks may be.** A track may have a pad of up to 512 m and take 6 MB as it is sent: a trail map of 512 m has up
   to 2.7 MB, and 5.6 MB once all of its ground was worked over by hand. Whoever joins a game on it loads that much, or three
-  quarters of it where the proxy packs it. An account may have 20 tracks and 40 MB, earlier versions included, which make room
-  for new ones by themselves; one address may send 12 tracks and 40 MB an hour. The server takes no more tracks when
-  `low-range.db` has 4 GB, as much as a hundred full accounts. With the nightly copies of two weeks beside it that is about
-  50 GB of disk. To make room again, `make admin DO="room"` lists the largest tracks and `make admin DO="delete <track>"`
-  deletes one for good, or all of its maker with `all` behind it; hiding a track or banning its maker frees nothing.
+  quarters of it where the proxy packs it. Its list of roads, mud pits and pools may take 0.5 MB; as many
+  of them as a shared track may have take 0.35 MB. One with a longer list is refused, also when a game on it is opened. An
+  account may have 20 tracks and 40 MB, earlier versions included, which make room for new ones by themselves; one address may send
+  12 tracks and 40 MB an hour. The server takes no more tracks when `low-range.db` has 4 GB, as much as a hundred full
+  accounts. With the nightly copies of two weeks beside it that is about 50 GB of disk. To make room again,
+  `make admin DO="room"` lists the largest tracks and `make admin DO="delete <track>"` deletes one for good, or all of its
+  maker with `all` behind it; hiding a track or banning its maker frees nothing.
   The numbers are `ROOM` in `server/api.mjs`, `LIMITS` in `server/check.mjs` and `server/server.mjs`. **A proxy in front has a
-  limit of its own**: the one in `deploy/caddy/Caddyfile`, `max_size`, has to be 6 MB or more for the largest tracks.
+  limit of its own**: the one in `deploy/caddy/Caddyfile`, `max_size`, is 8 MB. It has to stay above 6 MB for the largest
+  tracks, and a server that is up already gets a changed one only when `setup.sh` is run on it again (`deploy/README.md`).
 - **Without an account** you can do everything but publish. Your tracks then belong to your browser.
 - **Game mods** are picked when a game is made, and hold for everyone in it. **The editor** is closed in a game.
 - **A record of activity.** The server writes down who played what: games, drives with their sums, timed runs and the way over
@@ -755,7 +759,7 @@ shallow on gravel and absent on rock:
 Painting another surface over a road changes its ruts to match, and painting the first one back restores
 them. The grading tools (Raise, Lower, Smooth, Flatten, Ramp, Block, Roughen) work on the ground under the
 ruts, so a road keeps its ruts when the ground under it is reshaped; only `Shift` with the Ruts tool, or a
-mud pit dug through the road, removes them. A rut means something only as a line, so ruts are always laid
+mud pit or a pool dug through the road, removes them. A rut means something only as a line, so ruts are always laid
 along a path, and the centre lines of the roads are kept (they show on the map): that is what lets a road be
 carried on from where it stops without a seam. The two trails of the generated world carry ruts too. The
 numbers are the `rut` row of each surface in `src/surfaces.js`.
@@ -799,7 +803,8 @@ host each keep their own. **Export** writes a `.lrt` file you can keep or move; 
 save prompt and writes the same data as a `.json` file; Import reads both.)
 
 A saved terrain is not a copy of the world but the difference from the generated one: the 64 × 64 vertex
-tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits, pools and roads if those were touched
+tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits, pools and roads if those were touched,
+and which of the roads are the pieces of one that a hole cut in two
 (`src/terrainEdit.js`). If the world generator in `src/terrain.js` is changed later, old edits are laid over
 the new ground and the simulator says so. Pools and mud pits of a terrain from before the trails had water are laid beside those of the trails.
 

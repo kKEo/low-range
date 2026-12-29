@@ -9,20 +9,24 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { start, whereToLook } from '../server/server.mjs';
 import { readConfig, ROOT } from '../server/config.mjs';
 import { Store } from '../server/store.mjs';
 import { Limits, Room, place } from '../server/limits.mjs';
-import { Checker, LIMITS } from '../server/check.mjs';
+import { Checker, LIMITS, checkTrack } from '../server/check.mjs';
 import { ROOM } from '../server/api.mjs';
 import { Robot, newGame } from '../server/load.mjs';
 import { admin } from '../server/admin.mjs';
 import { pages } from '../server/pages.mjs';
 import { readLab } from '../tools/labs.mjs';
-import { newLab, pack, unpack, checkLab, buildLab, labDef } from '../src/lab.js';
+import { newLab, pack, unpack, checkLab, buildLab, labDef, SHARED_HEADER } from '../src/lab.js';
 import { lanesOf } from '../src/lanes.js';
 import { newTrailDef, BIOMES, GROUNDS, PROFILES } from '../src/trail.js';
+import { simplex } from '../src/terrain.js';
+import { settle, encode, decode } from '../src/terrainEdit.js';
+import { newPour, fillAlong } from '../src/poolEdit.js';
 import { fingerprint } from '../server/activity.mjs';
 import { ActivityStore } from '../server/activityStore.mjs';
 import { SECONDS } from '../mods/challenges/match.js';
@@ -32,6 +36,11 @@ const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if
 const why = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const until = async (fn, ms = 15000) => { for (const end = Date.now() + ms; !fn() && Date.now() < end;) await sleep(20); };
+/** Lab data whose header holds `mb` megabytes of one thing under one key: some 15 kB when packed. */
+const swollen = (key, thing, mb) => {
+  const text = `{"format":"low-range-terrain","version":1,"tile":64,"tiles":[],"${key}":[${`${thing},`.repeat(mb * 1e6 / (thing.length + 1))}${thing}]}`, size = Math.ceil(text.length / 4) * 4, b = Buffer.alloc(8 + size, ' ');
+  b.writeUInt32LE(0x3154524c, 0); b.writeUInt32LE(size, 4); b.write(text, 8); return gzipSync(b).toString('base64');
+};
 const free = () => new Promise((r) => { const s = http.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 
 // The settings, and the limits on one address.
@@ -179,6 +188,31 @@ const lab = async (more = {}) => ({ ...(await readLab(ROOT, 'surfaces')), id: 'm
   const deep = await why(async () => checker.check(await labDef(t, base))); t.pools = t.pools.slice(0, 20); const taken = await checker.check(await labDef(t, base)).catch((e) => ({ error: e.message }));
   check(/x 90 m, z 3 m, with its water at 10 m\. Take it out, or move it onto the pad: x and z go from -64 to 64 m/.test(off) && /at x 64\.04 m, /.test(near[0]) && /with its water at 400\.3 m\./.test(near[1]) && /out of place/.test(high) && /has 256 pools\. Take some out: a shared track may have 255/.test(many) && /runs off over too much ground\. Take some pools out, or make them smaller/.test(deep) && taken.def?.version === 4,
     `tracks: a pool off the pad, 256 of them and too much water are refused ("${off}", "${deep}"), and one a little outside is not told a number that looks allowed ("${near[0].slice(0, 90)}"); a track with 20 full bowls is taken${taken.error ? `, but: ${taken.error}` : ''}`);
+  // A header of 12 MB packs into 15 kB. Whoever reads it is held up for up to half a second, so it is refused unread, with a word what to do. The longest honest one goes through: as many roads, pools and pits as a shared track may have, on the largest pad.
+  {
+    const parse = JSON.parse; let read = 0; JSON.parse = (t, ...a) => { read = Math.max(read, t.length); return parse(t, ...a); };
+    const lists = { 'a key nobody reads': ['x', '[]'], 'empty mud pits': ['mudPits', '{}'], 'empty pools': ['pools', '{}'] }, sizes = []; let words;
+    try {
+      words = await Promise.all(Object.values(lists).map(([key, thing]) => { const data = swollen(key, thing, 11.9); sizes.push(data.length); return why(() => checkTrack({ ...level, data })); }));
+    } finally { JSON.parse = parse; }
+    // The page opens a shared track on the visitor's machine, and knows that it is shared, or that could be held up as well.
+    const page = await fs.readFile(path.join(ROOT, 'src/main.js'), 'utf8'), knows = /buildLab\(checkLab\(got\.def\), got\.track \|\| got\.game\.track\.kind === 'shared' \? SHARED_HEADER : undefined\)/.test(page);
+    check(knows, `tracks: read as text, src/main.js opens a shared track, alone or in a game, ${knows ? 'with the limit' : 'without the limit'} on its header (SHARED_HEADER)`);
+    const v = (i) => -255.97 + (i * 0.61) % 500, far = (i) => v(i) + 1 / 3, all = 17 * 17, honest = encode({ seed: 4104, probe: Array.from({ length: 12 }, (_, i) => far(i)), tiles: Array.from({ length: all }, (_, id) => ({ id, dh: new Float32Array(4096), s: new Uint8Array(4096), m: new Uint16Array(4096) })), trees: null,
+      mudPits: Array.from({ length: LIMITS.pits }, (_, i) => ({ x: far(i), z: far(3 * i), rx: 8 + 1 / 3, rz: 8 + 1 / 3, y: far(i) })), pools: Array.from({ length: LIMITS.pools }, (_, i) => ({ x: far(i), z: far(2 * i), y: far(i) })),
+      roads: Array.from({ length: LIMITS.roads }, () => Array.from({ length: LIMITS.roadPoints / LIMITS.roads }, (_, i) => [v(i), v(7 * i)])) });
+    const longest = new DataView(honest).getUint32(4, true); const opens = await why(async () => { if (decode(honest, SHARED_HEADER).roads.length !== LIMITS.roads) throw new Error('its roads are gone'); });
+    check(words.every((w) => /list of roads, mud pits and pools is 11\.9 MB long, and 0\.5 MB is the most\. If it is yours, take some of them out in the editor and save it again/.test(w)) && read < 1e6 && !opens && longest > 3e5 && longest < SHARED_HEADER * 0.8,
+      opens ? `tracks: the longest honest header, ${longest} bytes, is refused: "${opens}" See SHARED_HEADER in src/lab.js` : read >= 1e6 ? `tracks: ${Object.keys(lists).join(', ')}: a header of ${read} characters is read, which holds up all games on a core. See decode in src/terrainEdit.js` : `tracks: ${Object.keys(lists).join(', ')}, 11.9 MB in ${sizes.map((n) => (n / 1000).toFixed(0)).join(', ')} kB, are refused before they are read (${read} characters were, at most): "${words[0]}" The longest honest header has ${longest} bytes, of ${SHARED_HEADER} it may have`);
+  }
+  // The proxy in front of the server lets through what the server takes, or a large track is turned away by something that cannot say why.
+  const caddy = await fs.readFile(path.join(ROOT, 'deploy/caddy/Caddyfile'), 'utf8'), most = Number(/^\s*max_size (\d+)MB$/m.exec(caddy)?.[1]);
+  check(most * 1e6 > LIMITS.bytes && /handle_errors 413 \{/.test(caddy), `tracks: the proxy lets through ${most} MB, and a track may have ${LIMITS.bytes / 1e6}${most * 1e6 > LIMITS.bytes ? '' : '. See max_size in deploy/caddy/Caddyfile'}`);
+  // The largest pad, all hollows, filled with the lab editor's own tool until it has as many pools as it can: that is an honest track. And its water is found so fast that the games beside it do not notice.
+  const { terrain: wide, base: flat } = await buildLab(newLab('hollows', 'Hollows', { size: 512, cell: 0.5, level: 20 })), lumps = simplex(5); for (let k = 0; k < wide.heights.length; k++) wide.heights[k] += 2 * lumps(k % wide.nv / 20, Math.floor(k / wide.nv) / 20);
+  settle(wide); const pour = newPour(wide); for (let z = -236; z < 256; z += 40) fillAlong(wide, -256, z, 256, z, 21, Infinity, pour);
+  const filled = await checker.check(await labDef(wide, flat)).catch((e) => ({ error: e.message })); let held = Infinity; for (let i = 0; i < 8; i++) { const t0 = performance.now(); wide.rebuildPools(); held = Math.min(held, performance.now() - t0); }
+  check(filled.def && wide.pools.length === LIMITS.pools && wide.poolWork > 280e3 && held < 100, `tracks: a pad of 512 m with ${wide.pools.length} hollows filled in the editor takes ${wide.poolWork} looks at the ground and ${held.toFixed(0)} ms, and is ${filled.error ? `refused, though it is an honest one: "${filled.error}" See LIMITS.flood in server/check.mjs` : `taken: ${LIMITS.flood} are allowed`}`);
 }
 let id;
 {
@@ -530,6 +564,13 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   const { rows: log } = await recorded('events', { type: 'error' }, (x) => x.rows.filter((e) => e.at >= since).length >= 2), of = (t) => log.find((e) => e.data.text.includes(t))?.data;
   check(broken.code === 500 && log.filter((e) => e.data.text.startsWith('A game ended, for something in it failed: TypeError: ')).length === 1 && !JSON.stringify(log).includes(bad.code) && /src\/lab\.js:\d/.test(of('A game ended').stack) && !JSON.stringify(log).includes(`${ROOT}/`) && of('no list').text === 'A request failed: TypeError: no list, says (address)' && /^at .*server\.test\.mjs/.test(of('no list').stack) && of('Sign-in failed: The sign-in was not begun here.').times >= 1 && !JSON.stringify(log).includes('hush') && printed.length === at + 4, `errors: printed, and on record with where in the code it was (${log.map((e) => e.data.text).join(' | ')})`);
   const events = (await recorded('game', { id: bad.id }, (x) => x?.game.ended)).events; check(s.online.get(g.code) && events.some((e) => e.type === 'game failed'), 'errors: the game that broke has it among its events as well');
+  // A track that was stored before the server looked at the header. It is between what a shared track may have and what any file may have (decode), so whoever opens it has to know that it is shared. A game on it is over as soon as it is opened; the one beside it on the same core goes on, and is hardly held up.
+  const old = await bob.ask('POST', '/api/tracks', { def: newLab('old', 'Old one', { size: 128, cell: 0.5 }), author: 'Bob' }), stored = s.store.version(old.body.id, 1).def; s.store.run('UPDATE versions SET def = ? WHERE track = ?', JSON.stringify({ ...JSON.parse(stored), data: swollen('mudPits', '{}', 5) }), old.body.id);
+  s.online.end(g, 'empty'); const other = open(await readLab(ROOT, 'steps')), sees = join(other.code); await sees.hear((m) => m.t === 'welcome'); await sleep(300);
+  const lines = printed.length, had1 = sees.snapshots, made = []; for (let i = 0; i < 2; i++) { made.push(await bob.ask('POST', '/api/games', { kind: 'shared', id: old.body.id })); await until(() => made[i].body.code && !s.online.get(made[i].body.code), 5000); } await sleep(500);
+  const over = made.every((m) => m.code === 201 && !s.online.get(m.body.code)), told = printed.slice(lines).filter((l) => /list of roads, mud pits and pools is 5\.0 MB long, and 0\.5 MB is the most/.test(l.join?.(' ') ?? l)).length;
+  check(over && told > 0 && s.online.get(other.code) && sees.snapshots > had1 + 5, `errors: ${made.length} games on a stored track whose header is 5 MB long are ${over ? 'ended when they are opened' : 'open, though such a track may not be read. See buildLab in server/worker.mjs and "shared" in server/online.mjs'}, and the one beside them goes on (${sees.snapshots - had1} more snapshots)`);
+  s.online.end(other, 'empty');
 }
 
 // A game mod that fails on the game server. There a mod's room goes by the game's code (the join in server/online.mjs), and the code lets people in: what the server

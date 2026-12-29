@@ -10,7 +10,8 @@ import { mudHole, mudThin } from '../src/rutMud.js';
 import { PROP, PROPS } from '../src/props.js';
 import { World } from '../src/world.js';
 import { Terrain, simplex } from '../src/terrain.js';
-import { plantTrees, layThing, settle, carveRoads } from '../src/terrainEdit.js';
+import { plantTrees, layThing, settle, carveRoads, ruts, fillRuts, digMudPit, brushRect, pruneRoads } from '../src/terrainEdit.js';
+import { digAt } from '../src/poolEdit.js';
 import { buildLab, labDef, labToText, labFromText } from '../src/lab.js';
 import { lanesOf, where, spot } from '../src/lanes.js';
 import { BIOMES, GROUNDS, PROFILES, along, walkTrail, generateTrail, newTrailDef } from '../src/trail.js';
@@ -268,6 +269,44 @@ for (const [made, cap, gas] of [...muddy.slice(0, 1).map((m) => [m, 4, 0.5]), ..
   const world = new World(terrain), lane = lanesOf(terrain)[0]; world.add(VEHICLE, terrain.zones[0]);
   const { outcome, off, steps } = follow(world, lane, cap, gas), pace = lane.length / (steps * ENV.substep) * 3.6;
   check(outcome === 'cleared' && off < 1.5, outcome === 'cleared' ? `mud: through the ${terrain.lab.trail.biome} (seed ${terrain.lab.trail.seed}) the stock truck, locked and in low range, gets to the finish with ${pace.toFixed(1)} km/h on average ${gas === 1 ? 'at full throttle' : `where it may do ${cap}`}, ${off.toFixed(1)} m off the middle at most` : `mud: through the ${terrain.lab.trail.biome} (seed ${terrain.lab.trail.seed}) the stock truck did not get to the finish ${gas === 1 ? 'at full throttle' : `at ${cap} km/h`}: ${outcome}. See the mud of GROUNDS and steepestOf in src/trail.js`);
+}
+
+// A trail with something dug on it is still one lane, also beside a fork, where the same hole cuts the fork as well and leaves four ends side by side. And the lane is the trail: the way through the fork is another one.
+{
+  const made = await Promise.all([256, 512].map((size) => generateTrail({ size, seed: 777001, biome: 'pine-forest', ground: 'hardpack', profile: 'mix' })));
+  const copy = (t) => Object.assign(Object.create(t), { heights: t.heights.slice(), surf: t.surf.slice(), mud: t.mud.slice(), mudPits: [...t.mudPits], pools: [...t.pools] });
+  const cuts = {
+    'a pool': (g, x, z, r) => digAt(g, x, z, r, 0.5, 0).rect, 'a mud pit': (g, x, z, r) => { digMudPit(g, x, z, r, 0.6); return brushRect(g, x, z, r * 1.5); }, 'ruts filled in': (g, x, z, r) => { fillRuts(g, x, z, r); return brushRect(g, x, z, r); },
+  };
+  for (const { terrain: t } of made) {
+    const [line, ...forks] = t.roads, whole = lanesOf(t)[0], off = ([x, z]) => Math.min(...line.map(([a, b]) => Math.hypot(a - x, b - z))), ends = forks.flatMap((P) => [P[0], P[P.length - 1]]);
+    // Along the 24 m before and after the end of a fork, in steps of 4 m; then at both ends of one fork at once, where the way through it is the only one a mistake would leave.
+    const spots = ends.map((e) => line.findIndex((p) => p[0] === e[0] && p[1] === e[1])), single = spots.flatMap((i) => Array.from({ length: 13 }, (_, k) => [line[i + 2 * k - 12]])).filter(([p]) => p), both = forks.flatMap((_, i) => [-4, 0, 4].map((k) => [line[spots[2 * i] + k], line[spots[2 * i + 1] - k]]));
+    for (const [what, cut] of Object.entries(cuts)) {
+      let lost = 0, strays = 0, longer = 0;
+      for (const at of [...single, ...both]) { const g = copy(t); for (const [x, z] of at) pruneRoads(g, cut(g, x, z, 5)); const l = lanesOf(g)[0]; if (!l.road) { lost++; continue; } if (l.path.some((p) => off(p) > 3)) strays++; longer = Math.max(longer, Math.abs(l.length - whole.length)); }
+      check(!lost && !strays && longer < 5, lost || strays ? `lanes: on the trail of ${t.size} m, ${what} near a fork takes the lane away at ${lost} of ${single.length + both.length} places, and leads it into the fork at ${strays}. See joined in src/lanes.js` : `lanes: on the trail of ${t.size} m, ${what} at ${single.length} places near a fork, and at both ends of one at once, leaves the trail one lane, as long as before to ${longer.toFixed(1)} m`);
+    }
+  }
+  // Which pieces belong together is saved with the lab: at a place where only that tells the trail from the fork, the lane is the same when it was saved and opened again.
+  {
+    const { terrain: t, base } = made[1], line = t.roads[0], bare = (g) => Object.assign(Object.create(g), { roads: g.roads.map((P) => P.slice()) }); let told = null;
+    for (let i = 20; i < line.length - 20 && !told; i++) { const g = copy(t); pruneRoads(g, digAt(g, ...line[i], 5, 0.5, 0).rect); if (!lanesOf(bare(g))[0].road) told = g; }
+    const now = told && lanesOf(told)[0], then = told && lanesOf((await buildLab(await labDef(told, base))).terrain)[0], same = !!told && now.road && then.road && Math.abs(now.length - then.length) < 0.1;
+    check(same, same ? `lanes: a trail with a pool beside a fork has the same lane when it was saved and opened again (${now.length.toFixed(1)} m and ${then.length.toFixed(1)} m)` : 'lanes: a trail with a pool beside a fork loses its lane, or loses it when it is saved and opened again. See goesOn in src/terrainEdit.js, and "cuts" in its encode and decode');
+  }
+  // Too wide a hole does take the lane away, and the editor says what to do: ruts from piece to piece, but round a pool, for ruts through it are a drain.
+  const t = made[0].terrain, [x, z] = t.roads[0][60], lay = (way) => {
+    const g = copy(t); pruneRoads(g, digAt(g, x, z, 16, 0.8, 0).rect); settle(g); const n = g.pools.length, lost = !lanesOf(g)[0].road, level = g.poolY[n], a = g.roads[0].at(-1), b = g.roads[1][0], from = Math.atan2(a[1] - z, a[0] - x), turn = Math.atan2(b[1] - z, b[0] - x) - from, by = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const P = way ? [a, ...Array.from({ length: 41 }, (_, k) => [x + 27 * Math.cos(from + by * k / 40), z + 27 * Math.sin(from + by * k / 40)]), b] : Array.from({ length: 41 }, (_, k) => [a[0] + (b[0] - a[0]) * k / 40, a[1] + (b[1] - a[1]) * k / 40]);
+    ruts(g, P, 0.4); g.roads = [...g.roads, P]; settle(g); const l = lanesOf(g)[0]; return { lost, road: l.road, sunk: level - g.poolY[n] };
+  }, [through, round] = [lay(false), lay(true)], editor = await fs.readFile(new URL('../src/editor/editor.js', import.meta.url), 'utf8'), says = /hud\.toast\(`No road leads from[^`]*Go round a pool, not through it/.test(editor) && /No road leads from "\$\{l\.name\}" to its finish: lay one with the Ruts tool, round any pool\./.test(editor);
+  // Round a smaller pool the trail would go on without that road as well, straight through the water. Whoever laid one round it wants it driven.
+  const g = copy(t); pruneRoads(g, digAt(g, x, z, 8, 0.8, 0).rect); const [a, b] = [g.roads[0].at(-1), g.roads[1][0]], dry = () => Math.min(...lanesOf(g)[0].path.map((p) => Math.hypot(p[0] - x, p[1] - z))), jump = lanesOf(g)[0], from = Math.atan2(a[1] - z, a[0] - x), turn = Math.atan2(b[1] - z, b[0] - x) - from, by = Math.atan2(Math.sin(turn), Math.cos(turn)), wide = Math.hypot(a[0] - x, a[1] - z);
+  g.roads = [...g.roads, [a, ...Array.from({ length: 21 }, (_, k) => [x + wide * Math.cos(from + by * k / 20), z + wide * Math.sin(from + by * k / 20)]), b]]; const by2 = lanesOf(g)[0], near = dry();
+  const goes = jump.road && by2.road && by2.length > jump.length + 5 && near > 8;
+  check(goes, `lanes: past a pool of 8 m the lane goes on (${jump.length.toFixed(1)} m), and once a road is laid round it, ${goes ? 'it goes round' : 'it should go round, but goes through the water'} (${by2.length.toFixed(1)} m, its nearest point ${near.toFixed(1)} m from the middle of the pool)${goes ? '' : '. See gaps in joined, src/lanes.js'}`);
+  check(through.lost && round.lost && round.road && Math.abs(round.sunk) < 1e-3 && through.sunk > 0.02 && says, says ? `lanes: a pool of 16 m takes the lane away; a road laid round it gives it back and leaves the water where it was (${(round.sunk * 100).toFixed(1)} cm), one laid through it lowers the water by ${(through.sunk * 100).toFixed(1)} cm, and the editor says to go round` : 'editor: read as text, the message for a lost lane does not say to lay the road round a pool: ruts laid through one let its water sink. See _marks and _startsText in src/editor/editor.js');
 }
 
 // A recipe that cannot be read is answered with what to do.

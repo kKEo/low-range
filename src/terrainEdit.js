@@ -498,6 +498,7 @@ export function addRoad(t, pts, onto = null) {
   const old = onto && onto.end ? t.roads[onto.road] : null;
   if (!old) { t.roads = t.roads.concat([pts]); return; }
   const longer = onto.end > 0 ? old.concat(pts) : pts.slice().reverse().concat(old);
+  if (onto.end < 0 && old.cut) longer.cut = old.cut;   // carried on from its last point it leads somewhere else than over the hole
   t.roads = t.roads.map((P) => (P === old ? longer : P));
 }
 
@@ -510,24 +511,39 @@ function runs(P, stays) {
   return out;
 }
 
-/** After ruts were filled in or dug away inside grid rectangle rc: drop the stretches of road that have none left. Returns true when a road changed. */
+/**
+ * Whether road Q, the next in terrain.roads after P, is the rest of the same road behind a hole. pruneRoads says so where it cuts a road: P.cut is the first point of the rest. It holds while the
+ * rest still begins there. Two roads that only follow each other in the list have no such mark, so nobody takes them for one.
+ */
+export const goesOn = (P, Q) => !!(P.cut && Q) && P.cut[0] === Q[0][0] && P.cut[1] === Q[0][1];
+
+/**
+ * After ruts were filled in or dug away inside grid rectangle rc: drop the stretches of road that have none left. The pieces of a road follow each other in the list, each marked as going on in the
+ * next (goesOn). Returns true when a road changed.
+ */
 export function pruneRoads(t, rc) {
   const S = t.surf, n = t.n, nv = t.nv, half = t.half, inv = t.inv, g = RUT.gauge / 2;
   const x0 = rc[0] * t.cell - half, x1 = rc[2] * t.cell - half, z0 = rc[1] * t.cell - half, z1 = rc[3] * t.cell - half;
   const worn = (x, z) => S[clamp(Math.round((z + half) * inv), 0, n) * nv + clamp(Math.round((x + half) * inv), 0, n)] > 7;
   const out = [];
-  let changed = false;
-  for (const P of t.roads) {
+  let changed = false, on = false;   // on: whether the last piece in `out` goes on in the road looked at
+  const keep = (P) => {
+    const last = out[out.length - 1];
+    if (on && !goesOn(last, P)) out[out.length - 1] = Object.assign(last.slice(), { cut: P[0] });   // a copy: undo still has the road as it was
+    out.push(P); on = true;
+  };
+  t.roads.forEach((P, k) => {
+    on = on && goesOn(t.roads[k - 1], P);
     const live = P.map((p, i) => {
       if (p[0] < x0 || p[0] > x1 || p[1] < z0 || p[1] > z1) return true;
       const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
       const ox = -dz / l * g, oz = dx / l * g;   // out to the ruts on either side
       return worn(p[0] + ox, p[1] + oz) || worn(p[0] - ox, p[1] - oz);
     });
-    if (live.every(Boolean)) { out.push(P); continue; }
+    if (live.every(Boolean)) { keep(P); return; }
     changed = true;
-    out.push(...runs(P, (p, i) => live[i]));
-  }
+    for (const run of runs(P, (p, i) => live[i])) keep(run);
+  });
   if (changed) t.roads = out;
   return changed;
 }
@@ -717,6 +733,8 @@ export function applyEdits(t, edits) {
 
 // --- file format: 'LRT1', header length, JSON header, then the tile heights, the trees, the tile surfaces and the mud ---
 // Roads go into the header, each as a flat list x, z, x, z, ... in centimetre steps. A file without them is an older one.
+// "cuts" in the header is there when a hole cut a road in two (pruneRoads): it lists the places in "roads" of those whose rest is the next one.
+// Older files do not say it, and simulators that do not know it take the pieces for roads like any other.
 // "surfaces" in the header lists the ids of the ground surfaces in the order the file's surface numbers count
 // them, so the list in surfaces.js may change without changing what the file means. A file without it is an
 // older one, written in the first order (see surfaceMap). "props" does the same for the kinds of trees and posts.
@@ -735,11 +753,12 @@ export function encode(edits) {
   const muddy = edits.tiles.flatMap((x, i) => (x.m ? [i] : []));
   if (muddy.length) version = MUD_VERSION;
   if (edits.pools?.length) version = POOL_VERSION;
+  const cuts = edits.roads?.flatMap((P, i) => (goesOn(P, edits.roads[i + 1]) ? [i] : []));
   const header = new TextEncoder().encode(JSON.stringify({
     format: 'low-range-terrain', version, surfaces: surfaceTable(), props: propTable(), seed: edits.seed, probe: edits.probe, tile: TILE,
     tiles: edits.tiles.map((x) => x.id), trees: edits.trees ? edits.trees.length / 6 : -1, mudPits: edits.mudPits,
     roads: edits.roads ? edits.roads.map((P) => P.flatMap((p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100])) : null,
-    ...(muddy.length ? { mud: muddy } : {}), ...(edits.pools ? { pools: edits.pools } : {}),
+    ...(cuts?.length ? { cuts } : {}), ...(muddy.length ? { mud: muddy } : {}), ...(edits.pools ? { pools: edits.pools } : {}),
   }));
   const pad = (4 - (header.length & 3)) & 3, n = edits.tiles.length, nTrees = edits.trees ? edits.trees.length : 0;
   const buf = new ArrayBuffer(8 + header.length + pad + n * T2 * 4 + nTrees * 4 + n * T2 + muddy.length * T2 * 2);
@@ -753,12 +772,22 @@ export function encode(edits) {
   return buf;
 }
 
-/** Throws an Error whose message says, in plain words, what is wrong with the file. */
-export function decode(buf) {
+/**
+ * The longest header a file may have, bytes. It is mostly roads: a point for every metre (STEP in editor.js), of 16 characters at most. With roads side by side, one every 2 m, the largest pad comes
+ * to 2.1 MB and the open world to 8.4 MB. Nobody lays that many, and no pits and pools add up to anything beside it.
+ */
+const LONGEST = 10e6;
+
+/**
+ * Read a file. longest: the most its header may have, bytes. It is looked at before the header is read: ten megabytes of empty lists pack into 15 kB, and take half a second to read.
+ * Throws an Error whose message says, in plain words, what is wrong with the file.
+ */
+export function decode(buf, longest = LONGEST) {
   const damaged = 'The terrain file is cut short or damaged. Export it again from the editor.';
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 8 || new DataView(buf).getUint32(0, true) !== MAGIC) throw new Error('This is not a Low Range terrain file. Pick a file made with Export in the terrain editor.');
   const len = new DataView(buf).getUint32(4, true);
   if (8 + len > buf.byteLength) throw new Error(damaged);
+  if (len > longest) throw Object.assign(new Error(`Its list of roads, mud pits and pools is ${(len / 1e6).toFixed(1)} MB long, and ${(longest / 1e6).toFixed(1)} MB is the most. If it is yours, take some of them out in the editor and save it again. If not, pick another.`), { named: true });
   let h;
   try { h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, len))); } catch { throw new Error(damaged); }
   if (h.format !== 'low-range-terrain' || !Array.isArray(h.tiles)) throw new Error(damaged);
@@ -780,7 +809,9 @@ export function decode(buf) {
     for (const x of tiles) for (let i = 0; i < T2; i++) { const b = x.s[i], n = b & 7; if (n < map.length) x.s[i] = (b & ~7) | map[n]; }
   }
   const pits = Array.isArray(h.mudPits) ? h.mudPits.filter((p) => p && [p.x, p.z, p.rx, p.rz, p.y].every(Number.isFinite) && p.rx > 0 && p.rz > 0).map(copyPit) : null;
-  const roads = Array.isArray(h.roads) ? h.roads.filter((P) => Array.isArray(P) && P.length >= 4 && P.length % 2 === 0 && P.every(Number.isFinite)).map((P) => P.reduce((out, v, i) => { if (i & 1) out[out.length - 1].push(v); else out.push([v]); return out; }, [])) : null;
+  const lines = Array.isArray(h.roads) ? h.roads.map((P) => (Array.isArray(P) && P.length >= 4 && P.length % 2 === 0 && P.every(Number.isFinite) ? P.reduce((out, v, i) => { if (i & 1) out[out.length - 1].push(v); else out.push([v]); return out; }, []) : null)) : null;
+  if (lines && Array.isArray(h.cuts)) for (const i of h.cuts) if (lines[i] && lines[i + 1]) lines[i].cut = lines[i + 1][0];
+  const roads = lines && lines.filter(Boolean);
   const pools = Array.isArray(h.pools) ? h.pools.filter((p) => p && [p.x, p.z, p.y].every(Number.isFinite)).map(copyPool) : null;
   return { version: 1, seed: h.seed, probe: h.probe, tiles, trees, mudPits: pits, pools, roads };
 }
