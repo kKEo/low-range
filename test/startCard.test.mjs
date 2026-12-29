@@ -3,7 +3,9 @@
 // card, the game mods and the game server's parts reach for.
 // Run: node test/startCard.test.mjs
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { WORLD, first, trackOf, aboutTrack, listName, theName, kitLine, modNames, waiting, mainWords, addressOf, companyWords, MARK, MARK_LASTS, markOf, marked, staysFor } from '../src/startCard.js';
 import { KITS, kitText, parseKit } from '../src/upgrades.js';
 import { STOCK } from '../src/physics/config.js';
@@ -155,6 +157,81 @@ const trail = kitText(KITS.find((k) => k.id === 'trail').pick), rock = kitText(K
   check(listName({ kind: 'lab', name: 'Ridge run', trail: true }) === 'Trail: Ridge run' && listName({ kind: 'lab', name: 'Steps' }) === 'Steps' && listName(WORLD) === WORLD.name && mainWords(at, pick({ track: 'ridge' }), { tracks: [{ id: 'ridge', name: 'Ridge run', trail: true }] }) === 'Load Ridge run and drive', 'track: the list says "Trail: Ridge run" of a trail map, and the main button its name alone');
 }
 
+// The list of the Track sheet, made by the card itself on stand-ins for the page's elements and the browser's storage: what a player finds in it, and what a tester does with "make dev".
+{
+  const drafts = new Map(), done = (result) => ({ result }), real = globalThis.fetch;
+  globalThis.window ??= {}; globalThis.IDBKeyRange = { bound: (a, b) => [a, b] };
+  globalThis.indexedDB = { open() {
+    const req = {}, store = { get: (k) => done(drafts.get(k)), getAll: ([a, b]) => done([...drafts].filter(([k]) => k >= a && k <= b).map(([, v]) => v)) };
+    req.result = { transaction() { const tx = { objectStore: () => store }; setTimeout(() => tx.oncomplete()); return tx; }, close() {} }; setTimeout(() => req.onsuccess()); return req;
+  } };
+  const element = (tag) => ({ tag, kids: [], attrs: {}, dataset: {}, textContent: '', append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {} });
+  const under = (n) => (typeof n === 'string' ? [] : [n, ...n.kids.flatMap(under)]), read = (n) => (typeof n === 'string' ? n : n.hidden ? '' : [n.textContent, ...n.kids.map(read)].filter(Boolean).join(' '));
+  const { listLabs, newId } = await import('../src/editor/labs.js'), { StartCard } = await import('../src/startCard.js');
+  /** The list as the card makes it: a line for each track by its id with its mark, and in between what else is to be read. dev: "make dev" serves the page. track: what is open. all: the labs of the project. list: what gives them. */
+  const sheet = async ({ dev = false, server = '', track = '', name = '', game = null, all = labs, list = listLabs } = {}) => {
+    const ids = { 'track-list': element('div'), 'lab-hint': element('p') }; globalThis.document = { getElementById: (id) => ids[id], createElement: element };
+    globalThis.fetch = async () => (dev ? Response.json({ writable: true, labs: all }) : Response.json({ writable: false }));
+    const card = Object.assign(Object.create(StartCard.prototype), { mark: '', server, game, refresh() {}, loaded: { track }, picked: { track }, known: { tracks: [WORLD] }, page: { tracks: async () => { const l = await list(); return dev || all === labs ? l : { ...l, labs: all.map((x) => ({ ...x, inProject: true, draft: false })) }; }, loaded: { track }, game, track: { kind: track.startsWith('shared:') ? 'shared' : track ? 'lab' : 'world', name, tip: '' } } });
+    await card.tracks();
+    const lines = under(ids['track-list']).filter((n) => n.tag === 'label' || (n.tag === 'p' && n.textContent + n.kids.length));
+    return { card, root: ids['track-list'], text: lines.map((n) => (n.tag === 'label' ? [under(n).find((x) => x.tag === 'input').value || 'world', ...under(n).filter((x) => x.className === 'mark' && !x.hidden).map((x) => `(${read(x)})`)].join(' ') : `[${read(n)}]`)) };
+  };
+  const wrong = [], is = (what, got, want) => { if (got.join(', ') !== want.join(', ')) wrong.push(`${what}: "${got.join(', ')}" where it should be "${want.join(', ')}"`); };
+  const trails = labs.filter((l) => l.trail).map((l) => l.id), pads = labs.filter((l) => !l.trail).map((l) => l.id), players = ['world', ...trails], KEPT = '[Kept in this browser]', steps = { track: 'steps', name: 'Steps' };
+  try {
+    is('the public site', (await sheet()).text, players);
+    is('the game server', (await sheet({ server: 'game' })).text, players);
+    is('Steps opened by its link', (await sheet(steps)).text, ['steps', ...players]);
+    is('a game on Steps', (await sheet({ ...steps, server: 'game', game: {} })).text, ['steps', ...players]);
+    is('a player\'s track', (await sheet({ track: 'shared:QUARRY', name: 'Quarry steps', server: 'game' })).text, ['shared:QUARRY', ...players]);
+    is('a game on a lab that this page does not know', (await sheet({ track: 'new-one', name: 'New one', server: 'game', game: {} })).text, ['new-one', ...players]);
+    for (const d of [{ id: 'steps', name: 'Steps' }, { id: trails[0], name: 'Changed', trail: {} }, { id: 'mine', name: 'Mine' }]) drafts.set(`lab:${d.id}`, d);
+    const own = ['world', `${trails[0]} (Unsaved changes)`, ...trails.slice(1), KEPT, 'steps (Unsaved changes)', 'mine (This browser only)'];
+    is('changes and a lab kept in the browser', (await sheet()).text, own);
+    is('a changed Steps that is open', (await sheet(steps)).text, own);
+    is('a game on Steps, which this browser holds a changed version of', (await sheet({ ...steps, server: 'game', game: {} })).text, ['steps', ...own.filter((t) => !t.startsWith('steps'))]);
+    is('a game on a lab whose name one in this browser has', (await sheet({ track: 'mine', name: 'Theirs', server: 'game', game: {} })).text, ['mine', ...own.filter((t) => !t.startsWith('mine'))]);
+    check(trails.length > 0 && pads.length > 0 && !wrong.length, wrong.length ? `track list: what players see is wrong for ${wrong.join('; ')}. See trackLists in src/startCard.js` : `track list: players see the open world, ${trails.join(', ')} and what is kept in their browser, also a changed Steps, and none of the ${pads.length} test labs but the one that is open, once`);
+
+    const open = await sheet(steps), name = () => mainWords({ ...at, track: '' }, at, open.card.known); drafts.clear();
+    const bare = await sheet(steps), said = trackOf('steps', bare.card.known.tracks);
+    check(name() === 'Load Steps and drive' && said.name === 'Steps' && said.inProject === true && !said.draft && aboutTrack(said).startsWith('One square step'), `track list: a test lab that is open is named with its tip by the rows and the main button, and the game server's form can make a game on it ("${name()}")`);
+
+    wrong.length = 0; const dev = await sheet({ dev: true }), line = dev.text.find((t) => /players/i.test(t)) || '', heads = ['[Test labs]', line];
+    is('"make dev"', dev.text, [...players, ...heads, ...pads]);
+    is('Steps open', (await sheet({ ...steps, dev: true })).text, [...players, ...heads, ...pads]);
+    drafts.set('lab:steps', { id: 'steps', name: 'Steps' }); drafts.set('lab:mine', { id: 'mine', name: 'Mine' });
+    is('changes kept in the browser', (await sheet({ ...steps, dev: true })).text, [...players, ...heads, ...pads.map((id) => (id === 'steps' ? 'steps (Unsaved changes)' : id)), KEPT, 'mine (This browser only)']);
+    // For a screen reader: one group of radio buttons, and in it the test labs as a group that has the heading for its name and the line for what is said of it.
+    const inputs = under(dev.root).filter((n) => n.tag === 'input'), group = under(dev.root).find((n) => n.attrs.role === 'group'), idOf = (k) => under(group || dev.root).find((n) => n.id && n.id === group?.attrs[k]);
+    const heard = !!group && read(idOf('aria-labelledby') || '') === 'Test labs' && `[${read(idOf('aria-describedby') || '')}]` === line && under(group).filter((n) => n.tag === 'input').map((n) => n.value).join() === pads.join() && new Set(inputs.map((n) => n.name)).size === 1;
+    check(line && !wrong.length && heard, !line || wrong.length ? `track list: with "make dev" ${line ? '' : 'no line says that players do not see the test labs; '}${wrong.join('; ')}. See trackLists in src/startCard.js` : heard ? `track list: with "make dev" all ${labs.length} labs are there, the test labs under a heading and a line of their own, which a screen reader reads as the name of their group: ${line}` : 'track list: with "make dev" the test labs are not a group (role) with the heading for its name and the line for its description, in the one group of radio buttons. See tracks in src/startCard.js');
+
+    drafts.clear();
+    const none = [(await sheet({ all: [] })).text.at(-1), (await sheet({ all: labs.filter((l) => !l.trail) })).text.at(-1), (await sheet({ all: [], dev: true })).text.at(-1)];
+    check(none.slice(0, 2).every((t) => /New trail/.test(t) && !/make /.test(t)) && /make starter-labs/.test(none[2]), `track list: with no trail map to show, a player is told how to make one, and a tester how to get the starter labs ("${none[0]}")`);
+
+    // Whoever makes a lab asks newId for its id, which counts the test labs for a player's page too. That main.js does so is read as text.
+    globalThis.fetch = async () => Response.json({ writable: false });
+    const free = await newId('steps'), asks = (await text('src/main.js')).split('\n').filter((l) => /\bnewId\b/.test(l) && !/^import /.test(l)).length;
+    check(free === 'steps-2' && asks === 3, free !== 'steps-2' ? `new lab: one called "Steps" gets the id "${free}" where players do not see Steps, and hides the real one. See newId in src/editor/labs.js` : asks === 3 ? `new lab: one called "Steps" gets the id "${free}" where players do not see Steps, and leaves the real one alone. New lab, New trail and Import in src/main.js all ask newId for the id` : `new lab: read as text, src/main.js asks newId for an id in ${asks} places, where New lab, New trail and Import make three. An id that is found in a shorter list can hide a lab of the project`);
+
+    // The project's list does not come, as when the line drops: here the modules stand in a folder without labs/index.js.
+    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-labs-')), quiet = console.warn; console.warn = () => {};
+    try {
+      await fs.cp(new URL('../src', import.meta.url), path.join(folder, 'src'), { recursive: true }); await fs.writeFile(path.join(folder, 'package.json'), '{ "type": "module" }');
+      const cut = await import(pathToFileURL(path.join(folder, 'src/editor/labs.js'))), says = (what) => what.then(() => 'nothing', (e) => e.message);
+      drafts.set('lab:mine', { id: 'mine', name: 'Mine' });
+      const shown = (await sheet({ list: cut.listLabs })).text, told = [shown[1], await says(cut.loadLab('steps')), await says(cut.newId('steps'))], kept = shown.toSpliced(1, 1).join() === ['world', KEPT, 'mine (This browser only)'].join();
+      const fine = kept && told.every((t) => /Check your connection/.test(t));
+      check(fine, fine ? `track list: when the project's list cannot be read, the sheet, a link to a lab and a new lab say so and what to do ("${told.join('", "')}")` : `track list: the project's list cannot be read, and the sheet shows "${shown.join(', ')}", a link to Steps says "${told[1]}" and a new lab called "Steps" says "${told[2]}". Each has to say to check the connection. See unread in src/editor/labs.js`);
+    } finally { console.warn = quiet; await fs.rm(folder, { recursive: true, force: true }); }
+  } finally { globalThis.fetch = real; delete globalThis.document; delete globalThis.indexedDB; }
+  const { forPlayers } = await import('../src/lab.js'), shown = labs.filter(forPlayers).map((l) => l.id).join();
+  check(shown === trails.join() && forPlayers({ trail: { seed: 1 } }) === true && forPlayers({}) === false, `track list: of the project's labs the trail maps are for players, and no other: ${shown}`);
+}
+
 // The page, read as text: it cannot be run under Node. What is at the top of an object that is written out in a file, as test/mods.test.mjs reads it.
 const namesIn = (code, opener) => {
   const from = code.indexOf(opener), names = [];
@@ -201,6 +278,11 @@ const namesIn = (code, opener) => {
   // Each sheet a row or a button opens has its pane, and the old card's rows are gone.
   const opened = [...new Set([...html.matchAll(/data-sheet="([\w-]+)"/g)].map((m) => m[1]))], panes = opened.filter((n) => !ids.includes(`pane-${n}`)), old = ['lab-pick', 'lab-load', 'car-pick', 'lede', 'mods-list'].filter((id) => ids.includes(id));
   check(opened.length >= 5 && !panes.length && !old.length, panes.length ? `sheets: these sheets are opened by a row and have no pane in index.html: ${panes.join(', ')}` : old.length ? `sheets: these parts of the old card are still in index.html: ${old.join(', ')}` : `sheets: each of the ${opened.length} sheets a row or a button opens has its pane in index.html: ${opened.join(', ')}`);
+
+  // What sends a driver to a tab of the Track sheet calls it by its name, and what sends one to the Track sheet names a track that players find there.
+  const tab = (/data-tab="labs"[^>]*>([^<]+)</.exec(html) || ['', ''])[1], online = await text('src/onlineCard.js'), challenge = await text('mods/challenges/page.js'), named = (/under Track, for example ([^,.`]+)[,.]/.exec(challenge) || ['', ''])[1];
+  const offered = labs.find((l) => l.trail && named.endsWith(l.name)), timed = offered && (await list(`labs/${offered.id}.js`)).starts.some((s) => s.goal), stale = /under Labs\b/.test(online) || !online.includes(`under ${tab}`);
+  check(tab === 'Trails' && !stale && !!timed, `words: ${stale || tab !== 'Trails' ? `the first tab of the Track sheet is called "${tab}", and My tracks has to send a driver there by that name. ` : ''}${timed ? '' : `Challenges says "for example ${named}", which has to be a trail map with a timed lane: players find no other lab under Track. `}${tab === 'Trails' && !stale && timed ? `the tab is called ${tab} where it is spoken of, and Challenges names a track that is under Track for everybody and has a timed lane (${named})` : ''}`);
 
   // Saving a track on the game server (src/onlineCard.js): what a proxy in front refuses in its own words, and a button pressed twice.
   globalThis.window ??= {}; const { OnlineCard, unanswered, ask } = await import('../src/onlineCard.js');

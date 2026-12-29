@@ -178,7 +178,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .seg label:hover span, .tabs button:hover { background: rgba(236, 229, 208, 0.22); }
 .seg input:checked + span, .tabs button[aria-selected="true"] { color: var(--soot); background: var(--amber); }
 .seg input:focus-visible + span { outline: 2px solid var(--bone); outline-offset: 2px; }
-/* On the game server the Track sheet has tabs: the labs, the tracks players share, and one's own. */
+/* On the game server the Track sheet has tabs: the open world with the trail maps, the tracks players share, and one's own. */
 .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
 .tabs button { flex: 1; }
 #sheet fieldset:disabled .seg span, #sheet .seg input:disabled + span { color: var(--khaki); background: rgba(236, 229, 208, 0.05); }
@@ -188,6 +188,10 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .pick { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--pad)); }
 .pick .legend { padding: 8px var(--pad) 2px; }
 .pick .say { padding: 8px var(--pad) 2px; }
+.pick .hint { margin: 0; padding: 0 var(--pad) 4px; }
+/* The test labs, which "make dev" alone lists: set apart from what players see. */
+.pick [role="group"], .pick [role="group"] + .legend { margin-top: 12px; padding-top: 8px; border-top: 2px solid var(--khaki); }
+.pick [role="group"] .legend { font-size: 16px; color: var(--bone); letter-spacing: 0.08em; text-transform: uppercase; }
 .opt-wrap { flex: none; display: flex; align-items: center; gap: 8px; padding-right: var(--pad); }
 .opt { flex: none; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 4px var(--pad) 3px; cursor: pointer; }
 .opt-wrap .opt { flex: 1; padding-right: 0; }
@@ -650,7 +654,7 @@ body.touching #sheet .opt input { margin: 0; }
     <div id="sheet-body">
       <div class="pane" id="pane-track" hidden>
         <div id="track-tabs" class="tabs" role="tablist" aria-label="Where the track is from" hidden>
-          <button type="button" role="tab" id="tab-labs" data-tab="labs" aria-controls="track-labs" aria-selected="true">Labs</button>
+          <button type="button" role="tab" id="tab-labs" data-tab="labs" aria-controls="track-labs" aria-selected="true">Trails</button>
           <button type="button" role="tab" id="tab-players" data-tab="players" aria-controls="track-players" aria-selected="false" tabindex="-1">Player tracks</button>
           <button type="button" role="tab" id="tab-mine" data-tab="mine" aria-controls="track-mine" aria-selected="false" tabindex="-1">My tracks</button>
         </div>
