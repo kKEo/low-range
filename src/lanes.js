@@ -12,7 +12,7 @@ const APART = 0.5;     // how close together two points of a way may be, metres
 const MOST = 2000;     // how many points of a road a way may have: players share tracks, the roads on one may be of any length, and the lanes go from one thread to another
 const SPOTS = 4000;    // how many spots along one line beside a way are looked at, for the same reason
 const JOIN = 3;        // a road whose ends are this close is a ring, and two roads whose ends are go on in one another, metres
-const GAP = 30;        // how wide a gap a way goes over from one road to the next, metres, where the two point at each other: what a mud pit dug on a road takes out of it is a little wider than the pit
+const GAP = 30;        // how wide a gap a way goes over from one road to the next, metres, where the two point at each other: what a mud pit or a pool dug on a road takes out of it is a little wider than the pit or the pool
 const PIECES = 250;    // how many of a ground's roads are looked at for that: every end is held against every other, and a file may have any number of roads
 const LOOK = 4;        // how far along the way a truck is looked for, both ways from where it was last: this many times the lane's `side` (where)
 
@@ -40,7 +40,7 @@ function tip(P) {
 }
 
 /**
- * The roads that go on in one another, as one line each: [points, whether it is a ring]. A road comes to be in pieces when a mud pit is dug on it or some of its ruts are filled in
+ * The roads that go on in one another, as one line each: [points, whether it is a ring]. A road comes to be in pieces when a mud pit or a pool is dug on it or some of its ruts are filled in
  * (pruneRoads in terrainEdit.js), and when it is laid from both ends. Two ends belong together when they meet (JOIN), or when each points at the other over a gap (GAP). An end goes on
  * in one other at most: the nearest, and of those as near the one that is most nearly straight on.
  * Beside a fork the nearest may be the fork's: whatever is dug there cuts both roads, and their ends lie side by side. But pruneRoads marks the pieces of a road it cuts (goesOn), so with `cut`
