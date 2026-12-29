@@ -9,7 +9,7 @@ import { OBSTACLES } from '../../src/trail.js';
 
 export default (bot) => {
   const { world, truck, terrain } = bot, rules = world.use('challenges', new Rules(world)), measured = terrain.lab ? gold[terrain.lab.id]?.lanes || {} : {};
-  const most = OBSTACLES.find((o) => o.id === terrain.lab?.trail?.obstacles)?.pace ?? 40;   // a robot steers round nothing: on a trail with rocks and logs on it, it goes no faster than they allow, or than the lab itself says
+  const most = OBSTACLES.find((o) => o.id === terrain.lab?.trail?.obstacles)?.pace ?? 40;   // a robot steers round nothing: on a trail with rocks and logs on it, it goes about as fast as they allow, or as the lab itself says
   let view = null, round = 0, tries = 0, how = null, zone = null, steer = null, t = 0, rest = 0, slid = -1;   // slid: the road it slid off, by its place in the starts
 
   /** Is there time in a round to drive this lane as the lab itself says, with a fifth of the round to spare? Asked on a road only: a lab without run settings is driven at 8 km/h, and a round has time for 12. Any other lane is given up after how.seconds, and tried again faster. */

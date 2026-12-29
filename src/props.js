@@ -41,10 +41,10 @@ export const PROP = Object.fromEntries(PROPS.map((p, i) => [p.id.toUpperCase(), 
 /** For planting: conifers and broadleaves mixed, about seven to three. */
 export const MIXED = -1;
 
-/** The nearest size to r and h that a lying kind may have: [r, h]. As a file stores it, in single precision, so that it comes back the same. */
+/** The nearest size to r and h that a lying kind may have: [r, h]. As a file stores it, in single precision, so that it comes back the same: asked again of what it gave, it gives that, or the server would turn a track down for its sizes. */
 export function sizeOf(p, r, h) {
   const fit = (v, [a, b]) => (v > a ? (v < b ? v : b) : a);   // NaN: the smallest
-  r = fit(r, p.size.r); h = Math.min(fit(h, p.size.h), r * p.ratio);
+  r = Math.fround(fit(r, p.size.r)); h = Math.min(fit(h, p.size.h), r * p.ratio);
   return [Math.fround(r), Math.fround(h)];
 }
 /** Which of its kind's variants a lying thing is, 0 .. looks - 1. */

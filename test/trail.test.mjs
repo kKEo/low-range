@@ -143,7 +143,7 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
         kinds.add(PROPS[q.kind].id); if (q.h > HIGH[level]) bad.push(`${what}: a ${PROPS[q.kind].id} ${(q.h * 100).toFixed(0)} cm high lies on it`);
         for (const [x, z] of [[t.zones[0].x, t.zones[0].z], t.zones[0].goal, ...t.roads.slice(1).flatMap((P) => [P[0], P[P.length - 1]])]) clear = Math.min(clear, Math.hypot(q.x - x, q.z - z) - q.r);
       }
-      if (things(t).some((s) => s.kind !== PROP.LOG && stand(t).some((q) => Math.hypot(q.x - s.x, q.z - s.z) < s.r))) bad.push(`${what}: a tree stands in a rock`);
+      if (things(t).some((s) => stand(t).some((q) => { const sn = Math.sin(s.rot), cs = Math.cos(s.rot), a = s.kind === PROP.LOG ? Math.max(-s.r, Math.min(s.r, (q.x - s.x) * sn + (q.z - s.z) * cs)) : 0; return Math.hypot(q.x - s.x - a * sn, q.z - s.z - a * cs) < (s.kind === PROP.LOG ? s.h / 2 : s.r) + q.r; }))) bad.push(`${what}: a tree stands in a rock or a log`);
       if (things(t).length <= on.length) bad.push(`${what}: nothing lies off the trail`);
       if (t.lab.trail.obstacles !== level || /undefined/.test(t.lab.tip)) bad.push(`${what}: the recipe or the tip does not say so`);
       many[level] = made.obstacles; spots[level] += made.obstacles;
@@ -152,7 +152,7 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
     for (const k of kinds) seen.add(`${biome} ${k}`); if (kinds.has('slab') !== (biome === 'rocky-upland') || kinds.has('stump') && !LIES[biome].includes('stump')) bad.push(`${biome}, ${ground}: on it lie ${[...kinds].join(', ')}`);
   }
   for (const [biome, kinds] of Object.entries(LIES)) for (const k of kinds) if (!seen.has(`${biome} ${k}`)) bad.push(`${biome}: no ${k} on any of its trails`);
-  if (!(clear >= 10)) bad.push(`something lies ${clear.toFixed(1)} m from a start, a finish or a fork`);
+  if (!(clear >= 14)) bad.push(`something lies ${clear.toFixed(1)} m from a start, a finish or a fork`);
   check(!bad.length, bad.length ? `obstacles: ${[...new Set(bad)].slice(0, 6).join('; ')}` : `obstacles: on ${n} trails with rocks, logs and roots the line and the ground are those of the bare trail, to the last bit; ${spots.some}, ${spots.many} and ${spots.rough} spots on them from some to rough, ${clear.toFixed(1)} m or more from every start, finish and fork`);
 }
 

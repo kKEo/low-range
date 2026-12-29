@@ -530,7 +530,8 @@ some are listed with `make dev`, and open by their links elsewhere.
 who have Challenges on press the same to join, also while it is on; the one who opened it begins. A match has 3, 5 or 7
 rounds. In each round everyone drives the same lane at
 the same time for 90 seconds, as often as they like, and the best attempt counts. A lane that takes longer, by its length,
-by the result to beat or by what lies on it, gets as much more time, up to a quarter of an hour. Trucks close to yours are drawn
+by the result to beat or by what lies on it, gets as much more time, up to a quarter of an hour. That is not enough to crawl
+along a Rough trail on a 512 m pad: there the round goes to whoever gets furthest. Trucks close to yours are drawn
 see-through. The best three get 5, 3 and 2 points, everyone else who tried gets 1, and whoever is last picks the next
 lane. Reloading the page, to fit other upgrades for example, keeps your place and your points. To play without company,
 start a robot or two:
@@ -540,13 +541,13 @@ make robot LAB=steps MODS=challenges NAME=Rosie
 ```
 
 A robot drives as the lab says at first, and then faster. On a road that would take too long that way it is faster from the
-first, and once it has slid off, slow. It steers round nothing, so on a trail with obstacles it goes no faster than they allow.
+first, and once it has slid off, slow. It steers round nothing, so on a trail with obstacles it goes only about as fast as they allow.
 
 A match stays on one lab. The server (`mods/challenges/match.js`) keeps the clock and the points, but each page reports
 its own attempts: only what cannot be true is refused. That will do among friends, and is no protection against cheats.
 
 Without the eggs, full throttle is the quickest way over 21 of the 23 lanes that have an obstacle; with them, over
-none. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
+none. On the long trail of Pine forest flat out stays the quickest for the bench driver, which steers round nothing and breaks all ten: steer round what lies there, and you beat it. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
 `make gold` measures the labs that are new or have changed, your own ones too; another `"side"` for a lane is a change
 as well. Until then a lab has no gold to win, and neither has a copy of a starter lab with other lanes. A driver whose page does
 not run from the project's folder is told that silver is the most there.

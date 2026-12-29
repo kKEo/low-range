@@ -62,7 +62,7 @@ export const PROFILES = [
  * How much lies on the trail for the wheels to climb over or to be steered round. apart: how far it is from one spot to the next, metres: [least, how much more at most].
  * log, rock, strewn, stump, roots: how high each comes out of the ground, metres, the same way; a slab is as high as a rock. On muddy ground there is less, see `soft` in GROUNDS: { apart: times as far, high: times as high }.
  * pace: about how fast the bench driver, which steers round nothing, may drive there, km/h. Tried on trails of 256 m with the stock truck and the short one: at a crawl both get over all of it,
- * at 30 km/h one in six went over on `many`, and at 45 none got through on `rough`.
+ * at 30 km/h one in seven did not get through on `many`, and at 45 more than half did not on `rough`.
  */
 export const OBSTACLES = [
   { id: 'none', name: 'None' },

@@ -14,7 +14,7 @@ export const SECONDS = { count: 6, drive: 90, pick: 15, last: 8, podium: 45 };  
 // What a lane needs. SECONDS.drive is enough for one of `metres`, which is 12 km/h, or one with a result to beat of `best` seconds. A lane that takes longer by either of the
 // two, or by its `pace` where that is less than 12 km/h, gets as much more time, but never more than `most` times as much: a quarter of an hour, so that nobody is held in a round for an hour.
 export const ROUND = { metres: 300, best: 60, most: 10 };
-/** The pace that a round leaves time for on a trail with this many obstacles (OBSTACLES in src/trail.js), km/h: half of what the bench driver may do there, for a person steers round things, backs out and tries again. undefined where nothing lies. */
+/** The pace that a round leaves time for on a trail with this many obstacles (OBSTACLES in src/trail.js), km/h: half of what the bench driver may do there, for a person steers round things, backs out and tries again. On a large pad ROUND.most ends the round before that. undefined where nothing lies. */
 export const paceOn = (obstacles) => { const most = OBSTACLES.find((o) => o.id === obstacles)?.pace; return most && most / 2; };
 /** How much more time than SECONDS.drive a round on a lane of this length, with this result to beat and at this pace gets: 1 or more. */
 export const needs = ({ length = 0, best, pace = Infinity } = {}) => Math.min(ROUND.most, Math.max(1, length / ROUND.metres, length * 3.6 / pace / SECONDS.drive, (best || 0) / ROUND.best));
