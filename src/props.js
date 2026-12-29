@@ -23,16 +23,20 @@
 //         log half its length; h is how high it comes out of the ground, for a log its thickness
 // ratio   the most its height may be of its radius, so that no face of it is steeper than STEEP
 // looks   how many variants there are; which one it is goes by its turn (lookOf)
+// narrow  the narrowest that one may be across, as a share of its length. How narrow each one is goes by its turn as well (slimOf), so that no two are alike. Without it they are as wide as long
+// old     put down no more: it stays for the files that have it, for another shape would be another ground to drive on
 export const PROPS = [
   { id: 'conifer', name: 'Conifer', shape: 'conifer', r: [0.17, 0.14], h: [7, 8], drawn: [0.2, 10], solid: 0.5, apart: 3 },
   { id: 'broadleaf', name: 'Broadleaf', shape: 'broadleaf', r: [0.17, 0.14], h: [7, 8], drawn: [0.2, 10], solid: 0.5, apart: 3 },
   { id: 'post', name: 'Post', model: 'post', r: [0.12, 0], h: [1.5, 0], drawn: [0.12, 1.5], solid: 1, apart: 1 },
   { id: 'bush', name: 'Bush', shape: 'bush', r: [0.6, 0.5], h: [1.1, 1.1], drawn: [0.8, 1.5], solid: 0, apart: 1.2 },
-  { id: 'rock', name: 'Rock', lies: 'rock', of: 'rock', r: [0.18, 0.32], h: [0.1, 0.25], size: { r: [0.08, 1.5], h: [0.04, 1.2] }, ratio: 1.6, looks: 6, solid: 0, apart: 0.7 },
-  { id: 'slab', name: 'Slab', lies: 'slab', of: 'rock', r: [0.4, 0.6], h: [0.08, 0.17], size: { r: [0.2, 2], h: [0.04, 0.8] }, ratio: 0.8, looks: 4, solid: 0, apart: 1.6 },
+  { id: 'rock', name: 'Rock', lies: 'rock', of: 'rock', r: [0.18, 0.32], h: [0.1, 0.25], size: { r: [0.08, 1.5], h: [0.04, 1.2] }, ratio: 1.6, looks: 6, solid: 0, apart: 0.7, old: true },
+  { id: 'slab', name: 'Slab', lies: 'slab', of: 'rock', r: [0.4, 0.6], h: [0.08, 0.17], size: { r: [0.2, 2], h: [0.04, 0.8] }, ratio: 0.8, looks: 4, solid: 0, apart: 1.6, old: true },
   { id: 'log', name: 'Log', lies: 'log', of: 'wood', r: [1, 1], h: [0.15, 0.15], size: { r: [0.4, 5], h: [0.08, 0.8] }, ratio: 1, looks: 3, solid: 0, apart: 3 },
   { id: 'stump', name: 'Stump', lies: 'stump', of: 'wood', r: [0.4, 0.25], h: [0.2, 0.2], size: { r: [0.25, 1.2], h: [0.1, 0.8] }, ratio: 1.1, looks: 4, solid: 0, apart: 2 },
   { id: 'roots', name: 'Roots', lies: 'roots', of: 'wood', r: [0.8, 0.7], h: [0.06, 0.1], size: { r: [0.5, 2.5], h: [0.04, 0.35] }, ratio: 0.3, looks: 4, solid: 0, apart: 2 },
+  { id: 'stone', name: 'Rock', lies: 'stone', of: 'rock', r: [0.2, 0.32], h: [0.1, 0.2], size: { r: [0.08, 1.5], h: [0.04, 1.2] }, ratio: 1, looks: 24, narrow: 0.6, solid: 0, apart: 0.7 },
+  { id: 'flagstone', name: 'Slab', lies: 'flagstone', of: 'rock', r: [0.4, 0.6], h: [0.08, 0.17], size: { r: [0.2, 2], h: [0.04, 0.8] }, ratio: 0.6, looks: 12, narrow: 0.6, solid: 0, apart: 1.6 },
 ];
 /** The steepest face of anything that lies on the ground, rise over run: 76 degrees. */
 export const STEEP = 4;
@@ -49,9 +53,17 @@ export function sizeOf(p, r, h) {
 }
 /** Which of its kind's variants a lying thing is, 0 .. looks - 1. */
 export const lookOf = (p, rot) => Math.floor(Math.abs(rot) * 3.7 % 1 * p.looks);
-/** The turn that lies the same way as `turn` (radians) and gives look `look`: whole turns are added until it does. So a thing can be turned without becoming another. */
+/** How wide it is across, as a share of its length: 1 to p.narrow. What lookOf cuts off says it. */
+export const slimOf = (p, rot) => (p.narrow ? 1 - (1 - p.narrow) * (Math.abs(rot) * 3.7 % 1 * p.looks % 1) : 1);
+/** The turn that lies the same way as `turn` (radians) and gives look `look`: whole turns are added until it does. So a thing can be turned without becoming another. Where no two are alike (narrow) `look` has a fraction, which says how narrow it is; that comes out to a few hundredths. */
 export function turnFor(p, turn, look) {
   const from = ((turn % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  if (p.narrow) {
+    const want = Number.isInteger(look) ? look + 0.5 : Math.min(Math.max(look, Math.floor(look) + 0.02), Math.floor(look) + 0.98); let best = from, off = Infinity;
+    for (let k = 0; k < 1500; k++) { const rot = Math.fround(from + 2 * Math.PI * k), q = Math.abs(rot) * 3.7 % 1 * p.looks, d = Math.abs(q - want); if (d < off && Math.floor(q) === Math.floor(want)) { off = d; best = rot; } }
+    return Math.fround(best);
+  }
+  look = Math.floor(look);
   for (let k = 0; k < 400; k++) { const rot = Math.fround(from + 2 * Math.PI * k), q = Math.abs(rot) * 3.7 % 1 * p.looks; if (Math.floor(q) === look && q % 1 > 0.01 && q % 1 < 0.99) return rot; }
   return Math.fround(from);
 }

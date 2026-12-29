@@ -6,8 +6,8 @@
 // under it. A log is three meshes, for its ends keep their shape whatever its length: a body, and an end put on twice.
 
 import * as THREE from '../../vendor/three.module.js';
-import { PROPS, STEEP } from '../props.js';
-import { bake } from '../lying.js';
+import { PROPS, STEEP, slimOf } from '../props.js';
+import { lookStamp } from '../lying.js';
 import { SURFACES } from '../surfaces.js';
 
 const UNDER = -0.25;   // how far below the ground a mesh goes on, in units of its height, for where the ground is uneven
@@ -80,7 +80,7 @@ const made = new Map();
 export function meshesOf(kind, look) {
   const p = PROPS[kind], key = `${p.id} ${look}`;
   if (!made.has(key)) {
-    const stamp = bake(p.lies, look, p.ratio), tones = SURFACES.find((s) => s.id === p.of).tones, both = (fn) => ({ near: fn(1), far: fn(4) });
+    const stamp = lookStamp(kind, look), tones = SURFACES.find((s) => s.id === p.of).tones, both = (fn) => ({ near: fn(1), far: fn(4) });
     made.set(key, stamp.beam ? [{ ...both((e) => trunk(look, stamp, tones, e)), ends: [0] }, { ...both((e) => end(look, stamp, tones, e)), ends: [1, -1] }] : [{ ...both((e) => dome(p.lies, look, stamp, tones, e)), ends: [0] }]);
   }
   return made.get(key);
@@ -90,7 +90,7 @@ const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3
 /** Where a mesh of thing `o` (an entry of terrain.trees) goes, written to the matrix m. end: 0, or 1 or -1 for the front or the back end of a log. */
 export function placeOf(o, end, m) {
   const log = PROPS[o.kind].lies === 'log', sn = Math.sin(o.rot), cs = Math.cos(o.rot), full = o.r - o.h / STEEP;   // full: how far from its middle a log is of its full thickness
-  const wide = log ? o.h : o.r, long = !log ? o.r : end ? o.h * end : full, off = end * full;
+  const wide = log ? o.h : o.r * slimOf(PROPS[o.kind], o.rot), long = !log ? o.r : end ? o.h * end : full, off = end * full;
   const side = end < 0 ? -wide : wide;   // the back end is turned round, not mirrored, so its faces still look out
   _x.set(cs * side, (o.gx * cs - o.gz * sn) * side, -sn * side); _y.set(0, o.h, 0); _z.set(sn * long, (o.gx * sn + o.gz * cs) * long, cs * long);   // it leans with the ground: along x and z it stays where the ground query has it
   return m.makeBasis(_x, _y, _z).setPosition(o.x + sn * off, o.y + (o.gx * sn + o.gz * cs) * off, o.z + cs * off);

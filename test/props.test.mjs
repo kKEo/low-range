@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { PROPS, PROP, MIXED, STEEP, LEGACY_PROPS, propTable, propMap, sizeOf, lookOf, turnFor } from '../src/props.js';
+import { PROPS, PROP, MIXED, STEEP, LEGACY_PROPS, propTable, propMap, sizeOf, lookOf, slimOf, turnFor } from '../src/props.js';
 import { bake, stampOf, HEAP } from '../src/lying.js';
 import { SURF } from '../src/surfaces.js';
 import { groundHash } from '../src/together.js';
@@ -90,6 +90,7 @@ const pad = async () => buildLab(newLab('props', 'Props', { size: 64, cell: 0.5 
 
 // --- what lies on the ground ---
 
+const percent = (v) => `${(v * 100).toFixed(1)} %`;
 const LYING = PROPS.map((p, i) => i).filter((i) => PROPS[i].lies), deg = (g) => (Math.atan(g) * 180 / Math.PI).toFixed(0);
 /** A turn that gives a kind the look `k`. */
 const turnOf = (kind, k) => turnFor(PROPS[kind], 0, k);
@@ -98,10 +99,10 @@ const turnOf = (kind, k) => turnFor(PROPS[kind], 0, k);
 {
   const bad = []; let looks = 0, steepest = 0;
   for (const kind of LYING) for (let k = 0; k < PROPS[kind].looks; k++) {
-    const p = PROPS[kind], s = bake(p.lies, k, p.ratio), again = bake(p.lies, k, p.ratio), { n, H } = s, w = n + 1, step = 2 * s.reach / n;
+    const p = PROPS[kind], s = bake(p.lies, k, p.ratio, p.narrow), again = bake(p.lies, k, p.ratio, p.narrow), thin = p.narrow || 1, { n, H } = s, w = n + 1, step = 2 * s.reach / n;
     let g = 0, rim = -Infinity; looks++;
     if (s.beam) { for (let i = 0; i < n; i++) g = Math.max(g, Math.abs(H[i + 1] - H[i]) / step); rim = Math.max(H[0], H[n]); } else {
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * w + i, b = a + w + 1; g = Math.max(g, Math.hypot(H[a + 1] - H[a], H[a + w] - H[a]) / step * p.ratio, Math.hypot(H[a + w] - H[b], H[a + 1] - H[b]) / step * p.ratio); }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * w + i, b = a + w + 1; g = Math.max(g, Math.hypot((H[a + 1] - H[a]) / thin, H[a + w] - H[a]) / step * p.ratio, Math.hypot((H[a + w] - H[b]) / thin, H[a + 1] - H[b]) / step * p.ratio); }
       for (let i = 0; i < w; i++) rim = Math.max(rim, H[i], H[n * w + i], H[i * w], H[i * w + n]);
     }
     steepest = Math.max(steepest, g);
@@ -111,11 +112,11 @@ const turnOf = (kind, k) => turnFor(PROPS[kind], 0, k);
     if (Math.max(...H) !== 1) bad.push(`${p.id} ${k} is ${Math.max(...H)} high, not 1`);
     if (stampOf(kind, turnOf(kind, k)).H.some((h, i) => h !== H[i])) bad.push(`${p.id} ${k} is not the one its turn gives`);
   }
-  check(!bad.length, bad.length ? `stamps: ${bad.join('; ')}. See RECIPES in src/lying.js` : `stamps: ${looks} looks of ${LYING.length} kinds bake, twice the same; no face is steeper than ${deg(steepest)}°, and every rim is under the ground`);
+  check(!bad.length, bad.length ? `stamps: ${bad.join('; ')}. See RECIPES in src/lying.js` : `stamps: ${looks} looks of ${LYING.length} kinds bake, twice the same; no face is steeper than ${deg(steepest)}°, at its highest and its narrowest, and every rim is under the ground`);
 }
 
 // On a pad with one of each: bare ground beyond them, the height they say on top, no jump on the way over, and what they are made of.
-const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return E.layThing(t, kind, -20 + i * 9, 3, 0.4 + i, (p.r[0] + p.r[1]), (p.h[0] + p.h[1])); });
+const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return E.layThing(t, kind, -22 + i * 7, 3, 0.4 + i, (p.r[0] + p.r[1]), (p.h[0] + p.h[1])); });
 {
   const { terrain: t } = await pad(), level = t.heightAt(0, 0), all = oneOfEach(t), out = new Float64Array(3), bad = [];
   for (const o of all) {
@@ -157,8 +158,9 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     for (let iz = 0; iz < t.nv; iz++) for (let ix = 0; ix < t.nv; ix++) t.heights[iz * t.nv + ix] = 20 + g * (iz * c - t.half) - 0.5 * g * (ix * c - t.half);
     t.rebuildFluid();
     for (const kind of LYING) for (let look = 0; look < PROPS[kind].looks; look++) {
-      const q = PROPS[kind], o = E.layThing(t, kind, (look - 2) * 8, -20 + (kind - LYING[0]) * 10, turnOf(kind, look) + 270 * look, (q.r[0] + q.r[1]) * 1.1, q.h[0] + q.h[1]);
-      if (lookOf(q, o.rot) !== look && !bad.length) o.rot = Math.fround(turnOf(kind, look));
+      const q = PROPS[kind], o = E.layThing(t, kind, (look % 6 - 2.5) * 8, -20 + LYING.indexOf(kind) * 7, turnOf(kind, look) + 270 * look, (q.r[0] + q.r[1]) * 1.1, q.h[0] + q.h[1]);
+      t.trees = [o];
+      if (lookOf(q, o.rot) !== look) o.rot = Math.fround(turnOf(kind, look));
       t.indexTrees();
       for (const { near, far, ends } of meshesOf(kind, look)) for (const end of ends) {
         placeOf(o, end, m); tris = Math.max(tris, near.attributes.position.count / 3);
@@ -173,6 +175,20 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     }
   }
   check(!bad.length && corners > 10000, bad.length ? `drawing: ${bad.join('; ')} (${off} of ${corners} points). See src/render/lying.js` : `drawing: ${corners} corners and faces of what is drawn lie on the ground query to within ${(most * 1000).toFixed(2)} mm, on the level and on a slope; ${tris} triangles at most`);
+}
+
+// No two rocks are alike. How far two shapes are from each other is the mean distance of their heights, as a share of a rock's height, where either is above the ground, with one of them turned and mirrored to fit best.
+// The six rocks and four slabs there were before have 11 and 14 %, which is what this has to tell from the new ones.
+{
+  const at = (s, a, b) => { const g = (a + s.reach) * s.n / (2 * s.reach), f = (b + s.reach) * s.n / (2 * s.reach); if (!(g > 0 && f > 0 && g < s.n && f < s.n)) return 0; const i = g | 0, j = f | 0, t = g - i, u = f - j, w = s.n + 1, H = s.H; return Math.max(0, (H[j * w + i] * (1 - t) + H[j * w + i + 1] * t) * (1 - u) + (H[(j + 1) * w + i] * (1 - t) + H[(j + 1) * w + i + 1] * t) * u); };
+  const apart = (A, a, B, b) => { let best = Infinity; for (const m of [1, -1]) for (let k = 0; k < 48; k++) { const c = Math.cos(k * Math.PI / 24), s = Math.sin(k * Math.PI / 24); let sum = 0, n = 0; for (let y = -1; y <= 1; y += 0.1) for (let x = -1; x <= 1; x += 0.1) { const p = at(A, x / a, y), q = at(B, m * (x * c - y * s) / b, x * s + y * c); if (p || q) { sum += (p - q) ** 2; n++; } } best = Math.min(best, Math.sqrt(sum / n)); } return best; };
+  const spread = (kind, slim) => { const p = PROPS[kind], S = Array.from({ length: p.looks }, (_, k) => bake(p.lies, k, p.ratio, p.narrow)), d = []; for (let i = 0; i < S.length; i++) for (let j = 0; j < i; j++) d.push(apart(S[i], slim(i), S[j], slim(j))); return [Math.min(...d), d.reduce((s, x) => s + x) / d.length]; };
+  const said = {}, one = () => 1, own = (i) => 1 - 0.4 * (i * 0.618 % 1); for (const k of ['rock', 'slab', 'stone', 'flagstone']) said[k] = spread(PROP[k.toUpperCase()], PROPS[PROP[k.toUpperCase()]].narrow ? own : one);
+  check(said.stone[1] >= 0.2 && said.flagstone[1] >= 0.2 && said.stone[0] > said.rock[0] && said.rock[1] < 0.15 && said.slab[1] < 0.18, `shapes: two rocks differ by ${percent(said.stone[1])} on average and ${percent(said.stone[0])} at the least, two slabs by ${percent(said.flagstone[1])} and ${percent(said.flagstone[0])}; the ones of before by ${percent(said.rock[1])} and ${percent(said.slab[1])}`);
+  // Of a hundred that are strewn no two have the same shape and the same width. One that is turned stays the one it is.
+  const { terrain: t } = await pad(); E.plantTrees(t, 0, 0, 22, 260, PROP.STONE, rnd(77)); const p = PROPS[PROP.STONE], some = t.trees.slice(0, 100), marks = new Set(some.map((o) => `${lookOf(p, o.rot)} ${slimOf(p, o.rot).toFixed(4)}`)), wide = some.map((o) => slimOf(p, o.rot)), sorts = new Set(some.map((o) => lookOf(p, o.rot)));
+  let off = 0; for (let i = 1; i < 500; i++) { const q = i * 0.0479 % 24, was = [Math.floor(q), 1 - 0.4 * (q % 1)], rot = turnFor(p, i * 0.37, q); off = Math.max(off, lookOf(p, rot) === was[0] ? Math.abs(slimOf(p, rot) - was[1]) : 9, Math.abs(Math.sin(rot - i * 0.37)) * 5); }
+  check(some.length === 100 && marks.size === 100 && sorts.size > 20 && Math.min(...wide) >= 0.6 && Math.max(...wide) <= 1 && Math.max(...wide) - Math.min(...wide) > 0.35 && off < 0.07, `shapes: of 100 rocks strewn at random no two are the same; they have ${sorts.size} shapes and are ${Math.min(...wide).toFixed(2)} to ${Math.max(...wide).toFixed(2)} times as wide as long; turned in the editor one keeps its shape, and its width to ${percent(off)}`);
 }
 
 // The truck meets them. Speeds are held as a driver would; "whole" is every number finite and the truck on its wheels.

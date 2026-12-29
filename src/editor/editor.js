@@ -49,7 +49,7 @@ const WATER_MODES = [
 ];
 const KEYS = '1234567890-=';   // the key of each tool, in order; the last two by where they are, right of the 0
 // What the Objects tool puts down: each kind in props.js, with a mix of the trees after the trees.
-const KINDS = PROPS.flatMap((p, kind) => [{ kind, name: p.name }, ...(kind === PROP.BROADLEAF ? [{ kind: MIXED, name: 'Mixed' }] : [])]);
+const KINDS = PROPS.flatMap((p, kind) => (p.old ? [] : [{ kind, name: p.name }, ...(kind === PROP.BROADLEAF ? [{ kind: MIXED, name: 'Mixed' }] : [])]));
 // What lies on the ground can be put down one by one, each of the size and the way it should have, or scattered.
 const LAY_MODES = ['One at a time', 'Scatter'];
 const LAY_HINTS = {
@@ -249,7 +249,7 @@ export class Editor {
         if (!E.removeTrees(t, h.x, h.z, CLEAR)) { this.history.cancel(); this.hud.toast('There is nothing under the cursor to take away.', 2.5); return; }
         this._finish(this.history.commit()); return;
       }
-      this.laying = { x: h.x, z: h.z, trees: t.trees, edited: t.treesEdited, look: Math.floor(Math.random() * PROPS[this.kind].looks), at: '' };
+      this.laying = { x: h.x, z: h.z, trees: t.trees, edited: t.treesEdited, look: Math.random() * PROPS[this.kind].looks, at: '' };
       this._layThing(); return;
     }
     if (tool === 'ramp' || tool === 'block') { this.rampFrom = { x: h.x, z: h.z, y: h.y }; return; }

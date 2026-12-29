@@ -743,7 +743,14 @@ Rocks, slabs, logs, stumps and roots are in the same list, but they lie on the g
 drives over them, and grounds on them. Each kind is a recipe in `src/lying.js`, baked once into a fine grid of heights,
 a stamp. Where such a thing lies, `probe` answers the higher of the ground and the stamp, and `surfaceAt` what it is made of, so
 the tyres, the axle housings, the belly and the camera meet it with no code of their own. A thing takes its height and its
-tilt from the ground under it, and rides along when that is changed. The generated world has them on its trails, every 45 to
+tilt from the ground under it, and rides along when that is changed.
+
+No two rocks are alike. There are 24 shapes of rock, from six recipes that take turns (a block, a wedge, a boulder, a ridge, one that has split
+and one with a step), and 12 of slab from four. On top of that each one is narrower across than it is long, by up to 40 %. Both go by the turn it was put down with, so
+the file holds nothing more than place, size and turn. The rocks and slabs from before, 6 shapes and 4, stay in the list as kinds marked
+`old`, for another shape is another ground to drive on: tracks that have them drive as they did, and the editor puts down only the new ones.
+
+The generated world has them on its trails, every 45 to
 110 m, small enough for the stock truck in low range, and larger ones beside them (`_strew` in `src/terrain.js`). Their sizes are held to what each kind allows, so
 that no face is steeper than 76°. They are drawn from the same stamps (`src/render/lying.js`), triangle for triangle near the
 eye, so the tyres sit on what you see, and at every level of Nature, since they are solid. To place one from code: `layThing` in `src/terrainEdit.js`.

@@ -127,7 +127,7 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
 // What lies on the trail. With every country and every ground: the level of obstacles changes neither the line nor the ground, only what lies there and the trees that make room for it; it is the same every time;
 // what one meets is as high as the level says and no higher, nearer together from one level to the next, and what makes one country unlike another; and it keeps clear of start, finish and forks.
 {
-  const LIES = { 'pine-forest': ['log', 'roots', 'rock', 'stump'], 'mixed-woodland': ['log', 'roots', 'rock', 'stump'], 'rocky-upland': ['rock', 'slab'], 'marsh-meadow': ['log', 'rock'] }, HIGH = { some: 0.36, many: 0.41, rough: 0.46 }, bad = [], spots = { some: 0, many: 0, rough: 0 }, seen = new Set(); let n = 0, clear = Infinity;
+  const LIES = { 'pine-forest': ['log', 'roots', 'stone', 'stump'], 'mixed-woodland': ['log', 'roots', 'stone', 'stump'], 'rocky-upland': ['stone', 'flagstone'], 'marsh-meadow': ['log', 'stone'] }, HIGH = { some: 0.36, many: 0.41, rough: 0.46 }, bad = [], spots = { some: 0, many: 0, rough: 0 }, seen = new Set(); let n = 0, clear = Infinity;
   const things = (t) => t.trees.filter((q) => PROPS[q.kind].lies), stand = (t) => t.trees.filter((q) => !PROPS[q.kind].lies);
   for (const [i, { id: biome }] of BIOMES.entries()) for (const [j, { id: ground }] of GROUNDS.entries()) {
     const recipe = { seed: 600 + 4 * i + j, biome, ground, profile: PROFILES[(i + j) % 3].id }, bare = await generateTrail({ ...recipe, obstacles: 'none' }), kinds = new Set(), many = {};
@@ -149,7 +149,7 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
       many[level] = made.obstacles; spots[level] += made.obstacles;
     }
     if (!(many.some > 3 && many.many > 1.2 * many.some && many.rough > many.many)) bad.push(`${biome}, ${ground}: ${many.some}, ${many.many} and ${many.rough} spots from some to rough`);
-    for (const k of kinds) seen.add(`${biome} ${k}`); if (kinds.has('slab') !== (biome === 'rocky-upland') || kinds.has('stump') && !LIES[biome].includes('stump')) bad.push(`${biome}, ${ground}: on it lie ${[...kinds].join(', ')}`);
+    for (const k of kinds) seen.add(`${biome} ${k}`); if (kinds.has('flagstone') !== (biome === 'rocky-upland') || kinds.has('stump') && !LIES[biome].includes('stump')) bad.push(`${biome}, ${ground}: on it lie ${[...kinds].join(', ')}`);
   }
   for (const [biome, kinds] of Object.entries(LIES)) for (const k of kinds) if (!seen.has(`${biome} ${k}`)) bad.push(`${biome}: no ${k} on any of its trails`);
   if (!(clear >= 14)) bad.push(`something lies ${clear.toFixed(1)} m from a start, a finish or a fork`);

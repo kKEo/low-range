@@ -642,8 +642,8 @@ export function tileSpan(t, id) {
 
 // A few heights at fixed spots. If a saved record was made on a different generated world, they differ.
 // GENERATOR goes last: raise it when the generator builds something new that the spots may miss (2: ruts on the trails; 3: logs, roots and rocks on them; 4: trails that meet
-// each other and the proving ground level; 5: puddles and pools on them).
-const GENERATOR = 5, SPOTS = 48;
+// each other and the proving ground level; 5: puddles and pools on them; 6: rocks of other shapes).
+const GENERATOR = 6, SPOTS = 48;
 function probe(t) {
   const out = [], len = t.heights.length;
   for (let i = 0; i < SPOTS; i++) out.push(Math.round(t.heights[(i * 86243 + 4099) % len] * 1000) / 1000);
