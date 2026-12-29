@@ -5,7 +5,7 @@ HOST ?= 127.0.0.1
 URL  := http://$(HOST):$(PORT)/
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test labs starter-labs vehicles models built-in-models robot bench baseline site mods mod gold node online load admin podman image container stack stack-status stack-down deploy-access
+.PHONY: help dev test test-changed test-list labs starter-labs vehicles models built-in-models robot bench baseline site mods mod gold node online load admin podman image container stack stack-status stack-down deploy-access
 
 help: ## List the tasks
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -24,34 +24,18 @@ dev: node ## Start the dev server, which also saves lab tracks (another port: ma
 	fi
 	@node tools/serve.mjs --port $(PORT) $(if $(MODS),--mods $(MODS),) --host $(HOST)
 
-test: node ## Run the physics, vehicle, model, world, terrain editor, lab, trail map, trail form, prop, nature, graphics, command, touch, driving-together, online game, game server, activity record, page report, dashboard, game mod, start card and baseline tests
-	node test/physics.test.mjs
-	node test/vehicles.test.mjs
-	node test/upgrades.test.mjs
-	node test/suspension.test.mjs
-	node test/powertrain.test.mjs
-	node test/driver.test.mjs
-	node test/models.test.mjs
-	node test/world.test.mjs
-	node test/editor.test.mjs
-	node test/labs.test.mjs
-	node test/trail.test.mjs
-	node test/trailForm.test.mjs
-	node test/props.test.mjs
-	node test/nature.test.mjs
-	node test/graphics.test.mjs
-	node test/commands.test.mjs
-	node test/touch.test.mjs
-	node test/together.test.mjs
-	node test/online.test.mjs
-	node test/server.test.mjs
-	node test/activity.test.mjs
-	node test/report.test.mjs
-	node test/dashboard.test.mjs
-	node test/mods.test.mjs
-	node test/startCard.test.mjs
-	node tools/mods.mjs test
-	node test/baseline.test.mjs
+# Only what is said after `make` counts, not what the environment happens to hold: a DRY or ONLY left there would make the final pass pass with nothing, or a part, run.
+said = $(if $(findstring command,$(origin $(1))),$($(1)))
+RUN_TESTS = node tools/test.mjs $(if $(call said,ONLY),--only '$(ONLY)',) $(if $(filter 1,$(call said,DRY)),--dry,)
+
+test: node ## Run every test, the final pass before merging (some, by category or name: make test ONLY=editor,server; DRY=1 only says which)
+	@$(RUN_TESTS)
+
+test-changed: node ## Run the tests that your changes concern, while working (since another commit: BASE=HEAD~1; DRY=1 only says which)
+	@$(RUN_TESTS) --changed $(if $(call said,BASE),--base '$(BASE)',)
+
+test-list: node ## List the tests by category, and how long each takes
+	@node tools/test.mjs --list
 
 labs: node ## Rebuild the list of lab tracks after adding or removing a file in labs/ by hand
 	@node tools/labs.mjs index

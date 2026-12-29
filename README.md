@@ -946,8 +946,41 @@ lowRange.vehicle.setState(s)               // back to that moment
 ## Tests
 
 ```sh
-make test            # or: npm test
+make test-changed            # while working: the tests that your changes concern
+make test ONLY=editor,labs   # some, by category or by name
+make test                    # all of them, about ten minutes: the final pass before merging (or: npm test)
+make test-list               # the categories, their tests and how long each takes
 ```
+
+While working, run `make test-changed` after each step, and `make test` once at the end, when the work is ready to
+merge. GitHub runs all of them on every pull request.
+
+| Category | Tests | About |
+|---|---|---|
+| `driving` | physics, commands, baseline | 2 min 25 s |
+| `truck` | vehicles, upgrades, suspension, powertrain, driver, models | 45 s |
+| `ground` | world, editor, props, nature, graphics | 45 s |
+| `labs` | labs, trail | 1 min 35 s |
+| `page` | trailForm, touch, startCard | 15 s |
+| `online` | together, online | 15 s |
+| `server` | server, activity, report, dashboard | 2 min 25 s |
+| `mods` | mods, and modsOwn: the tests that the mods bring | 1 min 50 s |
+| `tools` | tests: the list of tests itself | 9 s |
+
+`ONLY` takes categories and tests, mixed as you like. Where both have the same name it is the category;
+`ONLY=server.test.mjs` is the test alone. Tests run one after another, since several are sensitive to time. When one fails the others still
+run, and the end names those that failed, with the command that runs just them again. `DRY=1` with `make test` or `make test-changed` only says what would run.
+Write `ONLY`, `DRY` and `BASE` after `make`: set in the environment they do not count, so that `make test` alone is always the whole suite.
+
+`make test-changed` looks at what changed since the branch left `origin/master` (or `master`, where there is no such), committed or not, and
+at new, deleted and renamed files too; `BASE=HEAD~1` compares with another commit. It picks the tests that load a changed file or read it as text, and those that stand for the
+area it belongs to, and says for each why. Whatever alters how a truck drives runs baseline. A file it knows nothing of runs everything; `landing/`
+or `infra/` runs nothing. A pick can miss something, so it does not replace the final pass.
+
+The tests, their categories and the rules for which files each stands for are in `test/list.mjs`, and nowhere else. A new
+test is a file `test/<name>.test.mjs` and a line in `TESTS` there; a new folder needs a line in `RULES`. `test/tests.test.mjs` fails until they have one.
+
+What each file checks:
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
@@ -1024,7 +1057,9 @@ make baseline        # then look at what changed: git diff test/baseline.json
 ```
 
 The exact comparison holds on the JavaScript engine the baseline was recorded with; on another one the test
-compares outcomes and times instead. `.github/workflows/test.yml` runs `make test` on every pull request.
+compares outcomes and times instead.
+`test/tests.test.mjs` checks the list of tests: that no test and no file of the project is missing from it, what typical changes
+pick, how the changes are read from git and what the make targets run (in a small repository it makes for this), and that the runner goes on after a failure and leaves nothing running when it is stopped.
 
 ## Layout
 
@@ -1091,7 +1126,8 @@ deploy/                 what it takes to run the game server in containers on a 
 infra/                  the Linode itself, its firewall and backups, and the balancer in front, with Terraform
 Dockerfile              the game server's container image
 tools/                  the build of the public site, dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
-                        folder upkeep, the starter labs, the models, the bench, the baseline
+                        folder upkeep, the starter labs, the models, the bench, the baseline, and the runner of the tests (test), which picks those that a change concerns
+test/                   the tests, and their list with the categories and the files each stands for (list)
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             terrain mesh and the water of pools (pools), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
