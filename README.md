@@ -447,7 +447,8 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   `make admin DO="room"` lists the largest tracks and `make admin DO="delete <track>"` deletes one for good, or all of its
   maker with `all` behind it; hiding a track or banning its maker frees nothing.
   The numbers are `ROOM` in `server/api.mjs`, `LIMITS` in `server/check.mjs` and `server/server.mjs`. **A proxy in front has a
-  limit of its own**: the one in `deploy/caddy/Caddyfile`, `max_size`, has to be 6 MB or more for the largest tracks.
+  limit of its own**: the one in `deploy/caddy/Caddyfile`, `max_size`, is 8 MB. It has to stay above 6 MB for the largest
+  tracks, and a server that is up already gets a changed one only when `setup.sh` is run on it again (`deploy/README.md`).
 - **Without an account** you can do everything but publish. Your tracks then belong to your browser.
 - **Game mods** are picked when a game is made, and hold for everyone in it. **The editor** is closed in a game.
 - **A record of activity.** The server writes down who played what: games, drives with their sums, timed runs and the way over

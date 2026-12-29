@@ -80,7 +80,10 @@ has ended, 90 minutes later at most. If the new version does not start, nothing 
 before. Each slot is pinned to the image it fetched, so a tag that moves on does not change a running slot.
 
 After a change to `compose.yaml` or the Caddyfile, run `setup.sh` again (it leaves the settings alone) and then
-`low-range-deploy`. A changed proxy is started afresh, which ends the lines of the players in a game.
+`low-range-deploy`. A changed proxy is started afresh, which ends the lines of the players in a game. Neither `low-range-deploy`
+alone nor the workflow brings a new Caddyfile. So a server that was set up while the proxy let through 2 MB goes on turning
+away tracks larger than that, until `setup.sh` is run on it again. Now the proxy lets through 8 MB, and the game server itself
+turns away a track of more than 6 MB, in words of its own.
 
 ### A server from before the dashboard
 
@@ -133,6 +136,8 @@ low-range-admin queue            # tracks that wait for the library
 low-range-admin file <track>     # one track's file, to look at in the editor (Import)
 low-range-admin approve <track> <version>   # the one you looked at; or: decline <track> <reason>
 low-range-admin reports          # what players reported; hide <track> <reason> takes a track down
+low-range-admin room             # how full the space for tracks is, and the 30 largest; "room 100" lists 100
+low-range-admin delete <track>   # delete a track for good, or several; this cannot be undone
 low-range-admin switch games off # no new games; also: uploads, contact
 low-range-admin notice "Back at eight"
 low-range-admin numbers          # games, drivers and tracks a day
@@ -148,6 +153,12 @@ low-range-admin erase <player>   # take a player off the record of activity; the
   `rclone`, set up an Object Storage bucket, and put `BACKUP_TO=<remote>:<bucket>/low-range` into `/opt/low-range/backup.env`.
   A track file written by `low-range-admin file <track>` lands there too, and stays until you delete it.
   The record of activity is not in them (below).
+- **Room for tracks**: when they take 4 GB, no track can be saved until some are deleted. `low-range-admin room` says how much
+  is in use and lists the largest, with their makers and whether they are in the library. `low-range-admin delete <track>`
+  deletes a track with all its versions, or several when you name several; with `all` behind it (`delete <track> all`), every
+  track of its maker. It does not ask first, and **it cannot be undone**: look at the track before (`show`, `file`). Games on it
+  end within half a minute. `hide` and `ban` make no room. Whoever is to stay away is banned first, with `ban <track>`: after
+  the deletion there is no track left to name them by.
 - **The data** is in the Docker volume `low-range_data`, which both slots share. `docker compose down -v` would delete it: don't.
 - **Bringing one back**: stop both slots (`docker stop -t 5 low-range-a low-range-b`), then
   `docker run --rm -v low-range_data:/data -v /var/backups/low-range:/backups --entrypoint sh $(grep '^IMAGE_A=' /opt/low-range/.env | cut -d= -f2) -c 'gunzip -c /backups/<copy>.db.gz > /data/low-range.db && rm -f /data/low-range.db-wal /data/low-range.db-shm'`,

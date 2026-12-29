@@ -45,8 +45,9 @@ import /etc/caddy/active.caddy
 
 {$DOMAIN} {
 	encode zstd gzip
+	# More than the largest shared track, 6 MB (LIMITS.bytes in server/check.mjs), so that the server says itself what is too large.
 	request_body {
-		max_size 2MB
+		max_size 8MB
 	}
 
 	handle_path /a/* {
@@ -67,6 +68,10 @@ import /etc/caddy/active.caddy
 		respond "There is nothing at this address." 404
 	}
 
+	# Larger than that. The page goes by the number and tells the player what to do (unanswered in src/onlineCard.js).
+	handle_errors 413 {
+		respond "This is more than the game server takes. Send less than 8 MB." 413
+	}
 	handle_errors {
 		import old_slot_gone
 		respond "The game server is not running just now. Try again in a minute." 502
