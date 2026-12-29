@@ -41,7 +41,7 @@ export function pages({ operator, contact, activityDays = 90 }) {
     '/terms': page('Terms', `
 <p>This game server is run by ${who}. Contact: ${at}.</p>
 <h2>Playing</h2><p>The game is free and comes without any promise that it is available or free of faults. Do not disturb other players' games, try to break the server, or get round its limits. Whoever does can be kept out.</p>
-<h2>Your tracks</h2><p>A track you save stays yours. By sharing it you let this server store it, show its name and yours, and let others drive on it and make games on it, for as long as you share it. You can stop sharing it, or delete it, at any time; games that are running on it then end.</p>
+<h2>Your tracks</h2><p>A track you save stays yours. By sharing it you let this server store it, show its name and yours, and let others drive on it and make games on it, for as long as you share it. You can stop sharing it, or delete it, at any time; games that others made on it then end.</p>
 <p>Share only tracks you made or may share. Names and descriptions must not be unlawful, hateful, sexual, or give away anything about a real person.</p>
 <h2>What gets taken down</h2><p>Every shared track has a Report button. Reports are read by a person. A track that breaks these terms or the law is taken down, and its maker sees the reason next to the track. To object, write to ${at}.</p>`),
     '/privacy': page('Privacy', `

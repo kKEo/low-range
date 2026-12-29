@@ -76,6 +76,9 @@ export class DataFile {
   close() { this.db.close(); }
 }
 
+/** Is this track, a row of `tracks`, open to others than its maker: by its link, or in the library? */
+export const isShared = (t) => t.sharing === 'link' || t.listed > 0;
+
 export class Store extends DataFile {
   constructor(file, now = () => Date.now()) { super(file, VERSIONS); this.now = now; }
 

@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readConfig, ROOT } from './config.mjs';
-import { Store, SWITCHES } from './store.mjs';
+import { Store, SWITCHES, isShared } from './store.mjs';
 import { Online } from './online.mjs';
 import { Checker } from './check.mjs';
 import { SignIn } from './signin.mjs';
@@ -46,7 +46,8 @@ export async function start(config, { root = ROOT, say: print = console.error } 
     count: (what, n) => { try { store.count(what, n); } catch (e) { say('Not counted:', e.message); } },
     // A track may be offered to everyone once its maker has driven it to a finish here.
     ran({ game, driver, run }) { if (run.outcome === 'cleared' && game.track.kind === 'shared' && driver.account && store.track(game.track.id)?.account === driver.account) store.prove(game.track.id, game.track.version, run.time, driver.car); },
-    may: (g) => { if (g.track.kind !== 'shared') return true; const t = store.track(g.track.id); return !!t && !t.hidden; },
+    // A game on a player's track goes on for as long as the track is shared. One that its own maker made does so in any case: a track that is private is driven there, to prove it for the library.
+    may: (g) => { if (g.track.kind !== 'shared') return true; const t = store.track(g.track.id); return !!t && !t.hidden && (g.own || isShared(t)); },
   });
   const checker = new Checker({ say, took: (ms) => meters.gauge('check ms', ms) }), signIn = new SignIn({ config, store });
   const api = new Api({ config, root, store, online, checker, signIn, limits, mods, activity, say });
