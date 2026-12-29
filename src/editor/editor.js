@@ -524,7 +524,7 @@ export class Editor {
     const was = this.lost; this.lost = roadless(this.terrain, this.markers.rebuild());
     if (this.lab) this._startsText();
     const other = (a, b) => a.find((l) => !b.some((q) => q.index === l.index)), lane = other(this.lost, was), back = other(was, this.lost);
-    if (lane) this.hud.toast(`No road leads from "${lane.name}" to its finish, so its lane is the straight line. Both have to be on one road, or within ${BESIDE} m of it. If the road is in pieces, lay the missing stretch with the Ruts tool (-), from the end of one piece to the end of the next.`, 12);
+    if (lane) this.hud.toast(`No road leads from "${lane.name}" to its finish, so its lane is the straight line. Both have to be on one road, or within ${BESIDE} m of it. If the road is in pieces, lay the missing stretch with the Ruts tool (-), from the end of one piece to the end of the next. Go round a pool, not through it: ruts let its water sink.`, 12);
     else if (back && this.terrain.zones[back.index]?.goal) this.hud.toast(`A road leads from "${back.name}" to its finish again.`, 3);
   }
 
@@ -643,7 +643,7 @@ export class Editor {
   _startsText() {
     const lab = this.lab, m = lab.starts.length, timed = lab.starts.filter((q) => q.goal).length;
     $('ed-starts').textContent = (m ? `${m} start${m === 1 ? '' : 's'}, ${timed ? `${timed} with a finish` : 'none with a finish yet'}. ${m === 1 ? 'Key 1 puts the truck there' : `Keys 1 to ${m % 10} put the truck at them`} when driving.` : 'No starts yet: the truck begins near the south edge. Centre the view where a run should begin, face the way to go, and press Add start.')
-      + this.lost.map((l) => ` No road leads from "${l.name}" to its finish: lay one with the Ruts tool.`).join('');
+      + this.lost.map((l) => ` No road leads from "${l.name}" to its finish: lay one with the Ruts tool, round any pool.`).join('');
   }
 
   async _export() {

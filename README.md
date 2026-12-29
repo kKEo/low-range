@@ -170,7 +170,8 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
 - `"follow": true` makes the lane the road that leads from the start to the finish, one laid with the Ruts tool (below).
   The road may begin before the start, run on past the finish and have others branching off it, and it does not matter
   from which end it was laid. The start and the finish belong on it, or within 10 m of it. A road in pieces counts as one
-  where their ends meet, or point at each other over a gap of 30 m at most, as a mud pit dug on it leaves one. Where no
+  where their ends meet, or point at each other over a gap of 30 m at most, as a mud pit dug on it leaves one. A pit where
+  a fork leaves the road cuts both, and the road still goes on in its own other piece, not in the fork. Where no
   road leads from the start to the finish, the lane is the straight line after all, and the lab editor says so. On a
   level pad say `"side"` too: the ground beside a road is as easy as the road there, so what it suggests is narrow.
 
@@ -799,7 +800,8 @@ host each keep their own. **Export** writes a `.lrt` file you can keep or move; 
 save prompt and writes the same data as a `.json` file; Import reads both.)
 
 A saved terrain is not a copy of the world but the difference from the generated one: the 64 × 64 vertex
-tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits, pools and roads if those were touched
+tiles that changed (height difference and surface, ruts and the mud in them included), plus the trees, mud pits, pools and roads if those were touched,
+and which of the roads are the pieces of one that a hole cut in two
 (`src/terrainEdit.js`). If the world generator in `src/terrain.js` is changed later, old edits are laid over
 the new ground and the simulator says so. Pools and mud pits of a terrain from before the trails had water are laid beside those of the trails.
 
