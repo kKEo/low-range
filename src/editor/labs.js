@@ -2,7 +2,7 @@
 // browser, and saving. A lab file is a module, so it is fetched only when its lab is picked.
 
 import { checkLab } from '../lab.js';
-import { loadDraft, listDrafts, saveDraft, clearDraft } from './store.js';
+import { loadDraft, listDrafts, keepDraft, clearDraft, notKept } from './store.js';
 
 const at = (p) => new URL(`../../${p}`, import.meta.url).href;
 // Hosted as a Claude artifact there is no dev server behind the page, so there is nobody to ask.
@@ -30,7 +30,7 @@ export async function listLabs() {
   for (const d of drafts) {
     if (!d || typeof d.id !== 'string') continue;
     const e = out.find((o) => o.id === d.id);
-    if (e) e.draft = true; else out.push({ id: d.id, name: d.name || d.id, tip: d.tip || '', size: d.size, cell: d.cell, inProject: false, draft: true });
+    if (e) e.draft = true; else out.push({ id: d.id, name: d.name || d.id, tip: d.tip || '', size: d.size, cell: d.cell, trail: !!d.trail, inProject: false, draft: true });
   }
   return { labs: out, writable: !!(await askServer()) };
 }
@@ -70,7 +70,7 @@ export async function keepLab(def) {
     try { await clearDraft(def.id); } catch { /* no storage, so no draft to clear */ }
     return 'project';
   }
-  try { await saveDraft(def); } catch (e) { console.warn(e); throw new Error('This browser will not store data for this page, so the lab cannot be kept here. Run the simulator with "make dev", which saves labs into the project folder.'); }
+  try { await keepDraft(def); } catch (e) { console.warn(e); throw new Error(notKept(e)); }
   return 'browser';
 }
 

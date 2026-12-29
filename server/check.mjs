@@ -2,15 +2,16 @@
 // time and its memory, for the file may have been made to cost as much as it can.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { checkLab, buildLab, unpack, SIZES, CELLS } from '../src/lab.js';
+import { checkLab, buildLab, unpack, SIZES, CELLS, PADS } from '../src/lab.js';
 import { clean } from '../src/online.js';
 import { PROPS, sizeOf } from '../src/props.js';
 import { POOLS } from '../src/pools.js';
 import { World } from '../src/world.js';
 import { driveStart } from '../tools/bench.mjs';
 
+// bytes: of the whole track as it is sent. The heaviest trail map of 512 m has 2.7 MB as it was grown, and 5.6 MB once every metre of it was worked over by hand: raised, roughened, painted, rutted and filled with mud.
 // flood: ground points looked at to find the water of all pools (pools.js). A game that is made holds up the others on its core meanwhile: 250,000 take less than 0.1 s.
-export const LIMITS = { bytes: 1e6, trees: 4000, pits: 64, pools: POOLS, flood: 250e3, roads: 100, roadPoints: 20000, height: 200, seconds: 10, slow: 60 };
+export const LIMITS = { bytes: 6e6, trees: 4000, pits: 64, pools: POOLS, flood: 250e3, roads: 100, roadPoints: 20000, height: 200, seconds: 10, slow: 60 };
 /** ms this thread has been computing. By the clock on the wall, a track would cost more the more games run beside the check. */
 const computed = () => { const { user, system } = process.threadCpuUsage(); return (user + system) / 1000; };
 const no = (text) => { throw Object.assign(new Error(text), { friendly: true }); };
@@ -21,7 +22,7 @@ export async function checkTrack(raw) {
   delete def.order;
   def.name = clean(def.name, 60) || 'Track'; def.tip = clean(def.tip, 300);
   for (const s of def.starts) { s.name = clean(s.name, 40) || 'Start'; s.tip = clean(s.tip, 200); }
-  if (!SIZES.includes(def.size) || !CELLS.includes(def.cell)) no(`A shared track needs a pad of ${SIZES.join(', ')} m with a grid of ${CELLS.join(' or ')} m.`);
+  if (!SIZES.includes(def.size) || !CELLS.includes(def.cell)) no(`A shared track cannot have a ${def.size} m pad on a ${def.cell} m grid. ${PADS}`);
   const edits = def.data ? await unpack(def.data, def.name) : { tiles: [], trees: null, mudPits: null, roads: null };
   const trees = edits.trees ? edits.trees.length / 6 : 0, pits = edits.mudPits ? edits.mudPits.length : 0, pools = edits.pools || [], roads = edits.roads || [];
   if (trees > L.trees) no(`The track has ${trees} trees, posts, rocks and the like. Take some out: a shared track may have ${L.trees}.`);

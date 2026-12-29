@@ -88,7 +88,7 @@ In the garage the seat is empty.
 
 ## Lab tracks
 
-A lab is a level pad, 64 to 256 m across, with one obstacle or a short track on it. Pick one under **Track** on
+A lab is a level pad, 64 to 512 m across, with one obstacle or a short track on it. Pick one under **Track** on
 the start card (`H` brings the card back while driving) and press the main button, which then reads
 **Load Steps and drive**, for example; the address then reads `#lab=<id>`, so a lab can be bookmarked. Loading
 takes a moment, because no world is generated.
@@ -111,6 +111,7 @@ takes a moment, because no world is generated.
 | Roots | Lanes between trees with roots 8, 15 and 22 cm high, and stumps to keep between the wheels |
 | Boulders | Single rocks up to 20, 35 and 50 cm to pick a line through, and a rock under each wheel track in turn |
 | Forest trail | A rutted track through the woods with logs across it, roots, rocks and stumps; three straights of it are timed |
+| Pine forest | A trail map (below): 640 m of winding trail with two hairpins, 19 m of climbs and two forks, timed from end to end |
 | Wildlife | Woods, a lake, crags and a wallow, with the animals of each. Nothing is timed here. |
 
 Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving
@@ -126,9 +127,11 @@ to begin from that lab. The lab editor is the terrain editor (below) on the pad,
 - **Save lab** writes the lab into the project as `labs/<id>.js`. From then on it is under **Track** for
   good, for every browser that opens this project. Until you press it, your work is a draft in this browser:
   the Track sheet marks such a lab "This browser only", or "Unsaved changes" when the project has it as it was before.
-- **Reset** goes back to the lab as it is saved in the project.
+- **Reset** goes back to the lab as it is saved in the project, or, while it is in this browser only, to the ground it had when
+  it was made. Starts and finishes are not part of the ground: they stay as you left them.
 
-A 0.25 m grid gives steps and ledges faces of about 60°; 0.5 m is enough for ramps, mud and long tracks. The
+A 0.25 m grid gives steps and ledges faces of about 60°; 0.5 m is enough for ramps, mud and long tracks,
+and is the only one a pad of 384 or 512 m can have. The
 **Block** tool makes steps, kerbs, logs and trenches of an exact height, and the **Ruts** tool lays a rutted
 track.
 
@@ -152,6 +155,12 @@ speed `cap` in km/h, `seconds`) and `"expect"` (`true`: the truck clears it; `fa
 fail when a start no longer does what its lab expects, so a change to the truck that costs it a climb shows
 up at once. Starts made in the editor have no `"expect"` and are only reported.
 
+The bench driver steers straight at the finish. From a start that follows a road (`"follow"`, see Lanes) it follows that
+road instead, and past the forks: it slows down for the bends, brakes where it has to, keeps to the speed `cap` and the
+`throttle` of the run, and gets as many seconds as the road takes. So a trail map can be driven by the bench as it is.
+A truck that slides out of the lane there has not cleared it: the drive ends, and the bench says how far along the road it left it
+(`left it at 234 m`). In mud that happens from about 15 km/h: lower the `cap`.
+
 **Lanes.** The timed run does not mind how the truck gets to the finish. Challenges and other game mods do (see Game
 mods), and for them a start with a finish begins a lane. It is the straight line between the two, and as wide as the
 ground suggests: so narrow that nobody drives round the obstacle. A start may say otherwise, in the lab's file:
@@ -170,8 +179,23 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
   that crosses from one to the other may be called out or not, so give such a road a smaller `"side"`.
 
 **Trail maps.** `src/trail.js` grows a lab from a recipe: one trail that winds from one edge of the pad to the other, with
-hairpins and with forks that join it again, through country that fits it. There is no button for it yet, so it is for
-developers. From the project's folder, this puts one under **Track**:
+hairpins and with forks that join it again, through country that fits it.
+
+**New trail**, at the foot of the Track sheet, asks for a name, the size, the country, what the trail is made of, how it climbs
+(Uphill, Downhill or Mixed) and a seed, which **Roll the dice** changes. While you choose it shows the map from above, with a dot
+at the start and a square at the finish, a strip with the height of the trail, and its facts: "2.6 km, climbs 150 m, 4 forks".
+The same seed with the same choices always gives the same map, so a seed you like can be noted and typed again.
+**Create and edit** packs the map you see, which takes up to half a second, and opens it in the lab editor. From there it is
+a lab like any other: edit it by hand, save it, export it, and **Reset** brings back the ground it was made with. Under **Track** it
+stands among the labs as "Trail: " and its name. Cancel keeps nothing, until the button says "Saving the lab": then it is too late to cancel.
+
+The lab **Pine forest** is a trail map too, a starter lab: `make starter-labs` grows it from a fixed recipe when its file is
+missing. Written afresh after the generator has changed it is another trail: then run `make baseline` and `make gold`.
+
+The rules of the form are in `src/trailForm.js`. A map takes about 0.1, 0.2 and 0.4 s to make in the three sizes on a desktop
+computer, and the page is never held up for much longer than 0.1 s at a time.
+
+From the project's folder, this puts a trail map under **Track** without the page:
 
 ```sh
 node --input-type=module -e "
@@ -183,14 +207,32 @@ await rebuildIndex(ROOT);"
 
 | In the recipe | What it can be |
 | --- | --- |
-| `size` | 256, 384 or 512 m, for about 0.6, 1.7 and 3 km of trail |
+| `size` | 256, 384 or 512 m, for about 0.6, 1.6 and 3 km of trail |
 | `seed` | A whole number from 0 to 4294967295. Another one gives another map |
-| `biome` | `pine-forest`: conifers on grass and dirt |
-| `ground` | `hardpack`: dirt with light ruts, 9° at the steepest |
+| `biome` | The country the trail runs through, see below |
+| `ground` | What the trail is made of, see below |
 | `profile` | `uphill`, `downhill`, or `mix`: up and down by turns |
 
+| Biome | The country |
+| --- | --- |
+| `pine-forest` | Hills with conifers, on grass and dirt |
+| `mixed-woodland` | Rolling hills, dense with broadleaves, conifers and bushes between them, on grass and dirt |
+| `rocky-upland` | Bare rock and gravel with ridges between the legs of the trail, and a few conifers |
+| `marsh-meadow` | Nearly level grass with mud in its hollows, bushes, and a post here and there. The trail climbs little |
+
+| Ground | The trail | At the steepest | In the rocky upland |
+| --- | --- | --- | --- |
+| `hardpack` | Dirt with light ruts | 9° | 12° |
+| `rutted` | Dirt with deep ruts | 9° | 12° |
+| `muddy` | Dirt with deep ruts and mud in them all along, now thin, now deep, and up to 24 mud pits in hollows beside it | 5° | 5° |
+| `gravel-road` | Gravel with shallow ruts | 8° | 11° |
+
+Every biome goes with every ground. The stock truck gets to the finish on all of them in low range with both differentials
+locked, and the mud slows it down without stopping it, at full throttle too. No map has more than 3,500 trees and bushes, so a
+shared one has room for more: 4,000 is the most there.
+
 The same recipe gives the same ground every time, as long as the generator is the same. The map itself does not depend on it:
-its file holds the ground, 0.6 MB of it at 256 m and 2.3 MB at 512 m, like any lab's, and opens in simulators from before there
+its file holds the ground, 0.7 MB of it at 256 m and 2.8 MB at 512 m, like any lab's, and opens in simulators from before there
 were trail maps. So it can be edited like any lab, and a later change to the generator leaves it alone. The recipe stays in the
 file as a note, `"trail"`, of where the map came from.
 
@@ -394,6 +436,15 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   anyone else drives a track the server checks it: its size, how much is on it, and that a truck can be driven on it. To
   get it into the library, *Player tracks*, drive one of its lanes to the finish in a game, sign in, and press *Publish*;
   whoever runs the server looks at it first. A later change is not shown there until it has been looked at too.
+- **How large tracks may be.** A track may have a pad of up to 512 m and take 6 MB as it is sent: a trail map of 512 m has up
+  to 2.7 MB, and 5.6 MB once all of its ground was worked over by hand. Whoever joins a game on it loads that much, or three
+  quarters of it where the proxy packs it. An account may have 20 tracks and 40 MB, earlier versions included, which make room
+  for new ones by themselves; one address may send 12 tracks and 40 MB an hour. The server takes no more tracks when
+  `low-range.db` has 4 GB, as much as a hundred full accounts. With the nightly copies of two weeks beside it that is about
+  50 GB of disk. To make room again, `make admin DO="room"` lists the largest tracks and `make admin DO="delete <track>"`
+  deletes one for good, or all of its maker with `all` behind it; hiding a track or banning its maker frees nothing.
+  The numbers are `ROOM` in `server/api.mjs`, `LIMITS` in `server/check.mjs` and `server/server.mjs`. **A proxy in front has a
+  limit of its own**: the one in `deploy/caddy/Caddyfile`, `max_size`, has to be 6 MB or more for the largest tracks.
 - **Without an account** you can do everything but publish. Your tracks then belong to your browser.
 - **Game mods** are picked when a game is made, and hold for everyone in it. **The editor** is closed in a game.
 - **A record of activity.** The server writes down who played what: games, drives with their sums, timed runs and the way over
@@ -456,13 +507,17 @@ start a robot or two:
 make robot LAB=steps MODS=challenges NAME=Rosie
 ```
 
+A robot drives as the lab says at first, and then faster. On a road that would take too long that way it is faster from the
+first, and once it has slid off, slow.
+
 A match stays on one lab. The server (`mods/challenges/match.js`) keeps the clock and the points, but each page reports
 its own attempts: only what cannot be true is refused. That will do among friends, and is no protection against cheats.
 
 Without the eggs, full throttle is the quickest way over 21 of the 23 lanes that have an obstacle; with them, over
 none. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
 `make gold` measures the labs that are new or have changed, your own ones too; another `"side"` for a lane is a change
-as well. Until then a lab has no gold to win, and neither has a copy of a starter lab with other lanes.
+as well. Until then a lab has no gold to win, and neither has a copy of a starter lab with other lanes. A driver whose page does
+not run from the project's folder is told that silver is the most there.
 After `make baseline`, `make gold` also measures again the labs that the truck now drives differently, and `make test`
 fails until it has.
 
@@ -885,8 +940,11 @@ and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` che
 Block tool, surface ids in files, how ruts steer the truck, how high the water of a pool stands, what it does to the truck and what the dash says of it, that
 the lanes of Puddles and pools teach what their tips say, on the middle and beside it, the timed lanes, straight ones and one that follows a road in a serpentine (`test/serpentine.mjs`), the labs folder tools and the dev server.
 `test/trail.test.mjs` checks the trail maps: that a recipe always gives the same ground, that no trail is too steep, bends too
-sharply, leans or has a tree in the way, that the road shows in the snow, that a saved map stays as it is when the generator
-changes, and that the stock truck gets to the finish.
+sharply, leans or has a tree in the way, that every ground goes with every country and both look as the tables say, that mud
+lies only in ruts, pits and hollows, that the road shows in the snow, that a saved map stays as it is when the generator
+changes, and that the stock truck gets to the finish, through mud as well.
+`test/trailForm.test.mjs` checks the rules of the New trail form: its words, the seed, that only the newest choices are made and
+shown, that the lab it keeps is the ground it showed, what it says when something is in the way, and that Reset brings the trail back.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
 the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.
 `test/upgrades.test.mjs` checks the upgrades: what fits, that each one changes the driving the way it should, and
@@ -918,7 +976,7 @@ runs it, a page that drives ahead of it over a slow line, that the server's corr
 Challenges, and that a truck near the page's own rides the ground where it is drawn, over rocks, ruts, a log and a ledge, down
 a hill, against a bank and through the air.
 `test/server.test.mjs` checks the game server through its door: files, games and which mods it offers them, players' tracks from saving to the library,
-signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
+how large they may be, signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
 `test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one
 file, and that whatever happens to it the server goes on.
 `test/report.test.mjs` checks what the page tells the server about itself and about driving alone, that nothing is told twice or
@@ -935,8 +993,8 @@ game answers is one a mod cannot have. `node tools/mods.mjs test` runs the mods'
 rows, the address a choice is loaded at, when a load goes straight to the wheel and when the card stays up, and, read as
 text, that the page has every element the card, the garage, the game mods and the game server's parts reach for.
 `test/commands.test.mjs` checks the commands, what a truck refuses when it is not fitted for them, record and
-replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, and that the bench, the gold
-times and the robots steer by it and hold no law of their own.
+replay, the world's rules, and the bench driver (`src/driver.js`): its law in numbers, that it follows a road round its
+hairpins, and that the bench, the gold times and the robots steer by it and hold no law of their own.
 `test/baseline.test.mjs` is the safety net for changes that are meant to leave the driving alone: it drives
 every lab start to its finish, checks that the same inputs give the same truck twice, that the step leaves no
 memory behind, that a saved state restores exactly, and that all of it still matches `test/baseline.json` to
@@ -956,7 +1014,7 @@ index.html              page, dashboard markup and styles
 src/main.js             the page: loads the ground, wires keys, camera, dash, sound and editor to one truck
 src/world.js            the world: ground, vehicles, rules, fixed-step clock (no drawing, runs under Node)
 src/commands.js         driver commands as data, and what a truck does with each
-src/driver.js           the bench driver, not the one in the cab: steers a truck to a finish for the bench, the gold times and the robots in a match (no drawing, runs under Node)
+src/driver.js           the bench driver, not the one in the cab: steers a truck to a finish, straight or along a road, for the bench, the gold times and the robots in a match (no drawing, runs under Node)
 src/input.js            keyboard and gamepad, and the touch controls' axes
 src/touch.js            the controls on a touch screen
 src/fullscreen.js       filling the screen
@@ -993,6 +1051,7 @@ src/poolEdit.js         the Water tool: which hollows a click or a drag fills, w
 src/terrainEdit.js      brushes, ruts and roads, the record of edits and its file format (no drawing, runs under Node)
 src/lab.js              lab tracks: the pad, the lab file, timed runs (no drawing, runs under Node)
 src/trail.js            trail maps: a lab grown from a recipe (no drawing, runs under Node)
+src/trailForm.js        the New trail form: its choices and words, when the preview is made, what Create keeps (that part runs under Node)
 src/lanes.js            the timed lanes of a lab as data: the way from a start to its finish, its length and its width (no drawing, runs under Node)
 src/editor/             the terrain editor: camera, tools and panel; undo history; browser storage and files; the lab list
 labs/                   the lab tracks, one module each, and their list
@@ -1016,7 +1075,7 @@ tools/                  the build of the public site, dev server with its WebSoc
                         folder upkeep, the starter labs, the models, the bench, the baseline
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             terrain mesh and the water of pools (pools), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
+src/render/             terrain mesh and the water of pools (pools), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)

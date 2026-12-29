@@ -26,5 +26,9 @@ export function medal(a, best) {
   return a.eggs === EGGS ? 2 : 1;
 }
 
+/** The result to beat, in words. best: as medal takes it. folder: the page runs from the project's folder, where a lane can be measured; elsewhere a driver can do nothing about it. */
+export const toBeat = (best, folder) => (best === undefined ? (folder ? 'No gold here yet: run "make gold" to measure this lab.' : 'No gold here: this track was not measured for it. Silver is the most: all ten eggs whole.')
+  : best === null ? 'Gold: just clear it. The bench driver cannot.' : `Gold: under ${best.toFixed(1)} s`);
+
 /** 12.3 s, or 12.3 s + 2 eggs (10 s) = 22.3 s. */
 export const inWords = (a) => (a.eggs === EGGS ? `${a.time.toFixed(1)} s with all ten eggs` : `${a.time.toFixed(1)} s + ${EGGS - a.eggs} broken egg${EGGS - a.eggs === 1 ? '' : 's'} (${(EGGS - a.eggs) * PER_EGG} s) = ${a.total.toFixed(1)} s`);

@@ -1,5 +1,5 @@
 // Checks the game server through its door: what it hands out and what not, games over real connections, players' tracks
-// from saving to the library, signing in with a stand-in for Google, the operator's tool, what goes on record, what pages
+// from saving to the library and how large they may be, signing in with a stand-in for Google, the operator's tool, what goes on record, what pages
 // tell for it and who is recognised,
 // what the server measures, how it names a game whose mod failed, and closing down.
 // Run: node test/server.test.mjs
@@ -13,14 +13,16 @@ import { spawn } from 'node:child_process';
 import { start, whereToLook } from '../server/server.mjs';
 import { readConfig, ROOT } from '../server/config.mjs';
 import { Store } from '../server/store.mjs';
-import { Limits, place } from '../server/limits.mjs';
+import { Limits, Room, place } from '../server/limits.mjs';
 import { Checker, LIMITS } from '../server/check.mjs';
+import { ROOM } from '../server/api.mjs';
 import { Robot, newGame } from '../server/load.mjs';
 import { admin } from '../server/admin.mjs';
 import { pages } from '../server/pages.mjs';
 import { readLab } from '../tools/labs.mjs';
-import { newLab, pack, checkLab, buildLab, labDef } from '../src/lab.js';
+import { newLab, pack, unpack, checkLab, buildLab, labDef } from '../src/lab.js';
 import { lanesOf } from '../src/lanes.js';
+import { newTrailDef, BIOMES, GROUNDS, PROFILES } from '../src/trail.js';
 import { fingerprint } from '../server/activity.mjs';
 import { ActivityStore } from '../server/activityStore.mjs';
 import { SECONDS } from '../mods/challenges/match.js';
@@ -180,7 +182,7 @@ const lab = async (more = {}) => ({ ...(await readLab(ROOT, 'surfaces')), id: 'm
 }
 let id;
 {
-  const big = await ann.ask('POST', '/api/tracks', { def: 'x'.repeat(1.1e6) }), sneaky = await lab({ name: '<img src=x onerror=alert(1)>\u202e', starts: (await lab()).starts.slice(0, 1) });
+  const big = await ann.ask('POST', '/api/tracks', { def: 'x'.repeat(LIMITS.bytes) }), sneaky = await lab({ name: '<img src=x onerror=alert(1)>\u202e', starts: (await lab()).starts.slice(0, 1) });
   const saved = await ann.ask('POST', '/api/tracks', { def: await lab(), author: 'Ann' }), cookie = saved.headers.get('set-cookie');
   if (saved.code !== 201) throw new Error(`The first track was not saved, and nothing after this can be checked without it: ${saved.code} ${saved.body?.error}`);
   id = saved.body.id;
@@ -251,6 +253,81 @@ const signIn = async (who, browser, change = (u) => u) => {
   const wiped = s.store.track(first.body.id) === null && eve.jar.size === 0; await signIn('player-9', eve);
   const barred = (await save(eve)).code, left = s.store.get('SELECT name, banned, (SELECT count(*) FROM sessions WHERE account = accounts.id) AS lines FROM accounts WHERE banned = 1');
   check(wiped && barred === 403 && left.name === '' && left.lines === 1, 'account: who is kept out stays so after deleting the account and signing in again, though the tracks are gone');
+}
+
+// Large tracks: what the server takes and what not, and what they may take of its memory, its line and its disk.
+{
+  const { limits } = s.online, dan = new Browser(), eli = new Browser(), send = (b, def, more = {}) => { limits.seen.clear(); return b.ask('POST', '/api/tracks', { def, author: 'Dan', ...more }); };
+  const maps = []; for (const [i, { id }] of BIOMES.entries()) maps.push(await newTrailDef({ name: `Trail ${i}`, size: 512, seed: 7 + i, biome: id, ground: GROUNDS[i % GROUNDS.length].id, profile: PROFILES[i % PROFILES.length].id }));
+  const most = { trees: 0, pits: 0, roads: 0, roadPoints: 0, height: 0 }, take = (k, n) => { most[k] = Math.max(most[k], n); };
+  for (const m of maps) { const e = await unpack(m.data), H = (await buildLab(m)).terrain.heights; let lo = Infinity, hi = -Infinity; for (const h of H) { lo = Math.min(lo, h); hi = Math.max(hi, h); } take('trees', e.trees.length / 6); take('pits', e.mudPits?.length || 0); take('roads', e.roads.length); take('roadPoints', e.roads.reduce((n, P) => n + P.length, 0)); take('height', Math.round(hi - lo)); }
+  check(maps.length > 3 && Object.entries(most).every(([k, n]) => n <= LIMITS[k]), `large: a trail map of 512 m of each country is under every limit of a shared track (${Object.entries(most).map(([k, n]) => `${k} ${n} of ${LIMITS[k]}`).join(', ')})`);
+  const heavy = maps.reduce((a, b) => (b.data.length > a.data.length ? b : a)), bytes = JSON.stringify(heavy).length;
+  const trail = await send(dan, heavy), plain = await send(dan, newLab('plain', 'Plain', { size: 512, cell: 0.5 })), list = (await dan.ask('GET', '/api/tracks')).body.tracks.map((t) => t.name).sort(), back = (await dan.ask('GET', `/api/tracks/${trail.body.id}/file`)).body;
+  check(trail.code === 201 && plain.code === 201 && list.join() === `Plain,${heavy.name}` && back.data === heavy.data && JSON.stringify(back.trail) === JSON.stringify(heavy.trail), `large: a trail map of 512 m as it was grown, ${(bytes / 1e6).toFixed(1)} MB, and a bare pad of 512 m are taken, listed, and come back as they were${trail.code === 201 ? '' : `. The first was refused: ${trail.body?.error}`}`);
+  const fine = await send(dan, { ...newLab('fine', 'Fine', { size: 256, cell: 0.25 }), size: 512 }), over = await send(dan, { ...heavy, data: 'A'.repeat(LIMITS.bytes) });
+  check(fine.code === 422 && /grid of 0\.5 m, or one of up to 256 m with a grid of 0\.25 m/.test(fine.body.error) && over.code === 413 && /may have 6 MB.*use a smaller pad, or shape less of it/.test(over.body.error), `large: 512 m on the 0.25 m grid is refused ("${fine.body.error}"), and so is what is over the limit ("${over.body.error}")`);
+  const g = await dan.ask('POST', '/api/games', { kind: 'shared', id: trail.body.id }), r = join(g.body.code), there = await r.hear((m) => m.t === 'welcome'), ground = (await dan.ask('GET', `/api/games/${g.body.code}/track`)).body; r.close();
+  check(g.code === 201 && there && ground.def.data === heavy.data && ground.track.name === heavy.name, 'large: a game on such a map is made like any other, and whoever joins gets its ground');
+
+  // As many bytes of brackets as of ground would make millions of things on the thread that has everybody's connections.
+  const parse = JSON.parse; let parsed = 0; JSON.parse = (t, ...a) => { parsed = Math.max(parsed, t.length); return parse(t, ...a); };
+  let junk; try { junk = await Promise.all([`{"def":[${'{},'.repeat(1e6)}0]}`, `{"def":{"data":"AAAA","x":[${'[],'.repeat(1e6)}0]}}`].map((b) => send(eli, null, {}) && eli.ask('POST', '/api/tracks', b))); } finally { JSON.parse = parse; }
+  check(junk.every((a) => a.code === 400 && /lab editor/.test(a.body.error)) && parsed < 1e5, `large: three megabytes of brackets are turned away before they are read (${parsed} letters at most were), with a word what to do ("${junk[0].body.error}")`);
+
+  // Bytes on their way. A page that sends slowly, or not at all, holds what it said it would send.
+  const room = new Room(10, 6), held = [room.take('a', 6), room.take('a', 1), room.take('b', 5), room.take('b', 4), room.take('c', 1)]; room.give('a', 6); const later = room.take('c', 1); room.give('b', 4); room.give('c', 1);
+  const slow = () => new Promise((ok) => { const x = net.connect(port, '127.0.0.1', () => { x.write(`POST /api/tracks HTTP/1.1\r\nHost: localhost:${port}\r\nOrigin: http://localhost:${port}\r\nContent-Type: application/json\r\nContent-Length: ${LIMITS.bytes}\r\n\r\n{`); setTimeout(ok, 200, x); }); x.on('error', () => {}); });
+  limits.seen.clear(); const lines = [await slow(), await slow()], third = await send(eli, await lab()); for (const x of lines) x.destroy(); await sleep(300); const after = await send(eli, await lab());
+  check(held.join() === 'true,false,false,true,false' && later && room.held === 0 && room.by.size === 0 && third.code === 503 && /Try again in a minute/.test(third.body.error) && after.code === 201, `large: two tracks that never quite arrive hold up a third from the same address, and no longer than they last (${third.code}, then ${after.code})`);
+
+  // Bytes on the disk. Earlier versions make room first; when that is not enough, the answer says what to delete.
+  let plays; const was = { ...ROOM }, own = s.store.who(dan.jar.get('lr_session')).id, has = () => s.store.get('SELECT total(octet_length(v.def)) AS n, count(*) AS v FROM tracks t JOIN versions v ON v.track = t.id WHERE t.account = ?', own);
+  try {
+    ROOM.bytes = Math.round(bytes * 2.5);
+    for (let i = 1; i < 5; i++) await send(dan, { ...heavy, name: `Trail, try ${i}` }, { id: trail.body.id });
+    const kept = has(), full = await send(dan, maps.find((m) => m !== heavy)), more = await send(dan, { ...maps.find((m) => m !== heavy), name: 'One more' }), t = s.store.track(trail.body.id);
+    check(kept.n <= ROOM.bytes && kept.v === 3 && t.version === 5 && t.name === 'Trail, try 4' && s.store.version(t.id, 5) && has().n <= ROOM.bytes && full.code === 201 && more.code === 409 && /MB.*Delete one first/.test(more.body.error), `large: an account keeps to its megabytes: earlier versions go first (${(kept.n / 1e6).toFixed(1)} MB in ${kept.v} versions after five saves), and then a new track is refused ("${more.body.error}")`);
+    ROOM.bytes = was.bytes; ROOM.all = s.store.size(); const no = await send(dan, await lab()); plays = await dan.ask('POST', '/api/games', { kind: 'lab', id: 'steps' });
+    check(no.code === 503 && /no room.*Yours is kept in this browser/.test(no.body.error) && plays.code === 201, `large: when the file is full no track is taken, and games go on ("${no.body.error}")`);
+  } finally { Object.assign(ROOM, was); }
+  check(ROOM.bytes * 100 <= ROOM.all && LIMITS.bytes * 2 <= ROOM.coming[1] && 10 * LIMITS.bytes <= ROOM.leaving[1], 'large: the limits fit each other: a hundred full accounts into the file, two of the largest tracks on their way from one address, and ten to one');
+  const rules = { ...limits.rules }; let spent; limits.seen.clear();
+  try { limits.rules.sent = [1000, 3600]; const sent = await dan.ask('POST', '/api/tracks', { def: await lab() }); limits.rules.down = [1000, 600]; const down = await dan.ask('GET', `/api/tracks/${trail.body.id}/file`); spent = [sent, down]; } finally { limits.rules = rules; limits.seen.clear(); }
+  check(spent[0].code === 429 && /large tracks in a short time.*in an hour/.test(spent[0].body.error) && spent[1].code === 429 && /Wait a few minutes/.test(spent[1].body.error), 'large: what one address may send and load is counted in bytes, and the answers say how long to wait');
+
+  // The name of a version is read from beside it. One that a server before this one saved has it only in its file.
+  s.store.run('UPDATE versions SET facts = ? WHERE track = ? AND version = 1', '{"lanes":1}', plain.body.id); const old = s.store.words(plain.body.id, 1); let read = 0; const whole = s.store.version; s.store.version = (...a) => { read++; return whole.apply(s.store, a); }; const now = s.store.words(trail.body.id, 5); s.store.version = whole;
+  check(old.name === 'Plain' && now.name === 'Trail, try 4' && read === 0, 'large: the name of a version is known without its megabytes, also one that an earlier server saved');
+
+  // Loading. What is on its way is given back when it has arrived, when whoever asked is gone, and when they take their time: here a second, by a page that reads a little now and then. The track is larger than what the system takes off the server's hands by itself.
+  const room2 = s.api.leaving, bulk = 12e6, wide = s.store.saveTrack(own, '', { name: 'Bulk', tip: '', data: 'A'.repeat(bulk) }, {}).id, idle = await (async () => { for (let i = 0; i < 100 && room2.held; i++) await sleep(20); return room2.held; })();
+  const load = (drip) => new Promise((ok) => { const x = net.connect(port, '127.0.0.1', () => x.write(`GET /api/tracks/${wide}/file HTTP/1.1\r\nHost: localhost:${port}\r\nCookie: ${dan.cookie}\r\n\r\n`)); let got = 0, timer; x.on('error', () => {}); x.on('data', (c) => { got += c.length; x.pause(); if (drip) timer = setTimeout(() => x.resume(), 100); }); x.on('close', () => clearTimeout(timer)); setTimeout(() => ok({ x, got: () => got }), 300); });
+  limits.seen.clear(); const left = await load(false), during = room2.held; left.x.destroy(); await sleep(200); const broken = room2.held; let drip, holding, cut;
+  try { ROOM.taking = 1000; drip = await load(true); holding = room2.held; await until(() => !room2.held, 5000); cut = [room2.held, drip.got()]; } finally { ROOM.taking = was.taking; drip?.x.destroy(); }
+  check(idle === 0 && during > bulk && broken === 0 && holding === during && cut[0] === 0 && cut[1] < bulk && was.taking <= 180e3, `large: the room for loading is free again after a load, after one that was broken off, and after a second when a page takes a second too long (${[idle, broken, cut[0]].join(', ')} bytes held; it had ${(cut[1] / 1e6).toFixed(1)} of ${bulk / 1e6} MB)`); s.store.deleteTrack(wide);
+  let whole2 = 0; const ver = s.store.version; s.store.version = (...a) => { whole2++; return ver.apply(s.store, a); }; const stringify = JSON.stringify; let wrote = 0;
+  const seat = await dan.ask('POST', '/api/games', { kind: 'shared', id: trail.body.id }); await dan.ask('GET', `/api/games/${seat.body.code}/track`); whole2 = 0;
+  JSON.stringify = (v, ...a) => { const t = stringify(v, ...a); wrote = Math.max(wrote, t?.length || 0); return t; }; let turned;
+  try { limits.seen.clear(); limits.rules.down = [1000, 600]; turned = [await dan.ask('GET', `/api/tracks/${trail.body.id}/file`), await dan.ask('GET', `/api/games/${seat.body.code}/track`)]; } finally { s.store.version = ver; JSON.stringify = stringify; limits.rules = rules; limits.seen.clear(); s.online.end(s.online.get(seat.body.code), 'over'); }
+  check(turned.every((a) => a.code === 429) && whole2 === 0 && wrote < 1e5 && room2.held === 0, `large: a load that is refused costs nothing: neither the track nor the game's ground is read for it (${whole2} reads, ${wrote} letters written)`);
+
+  // A new version takes the place of the one before, not a place beside it. What an account has too much of goes in pieces.
+  try {
+    ROOM.bytes = Math.round(s.store.held(own) + bytes * 0.5); const instead = await send(dan, { ...heavy, name: 'Trail, instead' }, { id: trail.body.id });
+    check(instead.code === 201, `large: an account that is nearly full can still save a new version of a track (${instead.code}${instead.code === 201 ? '' : `: ${instead.body.error}`})`);
+  } finally { Object.assign(ROOM, was); }
+  { const st = new Store(':memory:'), who = st.guest('').account.id, data = 'A'.repeat(5e6), n = () => st.get('SELECT total(octet_length(def)) AS n FROM versions').n, t = st.saveTrack(who, '', { name: '0', tip: '', data }, {}).id; for (let i = 1; i < 11; i++) st.saveTrack(who, '', { name: String(i), tip: '', data }, {}, t);
+    const steps = [n()]; for (let i = 11; i < 16; i++) { st.saveTrack(who, '', { name: String(i), tip: '', data }, {}, t, 12e6); steps.push(n()); } st.close();
+    check(steps[0] > 5e7 && steps.every((x, i) => !i || steps[i - 1] - x < 2.6e7) && steps.at(-1) <= 12e6, `large: an account from before there was a limit gets under it in a few saves, none of which drops everything at once (${steps.map((x) => (x / 1e6).toFixed(0)).join(', ')} MB)`); }
+
+  // The operator makes room: hiding and banning do not, deleting does.
+  { const junk = [new Browser(), new Browser()], ids = []; for (const b of [junk[0], junk[0], junk[1]]) ids.push((await send(b, { ...heavy, name: 'Junk' })).body.id);
+    const full = s.store.size(); await admin(s.store, ['hide', ids[0], 'Junk']); await admin(s.store, ['ban', ids[2]]); const still = s.store.size(); ROOM.all = full; const [no1, table, slip, none] = [await send(eli, await lab()), await admin(s.store, ['room', '3']), await why(() => admin(s.store, ['delete', ids[2], 'nope'])), await why(() => admin(s.store, ['delete']))], safe = !!s.store.track(ids[2]);
+    const said = [await admin(s.store, ['delete', ids[2].toLowerCase()]), await admin(s.store, ['delete', ids[0], 'all'])], yes = await send(eli, await lab()); ROOM.all = was.all;
+    check(full - still < 1e5 && no1.code === 503 && ids.every((id) => table.includes(id) || table.includes(trail.body.id)) && /MB of .* MB are in use/.test(table) && /no track "nope"/.test(slip) && /Say which tracks/.test(none) && safe && said.every((t) => /Deleted .*Junk[\s\S]*room for \d/.test(t)) && ids.every((id) => !s.store.track(id)) && s.store.track(trail.body.id) && full - s.store.size() > bytes * 2.5 && yes.code === 201, `operator: hiding and banning free no room in the file, deleting a track or all of its maker does, and then tracks are taken again (${no1.code}, then ${yes.code}; "${said[1].split('\n').at(-1)}")`); }
+  for (const code of [g.body.code, plays.body.code]) s.online.end(s.online.get(code), 'over');   // their seats are for the games of the checks below
+  await dan.ask('DELETE', '/api/account'); await eli.ask('DELETE', '/api/account');
 }
 
 // What went on, as the record has it.

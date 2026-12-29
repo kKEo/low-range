@@ -620,6 +620,14 @@
    "pitch": 8.7,
    "left": 3,
    "hash": "74c9b99855a1b5b4"
+  },
+  "pine-forest/Trail head": {
+   "cleared": true,
+   "time": 92.253,
+   "roll": 3.6,
+   "pitch": 8.3,
+   "left": 3.99,
+   "hash": "b589fcbad2f77cd2"
   }
  },
  "mixed": [
@@ -1306,6 +1314,14 @@
      "pitch": 9.9,
      "left": 3,
      "hash": "3284aecd57654541"
+    },
+    "pine-forest/Trail head": {
+     "cleared": true,
+     "time": 92.328,
+     "roll": 3.4,
+     "pitch": 8.6,
+     "left": 4,
+     "hash": "672956cc4aae560a"
     }
    },
    "mixed": [
@@ -1992,6 +2008,14 @@
      "pitch": 8.7,
      "left": 3,
      "hash": "72e88009d917d6c3"
+    },
+    "pine-forest/Trail head": {
+     "cleared": true,
+     "time": 92.252,
+     "roll": 3.6,
+     "pitch": 8.3,
+     "left": 4,
+     "hash": "010dba8d911e3885"
     }
    },
    "mixed": [
@@ -2680,6 +2704,14 @@
      "pitch": 9.1,
      "left": 3,
      "hash": "b83f2fe9286a4679"
+    },
+    "pine-forest/Trail head": {
+     "cleared": true,
+     "time": 92.206,
+     "roll": 4,
+     "pitch": 8.5,
+     "left": 4,
+     "hash": "9473d89fd14d63cd"
     }
    },
    "mixed": [
@@ -3366,6 +3398,14 @@
      "pitch": 9.8,
      "left": 3,
      "hash": "b98c7654bd542f50"
+    },
+    "pine-forest/Trail head": {
+     "cleared": true,
+     "time": 92.27,
+     "roll": 9.5,
+     "pitch": 8.9,
+     "left": 4,
+     "hash": "183a1ffbd129ee7d"
     }
    },
    "mixed": [
@@ -4052,6 +4092,14 @@
      "pitch": 10,
      "left": 3,
      "hash": "5509f415bab567bb"
+    },
+    "pine-forest/Trail head": {
+     "cleared": true,
+     "time": 92.307,
+     "roll": 3.7,
+     "pitch": 8.8,
+     "left": 3.99,
+     "hash": "4944c4b8b8dd3828"
     }
    },
    "mixed": [
@@ -4738,6 +4786,14 @@
      "pitch": 10.3,
      "left": 3,
      "hash": "8ffadb5471f3ad30"
+    },
+    "pine-forest/Trail head": {
+     "cleared": true,
+     "time": 92.281,
+     "roll": 9.3,
+     "pitch": 9.5,
+     "left": 3.99,
+     "hash": "6e759d09f8009a4d"
     }
    },
    "mixed": [

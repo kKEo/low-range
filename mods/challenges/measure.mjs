@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { World } from '../../src/world.js';
-import { steer } from '../../src/driver.js';
+import { driverFor, secondsFor } from '../../src/driver.js';
 import { buildLab } from '../../src/lab.js';
 import { groundHash } from '../../src/together.js';
 import { ENV } from '../../src/physics/config.js';
@@ -25,12 +25,12 @@ const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gold.js'),
 
 /** Drive one start at one pace. Returns the attempt as the rules saw it: { cleared, how, time, eggs, total, along }. */
 export function attempt(terrain, zone, pace) {
-  const world = new World(terrain), v = world.add(undefined, zone), rules = world.use('challenges', new Rules(world)), how = paceOf(zone, pace);
+  const world = new World(terrain), v = world.add(undefined, zone), rules = world.use('challenges', new Rules(world)), how = paceOf(zone, pace), drive = driverFor(world, zone);
   world.send({ type: 'transfer', value: how.mode });
   for (const axle of ['front', 'rear']) world.send({ type: 'lock', axle, value: how.locks });
   world.send({ type: 'air', value: how.aired });
-  for (let i = 0, n = how.seconds / DT; i < n; i++) {
-    if (i % 16 === 0) world.send({ ...steer(v, zone, how, i * DT), dt: 0.016 });
+  for (let i = 0, n = secondsFor(world, zone, how) / DT; i < n; i++) {
+    if (i % 16 === 0) world.send({ ...drive(v, how, i * DT), dt: 0.016 });
     world.tick(); world.events.length = 0;
     const end = rules.news.find((e) => e.type === 'end');
     if (end) return end;

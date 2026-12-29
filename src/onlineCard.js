@@ -25,11 +25,23 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /** Which tab asks, so that the server can tell what one player did from what another did. */
 const from = () => ({ 'X-Low-Range-Tab': pageKey() });
 
+/**
+ * What to do when the game server gave no answer of its own words: the proxy in front of it spoke, or the line broke. code: of the answer, or 0
+ * when none came; sent: how many letters were sent. A proxy has a limit of its own on what is sent, and may say anything when it is passed.
+ */
+export function unanswered(code, sent = 0) {
+  const track = `The track has ${(sent / 1e6).toFixed(1)} MB`, large = sent > 1e6;   // nothing else a page sends comes near that
+  if (code === 413) return `${track}, which is more than this server takes. Use a smaller pad, or shape less of it, then save it again.`;
+  if (code >= 200 && code < 300) return 'The answer of the game server did not arrive whole. Check your connection, then try again.';
+  if (large) return `${track} and did not get through to the game server. Check your connection and try again in a minute. If that does not help, it is more than this server takes: use a smaller pad, or shape less of it.`;
+  return code ? 'The game server could not do that. Try again in a minute.' : 'The game server does not answer. Check your connection, then try again.';
+}
+
 /** Ask the game server. Throws an Error that can be shown as it is, with the answer in `answer`. */
 export async function ask(method, path, body) {
-  let r, answer = null;
-  try { r = await fetch(at(`api/${path}`), { method, cache: 'no-store', headers: { ...from(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); answer = await r.json().catch(() => null); } catch { throw new Error('The game server does not answer. Check your connection, then try again.'); }
-  if (!r.ok || !answer) throw Object.assign(new Error((answer && answer.error) || 'The game server could not do that. Try again in a minute.'), { answer: answer || {}, code: r.status });
+  let r, answer = null; const text = body && JSON.stringify(body);
+  try { r = await fetch(at(`api/${path}`), { method, cache: 'no-store', headers: { ...from(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: text } : {}) }); answer = await r.json().catch(() => null); } catch { throw new Error(unanswered(0, text?.length)); }
+  if (!r.ok || !answer) throw Object.assign(new Error((answer && answer.error) || unanswered(r.status, text?.length)), { answer: answer || {}, code: r.status });
   return answer;
 }
 
@@ -240,9 +252,15 @@ export class OnlineCard {
     this.card.form('report', why.querySelector('input'), back);
   }
 
-  /** Save the open lab on the server: a new track, or a new version of the one it was saved as before. */
+  /** Save the open lab on the server: a new track, or a new version of the one it was saved as before. Pressed again while that goes on, it does nothing: the track would be there twice. */
   async _save() {
-    this.say('Checking the track…');
+    if (this.saving) return;
+    this.saving = true;
+    try { await this._send(); } finally { this.saving = false; }
+  }
+
+  async _send() {
+    this.say('Sending the track. Then the server checks it, which can take a minute.');
     const known = store.get('saved-tracks') || {}, def = await this.page.def(), author = this.page.driver(); let t;
     try { t = await ask('POST', 'tracks', { def, author, id: known[def.id] }); } catch (e) { if (e.code !== 404 || !known[def.id]) throw e; t = await ask('POST', 'tracks', { def, author }); }   // it was deleted there
     known[def.id] = t.id; store.set('saved-tracks', known);

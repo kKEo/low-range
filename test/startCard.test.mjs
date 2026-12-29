@@ -4,7 +4,7 @@
 // Run: node test/startCard.test.mjs
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { WORLD, first, trackOf, aboutTrack, theName, kitLine, modNames, waiting, mainWords, addressOf, companyWords, MARK, MARK_LASTS, markOf, marked, staysFor } from '../src/startCard.js';
+import { WORLD, first, trackOf, aboutTrack, listName, theName, kitLine, modNames, waiting, mainWords, addressOf, companyWords, MARK, MARK_LASTS, markOf, marked, staysFor } from '../src/startCard.js';
 import { KITS, kitText, parseKit } from '../src/upgrades.js';
 import { STOCK } from '../src/physics/config.js';
 import { ROOT } from '../tools/labs.mjs';
@@ -152,6 +152,7 @@ const trail = kitText(KITS.find((k) => k.id === 'trail').pick), rock = kitText(K
   check(aboutTrack({ kind: 'shared', name: 'Quarry steps', by: 'Marta', plays: 31, tip: 'Three ledges.' }) === 'by Marta, 31 games' && aboutTrack({ kind: 'shared', name: 'Hairpins', by: 'Ola', plays: 1 }) === 'by Ola, 1 game' && aboutTrack({ kind: 'shared', name: 'New', by: 'Ines', plays: 0 }) === 'by Ines, 0 games'
     && aboutTrack({ kind: 'shared', name: 'Mud', mine: true, state: 'shared by link', by: 'Driver 169' }) === 'Yours, shared by link' && aboutTrack({ kind: 'shared', name: 'Old', tip: 'A ford.' }) === 'A ford.',
     'track: a player\'s track says who made it and how many games were played on it, and one of your own how it is shared');
+  check(listName({ kind: 'lab', name: 'Ridge run', trail: true }) === 'Trail: Ridge run' && listName({ kind: 'lab', name: 'Steps' }) === 'Steps' && listName(WORLD) === WORLD.name && mainWords(at, pick({ track: 'ridge' }), { tracks: [{ id: 'ridge', name: 'Ridge run', trail: true }] }) === 'Load Ridge run and drive', 'track: the list says "Trail: Ridge run" of a trail map, and the main button its name alone');
 }
 
 // The page, read as text: it cannot be run under Node. What is at the top of an object that is written out in a file, as test/mods.test.mjs reads it.
@@ -176,15 +177,21 @@ const namesIn = (code, opener) => {
   // Once card.begin is called the main button can be pressed, and a press needs what boot sets up further down. So boot itself (two spaces in) may not wait for anything until it says "One press".
   const from = main.indexOf('  card.begin({'), upTo = main.indexOf('  // One press:'), waits = from > 0 && upTo > from ? main.slice(from, upTo).split('\n').filter((l) => /^ {2}\S/.test(l) && /\bawait\b/.test(l) && !/\basync\b/.test(l)).map((l) => l.trim().slice(0, 80)) : ['card.begin or the comment "One press" is not where this check looks for it'];
   check(!waits.length, waits.length ? `page: read as text, src/main.js waits after it has switched the main button on, and Drive pressed meanwhile stops the page: ${waits.join('; ')}. Wait before card.begin.` : 'page: read as text, src/main.js waits for nothing between switching the main button on and having set up all that it needs');
+  // The New trail form is made with the lab list's own ways to keep and to open a lab, and the lists say what a trail map is. test/trailForm.test.mjs presses the form's buttons.
+  const made = /new TrailForm\(card, \{[^\n]*\bkeep: keepLab\b[^\n]*\bopenLab\(id, true\)/.test(main), listed = /class: 'opt-name' \}, listName\(t\)/.test(card);
+  check(made && listed, `page: read as text, ${made ? '' : 'src/main.js does not make the New trail form with keepLab and openLab, so the button does nothing. '}${listed ? '' : 'option in src/startCard.js does not write a name with listName, so the Track sheet does not say which labs are trail maps. '}${made && listed ? 'src/main.js makes the New trail form, which keeps a trail as every lab is kept and opens its editor, and the lists write a name with listName' : ''}`);
+  // A new lab, too, is there once it is written: Cancel is shut for as long, and open again when nothing came of it. What was said of a missing name goes when one is typed.
+  const labForm = card.slice(card.indexOf("$('lab-cancel').addEventListener"), card.indexOf('_company() {')), shut = /this\.leave\(\);\s*try \{ await page\.makeLab/.test(labForm) && /catch \(err\)[^\n]*this\.leave\(false\)/.test(labForm), goes = /form\.addEventListener\('input', \(\) => this\.settle\(\)\)/.test(labForm);
+  check(shut && goes, shut && goes ? 'page: read as text, the New lab form cannot be left while its lab is written, and a message goes once something is typed' : `page: the New lab form in src/startCard.js ${shut ? '' : 'can be cancelled while its lab is written, and the lab is kept and opened all the same (leave)'}${!shut && !goes ? ', and it ' : ''}${goes ? '' : 'goes on saying that a name is missing after one was typed (settle)'}`);
 
   // Every element that the page's modules reach for by its id is in index.html, once.
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]), twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))], gone = [];
-  for (const file of ['src/main.js', 'src/startCard.js', 'src/onlineCard.js', 'src/hud.js', 'src/editor/editor.js']) {
+  for (const file of ['src/main.js', 'src/startCard.js', 'src/trailForm.js', 'src/onlineCard.js', 'src/hud.js', 'src/editor/editor.js']) {
     const code = await text(file);
     for (const m of code.matchAll(/\$\('([\w-]+)'\)|\[((?:'[\w-]+',\s*)+'[\w-]+')\]\.map\(\$\)/g)) for (const id of m[1] ? [m[1]] : m[2].split(',').map((x) => x.trim().slice(1, -1))) if (!ids.includes(id) && !gone.includes(`${id} (${file})`)) gone.push(`${id} (${file})`);
   }
   check(ids.length > 150 && !twice.length && !gone.length, twice.length ? `page: index.html has these ids more than once: ${twice.join(', ')}. Give each element an id of its own.` : gone.length ? `page: these elements are asked for by id and are not in index.html: ${gone.join(', ')}. Put each back, or take the line that asks for it out.`
-    : `page: read as text, every element that src/main.js, src/startCard.js, src/onlineCard.js, src/hud.js and src/editor/editor.js ask for by id is in index.html, and none of its ${ids.length} ids is there twice`);
+    : `page: read as text, every element that src/main.js, src/startCard.js, src/trailForm.js, src/onlineCard.js, src/hud.js and src/editor/editor.js ask for by id is in index.html, and none of its ${ids.length} ids is there twice`);
 
   // What the game mods count on (src/modHost.js): #card to put their layer before, and #mods-cards for their section, which stands in the Game mods sheet.
   const sheet = (/<section id="sheet"[\s\S]*?<\/section>/.exec(html) || [''])[0], host = await text('src/modHost.js');
@@ -194,6 +201,18 @@ const namesIn = (code, opener) => {
   // Each sheet a row or a button opens has its pane, and the old card's rows are gone.
   const opened = [...new Set([...html.matchAll(/data-sheet="([\w-]+)"/g)].map((m) => m[1]))], panes = opened.filter((n) => !ids.includes(`pane-${n}`)), old = ['lab-pick', 'lab-load', 'car-pick', 'lede', 'mods-list'].filter((id) => ids.includes(id));
   check(opened.length >= 5 && !panes.length && !old.length, panes.length ? `sheets: these sheets are opened by a row and have no pane in index.html: ${panes.join(', ')}` : old.length ? `sheets: these parts of the old card are still in index.html: ${old.join(', ')}` : `sheets: each of the ${opened.length} sheets a row or a button opens has its pane in index.html: ${opened.join(', ')}`);
+
+  // Saving a track on the game server (src/onlineCard.js): what a proxy in front refuses in its own words, and a button pressed twice.
+  globalThis.window ??= {}; const { OnlineCard, unanswered, ask } = await import('../src/onlineCard.js');
+  const proxy = [[413, 2.7e6], [502, 2.7e6], [0, 2.7e6]].map((a) => unanswered(...a)), others2 = [unanswered(502, 90), unanswered(0, 90), unanswered(200, 90)], real = globalThis.fetch, sent = [];
+  let through; try {
+    globalThis.fetch = async () => new Response('', { status: 413 }); through = await ask('POST', 'tracks', { def: 'x'.repeat(2.7e6) }).catch((e) => e.message);
+    globalThis.fetch = async (at, { body }) => { sent.push(body); await new Promise((r) => { setTimeout(r, 20); }); return Response.json({ id: 'T', name: 'Twice' }); };
+    const lab = Object.assign(Object.create(OnlineCard.prototype), { page: { def: async () => ({ id: 'twice' }), driver: () => 'Ann' }, say() {}, _mine: async () => {} });
+    await Promise.all([lab._save(), lab._save()]); const once = sent.length; await lab._save(); sent.push(once);
+  } finally { globalThis.fetch = real; }
+  check(proxy.every((t) => /The track has 2\.7 MB/.test(t) && /smaller pad, or shape less/.test(t)) && !/minute/.test(proxy[0]) && /in a minute/.test(proxy[1]) && through === proxy[0] && others2.every((t) => !/track/.test(t) && /try again/i.test(t)), `online: a track that a proxy in front refuses for its size is told so, and what to do ("${through}")`);
+  check(sent.at(-1) === 1 && sent.length === 3, `online: "Save this track" pressed twice in a row sends the track once, and once more when it is pressed later (${sent.at(-1)}, then ${sent.length - 1})`);
 
   // The Truck row opens no sheet but the garage (src/workshop.js), which has the vehicles as a group above the kits, the card's main button and "Back".
   const garage = (/<section id="workshop"[\s\S]*?<\/section>/.exec(html) || [''])[0], shop = await text('src/workshop.js'), row = (/<button[^>]*id="row-truck"[^>]*>/.exec(html) || [''])[0];

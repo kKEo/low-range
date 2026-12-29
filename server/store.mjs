@@ -16,6 +16,7 @@ export const busy = (e) => [5, 6].includes((e?.errcode ?? 0) & 255);
 
 const DAY = 86400e3;
 const SESSION_DAYS = 180;
+const AT_ONCE = 20e6;                    // bytes of earlier versions that one save drops at most: to overwrite them holds everybody up, about 5 ms a megabyte
 
 // Each entry brings the file one version on. Entries are only ever added: a file made by an older server gets the new ones.
 // A server of the version before must still be able to work with the result, since it finishes its games on it.
@@ -139,23 +140,43 @@ export class Store extends DataFile {
   version(track, version) { return this.get('SELECT * FROM versions WHERE track = ? AND version = ?', track, version) || null; }
   tracksOf(account) { return this.list('SELECT t.*, v.proof, v.facts FROM tracks t JOIN versions v ON v.track = t.id AND v.version = t.version WHERE account = ? ORDER BY changed DESC', account); }
 
-  /** Save a track, or a new version of one the account has. The same ground again makes no new version. Returns the track. */
-  saveTrack(account, author, def, facts, id = null) {
-    const text = JSON.stringify(def), sum = hash(JSON.stringify({ ...def, name: '', tip: '', id: '' })), now = this.now();
+  /** The name and the tip a version has. They are kept beside it, for the whole of it may be megabytes; servers before this one did not do that. */
+  words(track, version) { const f = JSON.parse(this.get('SELECT facts FROM versions WHERE track = ? AND version = ?', track, version).facts), { name, tip } = f.name === undefined ? JSON.parse(this.version(track, version).def) : f; return { name, tip }; }
+  /** Bytes of the account's tracks that have to stay: of each the newest version, but for the track `but`, and the one in the library. */
+  held(account, but = null) { return this.get('SELECT total(octet_length(v.def)) AS n FROM tracks t JOIN versions v ON v.track = t.id WHERE t.account = ? AND (v.version = t.listed OR (v.version = t.version AND t.id IS NOT ?))', account, but).n; }
+  /** Bytes of one version, without reading it. */
+  bytes(track, version) { return this.get('SELECT octet_length(def) AS n FROM versions WHERE track = ? AND version = ?', track, version).n; }
+  /** Bytes in use in the file. */
+  size() { const p = (what) => Object.values(this.get(`PRAGMA ${what}`))[0]; return (p('page_count') - p('freelist_count')) * p('page_size'); }
+
+  /** The n tracks that take the most room, all their versions counted, as { ...track, bytes, others: how many more tracks their maker has }. */
+  largest(n) { return this.list('SELECT t.*, sum(octet_length(v.def)) AS bytes, (SELECT count(*) FROM tracks o WHERE o.account = t.account) - 1 AS others FROM tracks t JOIN versions v ON v.track = t.id GROUP BY t.id ORDER BY bytes DESC, t.id LIMIT ?', n); }
+
+  /** Drop earlier versions of the account's tracks, the oldest first, until all it has takes `most` bytes. One with far too much, from before there was a limit, gets there in a few saves. */
+  _trim(account, most) {
+    const all = this.list('SELECT v.track, v.version, octet_length(v.def) AS n, v.version IN (t.version, t.listed) AS stays FROM tracks t JOIN versions v ON v.track = t.id WHERE t.account = ? ORDER BY v.made, v.version', account);
+    let over = Math.min(AT_ONCE, all.reduce((sum, v) => sum + v.n, -most));
+    for (const v of all) if (over > 0 && !v.stays) { this.run('DELETE FROM versions WHERE track = ? AND version = ?', v.track, v.version); over -= v.n; }
+  }
+
+  /** Save a track, or a new version of one the account has. The same ground again makes no new version. most: bytes for all the account has; earlier versions make room. Returns the track. */
+  saveTrack(account, author, def, facts, id = null, most = Infinity) {
+    const text = JSON.stringify(def), sum = hash(JSON.stringify({ ...def, name: '', tip: '', id: '' })), known = JSON.stringify({ ...facts, name: def.name, tip: def.tip }), now = this.now();
     return this.all(() => {
       const had = id ? this.track(id) : null;
       if (!had) {
         id = code(10);
         this.run('INSERT INTO tracks (id, account, name, tip, author, version, made, changed) VALUES (?, ?, ?, ?, ?, 1, ?, ?)', id, account, def.name, def.tip, author, now, now);
-        this.run('INSERT INTO versions (track, version, hash, def, facts, made) VALUES (?, 1, ?, ?, ?, ?)', id, sum, text, JSON.stringify(facts), now);
+        this.run('INSERT INTO versions (track, version, hash, def, facts, made) VALUES (?, 1, ?, ?, ?, ?)', id, sum, text, known, now); this._trim(account, most);
         return this.track(id);
       }
       const last = this.version(id, had.version), same = last.hash === sum;
       if (last.def === text) return had;
       // A new name is a new version too, for a listed name has been approved. A drive proves the ground, so it is kept with the ground.
-      this.run('INSERT INTO versions (track, version, hash, def, facts, proof, proof_car, made) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, had.version + 1, sum, text, JSON.stringify(facts), same ? last.proof : null, same ? last.proof_car : null, now);
+      this.run('INSERT INTO versions (track, version, hash, def, facts, proof, proof_car, made) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, had.version + 1, sum, text, known, same ? last.proof : null, same ? last.proof_car : null, now);
       this.run("UPDATE tracks SET name = ?, tip = ?, author = ?, version = version + 1, changed = ?, listing = CASE listing WHEN 'waiting' THEN 'none' WHEN 'declined' THEN 'none' ELSE listing END WHERE id = ?", def.name, def.tip, author, now, id);
       this.run('DELETE FROM versions WHERE track = ? AND version < ? AND version <> ?', id, had.version - 8, had.listed);   // the last ten, and the one in the library
+      this._trim(account, most);
       return this.track(id);
     });
   }

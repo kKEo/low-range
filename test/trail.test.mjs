@@ -5,10 +5,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { VEHICLE, ENV } from '../src/physics/config.js';
-import { SURF } from '../src/surfaces.js';
+import { SURF, SURFACES, RUTS } from '../src/surfaces.js';
+import { mudHole, mudThin } from '../src/rutMud.js';
+import { PROP, PROPS } from '../src/props.js';
 import { World } from '../src/world.js';
 import { Terrain, simplex } from '../src/terrain.js';
-import { plantTrees, settle, carveRoads } from '../src/terrainEdit.js';
+import { plantTrees, layThing, settle, carveRoads } from '../src/terrainEdit.js';
 import { buildLab, labDef, labToText, labFromText } from '../src/lab.js';
 import { lanesOf, where, spot } from '../src/lanes.js';
 import { BIOMES, GROUNDS, PROFILES, along, walkTrail, generateTrail, newTrailDef } from '../src/trail.js';
@@ -62,6 +64,89 @@ for (const size of [256, 512]) for (const { id: profile, way } of PROFILES) {
   check(low > 1 && high - low < 200 && steep / t.heights.length < 0.001 && t.trees.length > size && t.trees.length <= 3500 && t.trees.every((q) => Math.max(Math.abs(q.x), Math.abs(q.z)) < t.half), `${what}: the ground goes from ${low.toFixed(0)} to ${high.toFixed(0)} m, ${percent(steep / t.heights.length)} of it is steeper than 50 degrees, and ${t.trees.length} trees stand on it`);
 }
 
+// Every ground goes with every country: the trail is of what it should be, no steeper than it may be there, with its mud where mud belongs, and nothing in the way.
+const CAP = { hardpack: 9, rutted: 9, muddy: 5, 'gravel-road': 8 }, MADE = { hardpack: SURF.DIRT, rutted: SURF.DIRT, muddy: SURF.DIRT, 'gravel-road': SURF.GRAVEL }, muddy = [];   // the steepest in degrees, a third more in the rocky upland where there is no mud
+// What a reader of the README's tables looks for. Of a country: the commonest surface off the trail and the next; what grows there, the commonest first; how many of them at 256 m;
+// how far, in metres, the highest knoll off the trail stands above the ground 20 m round it. Of a ground: how deep its ruts are without the holes under the mud, in centimetres.
+const LOOKS = {
+  'pine-forest': { floor: [SURF.GRASS, SURF.DIRT], kinds: [PROP.CONIFER], many: [500, 1100], knoll: [1.5, 5] },
+  'mixed-woodland': { floor: [SURF.GRASS, SURF.DIRT], kinds: [PROP.BROADLEAF, PROP.BUSH, PROP.CONIFER], many: [500, 1100], knoll: [1.5, 5] },
+  'rocky-upland': { floor: [SURF.ROCK, SURF.GRAVEL], kinds: [PROP.CONIFER], many: [60, 250], knoll: [6, 14] },
+  'marsh-meadow': { floor: [SURF.GRASS, SURF.MUD], kinds: [PROP.BUSH, PROP.POST], many: [150, 400], knoll: [0.3, 1.5] },
+}, DEEP = { hardpack: [5, 8], rutted: [11, 15], muddy: [11, 15.5], 'gravel-road': [2, 5] };
+/** The keys of what is counted, the most frequent first, without those that make up less than one in a hundred. */
+const byCount = (list) => { const n = new Map(); for (const k of list) n.set(k, (n.get(k) || 0) + 1); return [...n].filter((e) => e[1] >= 0.01 * list.length).sort((a, b) => b[1] - a[1]).map((e) => e[0]); };
+for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'marsh-meadow'].entries()) for (const [j, ground] of Object.keys(CAP).entries()) {
+  const what = `${biome}, ${ground}`; let made;
+  try { made = await generateTrail({ seed: 40 + 4 * i + j, biome, ground, profile: PROFILES[(i + j) % 3].id }); } catch (e) { check(false, `${what}: ${e.message}`); continue; }
+  const { terrain: t } = made, w = walkTrail(t), cap = Math.tan(CAP[ground] * Math.PI / 180) * (biome === 'rocky-upland' && ground !== 'muddy' ? 4 / 3 : 1), S = t.surf, bad = [...w.faults], o = new Float64Array(3);
+  const spots = t.roads.flatMap((P) => P.slice(1).map(([x, z], i) => { const l = Math.hypot(x - P[i][0], z - P[i][1]); return [x, z, (z - P[i][1]) / l, (P[i][0] - x) / l]; })), nearest = (x, z) => Math.min(...spots.map((s) => Math.hypot(s[0] - x, s[1] - z)));
+  if (w.grade > cap) bad.push(`it climbs ${percent(w.grade)} where ${percent(cap)} is the most`);
+  if (spots.some(([x, z, a, b]) => [-1.5, -0.75, 0, 0.75, 1.5].some((d) => t.bareSurface(x + a * d, z + b * d) !== MADE[ground]))) bad.push('something else than its own surface is under the wheels');
+  let wall = 0; for (const [x, z, a, b] of spots) for (const d of [-10, -9, -8, -7, -6, -5, -4, -3, 3, 4, 5, 6, 7, 8, 9, 10]) { t.bare(x + a * d, z + b * d, o); if (!t.mudPits.some((p) => Math.hypot(p.x - x - a * d, p.z - z - b * d) < 2 * p.rx)) wall = Math.max(wall, Math.hypot(o[1], o[2])); }
+  if (wall > 1.75) bad.push(`the ground beside it is as steep as ${percent(wall)}, a wall`);
+  let low = Infinity, bare = 0, stray = 0; const inPit = (x, z) => t.mudPits.some((p) => Math.hypot(p.x - x, p.z - z) < 1.2 * p.rx);
+  for (let k = 0; k < S.length; k++) { low = Math.min(low, t.heights[k]); if (t.mud[k] && !(S[k] >> 3)) bare++; if ((S[k] & 7) === SURF.MUD) { const x = (k % t.nv) * t.cell - t.half, z = Math.floor(k / t.nv) * t.cell - t.half; if (!inPit(x, z) && (biome !== 'marsh-meadow' || nearest(x, z) < 8)) stray++; } }
+  if (!(low > 0)) bad.push(`its lowest spot is at ${low.toFixed(1)} m, where water stands`);
+  if (bare || stray) bad.push(`${bare} ground points without a rut have mud on them, and ${stray} are of mud outside the pits`);
+  const wet = spots.filter(([x, z]) => { for (let a = -1; a <= 1; a += 0.5) for (let b = -1; b <= 1; b += 0.5) if (t.mud[Math.round((z + b + t.half) * t.inv) * t.nv + Math.round((x + a + t.half) * t.inv)]) return true; return false; }).length / spots.length;
+  if (ground === 'muddy') {
+    muddy.push(made);
+    if (wet < 0.9) bad.push(`only ${percent(wet)} of it has mud in the ruts`);
+    if (!t.mudPits.length || t.mudPits.length > 24) bad.push(`it has ${t.mudPits.length} mud pits`);
+    for (const p of t.mudPits) {
+      let rim = Infinity; for (let a = 0; a < 6.3; a += 0.2) for (const q of [1.2, 1.4, 1.6]) { t.bare(p.x + q * p.rx * Math.cos(a), p.z + q * p.rx * Math.sin(a), o); rim = Math.min(rim, o[0]); }
+      if (rim < p.y - 0.02) bad.push(`the mud pit at ${p.x}, ${p.z} stands ${((p.y - rim) * 100).toFixed(0)} cm above the ground beside it`);
+      if (nearest(p.x, p.z) < 1.18 * p.rx + 3) bad.push(`the mud pit at ${p.x}, ${p.z} reaches into the trail`);
+    }
+    // Thin in one patch and sticky in the next, and deep in one and shallow in the next.
+    const M = [...t.mud].filter((m) => m), part = (a, q) => a.sort((x, y) => x - y)[Math.floor(q * a.length)], thin = M.map(mudThin), hole = M.map(mudHole), spread = [part(thin, 0.1), part(thin, 0.9), part(hole, 0.1), part(hole, 0.9)];
+    if (!(spread[0] < 0.4 && spread[1] > 0.6 && spread[2] < 0.01 && spread[3] > 0.02)) bad.push(`its mud is the same all along: from ${spread[0].toFixed(2)} to ${spread[1].toFixed(2)} thin, with holes of ${(spread[2] * 100).toFixed(0)} to ${(spread[3] * 100).toFixed(0)} cm under it`);
+    const lost = t.trees.filter((q) => t.mudPits.some((p) => Math.hypot(p.x - q.x, p.z - q.z) < 1.2 * p.rx)).length;
+    if (lost) bad.push(`${lost} trees or bushes stand in a mud pit`);
+  } else if (wet || t.mudPits.length) bad.push('it has mud, on a ground without any');
+  // The country looks as it should, and the ruts are as deep as they should be.
+  const { floor, kinds, many, knoll } = LOOKS[biome], at = (x, z) => Math.round((z + t.half) * t.inv) * t.nv + Math.round((x + t.half) * t.inv), off = []; let high = -Infinity;
+  for (let z = 26 - t.half; z < t.half - 25; z += 4) for (let x = 26 - t.half; x < t.half - 25; x += 4) {
+    const d = nearest(x, z); if (d > 14) off.push(S[at(x, z)] & 7);
+    if (d > 20) { let round = 0; for (let a = 0; a < 8; a++) round += t.heights[at(x + 20 * Math.cos(a * Math.PI / 4), z + 20 * Math.sin(a * Math.PI / 4))] / 8; high = Math.max(high, t.heights[at(x, z)] - round); }
+  }
+  const lies = byCount(off), grows = byCount(t.trees.map((q) => q.kind)), names = (list, of) => list.map((k) => of[k].id).join(', '), within = (v, [a, b]) => v >= a && v <= b;
+  if (lies.slice(0, 2).join() !== floor.join()) bad.push(`off the trail lies ${names(lies, SURFACES)}, where it should be ${names(floor, SURFACES)}`);
+  if (grows.join() !== kinds.join()) bad.push(`what grows there is ${names(grows, PROPS)}, where it should be ${names(kinds, PROPS)}`);
+  if (!within(t.trees.length, many)) bad.push(`${t.trees.length} trees and bushes stand there, where it should be ${many.join(' to ')}`);
+  if (!within(high, knoll)) bad.push(`its highest knoll stands ${high.toFixed(1)} m above what is round it, where it should be ${knoll.join(' to ')} m`);
+  if (biome === 'marsh-meadow' ? made.climb > 15 : PROFILES[(i + j) % 3].way && made.climb < 30) bad.push(`the trail climbs ${made.climb.toFixed(0)} m in all, ${biome === 'marsh-meadow' ? 'much for a meadow' : 'little for hills'}`);
+  if (biome === 'rocky-upland' && ground !== 'muddy' && w.grade < cap * 0.8) bad.push(`it climbs ${percent(w.grade)} at the most, no more than elsewhere`);
+  const deep = spots.reduce((sum, [x, z]) => { let r = 0; for (let a = -1.5; a <= 1.5; a += 0.5) for (let b = -1.5; b <= 1.5; b += 0.5) { const s = S[at(x + a, z + b)]; r = Math.max(r, (s >> 3) / 31 * RUTS[s & 7].depth * 100); } return sum + r; }, 0) / spots.length;
+  if (!within(deep, DEEP[ground])) bad.push(`its ruts are ${deep.toFixed(1)} cm deep, where it should be ${DEEP[ground].join(' to ')} cm`);
+  check(!bad.length, `${what}: ${bad.length ? [...new Set(bad)].join('; ') : `${percent(w.grade)} at the steepest of ${percent(cap)}, ${t.trees.length} trees and bushes, ${ground === 'muddy' ? `mud in the ruts of ${percent(wet)} of it and in ${t.mudPits.length} pits beside it` : 'no mud on it'}, the lowest ground at ${low.toFixed(1)} m; ruts of ${deep.toFixed(0)} cm, ${names(lies.slice(0, 2), SURFACES)} beside it, ${names(grows, PROPS)}, knolls of ${high.toFixed(1)} m`}`);
+}
+
+// Nobody starts or finishes beside a mud pit.
+try {
+  let near = Infinity, n = 0;
+  for (let seed = 1; seed <= 12; seed++) { const { terrain: t } = await generateTrail({ seed, biome: 'marsh-meadow', ground: 'muddy' }), z = t.zones[0]; for (const p of t.mudPits) { n++; for (const [x, y] of [[z.x, z.z], z.goal]) near = Math.min(near, Math.hypot(p.x - x, p.z - y) - p.rx); } }
+  check(n > 24 && near > 10, `pits: the nearest of ${n} in 12 muddy maps is ${near.toFixed(1)} m from where the truck starts or finishes`);
+} catch (e) { check(false, `pits: ${e.message}`); }
+
+// In the marsh the mud lies in the hollows: lower than the grass round it.
+try {
+  const { terrain: t } = await generateTrail({ seed: 3, biome: 'marsh-meadow' }), o = new Float64Array(3), y = (x, z) => { t.bare(x, z, o); return o[0]; }, deep = [];
+  for (let z = 30 - t.half; z < t.half - 30; z += 2) for (let x = 30 - t.half; x < t.half - 30; x += 2) if (t.bareSurface(x, z) === SURF.MUD) { let round = 0; for (let a = 0; a < 16; a++) round += y(x + 20 * Math.cos(a * Math.PI / 8), z + 20 * Math.sin(a * Math.PI / 8)) / 16; deep.push(round - y(x, z)); }
+  const lower = deep.filter((d) => d > 0).length / deep.length;
+  check(deep.length > 100 && lower > 0.9, `marsh: of ${deep.length} spots of mud in the meadow ${percent(lower)} lie lower than the ground 20 m round them, by ${(deep.reduce((s, d) => s + d, 0) / deep.length).toFixed(1)} m on average`);
+} catch (e) { check(false, `marsh: ${e.message}`); }
+
+// The densest woods at the largest size stay under what a shared track may have, with room for some more. Where more would grow, they are thinner all over and not cut off at one end.
+try {
+  const t0 = performance.now(), { terrain: t } = await generateTrail({ size: 512, seed: 11, biome: 'mixed-woodland', ground: 'muddy' }), ms = performance.now() - t0, faults = walkTrail(t).faults;
+  check(!faults.length && t.trees.length > 1500 && t.trees.length <= 3500 && t.mudPits.length > 12 && t.mudPits.length <= 24, `512 m, mixed-woodland, muddy: ${faults.join('; ') || `${t.trees.length} trees and bushes, ${t.mudPits.length} mud pits; ${ms.toFixed(0)} ms`}`);
+  const { trees } = BIOMES.find((b) => b.id === 'mixed-woodland'), { thin } = trees; let full; try { trees.thin = 1; full = (await generateTrail({ size: 512, seed: 11, biome: 'mixed-woodland' })).terrain.trees; } finally { trees.thin = thin; }
+  const parts = [0, 0, 0, 0, 0, 0, 0, 0]; for (const q of full) { parts[Math.floor((q.z + 256) / 128)]++; parts[4 + Math.floor((q.x + 256) / 128)]++; }
+  check(full.length === 3500 && Math.max(...parts) < 1.25 * Math.min(...parts), `trees: where far more would grow there are ${full.length}, ${parts.slice(0, 4).join(', ')} in the four strips from one edge to the other and ${parts.slice(4).join(', ')} the other way`);
+} catch (e) { check(false, `512 m, mixed-woodland, muddy: ${e.message}`); }
+
 // The walk finds what is wrong with a trail, on the trail and on its forks alike.
 {
   const { terrain: t } = await generateTrail({ seed: 5 }), [line, fork] = t.roads, was = t.heights.slice(), mid = fork.length >> 1, k = (P, i) => Math.round((P[i][1] + t.half) * t.inv) * t.nv + Math.round((P[i][0] + t.half) * t.inv), clean = walkTrail(t).faults.length;
@@ -69,6 +154,9 @@ for (const size of [256, 512]) for (const { id: profile, way } of PROFILES) {
   const moved = (P, i, x, z) => { const p = P[i]; P[i] = [x, z]; const said = walkTrail(t).faults.join('; '); P[i] = p; return said; };
   const tree = ([x, z]) => { const had = [...t.trees]; plantTrees(t, x, z, 0.5, 1, 0, () => 0.5); settle(t); const said = walkTrail(t).faults.join('; '); t.trees = had; t.indexTrees(); return said; };
   const said = { 'a tree on the trail': [tree(line[60]), /a tree stands/], 'a tree on a fork': [tree(fork[mid]), /a tree stands/], 'a hump on the trail': [hump(k(line, 200)), /it climbs/], 'a hump on a fork': [hump(k(fork, mid)), /it climbs/], 'a trail by the edge of the pad': [moved(line, 60, t.half - 20, 0), /of the pad's edge/], 'a fork with a corner': [moved(fork, mid, fork[mid][0] + 3, fork[mid][1] + 3), /it turns/] };
+  const pit = (n, x, z) => { t.mudPits = Array.from({ length: n }, () => ({ x, z, rx: 2, rz: 2, y: 5 })); const text = walkTrail(t).faults.join('; '); t.mudPits = []; return text; }, rock = (() => { const had = [...t.trees]; layThing(t, PROP.ROCK, ...line[60], 0, 0.3, 0.2); const text = walkTrail(t).faults.join('; '); t.trees = had; t.indexTrees(); return text; })();
+  Object.assign(said, { 'a mud pit on a fork': [pit(1, ...fork[mid]), /a mud pit comes within/], 'mud pits on a ground without any': [pit(3, 0, 0), /3 mud pits beside it where 0 is the most/], 'a rock on the trail': [rock, /something lies/] });
+  t.lab.trail.ground = 'muddy'; said['more than a muddy trail may climb'] = [walkTrail(t).faults.join('; '), /it climbs .* where 8\.7 % is the most/]; t.lab.trail.ground = 'hardpack';
   const missed = Object.keys(said).filter((w) => !said[w][1].test(said[w][0]));
   check(!clean && !missed.length, missed.length ? `walk: it does not find ${missed.join(', nor ')}. See walkTrail` : `walk: it finds ${Object.keys(said).join(', ')} (${said['a tree on a fork'][0]})`);
 }
@@ -105,6 +193,9 @@ for (const size of [256, 512]) for (const { id: profile, way } of PROFILES) {
   t.roads[0].forEach(([x, z], i, P) => { if (!i || t.heightAt(x, z) < 95) return; const l = Math.hypot(x - P[i - 1][0], z - P[i - 1][1]), k = point(x + (z - P[i - 1][1]) / l * 8, z - (x - P[i - 1][0]) / l * 8); light.road.push(drawn[point(x, z)]); if ((t.surf[k] & 7) === SURF.GRASS) light.country.push(drawn[k]); });
   const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
   check(light.road.length > 100 && mean(light.country) > 1.5 && mean(light.road) < mean(light.country) / 2, `drawn: above 95 m the country is white (${mean(light.country).toFixed(2)}) and the road through it is not (${mean(light.road).toFixed(2)})`);
+  // From the one to the other the snow gets less little by little: a hard edge would show the cells of the ground's grid as a row of teeth. How large a part of the way from white to brown lies between two points next to each other.
+  const steps = []; t.roads[0].forEach(([x, z], i, P) => { if (!i || t.heightAt(x, z) < 105) return; const l = Math.hypot(x - P[i - 1][0], z - P[i - 1][1]), a = (z - P[i - 1][1]) / l, b = (P[i - 1][0] - x) / l, at = Array.from({ length: 13 }, (_, d) => drawn[point(x + a * d / 2, z + b * d / 2)]); if (at[12] < 1.8) return; let most = 0; for (let d = 1; d < 13; d++) most = Math.max(most, Math.abs(at[d] - at[d - 1])); steps.push(most / (at[12] - Math.min(...at))); });
+  check(steps.length > 50 && mean(steps) < 0.5, `drawn: at the edge of the snow ${percent(mean(steps))} of the way from white to the road's brown lies between two points of the ground's grid${mean(steps) < 0.5 ? '' : ', which shows as a row of teeth. See snowLeft'}`);
 }
 
 // Baked into a lab file it is the same ground, after one save and after two.
@@ -114,6 +205,12 @@ const { terrain: ground, base } = first, def = await labDef(ground, base);
   const bad = [...unlike(ground, one.terrain), ...unlike(ground, two.terrain)];
   check(!bad.length && again === text, bad.length ? `file: the ground that comes back differs in its ${[...new Set(bad)].join(', ')}` : `file: a map of ${(text.length / 1e6).toFixed(1)} MB comes back as the ground it was made from, to the last bit, and saved again it is the same file`);
   check(def.trail.seed === 2847561239 && Object.keys(def.trail).join() === 'v,seed,biome,ground,profile' && def.starts.length === 1 && def.starts[0].follow === true && !!def.starts[0].goal && /km through pine forest on hardpack dirt, climbing \d+ m\. It forks/.test(def.tip), `file: it says where it came from (${Object.values(def.trail).join(', ')}) and what it is: "${def.tip}"`);
+}
+
+// So does one with mud in its ruts and pits beside it.
+if (muddy.length) {
+  const { terrain: t, base: bare } = muddy[0], back = await buildLab(labFromText(labToText(await labDef(t, bare)))), bad = unlike(t, back.terrain);
+  check(!bad.length, bad.length ? `file: a muddy trail that comes back differs in its ${bad.join(', ')}` : `file: a muddy trail with its ${t.mudPits.length} pits comes back to the last bit`);
 }
 
 // The timed way, which Challenges and other game mods hold a truck to, is the trail and not its forks. The start says so.
@@ -130,6 +227,25 @@ const { terrain: ground, base } = first, def = await labDef(ground, base);
   check(!bad.length && now.data !== def.data, bad.length ? `later: a saved map changed in its ${bad.join(', ')} with the generator` : 'later: with other hills and other ruts in the generator a new map of the same recipe is another one, and the saved one is what it was, to the last bit');
 }
 
+/** Drive the first truck of `world` along the lane to its end or until it is stuck: { outcome, off (from the middle at most, metres), steps }. It holds the trail as far as it has got, and looks 5 m ahead. In low range, locked, at `cap` km/h at most, with the pedal at `gas`. */
+function follow(world, lane, cap = 14, gas = 0.5) {
+  const v = world.vehicles[0], c = v.chassis, o = new Float64Array(2), at = new Float64Array(4);
+  world.send({ type: 'transfer', value: '4L' }); for (const axle of ['front', 'rear']) world.send({ type: 'lock', axle, value: true });
+  let outcome = '', done = 0, off = 0, last = 0, when = 0, i = 0;
+  for (; !outcome; i++) {
+    if (i % 16 === 0) {
+      where(lane, c.px, c.pz, done, o); done = Math.max(done, o[0]); off = Math.max(off, o[1]); spot(lane, done + 5, at);
+      const turn = Math.atan2(at[0] - c.px, at[1] - c.pz) - v.heading;
+      world.send({ type: 'drive', fwd: v.kmh > cap ? 0 : gas, back: 0, steer: Math.max(-1, Math.min(1, 2.2 * Math.atan2(Math.sin(turn), Math.cos(turn)))), hand: 0, dt: 0.016 });
+      if (done > last + 1) { last = done; when = i; } else if ((i - when) * ENV.substep > 12) outcome = `stuck ${done.toFixed(0)} m along, at ${c.px.toFixed(0)}, ${c.pz.toFixed(0)}`;
+    }
+    world.tick();
+    for (const e of world.events) if (e.type === 'run') outcome = e.outcome; else if (e.type === 'edge') outcome = 'off the pad';
+    world.events.length = 0;
+  }
+  return { outcome, off, steps: i };
+}
+
 // Put into labs/ it is a lab like any other: it is on the list, the truck starts at the trail head, and to follow the trail to its end is a timed run.
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-trail-'));
 try {
@@ -137,25 +253,22 @@ try {
   const { labs, skipped } = await rebuildIndex(root);
   check(labs.length === 3 && !skipped.length && labs.every((l) => l.starts === 1), `labs: the list has ${labs.map((l) => l.name).join(', ')}`);
   for (const { id } of labs) {
-    const { terrain } = await buildLab(await readLab(root, id)), world = new World(terrain), zone = terrain.zones[0], v = world.add(VEHICLE, zone), c = v.chassis, lane = lanesOf(terrain)[0], [head, next] = terrain.roads[0].slice(4, 6), o = new Float64Array(2), at = new Float64Array(4);
+    const { terrain } = await buildLab(await readLab(root, id)), world = new World(terrain), zone = terrain.zones[0], v = world.add(VEHICLE, zone), c = v.chassis, lane = lanesOf(terrain)[0], [head, next] = terrain.roads[0].slice(4, 6);
     check(Math.hypot(c.px - head[0], c.pz - head[1]) < 3 && Math.cos(Math.atan2(next[0] - head[0], next[1] - head[1]) - v.heading) > 0.95 && lane.road && terrain.surface(zone.x, zone.z) === SURF.DIRT, `${id}: the truck stands at the trail head and looks along it, and the trail is its lane, ${lane.length.toFixed(0)} m long`);
-    // It holds the trail as far as it has got, and looks 5 m ahead. In low range, locked, at 14 km/h at most.
-    world.send({ type: 'transfer', value: '4L' }); for (const axle of ['front', 'rear']) world.send({ type: 'lock', axle, value: true });
-    let outcome = '', done = 0, off = 0, last = 0, when = 0, i = 0;
-    for (; !outcome; i++) {
-      if (i % 16 === 0) {
-        where(lane, c.px, c.pz, done, o); done = Math.max(done, o[0]); off = Math.max(off, o[1]); spot(lane, done + 5, at);
-        const turn = Math.atan2(at[0] - c.px, at[1] - c.pz) - v.heading;
-        world.send({ type: 'drive', fwd: v.kmh > 14 ? 0 : 0.5, back: 0, steer: Math.max(-1, Math.min(1, 2.2 * Math.atan2(Math.sin(turn), Math.cos(turn)))), hand: 0, dt: 0.016 });
-        if (done > last + 1) { last = done; when = i; } else if ((i - when) * ENV.substep > 12) outcome = `stuck ${done.toFixed(0)} m along, at ${c.px.toFixed(0)}, ${c.pz.toFixed(0)}`;
-      }
-      world.tick();
-      for (const e of world.events) if (e.type === 'run') outcome = e.outcome; else if (e.type === 'edge') outcome = 'off the pad';
-      world.events.length = 0;
-    }
-    check(outcome === 'cleared' && off < 1.5 && Math.abs(world.runs[0].time - i * ENV.substep) < 5, outcome === 'cleared' ? `${id}: in low range the stock truck follows it to the finish, and the timed run ends as cleared after ${world.runs[0].time.toFixed(0)} s, ${off.toFixed(1)} m off the middle at most` : `${id}: the stock truck did not get to the finish: ${outcome}. See climbs and carveRoads`);
+    const { outcome, off, steps } = follow(world, lane);
+    check(outcome === 'cleared' && off < 1.5 && Math.abs(world.runs[0].time - steps * ENV.substep) < 5, outcome === 'cleared' ? `${id}: in low range the stock truck follows it to the finish, and the timed run ends as cleared after ${world.runs[0].time.toFixed(0)} s, ${off.toFixed(1)} m off the middle at most` : `${id}: the stock truck did not get to the finish: ${outcome}. See climbs and carveRoads`);
   }
 } finally { await fs.rm(root, { recursive: true, force: true }); }
+
+// Mud makes a trail work, and does not stop the truck: at the pace of a walk or faster, it gets through in every country. The hardest are climbs. On the first of these the truck
+// dug itself in while a muddy trail was let climb 7 degrees in the upland, on the other two at full throttle, as a keyboard gives it, while the mud was 0.12 m deep.
+const hard = await Promise.all([[26131, 'rocky-upland'], [409110, 'rocky-upland'], [407288, 'mixed-woodland']].map(([seed, biome]) => generateTrail({ seed, biome, ground: 'muddy', profile: 'uphill' })));
+for (const [made, cap, gas] of [...muddy.slice(0, 1).map((m) => [m, 4, 0.5]), ...muddy.map((m) => [m, 14, 0.5]), [hard[0], 14, 0.5], [hard[1], Infinity, 1], [hard[2], Infinity, 1]]) {
+  const { terrain } = made;
+  const world = new World(terrain), lane = lanesOf(terrain)[0]; world.add(VEHICLE, terrain.zones[0]);
+  const { outcome, off, steps } = follow(world, lane, cap, gas), pace = lane.length / (steps * ENV.substep) * 3.6;
+  check(outcome === 'cleared' && off < 1.5, outcome === 'cleared' ? `mud: through the ${terrain.lab.trail.biome} (seed ${terrain.lab.trail.seed}) the stock truck, locked and in low range, gets to the finish with ${pace.toFixed(1)} km/h on average ${gas === 1 ? 'at full throttle' : `where it may do ${cap}`}, ${off.toFixed(1)} m off the middle at most` : `mud: through the ${terrain.lab.trail.biome} (seed ${terrain.lab.trail.seed}) the stock truck did not get to the finish ${gas === 1 ? 'at full throttle' : `at ${cap} km/h`}: ${outcome}. See the mud of GROUNDS and steepestOf in src/trail.js`);
+}
 
 // A recipe that cannot be read is answered with what to do.
 {

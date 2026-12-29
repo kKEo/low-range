@@ -154,6 +154,16 @@ export default [
     "order": 17
   },
   {
+    "id": "pine-forest",
+    "name": "Pine forest",
+    "tip": "A winding trail through a pine forest, 640 m from end to end, with two hairpins and 19 m of climbs. It forks twice, and the ways join again.",
+    "size": 256,
+    "cell": 0.5,
+    "starts": 1,
+    "order": 18,
+    "trail": true
+  },
+  {
     "id": "dirt-n-mud",
     "name": "Dirt n Mud",
     "tip": "",

@@ -11,7 +11,7 @@ const FEW = 5;                   // visits below which their spread says little
 const KINDS = 10;                // kinds of browsers in one chart
 const GROUPS = [['page', 'Page and its files'], ['api', 'API'], ['auth', 'Sign-in'], ['admin', 'This dashboard']];   // those of server/meters.mjs without 'health', which the container asks itself all day long
 const LIMITED = {
-  request: 'Requests of any kind', game: 'Games made', upload: 'Tracks saved', report: 'Tracks reported', sign: 'Sign-ins', line: 'Connections to games', note: 'Entries for the record (nobody is turned away)',
+  request: 'Requests of any kind', game: 'Games made', upload: 'Tracks saved', sent: 'Megabytes of tracks saved', down: 'Megabytes of tracks loaded', loading: 'Tracks being loaded at once', report: 'Tracks reported', sign: 'Sign-ins', line: 'Connections to games', note: 'Entries for the record (nobody is turned away)',
   visit: 'Reports from pages', told: 'What the reports from pages hold', come: 'Drivers in games, for the record (nobody is turned away)', did: 'What they did there, for the record (nobody is turned away)', follow: 'Answers to being recognised', admin: 'Wrong admin tokens',
 };
 const FILES = { servers: 'Servers', visits: 'Visits', games: 'Games', drives: 'Drives', runs: 'Timed runs', events: 'Events', routes: 'Pieces of routes', samples: 'Measurements' };

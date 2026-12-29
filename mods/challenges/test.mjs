@@ -9,16 +9,17 @@ import { flatten } from '../../src/terrainEdit.js';
 import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { serpentine, driveAlong, lengthOf } from '../../test/serpentine.mjs';
-import { EGGS, total, better, medal, inWords } from './score.js';
+import { EGGS, total, better, medal, toBeat, inWords } from './score.js';
 import { Rules } from './rules.js';
 import { Poles } from './poles.js';
 import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
 import { saidOf, stands } from './said.js';
 import serverPart from './server.js';
 import gold from './gold.js';
-import { Match, SECONDS, POINTS } from './match.js';
+import { Match, SECONDS, POINTS, needs } from './match.js';
 import { hints, matchView, STYLE } from './matchView.js';
 import pagePart from './page.js';
+import robotPart from './robot.js';
 import * as THREE from '../../vendor/three.module.js';
 import { createServer } from '../../tools/serve.mjs';
 import { rule, always, lowOnly, px, controls, clashes } from '../../test/layout.mjs';
@@ -36,6 +37,10 @@ const ground = async (id) => (await buildLab(await readLab(ROOT, id))).terrain;
   const a = { cleared: true, time: 10, eggs: 10, total: total(10, 10), along: 1 }, b = { cleared: true, time: 4, eggs: 8, total: total(4, 8), along: 1 }, c = { cleared: false, along: 0.9 }, d = { cleared: false, along: 0.2 };
   check(b.total === 14 && [d, b, c, a].sort(better).map((x) => x.along + (x.total || 0)).join() === '11,15,0.9,0.2', 'score: 4 s with two broken eggs is 14 s and loses to 10 s with none; a lane not cleared comes after, by how far it was driven');
   check(medal(c, 20) === 0 && medal(b, 12) === 1 && medal(a, 9) === 2 && medal(b, 14.1) === 3 && medal(a, null) === 3 && medal(a, undefined) === 2 && /4\.0 s \+ 2 broken eggs \(10 s\) = 14\.0 s/.test(inWords(b)), 'medals: bronze for clearing, silver for ten eggs, gold for beating the bench driver, or for clearing what it cannot; no gold on a lane that was not measured');
+  const player = toBeat(undefined, false), own = toBeat(undefined, true);
+  check(!/make gold/.test(player) && /Silver/.test(player) && /ten eggs/.test(player) && /make gold/.test(own) && toBeat(null, false).startsWith('Gold: just clear it') && toBeat(12.34, true) === 'Gold: under 12.3 s', `medals: on a lane that was not measured a driver reads "${player}", and "make gold" is named only where the page runs from the project's folder`);
+  const asks = /wordsOf\(bestOf\(i\), game\.server === 'dev'\)/.test(await fs.readFile(new URL('./page.js', import.meta.url), 'utf8'));
+  check(asks, `medals: read as text, mods/challenges/page.js ${asks ? 'says "make gold" only where the dev server serves the page' : 'does not ask whether the dev server serves the page (game.server === \'dev\') before it says "make gold"'}`);
 }
 
 const steps = await ground('steps');
@@ -293,10 +298,10 @@ const { terrain: winding } = await serpentine();
 // How long a round lasts: as long as its lane needs, and never under the time there has always been.
 {
   let t = 0; const begin = (length, best) => { const m = new Match({ lanes: [{ index: 0, name: 'Lane', length, best }], now: () => t }); m.open('a', 'Ann', 3, 0); m.join('b', 'Ben'); m.begin('a'); t += SECONDS.count; m.tick(); return m; }, round = (length, best) => begin(length, best).view('a').left;
-  const today = []; for (const { id } of (await rebuildIndex(ROOT, false)).labs) for (const l of lanesOf(await ground(id))) today.push(round(l.length, gold[id]?.lanes[l.name]?.best));
+  const today = [], roads = []; for (const { id } of (await rebuildIndex(ROOT, false)).labs) for (const l of lanesOf(await ground(id))) (l.road ? roads : today).push(round(l.length, gold[id]?.lanes[l.name]?.best));
   const km = round(1000), slow = round(1000, 500), trail = round(2600), endless = round(80000), stuck = round(1000, null);
-  check(today.length >= 60 && today.every((s) => s === SECONDS.drive) && SECONDS.drive === 90 && km >= 1000 / (15 / 3.6) && slow >= 1.2 * 500 && stuck === km && trail >= 2600 / (15 / 3.6) && endless <= 1200 && endless >= trail,
-    `rounds: on the ${today.length} lanes there are a round lasts ${[...new Set(today)].join(', ')} s as ever; on a lane 1 km long ${km.toFixed(0)} s, time to drive it at 15 km/h, and ${slow.toFixed(0)} s when the bench driver needs 500 s for it; on a trail of 2.6 km ${trail.toFixed(0)} s, and never more than ${endless.toFixed(0)} s`);
+  check(today.length >= 60 && today.every((s) => s === SECONDS.drive) && roads.length > 0 && roads.every((s) => s > SECONDS.drive && s < 300) && SECONDS.drive === 90 && km >= 1000 / (15 / 3.6) && slow >= 1.2 * 500 && stuck === km && trail >= 2600 / (15 / 3.6) && endless <= 1200 && endless >= trail,
+    `rounds: on the ${today.length} straight lanes there are a round lasts ${[...new Set(today)].join(', ')} s as ever, on the starter trail ${roads.map((s) => s.toFixed(0)).join(', ')} s; on a lane 1 km long ${km.toFixed(0)} s, time to drive it at 15 km/h, and ${slow.toFixed(0)} s when the bench driver needs 500 s for it; on a trail of 2.6 km ${trail.toFixed(0)} s, and never more than ${endless.toFixed(0)} s`);
   const m = begin(1000), clear = (time) => m.report('a', { round: 1, cleared: true, time, eggs: 10, along: 1 }); t += 250; m.tick(); const claimed = clear(10), honest = clear(245); t += km - 251; m.tick(); const still = m.phase; t += 2; m.tick();
   check(claimed === 'finish' && honest === '' && still === 'drive' && m.phase === 'pick' && m.players.get('a').points === POINTS[0], `rounds: on that lane a finish after 245 s counts, one that is claimed after 10 s cannot be true of a way of 1 km (${claimed}), and the bell rings when the ${km.toFixed(0)} s are over`);
 }
@@ -414,6 +419,32 @@ const { terrain: winding } = await serpentine();
   const got = [shadows(false, 0), shadows(true), shadows(true, 1), shadows(false)], follows = got.join(' ') === 'true,true false,false false,false true,true';
   check(keys.join() === 'KeyJ Match', `button: the key J has the label "Match", so a driver who uses touch gets a button for it (the page part asks for: ${keys.join(', ') || 'no key'})`);
   check(follows, `poles: with light graphics the poles along the lane cast no shadow: those that stand when the graphics go down to light, those of another lane after that, and with full graphics again they do (their shadows in turn: ${got.join('; ')})${follows ? '' : '. See show in mods/challenges/page.js, which has to ask game.light each time'}`);
+}
+
+// Robots on the starter trail, without a server: each drives in a world of its own, as in tools/robot.mjs, so none is in another's way. They get round in the time of a round, within the lane, first with care and then at the measured pace.
+{
+  const t = await ground('pine-forest'), { best } = gold['pine-forest'].lanes['Trail head'], [lane] = lanesOf(t), m = new Match({ lanes: [{ ...lane, best }], now: () => 0 }), done = []; m.lane = lane.index; const time = SECONDS.drive * m._needs();
+  for (const name of ['Rosie', 'Rob']) {
+    const world = new World(t), truck = world.add(), sent = [], bot = robotPart({ world, truck, terrain: t, name, send: (m) => { if (m.do === 'attempt') sent.push(m); } });
+    const view = (phase) => bot.message({ view: { phase, me: 1, round: 1, lane: lane.index } }); view('count'); bot.drive(0.016); view('drive');
+    for (let s = 0; s < time; s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); world.events.length = 0; }
+    done.push({ name, sent });
+  }
+  const all = done.flatMap((d) => d.sent), said = (m) => (m.cleared ? `${m.time.toFixed(0)} s` : `${(m.along * 100).toFixed(0)} % of the way`);
+  check(done.every((d) => d.sent.length > 1) && all.every((m) => m.cleared && m.eggs === 10), `robots: in a round of ${time.toFixed(0)} s on the starter trail they come to the finish with ten eggs each time (${done.map((d) => `${d.name} ${d.sent.map(said).join(', ')}`).join('; ')})`);
+  check(all.every((m) => m.time > best - 0.5) && done[0].sent[1].time !== done[1].sent[1].time, `robots: none is quicker than the result to beat, ${best} s, and they do not all drive the same`);
+
+  // The same trail as the form makes them: without run settings, which is 8 km/h, too slow for the round, and without a result to beat. And with a lane so narrow that the robot slides out of it, as it does in deep mud.
+  const drive = (side, time) => {
+    const g = Object.create(t); g.lab = { ...t.lab, id: 'my-trail' }; g.zones = [{ ...t.zones[0], run: null, side }];
+    const world = new World(g), truck = world.add(), sent = [], bot = robotPart({ world, truck, terrain: g, name: 'Rosie', send: (m) => { if (m.do === 'attempt') sent.push(m); } });
+    const view = (phase) => bot.message({ view: { phase, me: 1, round: 1, lane: 0 } }); view('count'); bot.drive(0.016); view('drive');
+    for (let s = 0; s < time && sent.length < 2; s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); world.events.length = 0; }
+    view('pick'); return sent;
+  };
+  const round = SECONDS.drive * needs({ length: lane.length }), [first] = drive(4, round), slid = drive(0.3, round), pace = (m) => m.along * lane.length / m.time * 3.6;
+  check(first?.cleared, `robots: on a trail without run settings they come to the finish in a round of ${round.toFixed(0)} s, on the first try (${said(first)})${first?.cleared ? '' : '. A round has time for 12 km/h: a robot must not begin with a slower drive there (fits in mods/challenges/robot.js)'}`);
+  check(slid.length === 2 && !slid[0].cleared && pace(slid[0]) > 15 && pace(slid[1]) < 13, `robots: one that slid off a trail takes it slowly on the next try (${slid.map((m) => `${pace(m).toFixed(0)} km/h on average, ${said(m)}`).join('; ')})`);
 }
 
 // A whole match through a real server: two robots, each in a process of its own, against a driver who mostly watches.

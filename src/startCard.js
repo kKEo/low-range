@@ -32,6 +32,9 @@ export const first = (tip) => (/^.*?[.!?](?=\s|$)/.exec(tip || '') || [tip || ''
 /** A track by what a choice calls it. One that is not in `tracks` comes back without a name. */
 export const trackOf = (id, tracks = []) => tracks.find((t) => t.id === id) || (id ? { id, kind: id.startsWith('shared:') ? 'shared' : 'lab', name: '' } : WORLD);
 
+/** A track's name as the lists have it. A trail map says that it is one. */
+export const listName = (t) => (t.trail ? `Trail: ${t.name}` : t.name);
+
 /** What stands under a track's name: one line on what it is. A player's track says whose it is; one's own on the game server, how it is shared (state). */
 export function aboutTrack(t) {
   if (t.kind === 'shared' && t.mine) return `Yours, ${t.state}`;
@@ -176,7 +179,7 @@ const switchOf = (name, tip, flip) => {
 const setSwitch = (b, on) => { b.setAttribute('aria-checked', String(on)); b.querySelector('.sw span').textContent = on ? 'On' : 'Off'; };
 
 const TITLES = { track: 'Track', mods: 'Game mods', company: 'Company', setup: 'Set-up', controls: 'Controls' };
-const FORMS = { newlab: 'New lab', report: 'Report' };   // the forms that open in the place of the Track sheet's lists
+const FORMS = { newlab: 'New lab', newtrail: 'New trail', report: 'Report' };   // the forms that open in the place of the Track sheet's lists
 const LISTS = ['track', 'track-players', 'track-mine'];   // the lists a track is picked from: each is a group of radio buttons of its own, so that Tab reaches each
 
 export class StartCard {
@@ -191,6 +194,7 @@ export class StartCard {
     this.sheet = ''; this.sub = ''; this.opener = null;                // the open sheet, the form open in its place, and what opened it
     this.tab = 'labs'; this.back = null;                               // the tab of the Track sheet, and what gets the keyboard back from a form
     this.onShow = null; this.onDraw = null;                            // for the game server's parts: onShow(sheet, tab) when a sheet or a tab comes up, onDraw() after each drawing
+    this.onLeave = null;                                               // onLeave(sub) when a form is left, with Cancel, with Escape or with its sheet
     this.server = ''; this.here = { names: [], text: '', problem: false };
     this.switches = new Map(); this.level = 0; this.animalsOn = true;
     this.phone = window.matchMedia('(max-height: 500px)'); this.narrow = window.matchMedia('(max-width: 880px)');
@@ -235,7 +239,7 @@ export class StartCard {
 
   /** The simulator cannot go on: the card says so and shows nothing else. text says what to do; detail is the error as it came. */
   fail(text, detail = '') {
-    this.failed = true; this.busy = null; this.close(false);
+    this.failed = true; this.busy = null; this.leaving = false; this.close(false);
     this.said = { text, wrong: true, keep: true }; $('detail').textContent = detail; $('detail').hidden = !detail;
     this.el.classList.remove('hidden'); this.el.classList.add('error'); document.body.classList.add('card-up');
     this.refresh();
@@ -257,7 +261,7 @@ export class StartCard {
    *   game: the online game the page is in, or null; server: 'game' on the game server, '' otherwise (see serve)
    *   mods: the game mods there are to pick; notes: what went wrong while loading, each saying what to do
    *   tracks(): the labs as editor/labs.js lists them; vehicles(): the vehicles as garage.js lists them, for their names
-   *   nature, graphics: the levels to pick from; sizes, cells, surfaces, newLab: what a new lab can be, and what it is unless told
+   *   nature, graphics: the levels to pick from; sizes, cells, cellsFor(size), surfaces, newLab: what a new lab can be, and what it is unless told
    * and what it may do
    *   drive(); load(choice): load the page again at the choice's address, and call depart() just before; edit(); garage(): show the garage on the picked truck (the card has covered itself before, see cover)
    *   makeLab({ name, size, cell, surface, copy }): keep a new lab and open it in the editor, or throw an Error that says what to do
@@ -357,9 +361,15 @@ export class StartCard {
   /** Load what is picked, and drive. The page does it by loading itself again at the choice's address, with a mark for the card there (depart, arrive). */
   load() {
     if (!this.page || this.leaving) return;
-    this.close(false); this.leaving = true; this.refresh();
-    Promise.resolve().then(() => this.page.load(clone(this.picked))).catch((e) => { console.warn(e); this.leaving = false; this.refresh(); this.note('That could not be loaded. Reload the page, then pick it again.', true); });
+    this.close(false); this.leave();
+    Promise.resolve().then(() => this.page.load(clone(this.picked))).catch((e) => { console.warn(e); this.leave(false); this.note('That could not be loaded. Reload the page, then pick it again.', true); });
   }
+
+  /**
+   * The page goes to another track, or writes the lab that it goes to next: from here on nothing on the card can be picked, closed or cancelled, for the lab would be there all the same.
+   * on: false when nothing came of it.
+   */
+  leave(on = true) { this.leaving = on; for (const b of [$('sheet-close'), $('lab-cancel'), $('trail-cancel')]) b.disabled = on; this.refresh(); }
 
   /** Fetch the labs and list the tracks afresh: the open world first, then the labs, then those kept in this browser. */
   async tracks() {
@@ -399,7 +409,7 @@ export class StartCard {
 
   /** Open a sheet by its name: track, mods, company, setup or controls. opener: what gets the keyboard back when it closes. */
   open(name, opener = null) {
-    if (this.failed || !TITLES[name] || ((!this.page || this.busy) && name !== 'controls')) return;   // the keys can be read while the page loads
+    if (this.failed || this.leaving || !TITLES[name] || ((!this.page || this.busy) && name !== 'controls')) return;   // the keys can be read while the page loads
     if (this.sheet) this.close(false);
     this.settle();
     this.sheet = name; this.sub = ''; this.opener = opener || this.el.querySelector(`[data-sheet="${name}"]`);
@@ -414,27 +424,31 @@ export class StartCard {
 
   /** Close the sheet. back: the keyboard goes back to what opened it. Returns whether one was open. */
   close(back = true) {
-    if (!this.sheet) return false;
+    if (!this.sheet || this.leaving) return false;
     const { opener } = this;
     if (back) this.settle();
-    this.sheet = ''; this.sub = ''; this.back = null; this.box.hidden = true; document.body.classList.remove('sheet-open');
+    this._leave(); this.sheet = ''; this.sub = ''; this.back = null; this.box.hidden = true; document.body.classList.remove('sheet-open');
     this.refresh();
     if (back && opener && !opener.hidden && !opener.disabled) opener.focus();
     return true;
   }
 
-  /** Escape was pressed: a form in a sheet goes first, then the sheet. Returns false when there was neither, and the key is the page's. */
-  escape() { if (this.sub) { this.form(''); return true; } return this.close(); }
+  /** Escape was pressed: a form in a sheet goes first, then the sheet. Returns false when there was neither, and the key is the page's. While the page leaves it does nothing. */
+  escape() { if (this.leaving) return true; if (this.sub) { this.form(''); return true; } return this.close(); }
 
   /**
-   * Open a form in the place of the Track sheet's lists: 'newlab' for a new lab, 'report' for what is wrong with a player's track. '' goes
+   * Open a form in the place of the Track sheet's lists: 'newlab' for a new lab, 'newtrail' for a trail map (trailForm.js), 'report' for what is wrong with a player's track. '' goes
    * back to the lists. to: what takes the keyboard in the form. back: what takes it when the form is left.
    */
   form(sub, to = null, back = null) {
+    if (this.leaving) return;
     const was = this.back;
-    this.sub = sub; this.back = sub ? back : null; this._parts(); this.place();
+    this._leave(); this.sub = sub; this.back = sub ? back : null; this._parts(); this.place();
     (sub ? to || $('sheet-close') : was && was.isConnected && was.offsetParent !== null ? was : this._first() || $('sheet-close')).focus();
   }
+
+  /** Whatever form is open is left. */
+  _leave() { if (this.sub && this.onLeave) this.onLeave(this.sub); }
 
   /** The title of the sheet, and which of its parts show. */
   _parts() {
@@ -442,7 +456,7 @@ export class StartCard {
     $('sheet-title').textContent = FORMS[sub] || TITLES[sheet] || '';
     $('track-tabs').hidden = !this.tabbed || !!sub;
     for (const b of $('track-tabs').children) { const on = b.dataset.tab === tab; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; $(`track-${b.dataset.tab}`).hidden = !on || !!sub; }
-    $('lab-form').hidden = sub !== 'newlab'; $('report-form').hidden = sub !== 'report';
+    $('lab-form').hidden = sub !== 'newlab'; $('trail-form').hidden = sub !== 'newtrail'; $('report-form').hidden = sub !== 'report';
     for (const f of $('sheet-foot').children) { f.hidden = f.dataset.foot !== sheet || !!sub || (sheet === 'track' && tab !== 'labs'); any = any || !f.hidden; }
     $('sheet-foot').hidden = !any;
   }
@@ -465,8 +479,8 @@ export class StartCard {
    */
   option(kind, t, line, list = kind) {
     const input = h('input', { type: 'radio', name: list, value: t.id, disabled: !!t.off });
-    input.addEventListener('change', () => { this.pick({ [kind]: t.id }); this._tell(`${t.name}${this.picked[kind] === this.loaded[kind] ? ', which is loaded' : ', not loaded yet'}. The main button says: ${mainWords(this.loaded, this.picked, this.known)}.`); });
-    return h('label', { class: 'opt', title: t.tip || '' }, input, h('span', { class: 'opt-text' }, h('span', { class: 'opt-name' }, t.name, t.mark ? h('span', { class: 'mark' }, t.mark) : null, h('span', { class: 'mark', data: { loaded: kind, id: t.id }, hidden: true }, 'Loaded')), line ? h('small', {}, line) : null));
+    input.addEventListener('change', () => { this.pick({ [kind]: t.id }); this._tell(`${listName(t)}${this.picked[kind] === this.loaded[kind] ? ', which is loaded' : ', not loaded yet'}. The main button says: ${mainWords(this.loaded, this.picked, this.known)}.`); });
+    return h('label', { class: 'opt', title: t.tip || '' }, input, h('span', { class: 'opt-text' }, h('span', { class: 'opt-name' }, listName(t), t.mark ? h('span', { class: 'mark' }, t.mark) : null, h('span', { class: 'mark', data: { loaded: kind, id: t.id }, hidden: true }, 'Loaded')), line ? h('small', {}, line) : null));
   }
 
   /** The game mods: a line with a switch for each. What a mod puts on the card (.mod-card, see modHost.js) stands under its line, whenever it comes. */
@@ -497,17 +511,26 @@ export class StartCard {
     const { page } = this, form = $('lab-form'), d = page.newLab;
     const sets = [['lab-size', page.sizes.map((m) => [m, `${m} m`]), d.size], ['lab-cell', page.cells.map((c) => [c, `${c} m`]), d.cell], ['lab-surface', page.surfaces.map((s, i) => [i, s]), d.surface]];
     for (const [id, items, picked] of sets) segments($(id), id, items, picked);
+    // A large pad has no fine grid. One that was picked comes back with a smaller pad.
+    let fine = d.cell;
+    $('lab-cell').addEventListener('change', (e) => { fine = Number(e.target.value); });
+    $('lab-size').addEventListener('change', (e) => {
+      const can = page.cellsFor(Number(e.target.value)), cell = can.includes(fine) ? fine : can[0];
+      for (const x of form.querySelectorAll('input[name="lab-cell"]')) { x.disabled = !can.includes(Number(x.value)); x.checked = Number(x.value) === cell; }
+      $('lab-why').textContent = can.length < page.cells.length ? `A pad of ${e.target.value} m has the ${can.join(' or ')} m grid only, for a finer one would be more ground than can be drawn. For the finer grid, pick a smaller pad.` : '';
+    });
     $('lab-copy-row').hidden = !page.lab;
     $('lab-copy').addEventListener('change', (e) => { for (const [id] of sets) $(id).closest('fieldset').disabled = e.target.checked; });
     $('lab-new').addEventListener('click', () => this.form('newlab', $('lab-name'), $('lab-new')));
     $('lab-cancel').addEventListener('click', () => this.form(''));
+    form.addEventListener('input', () => this.settle());   // what was wrong is being put right
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const name = $('lab-name').value.trim(), of = (id) => Number(form.querySelector(`input[name="${id}"]:checked`).value);
       if (!name) { this.note('Give the new lab a name first, for example "Logs, 30 cm".', true); $('lab-name').focus(); return; }
-      $('lab-create').disabled = true;
+      $('lab-create').disabled = true; this.leave();
       try { await page.makeLab({ name, size: of('lab-size'), cell: of('lab-cell'), surface: of('lab-surface'), copy: !!page.lab && $('lab-copy').checked }); }
-      catch (err) { console.warn(err); this.note(err instanceof Error ? err.message : 'The lab could not be created. Reload the page and try again.', true); $('lab-create').disabled = false; }
+      catch (err) { console.warn(err); this.note(err instanceof Error ? err.message : 'The lab could not be created. Reload the page and try again.', true); $('lab-create').disabled = false; this.leave(false); $('lab-create').focus(); }
     });
   }
 
@@ -584,7 +607,7 @@ export class StartCard {
     // the foot
     const edit = $('edit');
     edit.textContent = this.lab ? 'Edit lab' : 'Edit terrain'; edit.hidden = !!game; edit.disabled = !ready || !!busy || this.leaving;
-    for (const b of [$('open-controls'), $('open-setup')]) { b.disabled = this.failed || ((!ready || !!busy) && b.dataset.sheet !== 'controls'); b.setAttribute('aria-expanded', String(this.sheet === b.dataset.sheet)); }
+    for (const b of [$('open-controls'), $('open-setup')]) { b.disabled = this.failed || this.leaving || ((!ready || !!busy) && b.dataset.sheet !== 'controls'); b.setAttribute('aria-expanded', String(this.sheet === b.dataset.sheet)); }
     // the sheets: what is picked, what is loaded
     if (ready) {
       for (const list of LISTS) check(this.box, list, p.track);

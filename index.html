@@ -181,8 +181,8 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 /* On the game server the Track sheet has tabs: the labs, the tracks players share, and one's own. */
 .tabs { display: flex; gap: 4px; margin-bottom: 6px; }
 .tabs button { flex: 1; }
-#sheet fieldset:disabled .seg span { color: var(--khaki); background: rgba(236, 229, 208, 0.05); }
-#sheet fieldset:disabled .seg input { cursor: default; }
+#sheet fieldset:disabled .seg span, #sheet .seg input:disabled + span { color: var(--khaki); background: rgba(236, 229, 208, 0.05); }
+#sheet fieldset:disabled .seg input, #sheet .seg input:disabled { cursor: default; }
 
 /* A list to pick one from. */
 .pick { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--pad)); }
@@ -235,6 +235,20 @@ button.switch:hover { background: rgba(236, 229, 208, 0.07); }
 .btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .check { display: flex; align-items: center; gap: 8px; padding: 3px 0; font: 15px/1.2 var(--body); cursor: pointer; }
 .check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--amber); }
+/* The New trail form. The preview stays in sight while the choices under it scroll: the map, and beside it the height of the trail with the facts under it. */
+.trail-look { --map: 168px; position: sticky; top: -2px; z-index: 1; display: grid; margin: 0 calc(-1 * var(--pad)) 12px; padding: 2px var(--pad) 10px; border-bottom: 1px solid var(--line); background: var(--soot); }
+#trail-view, #trail-facts { grid-area: 1 / 1; }
+#trail-view { position: relative; display: flex; align-items: flex-start; gap: 14px; }
+#trail-view canvas { display: block; background: rgba(236, 229, 208, 0.06); transition: opacity 0.1s 0.15s; }
+#trail-map { flex: none; width: var(--map); height: var(--map); }
+#trail-height { flex: 1; min-width: 0; width: 0; height: 122px; }
+#trail-facts { align-self: end; margin: 0; padding-left: calc(var(--map) + 14px); font: 600 16px/1.3 var(--body); }
+#trail-facts.wrong { padding-left: 0; color: var(--signal); }
+#trail-form[data-state="working"] #trail-view canvas { opacity: 0.4; }
+#trail-form[data-state="working"] #trail-view::after { content: 'Making the map'; position: absolute; left: 0; top: calc(var(--map) / 2 - 10px); width: var(--map); text-align: center; font: 600 14px/20px var(--body); }
+#trail-form[data-state="failed"] #trail-view canvas { visibility: hidden; }
+#trail-picks :is(input, button) { scroll-margin: 200px 0 14px; }   /* what takes the keyboard does not hide under the preview */
+#trail-picks .field { flex: 1; min-width: 0; }
 .checks { display: flex; flex-wrap: wrap; gap: 2px 18px; }
 .code { font: 700 22px/1 var(--mono); letter-spacing: 0.12em; color: var(--amber); }
 #join-code { width: 9ch; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.08em; }
@@ -512,6 +526,16 @@ body.touching #sheet .opt input { margin: 0; }
   .sheet-scroll { display: block; flex: 1; overflow: auto; }
   #sheet-body { overflow: visible; padding: 0 var(--pad) 12px; }
   #sheet-foot { padding: 10px 0 12px; }
+  /* The preview stands beside the choices, for there is no height to put it over them. */
+  #trail-form:not([hidden]) { display: grid; grid-template-columns: 36% minmax(0, 1fr); gap: 0 16px; }
+  #trail-form > .btns { grid-column: 2; }
+  .trail-look { top: 0; align-self: start; margin: 0; padding: 0 0 8px; border: 0; }
+  #trail-view { flex-direction: column; gap: 6px; }
+  #trail-map { width: 100%; height: auto; }
+  #trail-height { flex: none; width: 100%; height: 50px; }
+  #trail-form[data-state="working"] #trail-view::after { top: 28%; width: 100%; }
+  #trail-facts { grid-area: 2 / 1; padding: 6px 0 0; font-size: 14px; }
+  #trail-picks :is(input, button) { scroll-margin-top: 8px; }
   body.sheet-open #card > :not(.bottom) { visibility: hidden; }
   body.sheet-open #card :is(.foot, #ask, #legal, #keep) { display: none; }
   body.touching #attitude { display: none; }
@@ -643,10 +667,26 @@ body.touching #sheet .opt input { margin: 0; }
         <form id="lab-form" novalidate hidden>
           <label class="field">Name of the new lab<input id="lab-name" class="text" type="text" maxlength="60" autocomplete="off" placeholder="Logs, 30 cm"></label>
           <fieldset class="gap"><legend>Pad</legend><div class="seg" id="lab-size"></div></fieldset>
-          <fieldset class="gap"><legend>Grid</legend><div class="seg" id="lab-cell"></div></fieldset>
+          <fieldset class="gap"><legend>Grid</legend><div class="seg" id="lab-cell"></div><p class="hint" id="lab-why" role="status"></p></fieldset>
           <fieldset class="gap"><legend>Ground</legend><div class="seg" id="lab-surface"></div></fieldset>
           <label class="check gap" id="lab-copy-row" hidden><input id="lab-copy" type="checkbox">Start as a copy of the lab that is open</label>
           <div class="btns gap"><button id="lab-create" type="submit" class="btn">Create and edit</button><button id="lab-cancel" type="button" class="btn">Cancel</button></div>
+        </form>
+        <form id="trail-form" novalidate hidden>
+          <div class="trail-look">
+            <div id="trail-view" role="img" aria-label="No map yet"><canvas id="trail-map" width="384" height="384"></canvas><canvas id="trail-height" width="384" height="112"></canvas></div>
+            <p id="trail-facts" role="status">Making the map</p>
+          </div>
+          <fieldset id="trail-picks">
+            <label class="field">Name of the new trail<input id="trail-name" class="text" type="text" maxlength="60" autocomplete="off" placeholder="Ridge run"></label>
+            <fieldset class="gap" aria-describedby="trail-size-tip"><legend>Size, and length of the trail</legend><div class="seg" id="trail-size"></div><p class="hint" id="trail-size-tip"></p></fieldset>
+            <fieldset class="gap" aria-describedby="trail-biome-tip"><legend>Country</legend><div class="seg" id="trail-biome"></div><p class="hint" id="trail-biome-tip"></p></fieldset>
+            <fieldset class="gap" aria-describedby="trail-ground-tip"><legend>Trail ground</legend><div class="seg" id="trail-ground"></div><p class="hint" id="trail-ground-tip"></p></fieldset>
+            <fieldset class="gap" aria-describedby="trail-profile-tip"><legend>Climb</legend><div class="seg" id="trail-profile"></div><p class="hint" id="trail-profile-tip"></p></fieldset>
+            <div class="inline gap"><label class="field">Seed<input id="trail-seed" class="text" type="text" inputmode="numeric" maxlength="20" autocomplete="off" aria-describedby="trail-seed-tip"></label><button id="trail-dice" type="button" class="btn">Roll the dice</button></div>
+            <p class="hint" id="trail-seed-tip">Another seed is another map. The same seed with the same choices is always the same one.</p>
+          </fieldset>
+          <div class="btns gap"><button id="trail-create" type="submit" class="btn">Create and edit</button><button id="trail-cancel" type="button" class="btn">Cancel</button></div>
         </form>
         <form id="report-form" novalidate hidden>
           <p class="say">What is wrong with <b id="report-name"></b>?</p>
@@ -742,7 +782,7 @@ body.touching #sheet .opt input { margin: 0; }
       </div>
     </div>
     <div id="sheet-foot" hidden>
-      <div data-foot="track"><button id="lab-new" type="button" class="btn">New lab</button><p class="hint" id="lab-hint"></p></div>
+      <div data-foot="track"><button id="lab-new" type="button" class="btn">New lab</button><button id="trail-new" type="button" class="btn">New trail</button><p class="hint" id="lab-hint"></p></div>
     </div>
   </div>
 </section>

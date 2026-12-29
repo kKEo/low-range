@@ -1,6 +1,6 @@
 // The page's part: the eggs and the result in a panel, low poles along the lane, and the medals in the Game mods sheet of the start card.
 
-import { EGGS, PER_EGG, MEDALS, medal, total, inWords } from './score.js';
+import { EGGS, PER_EGG, MEDALS, medal, toBeat as wordsOf, total, inWords } from './score.js';
 import { Poles, POLES } from './poles.js';
 import gold from './gold.js';
 import { matchView, STYLE as MATCH_STYLE } from './matchView.js';
@@ -77,7 +77,7 @@ export default (game) => {
     game.store.set('medals', medals); fillCard();
     return { medal: m, more: m > (had?.medal || 0), isBest };
   };
-  const toBeat = (i) => { const b = bestOf(i); return b === undefined ? 'No gold here yet: run "make gold" to measure this lab.' : b === null ? 'Gold: just clear it. The bench driver cannot.' : `Gold: under ${b.toFixed(1)} s`; };
+  const toBeat = (i) => wordsOf(bestOf(i), game.server === 'dev');
 
   function fillCard() {
     if (!lanes.length) { solo.replaceChildren(none()); return; }   // the editor took the last timed lane away: the mod's section says what it says of a lab without one

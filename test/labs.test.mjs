@@ -19,7 +19,7 @@ import { World } from '../src/world.js';
 import { Effects } from '../src/render/effects.js';
 import * as E from '../src/terrainEdit.js';
 import * as W from '../src/poolEdit.js';
-import { EDGE, expected, checkLab, buildLab, labDef, labZones, newLab, labToText, labFromText, slug, pack, Run } from '../src/lab.js';
+import { EDGE, SIZES, CELLS, cellsFor, expected, checkLab, buildLab, labDef, labZones, newLab, labToText, labFromText, slug, pack, Run } from '../src/lab.js';
 import { lanesOf, roadless, where, spot } from '../src/lanes.js';
 import { buildMarkers } from '../src/render/world.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
@@ -51,8 +51,11 @@ check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zol
   check(terrain.nv === 257 && flat && terrain.surface(3, 3) === SURF.ROCK && terrain.zones.length === 1 && terrain.placeName(0, 0) === 'Logs' && terrain.fluid(0, 0) === 0, `new lab: a level 64 m rock pad of ${terrain.nv} x ${terrain.nv} points, one start, dry`);
   const a = said(() => checkLab({ hello: 1 })), b = said(() => checkLab({ ...def, size: 100 })), c = said(() => checkLab({ ...def, id: 'Bad Id' })), d = said(() => checkLab({ ...def, version: 9 }));
   const e = await saidAsync(() => buildLab({ ...def, data: 'AAAA' })), f = said(() => labFromText('export default nonsense;'));
-  check(/not a Low Range lab file/.test(a) && /Use a pad of 64, 96, 128, 192, 256 m/.test(b) && /lower-case letters/.test(c) && /newer version/.test(d) && /cut short or damaged/.test(e) && /not a Low Range lab file/.test(f),
+  check(/not a Low Range lab file/.test(a) && /Use a pad of 64, 96, 128, 192, 256, 384, 512 m/.test(b) && /lower-case letters/.test(c) && /newer version/.test(d) && /cut short or damaged/.test(e) && /not a Low Range lab file/.test(f),
     `bad labs: "${b.slice(0, 60)}…", "${e.slice(0, 44)}…"`);
+  const wide = SIZES.map((size) => CELLS.map((cell) => said(() => checkLab({ ...def, size, cell })))), big = await buildLab(newLab('big', 'Big', { size: 512, cell: 0.5 })), fine = await buildLab(newLab('fine', 'Fine', { size: 256, cell: 0.25 }));
+  check(SIZES.at(-1) === 512 && wide.every((w, i) => w.every((text, k) => (cellsFor(SIZES[i]).includes(CELLS[k]) ? text === '' : /cannot draw.*grid of 0\.5 m, or one of up to 256 m with a grid of 0\.25 m/.test(text)))) && wide.flat().filter(Boolean).length === 2 && big.terrain.nv === fine.terrain.nv,
+    `sizes: up to ${SIZES.at(-1)} m, and what New lab offers is what a file may have. A pad of 512 m has as many points as one of 256 m on the finer grid (${big.terrain.nv} and ${fine.terrain.nv} along an edge), and on that grid it is refused: "${wide.at(-1)[0]}"`);
   const per = checkLab({ ...def, starts: [{ x: 0, z: 0, expect: true }, { x: 5, z: 0, expect: { stock: false, swb: true, 'Bad Id': true, other: 'yes' } }, { x: 9, z: 0 }] }).starts;
   check(expected(per[0]) === true && expected(per[0], 'swb') === undefined && expected(per[1]) === false && expected(per[1], 'swb') === true && Object.keys(per[1].expect).join() === 'stock,swb' && expected(per[2], 'swb') === undefined,
     'expect: a plain true or false is about the stock truck; a start may also say what to expect of each vehicle by its id');
@@ -496,6 +499,10 @@ try {
   check(labs.map((l) => l.id).join() === 'first,second,alpha' && listed.length === 3 && skipped.length === 1 && skipped[0].file === 'labs/broken.js' && (await readLab(tmp, 'first')).name === 'First',
     `labs folder: listed ${labs.map((l) => l.id).join(', ')}; left out ${skipped[0]?.file}`);
   await fs.rm(path.join(tmp, 'labs', 'broken.js'));
+  await writeLab(tmp, { ...newLab('ridge', 'Ridge'), trail: { v: 1, seed: 7, biome: 'pine-forest', ground: 'hardpack', profile: 'uphill' } });
+  const marked = (await rebuildIndex(tmp)).labs.filter((l) => l.trail !== undefined).map((l) => `${l.id} ${l.trail}`).join();
+  check(marked === 'ridge true', `labs folder: the list marks which labs are trail maps, and no other (${marked || 'none is marked'})`);
+  await fs.rm(path.join(tmp, 'labs', 'ridge.js')); await rebuildIndex(tmp);
 
   // The dev server: serves the project, saves labs, and refuses what it should.
   await fs.writeFile(path.join(tmp, 'index.html'), '<!doctype html><title>t</title>');
