@@ -2,23 +2,25 @@
 // about the pace that was measured to be best, so that it can be beaten. A road too long to be taken slowly it takes at that pace from the first.
 import { Rules } from './rules.js';
 import { paceOf } from './pace.js';
-import { SECONDS, needs } from './match.js';
+import { SECONDS, needs, paceOn } from './match.js';
 import gold from './gold.js';
 import { driverFor, secondsFor } from '../../src/driver.js';
+import { OBSTACLES } from '../../src/trail.js';
 
 export default (bot) => {
   const { world, truck, terrain } = bot, rules = world.use('challenges', new Rules(world)), measured = terrain.lab ? gold[terrain.lab.id]?.lanes || {} : {};
+  const most = OBSTACLES.find((o) => o.id === terrain.lab?.trail?.obstacles)?.pace ?? 40;   // a robot steers round nothing: on a trail with rocks and logs on it, it goes no faster than they allow, or than the lab itself says
   let view = null, round = 0, tries = 0, how = null, zone = null, steer = null, t = 0, rest = 0, slid = -1;   // slid: the road it slid off, by its place in the starts
 
   /** Is there time in a round to drive this lane as the lab itself says, with a fifth of the round to spare? Asked on a road only: a lab without run settings is driven at 8 km/h, and a round has time for 12. Any other lane is given up after how.seconds, and tried again faster. */
   const fits = (best) => {
     const lane = zone.follow && world.lanes.find((l) => l.road && l.index === view.lane);
-    return !lane || lane.length * 3.6 / paceOf(zone, 'own').cap < 0.8 * SECONDS.drive * needs({ length: lane.length, best });
+    return !lane || lane.length * 3.6 / paceOf(zone, 'own').cap < 0.8 * SECONDS.drive * needs({ length: lane.length, best, pace: paceOn(terrain.lab?.trail?.obstacles) });
   };
 
   const set = () => {   // back to the start, with the truck set up for this attempt
     const { best = null, pace = 25 } = measured[zone.name] || {}, p = tries === 0 && fits(best) ? 'own' : slid === view.lane ? 10 : best === null ? 25 : pace;
-    how = paceOf(zone, p); if (p !== 'own') how = { ...how, cap: Math.min(how.cap, zone.follow ? 40 : Infinity) * (0.8 + Math.random() * 0.4) };   // flat out on a road the bends set the pace, the same for every robot: at 48 km/h and less the cap does
+    how = paceOf(zone, p); if (p !== 'own') how = { ...how, cap: Math.min(how.cap, zone.follow ? Math.max(most, zone.run?.cap || 0) : Infinity) * (0.8 + Math.random() * 0.4) };   // flat out on a road the bends set the pace, the same for every robot: at 48 km/h and less the cap does
     how.seconds = secondsFor(world, zone, how); steer = driverFor(world, zone);
     tries++; t = 0; rest = 0;
     world.send({ type: 'start', value: view.lane });

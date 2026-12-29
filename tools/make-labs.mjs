@@ -391,8 +391,8 @@ const LABS = [
   },
   {
     // Grown from a recipe (src/trail.js), and baked into the file like any trail map. Of the seeds 1 to 400 this one climbs the most of those with two forks. Another generator makes another trail of it: then record its bench and its gold time again.
-    id: 'pine-forest', name: 'Pine forest', trail: { size: 256, seed: 240, biome: 'pine-forest', ground: 'hardpack', profile: 'mix' },
-    tip: 'A winding trail through a pine forest, 640 m from end to end, with two hairpins and 19 m of climbs. It forks twice, and the ways join again.',
+    id: 'pine-forest', name: 'Pine forest', trail: { size: 256, seed: 240, biome: 'pine-forest', ground: 'hardpack', profile: 'mix', obstacles: 'many' },
+    tip: 'A winding trail through a pine forest, 640 m from end to end, with two hairpins and 19 m of climbs. Logs, roots and rocks lie on it: pick a line, and mind your speed. It forks twice, and the ways join again.',
     run: { mode: '4H', locks: false, throttle: 0.6, cap: 25 },
   },
 ];

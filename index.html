@@ -535,7 +535,7 @@ body.touching #sheet .opt input { margin: 0; }
   #trail-form > .btns { grid-column: 2; }
   .trail-look { top: 0; align-self: start; margin: 0; padding: 0 0 8px; border: 0; }
   #trail-view { flex-direction: column; gap: 6px; }
-  #trail-map { width: 100%; height: auto; }
+  #trail-map { width: 100%; max-width: calc(100dvh - 226px); height: auto; }   /* so that two lines of facts stay above the bar */
   #trail-height { flex: none; width: 100%; height: 50px; }
   #trail-form[data-state="working"] #trail-view::after { top: 28%; width: 100%; }
   #trail-facts { grid-area: 2 / 1; padding: 6px 0 0; font-size: 14px; }
@@ -687,6 +687,7 @@ body.touching #sheet .opt input { margin: 0; }
             <fieldset class="gap" aria-describedby="trail-biome-tip"><legend>Country</legend><div class="seg" id="trail-biome"></div><p class="hint" id="trail-biome-tip"></p></fieldset>
             <fieldset class="gap" aria-describedby="trail-ground-tip"><legend>Trail ground</legend><div class="seg" id="trail-ground"></div><p class="hint" id="trail-ground-tip"></p></fieldset>
             <fieldset class="gap" aria-describedby="trail-profile-tip"><legend>Climb</legend><div class="seg" id="trail-profile"></div><p class="hint" id="trail-profile-tip"></p></fieldset>
+            <fieldset class="gap" aria-describedby="trail-obstacles-tip"><legend>Obstacles</legend><div class="seg" id="trail-obstacles"></div><p class="hint" id="trail-obstacles-tip"></p></fieldset>
             <div class="inline gap"><label class="field">Seed<input id="trail-seed" class="text" type="text" inputmode="numeric" maxlength="20" autocomplete="off" aria-describedby="trail-seed-tip"></label><button id="trail-dice" type="button" class="btn">Roll the dice</button></div>
             <p class="hint" id="trail-seed-tip">Another seed is another map. The same seed with the same choices is always the same one.</p>
           </fieldset>

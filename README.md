@@ -193,8 +193,9 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
 hairpins and with forks that join it again, through country that fits it.
 
 **New trail**, at the foot of the Track sheet, asks for a name, the size, the country, what the trail is made of, how it climbs
-(Uphill, Downhill or Mixed) and a seed, which **Roll the dice** changes. While you choose it shows the map from above, with a dot
-at the start and a square at the finish, a strip with the height of the trail, and its facts: "2.6 km, climbs 150 m, 4 forks".
+(Uphill, Downhill or Mixed), how much lies on it (Obstacles: None, Some, Many or Rough) and a seed, which **Roll the dice** changes. While you choose it shows the map from above, with a dot
+at the start and a square at the finish, a strip with the height of the trail, and its facts: "2.6 km, climbs 150 m, 4 forks, 104 obstacles".
+What lies on the trail stands on the map as bars, for logs, and dots.
 The same seed with the same choices always gives the same map, so a seed you like can be noted and typed again.
 **Create and edit** packs the map you see, which takes up to half a second, and opens it in the lab editor. From there it is
 a lab like any other: edit it by hand, save it, export it, and **Reset** brings back the ground it was made with. Under **Track** it
@@ -224,6 +225,7 @@ await rebuildIndex(ROOT);"
 | `biome` | The country the trail runs through, see below |
 | `ground` | What the trail is made of, see below |
 | `profile` | `uphill`, `downhill`, or `mix`: up and down by turns |
+| `obstacles` | What lies on the trail: `none`, `some`, `many` or `rough`, see below. Left out it is `none`; the form begins with Many |
 
 | Biome | The country |
 | --- | --- |
@@ -239,8 +241,21 @@ await rebuildIndex(ROOT);"
 | `muddy` | Dirt with deep ruts and mud in them all along, now thin, now deep, and up to 24 mud pits in hollows beside it | 5° | 5° |
 | `gravel-road` | Gravel with shallow ruts | 8° | 11° |
 
+| Obstacles | One spot every | Logs, thick | Rocks, out of the ground | The ride |
+| --- | --- | --- | --- | --- |
+| `none` | | | | Nothing lies on the trail |
+| `some` | 45 to 110 m | 16 to 30 cm | 18 to 28 cm | As on the trails of the open world: little changes, but flat out it costs eggs |
+| `many` | 18 to 45 m | 18 to 35 cm | 20 to 34 cm | Any truck gets over it at a walk, and at 20 km/h on most trails. Whoever wants to be quicker steers round |
+| `rough` | 14 to 32 m | 25 to 45 cm | 28 to 45 cm | At a crawl, in low range and locked. At 12 km/h one in sixteen goes over or off the trail, and more the faster it goes |
+
+What lies there goes by the country: logs, roots and stumps in the woods; single rocks, slabs, strewn stones and gates of two rocks in the
+upland; rocks and logs in the marsh. Some spots go right across, others leave a way round or between the wheels, and no two in a row are of
+one sort. On a muddy trail they are further apart and lower. Nothing lies within 14 m of the start, the finish and the ends of a fork, and a few
+larger rocks and fallen logs lie off the trail. The level changes nothing about the line and the ground: the same seed is the same trail with more or
+less on it, but for the trees that make room.
+
 Every biome goes with every ground. The stock truck gets to the finish on all of them in low range with both differentials
-locked, and the mud slows it down without stopping it, at full throttle too. No map has more than 3,500 trees and bushes, so a
+locked, and the mud slows it down without stopping it, at full throttle too. No map has more than 3,500 trees, bushes and things that lie there, so a
 shared one has room for more: 4,000 is the most there.
 
 The same recipe gives the same ground every time, as long as the generator is the same. The map itself does not depend on it:
@@ -514,8 +529,8 @@ some are listed with `make dev`, and open by their links elsewhere.
 **Matches.** On the dev server, `J`, or **Match** on a touch screen, opens a match on the lab you are on, and the others
 who have Challenges on press the same to join, also while it is on; the one who opened it begins. A match has 3, 5 or 7
 rounds. In each round everyone drives the same lane at
-the same time for 90 seconds, as often as they like, and the best attempt counts. A lane that takes longer, by its length
-or by the result to beat, gets as much more time, up to a quarter of an hour. Trucks close to yours are drawn
+the same time for 90 seconds, as often as they like, and the best attempt counts. A lane that takes longer, by its length,
+by the result to beat or by what lies on it, gets as much more time, up to a quarter of an hour. Trucks close to yours are drawn
 see-through. The best three get 5, 3 and 2 points, everyone else who tried gets 1, and whoever is last picks the next
 lane. Reloading the page, to fit other upgrades for example, keeps your place and your points. To play without company,
 start a robot or two:
@@ -525,7 +540,7 @@ make robot LAB=steps MODS=challenges NAME=Rosie
 ```
 
 A robot drives as the lab says at first, and then faster. On a road that would take too long that way it is faster from the
-first, and once it has slid off, slow.
+first, and once it has slid off, slow. It steers round nothing, so on a trail with obstacles it goes no faster than they allow.
 
 A match stays on one lab. The server (`mods/challenges/match.js`) keeps the clock and the points, but each page reports
 its own attempts: only what cannot be true is refused. That will do among friends, and is no protection against cheats.
