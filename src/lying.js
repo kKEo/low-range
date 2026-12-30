@@ -61,9 +61,9 @@ const SLABS = [
   (rnd) => { const f = cut(rnd, { sides: 6, side: [3.4, 5.5], near: 0.75, tops: 1, slant: 0.2, off: 0.2 }), at = (rnd() - 0.5) * 0.7, bend = rnd() - 0.5, drop = 0.55 + 0.3 * rnd(); return (u, v) => { const d = u - at - bend * v; return Math.min(d < 0 ? f(u, v) : drop * f(u, v), 5 * Math.abs(d) - 0.05); }; },
   (rnd) => { const f = cut(rnd, { sides: 5, side: [3.4, 5], near: 0.75, tops: 1, slant: 0.12, off: 0.2 }), g = cut(rnd, { sides: 4, side: [3.4, 5], near: 0.4, tops: 0, slant: 0, off: 0.7 }), low = 0.45 + 0.2 * rnd(); return (u, v) => Math.min(f(u, v), g(u, v) > 0 ? Math.min(1, low + g(u, v)) : low); },
 ];
-/** The same shape, made to reach as far as r from its middle at its furthest, and no further: so a rock is as large as it says. */
+/** The same shape, made to reach about as far as r from its middle at its furthest, so that it fills its stamp. What smoothing and wearing take from it bake gives back. */
 function fitted(f) {
-  let far = 0.1; for (let i = 0; i < 96; i++) { const a = i / 96 * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); for (let d = 4; d > far; d -= 0.02) if (f(d * c, d * s) > 0) { far = d; break; } }
+  let far = 0.1; for (let i = 0; i < 48; i++) { const a = i / 48 * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a); for (let d = 4; d > far; d -= 0.1) if (f(d * c, d * s) > 0) { far = d + 0.1; while (far > d && !(f(far * c, far * s) > 0)) far -= 0.02; break; } }
   return (u, v) => Math.min(f(u * far, v * far), 5 * (1.02 - Math.hypot(u, v)));   // a corner between two of the directions looked at
 }
 
@@ -117,6 +117,13 @@ export function bake(id, look, ratio, narrow = 1, roll = 0) {
   const smooth = () => { const was = H.slice(); for (let j = 1; j < n; j++) for (let i = 1; i < n; i++) { const o = j * w + i; H[o] = was[o] / 2 + (was[o - 1] + was[o + 1] + was[o - w] + was[o + w]) / 8; } };
   // The top is 1 to the digit, and what is too steep is worn down. Returns whether something still is after so many rounds.
   const most = beam ? STEEP : STEEP / ratio * 0.998;
+  const flat = (o, a, b) => {
+    const g = Math.hypot((H[a] - H[o]) / narrow, H[b] - H[o]) / step;
+    if (g <= most) return false;
+    const m = Math.min(H[o], H[a], H[b]), s = most / g * 0.999;
+    H[o] = m + (H[o] - m) * s; H[a] = m + (H[a] - m) * s; H[b] = m + (H[b] - m) * s;
+    return true;
+  };
   const wear = () => {
     let worn = true;
     for (let round = 0; round < rounds && worn; round++) {
@@ -125,12 +132,8 @@ export function bake(id, look, ratio, narrow = 1, roll = 0) {
       worn = false;
       if (!beam) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const k = j * w + i;
-        for (const [o, a, b] of [[k, k + 1, k + w], [k + w + 1, k + w, k + 1]]) {   // the two triangles of a cell: the corner with the right angle, then the one beside it across, and the one along
-          const g = Math.hypot((H[a] - H[o]) / narrow, H[b] - H[o]) / step;
-          if (g <= most) continue;
-          const m = Math.min(H[o], H[a], H[b]), s = most / g * 0.999; worn = true;
-          for (const c of [o, a, b]) H[c] = m + (H[c] - m) * s;
-        }
+        if (flat(k, k + 1, k + w)) worn = true;   // the two triangles of a cell: the corner with the right angle, then the one beside it across, and the one along
+        if (flat(k + w + 1, k + w, k + 1)) worn = true;
       }
     }
     return worn;
@@ -140,7 +143,11 @@ export function bake(id, look, ratio, narrow = 1, roll = 0) {
   for (let k = 0; k < soft && !worn; k++) { smooth(); worn = wear(); }
   if (worn && roll < 50) return bake(id, look, ratio, narrow, roll + 1);   // too thin to be as high as it should: worn down for ever, it would end as nothing. Another of the same sort
   for (let i = 0; i < H.length; i++) H[i] = Math.round(H[i] * FINE) / FINE;
-  return { beam: !!beam, n, reach, H };
+  if (!soft) return { beam: !!beam, n, reach, H };
+  // Smoothed and worn it is smaller than it was. So it is stretched until its rim comes to r at its furthest, which makes no face steeper: a rock is as large as it says.
+  let far = 0; const rim = (k, o, i, j, di, dj) => { if (H[k] > 0 && H[o] <= 0) { const q = H[k] / (H[k] - H[o]); far = Math.max(far, Math.hypot(at(i + di * q), at(j + dj * q))); } };
+  for (let j = 1; j < n; j++) for (let i = 1; i < n; i++) { const k = j * w + i; rim(k, k + 1, i, j, 1, 0); rim(k, k - 1, i, j, -1, 0); rim(k, k + w, i, j, 0, 1); rim(k, k - w, i, j, 0, -1); }
+  return { beam: false, n, reach: Math.round(reach / Math.min(far, 1) * 4096) / 4096, H };
 }
 
 const baked = new Map();

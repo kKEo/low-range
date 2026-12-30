@@ -623,11 +623,11 @@
   },
   "pine-forest/Trail head": {
    "cleared": true,
-   "time": 93,
+   "time": 92.99,
    "roll": 14.5,
    "pitch": 19.7,
    "left": 4,
-   "hash": "7c18868f5128c321"
+   "hash": "a9a1c74918a81cd5"
   }
  },
  "mixed": [
@@ -1317,11 +1317,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 93.067,
+     "time": 93.094,
      "roll": 19.8,
-     "pitch": 19.8,
-     "left": 3.99,
-     "hash": "7d7bb9ea99a035da"
+     "pitch": 19.9,
+     "left": 4,
+     "hash": "9d75401fa1a6cba5"
     }
    },
    "mixed": [
@@ -2011,11 +2011,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.979,
+     "time": 92.974,
      "roll": 14.5,
      "pitch": 19.7,
-     "left": 3.99,
-     "hash": "78b0c1d91dbbdc4b"
+     "left": 4,
+     "hash": "2da98369101ba7ed"
     }
    },
    "mixed": [
@@ -2707,11 +2707,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.746,
+     "time": 92.734,
      "roll": 15.4,
-     "pitch": 20,
-     "left": 4,
-     "hash": "be5788716fa81d5f"
+     "pitch": 20.1,
+     "left": 3.99,
+     "hash": "17d989b77d295d21"
     }
    },
    "mixed": [
@@ -3401,11 +3401,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.777,
-     "roll": 23.8,
-     "pitch": 20.5,
+     "time": 92.781,
+     "roll": 23.7,
+     "pitch": 20.4,
      "left": 4,
-     "hash": "a2fb76deac639f1c"
+     "hash": "58ff91d31752ee1d"
     }
    },
    "mixed": [
@@ -4095,11 +4095,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.811,
+     "time": 92.814,
      "roll": 22.5,
      "pitch": 19.8,
-     "left": 4,
-     "hash": "1301cb6f853d8bab"
+     "left": 3.99,
+     "hash": "d248f90dafbc6b03"
     }
    },
    "mixed": [
@@ -4793,7 +4793,7 @@
      "roll": 24.8,
      "pitch": 19.2,
      "left": 4,
-     "hash": "a9bb2957e179c287"
+     "hash": "5ea4896abfbb2c16"
     }
    },
    "mixed": [

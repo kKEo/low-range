@@ -80,7 +80,7 @@ const made = new Map();
 export function meshesOf(kind, look) {
   const p = PROPS[kind], key = `${p.id} ${look}`;
   if (!made.has(key)) {
-    const stamp = lookStamp(kind, look), tones = SURFACES.find((s) => s.id === p.of).tones, both = (fn) => ({ near: fn(1), far: fn(4) });
+    const stamp = lookStamp(kind, look), tones = SURFACES.find((s) => s.id === p.of).tones, both = (fn) => ({ near: fn(1), far: fn(p.narrow ? 2 : 4) });   // the ones with steps and gaps would lose them
     made.set(key, stamp.beam ? [{ ...both((e) => trunk(look, stamp, tones, e)), ends: [0] }, { ...both((e) => end(look, stamp, tones, e)), ends: [1, -1] }] : [{ ...both((e) => dome(p.lies, look, stamp, tones, e)), ends: [0] }]);
   }
   return made.get(key);

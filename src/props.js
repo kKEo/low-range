@@ -19,8 +19,8 @@
 // shape or model, and stops no bumper (solid is 0). It has instead:
 // lies    the recipe in lying.js that it is made by. It is drawn from the same
 // of      what it is made of: the id of a surface in surfaces.js
-// size    the smallest and the largest it may be: { r: [from, to], h: [from, to] }, metres. r is half its width, or for a
-//         log half its length; h is how high it comes out of the ground, for a log its thickness
+// size    the smallest and the largest it may be: { r: [from, to], h: [from, to] }, metres. r is how far it reaches
+//         from its middle, for a log half its length; h is how high it comes out of the ground, for a log its thickness
 // ratio   the most its height may be of its radius, so that no face of it is steeper than STEEP
 // looks   how many variants there are; which one it is goes by its turn (lookOf)
 // narrow  the narrowest that one may be across, as a share of its length. How narrow each one is goes by its turn as well (slimOf), so that no two are alike. Without it they are as wide as long
