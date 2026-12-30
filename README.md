@@ -760,7 +760,7 @@ first needed, laid on from three sides and measured in metres. Which stone a roc
 is like those beside it: grey granite on grass and in the woods, slate or sandstone on rock and gravel, sandstone on dry soil, slate in mud.
 Logs, stumps and roots are of what grows around them, spruce, oak or birch, and some are old and grey without their bark; their cut ends have rings. On
 Realistic moss grows on all of it in the woods and lichen in the open, soil lies at its foot, and it is dark and wet where a pool reaches it.
-Light graphics take one look into the texture a pixel in place of up to four. Only the light and the colour
+Light graphics take one look into the pictures a pixel in place of up to four. Only the light and the colour
 change, never the shape. To add a stone or a wood, add a row to `STONES` or `WOODS`, and a picture to `PAINT` and `SETS` if it needs one. The mesh of
 a log is straight, and the graphics card bends it, by the same text that the tests hold against the ground query (`BEND`).
 

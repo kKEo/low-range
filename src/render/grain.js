@@ -121,6 +121,16 @@ function textureOf(set) {
   return t;
 }
 
+const CLOUD = 32;
+let clouds = null;
+/** Noise in space, for what does not go by a side: where moss settles, the cracks in cut wood. A number for each of 32 x 32 x 32 points, over and over; looked up, for to reckon it anew for each pixel took longer than all else. */
+function cloud() {
+  if (clouds) return clouds;
+  let s = 20261230; const data = Uint8Array.from({ length: CLOUD ** 3 }, () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) >>> 24);
+  clouds = new THREE.Data3DTexture(data, CLOUD, CLOUD, CLOUD); clouds.format = THREE.RedFormat; clouds.wrapS = clouds.wrapT = clouds.wrapR = THREE.RepeatWrapping; clouds.magFilter = clouds.minFilter = THREE.LinearFilter; clouds.unpackAlignment = 1; clouds.needsUpdate = true;
+  return clouds;
+}
+
 // --- the material -----------------------------------------------------------------------------------
 
 const list = (values) => `(${values.join(', ')})`, floats = (values) => list(values.map((v) => v.toFixed(3)));
@@ -154,7 +164,7 @@ export function logShadow() {
 /**
  * The material of everything that lies on the ground; what differs from one thing to the next is told by attributes of the instance (see dress).
  * set: 'stone' or 'wood'. log: for logs, whose mesh is bent on the graphics card, and whose bark lies along them. grown: with moss, lichen, soil at the foot, and dark where it is wet.
- * light: one look into the texture for a pixel instead of up to four.
+ * light: one look into the pictures for a pixel instead of up to four.
  */
 export function grainMaterial(set, { log = false, grown = false, light = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: !log, flatShading: true, roughness: 0.9, metalness: 0 }), { layers, span, depth } = SETS[set], wood = set === 'wood', kinds = wood ? WOODS : STONES;
@@ -163,7 +173,7 @@ export function grainMaterial(set, { log = false, grown = false, light = false }
   // The picture for a face that looks along x, y or z, and how its lean lies in the thing's own directions. On a log the bark runs along z, elsewhere upwards.
   const X = log ? ['q.yz', 'vec3(0.0, T.x, T.y)'] : ['q.zy', 'vec3(0.0, T.y, T.x)'], Y = ['q.xz', 'vec3(T.x, 0.0, T.y)'], Z = ['q.xy', 'vec3(T.xy, 0.0)'], lean = (side, t) => side[1].replace(/T/g, t);
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uStone = { value: textureOf(set) };
+    shader.uniforms.uStone = { value: textureOf(set) }; if (grown || wood) shader.uniforms.uLumps = { value: cloud() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 aStone; attribute vec3 aSoil;   // which stone or wood, a number of its own, moss (over 0) or lichen (under 0), how high the water stands
@@ -179,10 +189,8 @@ export function grainMaterial(set, { log = false, grown = false, light = false }
         uniform sampler2DArray uStone;${wood ? ' varying vec3 vCut;' : ''}${HEAD}
 const float SIDE[${kinds.length}] = ${row((s) => layer(s.side))}, TOP[${kinds.length}] = ${row((s) => layer(s.top))}, DULL[${kinds.length}] = ${row((s) => s.rough)};${wood ? `
         const vec3 FACE[${kinds.length}] = ${tones(0)}, RING[${kinds.length}] = ${tones(1)};` : ''}
-        ${grown || wood ? `float speck(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-        float lumps(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(mix(speck(i), speck(i + vec3(1, 0, 0)), f.x), mix(speck(i + vec3(0, 1, 0)), speck(i + vec3(1, 1, 0)), f.x), f.y),
-            mix(mix(speck(i + vec3(0, 0, 1)), speck(i + vec3(1, 0, 1)), f.x), mix(speck(i + vec3(0, 1, 1)), speck(i + vec3(1, 1, 1)), f.x), f.y), f.z); }` : ''}
+        ${grown || wood ? `uniform lowp sampler3D uLumps;
+        float lumps(vec3 p) { vec3 i = floor(p), f = fract(p); return texture(uLumps, (i + f * f * (3.0 - 2.0 * f) + 0.5) / ${CLOUD.toFixed(1)}).r; }` : ''}
         vec4 stoneAt(vec2 p, float layer) { vec4 t = texture(uStone, vec3(p, layer)); t.xy = t.xy * 2.0 - 1.0; return t; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         int kind = int(vKind.x + 0.5); float own = vKind.y${grown ? ', growth = vKind.z' : ''};
