@@ -1,5 +1,5 @@
-// What lies on the ground is made of, drawn: textures of stone, bark and moss, reckoned here before they are first needed, the material that lays them on, and
-// which stone a rock is of and which tree a log comes from, by the country it lies in. None of it changes a shape: a rock is as large as the ground query says
+// What the ground and the things on it are made of, drawn: textures of soil, stone, bark and moss, reckoned here before they are first needed, the material that lays them on
+// rocks and logs (soil.js has the one of the ground), and which stone a rock is of and which tree a log comes from, by the country it lies in. None of it changes a shape: a rock is as large as the ground query says
 // (../lying.js), and only the light on it and its colour are other ones. No canvas, so the tests run it under Node.
 
 import * as THREE from '../../vendor/three.module.js';
@@ -9,10 +9,10 @@ import { KNOTS } from '../lying.js';
 
 const SIZE = 512;
 /**
- * The two textures. layers: their pictures, in order; each goes on without a seam. span: how much one picture covers, metres. A large rock shows more of the picture, not a larger one.
- * depth: how strongly the light and dark of the pictures shows.
+ * The three textures. layers: their pictures, in order; each goes on without a seam. span: how much one picture covers, metres. A large rock shows more of the picture, not a larger one.
+ * depth: how strongly the light and dark of the pictures shows. The ground has a picture for each ground surface, in the order of SURFACES, and mud a second one; how it lays them on is in soil.js.
  */
-export const SETS = { stone: { layers: ['granite', 'sandstone', 'slate', 'cleft', 'moss'], span: 1.25, depth: 1.1 }, wood: { layers: ['scales', 'furrows', 'paper', 'grey', 'moss'], span: 0.8, depth: 1.5 } };
+export const SETS = { ground: { layers: ['turf', 'earth', 'gravel', 'crag', 'slop', 'sand', 'asphalt', 'mire'] }, stone: { layers: ['granite', 'sandstone', 'slate', 'cleft', 'moss'], span: 1.25, depth: 1.1 }, wood: { layers: ['scales', 'furrows', 'paper', 'grey', 'moss'], span: 0.8, depth: 1.5 } };
 
 // The stones. side, top: the pictures of the faces that look sideways, and of those that look up, for in layers a stone looks different from there.
 // tones: its two colours; each rock has one between them. rough: how dull it is, 0 .. 1.
@@ -46,6 +46,47 @@ function noise(seed, across, up = across) {
   }
   return out;
 }
+/**
+ * Pebbles, `many` from side to side and no two alike: for each point the number of the one it is nearest to, 0 .. 1, and how high that one is there, 0 beside it.
+ * from, to: how large they are, of the room each has. some: which share of them there is.
+ */
+function pebbles(seed, many, from, to, some = 1) {
+  let s = (seed * 2654435761) >>> 0; const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296, n = many * many, X = new Float32Array(n), Y = new Float32Array(n), R = new Float32Array(n), own = new Float32Array(n);
+  for (let i = 0; i < n; i++) { X[i] = 0.2 + 0.6 * rnd(); Y[i] = 0.2 + 0.6 * rnd(); R[i] = rnd() < some ? from + (to - from) * rnd() : 0; own[i] = rnd(); }
+  const which = new Float32Array(SIZE * SIZE), high = new Float32Array(SIZE * SIZE), room = SIZE / many;
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const u = x / room, v = y / room, i = u | 0, j = v | 0; let most = 0, at = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const c = ((j + b + many) % many) * many + (i + a + many) % many, r = R[c]; if (r === 0) continue;
+      const dx = i + a + X[c] - u, dy = (j + b + Y[c] - v) * (0.75 + 0.5 * own[c]), d = (dx * dx + dy * dy) / (r * r); if (d >= 1) continue;
+      const h = Math.sqrt(1 - d) * (0.6 + 0.4 * own[c]); if (h > most) { most = h; at = own[c]; }
+    }
+    which[y * SIZE + x] = at; high[y * SIZE + x] = most;
+  }
+  return [which, high];
+}
+/** Blades of grass, `count` of them, laid one over the other every way: for each point the number of the one on top, 0 .. 1, and how high it is there, 0 where the ground shows. */
+function blades(seed, count) {
+  let s = (seed * 2654435761) >>> 0; const rnd = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296, which = new Float32Array(SIZE * SIZE), high = new Float32Array(SIZE * SIZE), last = SIZE - 1;
+  for (let i = 0; i < count; i++) {
+    let x = rnd() * SIZE, y = rnd() * SIZE, a = rnd() * 6.283; const long = 9 + rnd() * 17, turn = (rnd() - 0.5) * 0.09, own = rnd(), up = 0.35 + 0.65 * i / count;
+    for (let l = 0; l < long; l++) {
+      const q = l / long, h = up * (0.35 + 0.65 * Math.sin(Math.PI * (0.15 + 0.75 * q))), cx = Math.cos(a), cy = Math.sin(a), wide = q > 0.7 ? 0 : 1;
+      for (let w = 0; w <= wide; w++) { const k = ((y - w * cx | 0) & last) * SIZE + ((x + w * cy | 0) & last), v = w ? h * 0.82 : h; if (v > high[k]) { high[k] = v; which[k] = own; } }
+      x += cx; y += cy; a += turn; if (x < 1) x += SIZE; if (y < 1) y += SIZE;
+    }
+  }
+  return [which, high];
+}
+/** A noise pulled out of its rows and columns: each point takes what is up to `by` points away, by two other noises. */
+function bent(n, a, b, by) {
+  const out = new Float32Array(SIZE * SIZE), last = SIZE - 1;
+  for (let y = 0, k = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++, k++) {
+    const u = x + SIZE + (a[k] - 0.5) * 2 * by, v = y + SIZE + (b[k] - 0.5) * 2 * by, i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, p = (j & last) * SIZE, q = (j + 1 & last) * SIZE, r = i & last, s = i + 1 & last;
+    out[k] = (n[p + r] * (1 - f) + n[p + s] * f) * (1 - g) + (n[q + r] * (1 - f) + n[q + s] * f) * g;
+  }
+  return out;
+}
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), ramp = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /** A crack runs where a noise passes its middle: 1 in it, 0 beside it. */
 const crack = (n, wide) => 1 - Math.min(1, Math.abs(n - 0.5) / wide);
@@ -54,6 +95,38 @@ const crack = (n, wide) => 1 - Math.min(1, Math.abs(n - 0.5) / wide);
 let _h = 0, _light = 0, _relief = 0;
 const put = (h, light, relief = h) => { _h = h; _light = light; _relief = relief; };   // no list for each of a million points
 const PAINT = {
+  turf: () => {   // short blades, every way, thicker in some places than in others
+    const a = noise(101, 8), b = noise(102, 32), c = noise(105, 128), [own, high] = blades(103, 11000);
+    return { bump: 2.6, at: (k) => { const h = high[k]; put(0.2 * a[k] + 0.12 * b[k] + 0.68 * h, 0.49 + 0.3 * (a[k] - 0.5) + 0.25 * (b[k] - 0.5) + 0.25 * (c[k] - 0.5) + (h > 0 ? 0.38 * (own[k] - 0.5) + 0.3 * (h - 0.35) : -0.14)); } };
+  },
+  earth: () => {   // crumbs, trodden down, with a pebble here and there
+    const a = noise(111, 4), b = noise(112, 16), c = noise(113, 64), d = noise(114, 256), [own, high] = pebbles(115, 32, 0.12, 0.42, 0.3);
+    return { bump: 5, at: (k) => { const h = high[k]; put(0.3 * a[k] + 0.25 * b[k] + 0.22 * c[k] + 0.08 * d[k] + 0.3 * h, 0.48 + 0.25 * (a[k] - 0.5) + 0.4 * (b[k] - 0.5) + 0.45 * (c[k] - 0.5) + 0.3 * (d[k] - 0.5) + (h > 0 ? 0.35 * own[k] - 0.08 : 0)); } };
+  },
+  gravel: () => {   // broken stone: large ones, and small ones in the gaps between them
+    const [own, high] = pebbles(121, 32, 0.4, 0.72, 0.8), [one, low] = pebbles(122, 64, 0.4, 0.7), a = noise(123, 8), b = noise(124, 256);
+    return { bump: 3.5, at: (k) => { const big = high[k] > 0, h = big ? 0.35 + 0.6 * high[k] : 0.5 * low[k]; put(h, 0.5 + 0.2 * (a[k] - 0.5) + 0.2 * (b[k] - 0.5) + (big ? 0.5 * (own[k] - 0.4) : 0.35 * (one[k] - 0.6)) - 0.3 * ramp(0.25, 0, h)); } };
+  },
+  crag: () => {   // bare rock, worn smooth, with ledges and long cracks
+    const a = noise(131, 4), b = noise(132, 16), c = noise(133, 64), d = noise(134, 256), e = noise(135, 8);
+    return { bump: 6, at: (k) => { const ledge = Math.floor((a[k] * 0.7 + e[k] * 0.3) * 7) / 7, gap = crack(e[k] * 0.6 + b[k] * 0.4, 0.016) * ramp(0.35, 0.55, a[k]); put(0.55 * ledge + 0.25 * b[k] + 0.12 * c[k] + 0.06 * d[k] - 0.2 * gap, 0.52 + 0.35 * (ledge - 0.42) + 0.35 * (b[k] - 0.5) + 0.3 * (c[k] - 0.5) + 0.3 * (d[k] - 0.5) - 0.3 * gap); } };
+  },
+  slop: () => {   // mud close by: crumbs and clods of every size, stuck to each other
+    const u = noise(146, 16), v = noise(147, 16), a = bent(pebbles(141, 16, 0.4, 0.95, 0.7)[1], u, v, 9), b = bent(pebbles(142, 32, 0.4, 0.9, 0.75)[1], v, u, 6), c = bent(pebbles(143, 64, 0.4, 0.8, 0.8)[1], u, v, 4), d = noise(144, 256), e = noise(145, 8), f = noise(148, 128), g = noise(149, 64);
+    return { bump: 4.5, at: (k) => { const h = 0.36 * a[k] + 0.2 * b[k] + 0.1 * c[k] + 0.12 * e[k] + 0.1 * Math.abs(2 * g[k] - 1) + 0.08 * f[k] + 0.06 * d[k]; put(h * 1.25 - 0.02, 0.5 + 0.55 * (h - 0.42) + 0.3 * (f[k] - 0.5) + 0.25 * (d[k] - 0.5) + 0.2 * (e[k] - 0.5), h); } };
+  },
+  mire: () => {   // mud as a whole: the ridges that wheels have pushed up, and the basins between them where water gathers
+    const u = noise(171, 8), v = noise(172, 8), a = bent(noise(173, 8), u, v, 34), b = bent(noise(174, 16), v, u, 30), c = bent(noise(175, 8), v, u, 40), d = noise(176, 64), e = noise(177, 32);
+    return { bump: 7, at: (k) => { const ridge = 1 - Math.min(1, Math.abs(c[k] - 0.5) / 0.16), h = 0.5 * ramp(0.25, 0.75, a[k]) + 0.18 * b[k] + 0.26 * ridge * ridge + 0.08 * e[k] + 0.03 * d[k]; put(h * 1.15 - 0.02, 0.5 + 0.5 * (h - 0.42) + 0.3 * (b[k] - 0.5) + 0.25 * (d[k] - 0.5), h); } };
+  },
+  sand: () => {   // blown into ripples, which run out and begin anew
+    const a = noise(151, 4), b = noise(152, 8), c = noise(153, 4), d = noise(154, 256), e = noise(155, 32);
+    return { bump: 4, at: (k) => { const turn = ((k / SIZE | 0) / SIZE * 18 + (a[k] - 0.5) * 2.4 + (b[k] - 0.5) * 0.9) % 1, up = turn - Math.floor(turn), wave = up < 0.65 ? up / 0.65 : (1 - up) / 0.35, there = ramp(0.2, 0.6, c[k]), r = (wave * wave * (3 - 2 * wave) - 0.5) * there; put(0.5 + 0.28 * r + 0.2 * (e[k] - 0.5) + 0.05 * (d[k] - 0.5), 0.5 + 0.2 * r + 0.35 * (e[k] - 0.5) + 0.42 * (d[k] - 0.5)); } };
+  },
+  asphalt: () => {   // chippings in tar, and here and there a stain
+    const [own, high] = pebbles(161, 128, 0.4, 0.75, 0.9), a = noise(162, 4), b = noise(163, 16), c = noise(164, 256);
+    return { bump: 1.6, at: (k) => put(0.25 + 0.4 * high[k] + 0.2 * b[k], 0.5 + 0.3 * (a[k] - 0.5) + 0.25 * (b[k] - 0.5) + 0.55 * (own[k] - 0.42) * (high[k] > 0 ? 1 : 0) + 0.2 * (c[k] - 0.5) - (high[k] > 0 ? 0 : 0.14)) };
+  },
   granite: () => {   // grains of three minerals, worn round, with a few cracks
     const a = noise(11, 8), b = noise(12, 32), c = noise(13, 128), d = noise(14, 256), e = noise(15, 4), f = noise(16, 16);
     return { bump: 5, at: (k) => { const gap = crack(e[k] * 0.7 + f[k] * 0.3, 0.012) * ramp(0.4, 0.6, a[k]), grain = c[k] * 0.6 + d[k] * 0.4; put(0.35 * a[k] + 0.35 * b[k] + 0.3 * grain - 0.5 * gap, 0.5 + 0.22 * (a[k] - 0.5) + 0.75 * (grain - 0.5) - 0.3 * ramp(0.66, 0.74, c[k]) + 0.22 * ramp(0.68, 0.8, d[k]) - 0.35 * gap); } };
@@ -106,18 +179,19 @@ function picture(name) {
   return data;
 }
 const pictures = {};
-/** The pictures of a set ('stone' or 'wood'), one after the other. It takes a moment, so ask for them before they are to be seen. */
+/** The pictures of a set ('ground', 'stone' or 'wood'), one after the other. It takes a moment, so ask for them before they are to be seen. */
 export function picturesOf(set) {
   if (!pictures[set]) { const { layers } = SETS[set], one = SIZE * SIZE * 4, data = new Uint8Array(one * layers.length); layers.forEach((name, l) => data.set(picture(name), l * one)); pictures[set] = { data, size: SIZE, layers: layers.length }; }
   return pictures[set];
 }
 
 const textures = {};
-function textureOf(set) {
+/** The same as a texture. */
+export function textureOf(set) {
   if (textures[set]) return textures[set];
   const { data, size, layers } = picturesOf(set), t = textures[set] = new THREE.DataArrayTexture(data, size, size, layers);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  t.generateMipmaps = true; t.anisotropy = set === 'ground' ? 8 : 4; t.needsUpdate = true;   // the ground is seen at a flat angle; three.js takes less where a graphics card has less
   return t;
 }
 

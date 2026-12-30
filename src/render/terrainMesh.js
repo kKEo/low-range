@@ -8,6 +8,7 @@ import { SURFACES, SURF } from '../surfaces.js';
 import { mudBelow, mudThin } from '../rutMud.js';
 import { dugDepth, mudAt, poolDepth } from '../terrainEdit.js';
 import { poolMesh, farPools, poolMaterial, MURKY } from './pools.js';
+import { Kinds, soilMaterial, rutMudMaterial, pitMudMaterial, plainSoil } from './soil.js';
 
 const CH = 64;
 const STRIDE = [1, 2, 4, 8], DIST = [70, 180, 400];
@@ -20,6 +21,7 @@ export const RUT_TONES = SURFACES.map((s) => s.rutTones.map((h) => new THREE.Col
 export const rutShow = (wear) => Math.min(1, 1.8 * wear / RUT.levels);
 /** The mud in ruts, from stiff to thin. */
 export const MUD_TONES = [new THREE.Color(0x5e432b), new THREE.Color(0x4a3320)];
+const CHURNED = 0.3;   // how thin the mud of muddy ground is, 0 stiff .. 1 thin; in its ruts thinner
 const PAINT = new THREE.Color(0xd8d2bd), SNOW = new THREE.Color(0xeef1f2);
 
 /** How much snow lies at (x, z) on ground more than 70 m high, 0 .. 1. up: how far its normal points up. */
@@ -35,23 +37,6 @@ function snowLeft(t, i, j) {
   if (snowy(S[row(0) + i] & 7)) return 1;
   for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (a * a + b * b < 11) { all++; if (snowy(S[row(b) + clamp(i + a * step, 0, N)] & 7)) on++; }
   return clamp(2 * on / all, 0, 1);
-}
-
-function detailTexture(renderer) {
-  const c = document.createElement('canvas'); c.width = c.height = 512;
-  const g = c.getContext('2d');
-  g.fillStyle = '#c9c9c9'; g.fillRect(0, 0, 512, 512);
-  let s = 12345; const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 9000; i++) {
-    const v = 120 + rnd() * 135 | 0, r = 0.6 + rnd() * rnd() * 7;
-    g.fillStyle = `rgba(${v},${v},${v},${0.10 + rnd() * 0.25})`;
-    const x = rnd() * 512, y = rnd() * 512;
-    for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) { g.beginPath(); g.ellipse(x + ox, y + oy, r, r * (0.5 + rnd() * 0.5), rnd() * 3, 0, 6.3); g.fill(); }
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  return t;
 }
 
 // Drawn into the ground shader for the terrain editor: contour lines, a tint on steep ground, and the brush.
@@ -93,32 +78,14 @@ function addOverlay(material, u) {
   };
 }
 
-// The mud in ruts: stiff mud is dull and lumpy, thin mud smooth and shiny. It fades in over the first centimetres
-// and is opaque from there on, so it does not show how deep it is. It hides what is drawn after it and lies behind or under it: the water of a pool.
-function rutMudMaterial(tex) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, bumpMap: tex, bumpScale: 2.5, roughness: 1, metalness: 0, envMapIntensity: 0.38, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aMud; varying vec2 vMud;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMud = aMud;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vMud;   // depth in metres, and how thin')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nif (vMud.x <= 0.0) discard;\ndiffuseColor.a *= smoothstep(0.0, 0.025, vMud.x);')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.92, 0.17, smoothstep(0.1, 0.9, vMud.y));')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, smoothstep(0.0, 0.8, vMud.y) * 0.93));');
-  };
-  return m;
-}
-
 export class TerrainView {
-  constructor(terrain, scene, renderer) {
+  constructor(terrain, scene) {
     this.t = terrain; this.noise = simplex(977); this.scene = scene;
-    const tex = detailTexture(renderer);
-    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, bumpMap: tex, bumpScale: 1.2, roughness: 0.96, metalness: 0 });
+    this.material = soilMaterial();
     // uEd: contours on, steepness on, brush on. uBrush: x, z, radius, inner radius. uMark: x, z, radius of a second ring.
     this.overlay = { uEd: { value: new THREE.Vector3() }, uBrush: { value: new THREE.Vector4() }, uMark: { value: new THREE.Vector3() }, uBrushCol: { value: new THREE.Color(0xffb320) } };
     addOverlay(this.material, this.overlay);
-    this.rutMud = rutMudMaterial(tex);
+    this.rutMud = rutMudMaterial();
     this.water = poolMaterial(scene.environment); addOverlay(this.water, this.overlay);   // the brush shows on the water too, for what is under it does not
     this.pooled = terrain.pooled; this.poolY = terrain.poolY;   // the water of the pools as it was last looked at (see _syncPools)
     this.group = new THREE.Group(); scene.add(this.group);
@@ -137,7 +104,7 @@ export class TerrainView {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(terrain.size, terrain.size), new THREE.MeshStandardMaterial({ color: 0x2c6a70, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.78, depthWrite: false }));
     water.rotation.x = -Math.PI / 2; water.position.y = terrain.waterY; water.renderOrder = 2; scene.add(water);
     this.mudGeo = new THREE.CircleGeometry(1, 48);
-    this.mudMat = new THREE.MeshStandardMaterial({ color: 0x4a3320, roughness: 0.5, metalness: 0, envMapIntensity: 0.35 }); addOverlay(this.mudMat, this.overlay);   // and on a mud pit
+    this.mudMat = pitMudMaterial(); addOverlay(this.mudMat, this.overlay);   // and on a mud pit
     this.mud = [];
     this.syncMud();
   }
@@ -163,18 +130,21 @@ export class TerrainView {
     if (far) edge.forEach(([x, z], i) => { let low = Infinity; for (let j = -8; j <= 8; j++) { const [a, b] = rim[(i * 8 + j + rim.length) % rim.length]; low = Math.min(low, H[b * nv + a]); } pos.push(x * this.t.cell - h, low - 0.5, z * this.t.cell - h); col.push(0, 0, 0); });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(pos.flatMap((v, i) => (i % 3 === 0 ? [v / 6, pos[i + 2] / 6] : [])), 2));
     geo.setIndex(idx); geo.computeVertexNormals();
-    for (let i = 0, up = geo.attributes.normal; i < pos.length; i += 3) if (pos[i + 1] > 70) { const sn = snow(this.noise, pos[i], pos[i + 2], pos[i + 1], up.getY(i / 3)); col[i] += (SNOW.r - col[i]) * sn; col[i + 1] += (SNOW.g - col[i + 1]) * sn; col[i + 2] += (SNOW.b - col[i + 2]) * sn; }
+    const kinds = new Kinds(pos.length / 3);
+    for (let i = 0, up = geo.attributes.normal; i < pos.length; i += 3) { const sn = pos[i + 1] > 70 ? snow(this.noise, pos[i], pos[i + 2], pos[i + 1], up.getY(i / 3)) : 0; kinds.set(i / 3, lab.surface, 0, 0, sn, lab.surface === SURF.MUD ? CHURNED : 0); col[i] += (SNOW.r - col[i]) * sn; col[i + 1] += (SNOW.g - col[i + 1]) * sn; col[i + 2] += (SNOW.b - col[i + 2]) * sn; }
     if (far) {   // the strip is lit and coloured like the edge it hangs from
       const n = geo.attributes.normal, p = pos.length / 3 - m, hang = []; for (let i = 0; i < m; i++) { const j = (i + 1) % m; n.setXYZ(p + i, n.getX(i), n.getY(i), n.getZ(i)); for (let c = 0; c < 3; c++) col[(p + i) * 3 + c] = col[i * 3 + c]; hang.push(p + i, i, p + j, p + j, i, j); }
       geo.setIndex([...idx, ...hang]);
     }
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); kinds.on(geo);
     const mesh = new THREE.Mesh(geo, this.material);
     mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.frustumCulled = false;
     return mesh;
   }
+
+  /** Light graphics: the ground with one look into its pictures for a pixel. */
+  plain(on) { for (const m of [this.material, this.rutMud, this.mudMat]) plainSoil(m, on); }
 
   /** One wet disc per mud pit. Call again when the pits change. */
   syncMud() {
@@ -281,7 +251,7 @@ export class TerrainView {
     let any = false;
     for (let j = 0; j <= CH && !any; j++) for (let k = (z0 + j) * nv + x0, e = k + CH; k <= e; k++) if (M[k] !== 0) { any = true; break; }
     if (!any) return null;
-    const at = new Map(), pos = [], nor = [], col = [], uv = [], mud = [], idx = [];
+    const at = new Map(), pos = [], nor = [], col = [], mud = [], idx = [];
     const point = (i, j) => {
       const k = j * nv + i;
       if (at.has(k)) return at.get(k);
@@ -289,7 +259,7 @@ export class TerrainView {
       const y1 = (a, b) => { const q = clamp(j + b, 0, N) * nv + clamp(i + a, 0, N); return M[q] !== 0 ? mudAt(t, q)[0] : y; };
       const gx = (y1(1, 0) - y1(-1, 0)) / (2 * cell), gz = (y1(0, 1) - y1(0, -1)) / (2 * cell), il = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
       const wx = i * cell - half, wz = j * cell - half, shade = 1 + 0.16 * noise(wx * 0.9, wz * 0.9), a = MUD_TONES[0], b = MUD_TONES[1], v = pos.length / 3;
-      pos.push(wx, y, wz); nor.push(-gx * il, il, -gz * il); uv.push(wx / 3, wz / 3); mud.push(y - H[k], thin);
+      pos.push(wx, y, wz); nor.push(-gx * il, il, -gz * il); mud.push(y - H[k], thin);
       col.push((a.r + (b.r - a.r) * thin) * shade, (a.g + (b.g - a.g) * thin) * shade, (a.b + (b.b - a.b) * thin) * shade);
       at.set(k, v);
       return v;
@@ -303,7 +273,7 @@ export class TerrainView {
     }
     if (!idx.length) return null;
     const geo = new THREE.BufferGeometry(), put = (name, list, n) => geo.setAttribute(name, new THREE.Float32BufferAttribute(list, n));
-    put('position', pos, 3); put('normal', nor, 3); put('color', col, 3); put('uv', uv, 2); put('aMud', mud, 2);
+    put('position', pos, 3); put('normal', nor, 3); put('color', col, 3); put('aMud', mud, 2);
     geo.setIndex(idx); geo.computeBoundingSphere();
     return geo;
   }
@@ -311,7 +281,7 @@ export class TerrainView {
   _build(cx, cz, s) {
     const t = this.t, H = t.heights, S = t.surf, M = t.mud, nv = t.nv, cell = t.cell, half = t.half, N = t.n, noise = this.noise;
     const P = t.pooled, n = CH / s, w = n + 1, base = w * w, count = base + 4 * w;
-    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+    const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3), kinds = new Kinds(count);
     let share = null;   // far off, how much of what each corner stands for the water of a pool hides
     const x0 = cx * CH, z0 = cz * CH, id = 1 / (2 * s * cell);
     for (let j = 0, v = 0; j <= n; j++) {
@@ -322,7 +292,6 @@ export class TerrainView {
         const gz = (H[Math.min(N, gj + s) * nv + gi] - H[Math.max(0, gj - s) * nv + gi]) * id;
         const il = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
         nor[v * 3] = -gx * il; nor[v * 3 + 1] = il; nor[v * 3 + 2] = -gz * il;
-        uv[v * 2] = wx / 6; uv[v * 2 + 1] = wz / 6;
         const sf = S[k] & 7, a = TONES[sf][0], b = TONES[sf][1];
         const tone = clamp(0.5 + 0.42 * noise(wx * 0.03, wz * 0.03) + 0.2 * noise(wx * 0.8 + 50, wz * 0.8), 0, 1);
         let r = a.r + (b.r - a.r) * tone, g = a.g + (b.g - a.g) * tone, bl = a.b + (b.b - a.b) * tone;
@@ -334,30 +303,31 @@ export class TerrainView {
           for (let dj = -s / 2; dj < s / 2; dj++) { const row = clamp(gj + dj, 0, N) * nv; for (let di = -s / 2; di < s / 2; di++) sum += S[row + clamp(gi + di, 0, N)] >> 3; }
           wear = sum / (s * s);
         }
+        const worn = wear > 0 ? rutShow(wear) : 0; let muddy = 0, white = 0, damp = sf === SURF.MUD ? CHURNED + (1 - CHURNED) * 0.35 * worn : 0;   // for the picture of the ground (soil.js)
         if (wear > 0) {
-          const m = rutShow(wear), c = RUT_TONES[sf][0], d = RUT_TONES[sf][1];
+          const m = worn, c = RUT_TONES[sf][0], d = RUT_TONES[sf][1];
           r += (c.r + (d.r - c.r) * tone - r) * m; g += (c.g + (d.g - c.g) * tone - g) * m; bl += (c.b + (d.b - c.b) * tone - bl) * m;
         }
         // Mud in the rut: seen from afar it is a tint on the ground, and close by the ground at its edge is wet from it.
         if (M[k] !== 0) {
-          const m = clamp((dugDepth(t, k) - mudBelow(M[k]) + 0.01) / 0.04, 0, 1) * 0.85, th = mudThin(M[k]), c = MUD_TONES[0], d = MUD_TONES[1];
+          const m = clamp((dugDepth(t, k) - mudBelow(M[k]) + 0.01) / 0.04, 0, 1) * 0.85, th = mudThin(M[k]), c = MUD_TONES[0], d = MUD_TONES[1]; muddy = m; damp += (th - damp) * m;
           r += (c.r + (d.r - c.r) * th - r) * m; g += (c.g + (d.g - c.g) * th - g) * m; bl += (c.b + (d.b - c.b) * th - bl) * m;
         }
         if (sf === 6 && !t.lab && Math.abs(wz + 80) < 0.3 && (Math.floor(wx / 6) & 1) === 0) { r = PAINT.r; g = PAINT.g; bl = PAINT.b; }
-        if (h > 70) { const sn = snow(noise, wx, wz, h, il) * snowLeft(t, gi, gj) * (1 - rutShow(wear));   // none lies in ruts
+        if (h > 70) { const sn = snow(noise, wx, wz, h, il) * snowLeft(t, gi, gj) * (1 - worn); white = sn;   // none lies in ruts
           r += (SNOW.r - r) * sn; g += (SNOW.g - g) * sn; bl += (SNOW.b - bl) * sn; }
-        if (h < 0.2) { const wet = 1 - 0.5 * clamp((0.2 - h) / 0.5, 0, 1); r *= wet; g *= wet; bl *= wet; }
+        if (h < 0.2) { const wet = 1 - 0.5 * clamp((0.2 - h) / 0.5, 0, 1); damp = Math.max(damp, 2 - 2 * wet); r *= wet; g *= wet; bl *= wet; }
         // A pool. Close by the ground under it is wet up to its edge. Far off the ground takes the level of the water, which then lies on it as a
         // layer (pools.js): so it goes on without a step from a finer chunk to a coarser one.
         if (P !== null && s === 1) {
-          if (P[k] !== 0) { const wet = 1 - 0.4 * clamp((t.poolY[P[k]] - h) / 0.03, 0, 1); r *= wet; g *= wet; bl *= wet; }
+          if (P[k] !== 0) { const wet = 1 - 0.4 * clamp((t.poolY[P[k]] - h) / 0.03, 0, 1); damp = Math.max(damp, 2.5 - 2.5 * wet); r *= wet; g *= wet; bl *= wet; }
         } else if (P !== null) {
           let sum = 0;
           for (let dj = -s / 2; dj < s / 2; dj++) { const row = clamp(gj + dj, 0, N) * nv; for (let di = -s / 2; di < s / 2; di++) sum += Math.min(poolDepth(t, row + clamp(gi + di, 0, N)), MURKY); }
           if (sum > 0) (share ||= new Float32Array(count))[v] = sum / (s * s * MURKY);
           if (P[k] !== 0) pos[v * 3 + 1] = Math.max(h, t.poolY[P[k]]);
         }
-        col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl;
+        col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl; kinds.set(v, sf, worn, muddy, white, damp);
       }
     }
     const idx = new Uint16Array(n * n * 6 + 4 * n * 12);
@@ -373,7 +343,7 @@ export class TerrainView {
       for (let m = 0; m <= n; m++) {
         const src = edges[e](m), dst = base + e * w + m;
         for (let a = 0; a < 3; a++) { pos[dst * 3 + a] = pos[src * 3 + a]; nor[dst * 3 + a] = nor[src * 3 + a]; col[dst * 3 + a] = col[src * 3 + a]; }
-        pos[dst * 3 + 1] -= drop; uv[dst * 2] = uv[src * 2]; uv[dst * 2 + 1] = uv[src * 2 + 1];
+        pos[dst * 3 + 1] -= drop; kinds.copy(src, dst);
         if (m < n) {
           const a = src, b = edges[e](m + 1), c = dst, d = dst + 1;
           idx[q++] = a; idx[q++] = b; idx[q++] = c; idx[q++] = b; idx[q++] = d; idx[q++] = c;
@@ -385,7 +355,7 @@ export class TerrainView {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    kinds.on(geo);
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     const mud = s === 1 ? this._buildMud(cx, cz) : null, water = s === 1 ? poolMesh(t, x0, z0, CH) : share && farPools(geo.attributes.position, w, share);

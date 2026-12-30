@@ -7,6 +7,10 @@ import { Terrain } from '../src/terrain.js';
 import * as THREE from '../vendor/three.module.js';
 import * as E from '../src/terrainEdit.js';
 import { TerrainView } from '../src/render/terrainMesh.js';
+import { soilMaterial, rutMudMaterial, pitMudMaterial, plainSoil, Kinds, SOILS } from '../src/render/soil.js';
+import { SETS } from '../src/render/grain.js';
+import { GROUND_SURFACES, SURF } from '../src/surfaces.js';
+import { KEPT, changed } from './shader.mjs';
 import { CameraRig } from '../src/render/cameraRig.js';
 import { poolMesh, MURKY } from '../src/render/pools.js';
 import { Vehicle } from '../src/physics/vehicle.js';
@@ -170,9 +174,7 @@ const asDrawn = (w) => `${w.tris} triangles, level to ${mm(w.off)}, each corner'
   check(said[0].mud > 1000 && said[2].water > 1000 && said.every((s) => s.wrong === 0), `water: in muddy ruts the mud that stands higher comes out of it (water at 9.94, 9.955 and 9.985 m: ${said.map((s) => `${s.wrong} of ${s.mud} muddy and ${s.water} wet spots wrong`).join('; ')})${said.some((s) => s.wrong) ? '. See poolMesh in src/render/pools.js' : ''}`);
 }
 
-/** A canvas that takes everything and shows nothing: the ground's texture is painted on one. */
-globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => {}, set: () => true }) }) };
-const viewOf = (t) => new TerrainView(t, new THREE.Scene(), { capabilities: { getMaxAnisotropy: () => 1 } });
+const viewOf = (t) => new TerrainView(t, new THREE.Scene());
 const settled = (view, eye, near = null) => { for (let i = 0; i < 200 && (view.update(eye, 40, near) || view.dirty.length); i++); return view; };
 const sheets = (view) => view.chunks.filter((c) => c.water?.visible).map((c) => c.water.geometry);
 
@@ -228,7 +230,7 @@ const sheets = (view) => view.chunks.filter((c) => c.water?.visible).map((c) => 
 {
   const t = pad(0.25, () => 0), line = Array.from({ length: 41 }, (_, i) => [20, i - 20]); E.ruts(t, line, 1); E.layMudAlong(t, line, { depth: 0.12, thin: 0.6 }); E.digPool(t, 0, 0, 6, 0.3); t.rebuildFluid();
   const sky = new THREE.Texture(), scene = new THREE.Scene(); scene.environment = sky;
-  const view = settled(new TerrainView(t, scene, { capabilities: { getMaxAnisotropy: () => 1 } }), { x: 0, z: 0 }), wet = view.chunks.filter((c) => c.water?.visible), muddy = view.chunks.filter((c) => c.mud?.visible);
+  const view = settled(new TerrainView(t, scene), { x: 0, z: 0 }), wet = view.chunks.filter((c) => c.water?.visible), muddy = view.chunks.filter((c) => c.mud?.visible);
   const orders = (list, what) => [...new Set(list.map((c) => c[what].renderOrder))], [w, m] = [orders(wet, 'water'), orders(muddy, 'mud')];
   check(w.length === 1 && m.length === 1 && m[0] < w[0] && w[0] < 0 && view.water.depthWrite && view.rutMud.depthWrite, `water: it is drawn at ${w}, after the mud in ruts at ${m} and before all that stands over the ground and is seen through, which is at 0 or more; both hide what is behind them (${view.water.depthWrite}, ${view.rutMud.depthWrite})`);
   const c = wet[0], g = c.mesh.geometry, p = g.attributes.position, C = g.attributes.color, shade = (inside) => { let s = 0, n = 0; for (let v = 0; v < 65 * 65; v++) if (inside(Math.hypot(p.getX(v), p.getZ(v)))) { s += C.getX(v); n++; } return s / n; }, dark = shade((d) => d < 4) / shade((d) => d > 8 && d < 12);
@@ -250,4 +252,37 @@ const sheets = (view) => view.chunks.filter((c) => c.water?.visible).map((c) => 
   const m = viewOf(pad(0.5, () => 0)).water, shader = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} }; m.onBeforeCompile(shader);
   const uses = shader.fragmentShader.split('\n').filter((l) => l.includes('vDepth') && !l.includes('varying'));
   check(MURKY > 0.02 && MURKY <= 0.05 && m.transparent && m.opacity === 1 && uses.length === 1 && uses[0].trim() === `diffuseColor.a *= smoothstep(0.0, ${MURKY}, vDepth);` && /vDepth = aDepth;/.test(shader.vertexShader) && /uBrushCol;/.test(shader.fragmentShader), `water: ${MURKY * 100} cm down nothing under it is seen, and nothing else in its look tells how deep it is (${uses.length} uses of the depth); the brush of the editor shows on it`);
+}
+
+// --- what the ground is made of, laid on (src/render/soil.js) ---
+{
+  const bad = [];
+  for (const [name, make] of [['the ground', soilMaterial], ['mud in ruts', rutMudMaterial], ['a mud pit', pitMudMaterial]]) {
+    const m = make(), { vertex, fragment, missing, uniforms } = changed(m), word = (vertex + fragment).match(KEPT);
+    if (missing.length) bad.push(`${name}: three.js has no ${missing.join(', ')} any more`);
+    if (word) bad.push(`${name}: "${word[0]}" is a word of the shader language`);
+    if (/transformed(\.\w+)?\s*[-+*/]?=[^=]|gl_Position(\.\w+)?\s*[-+*/]?=/.test(vertex)) bad.push(`${name}: it moves corners, and the wheels would not stand on what is seen`);
+    if (!uniforms.uSoil?.value.isDataArrayTexture) bad.push(`${name}: it has no pictures`);
+    const was = m.version; plainSoil(m, false); if (m.version !== was) bad.push(`${name}: it is compiled again for nothing`);
+    plainSoil(m, true); if (!m.defines.SOIL_PLAIN || m.version === was) bad.push(`${name}: light graphics change nothing`); plainSoil(m, false); if ('SOIL_PLAIN' in m.defines) bad.push(`${name}: it stays light`);
+  }
+  if (GROUND_SURFACES.some((s) => !SOILS[s.id]) || SETS.ground.layers.length !== GROUND_SURFACES.length + 1) bad.push('a ground surface has no picture, or no line in SOILS');
+  check(!bad.length, bad.length ? `soil: ${bad.join('; ')}. See src/render/soil.js` : 'soil: the ground, mud in ruts and mud pits go into every place of the shader they need, move no corner, and are simpler with light graphics');
+}
+{
+  // Every point of the ground says how much of which surface it is, and two pieces of ground that meet say the same, or their border would show.
+  const t = pad(0.5, () => 0, 128); for (let k = 0; k < t.surf.length; k++) { const x = k % t.nv * t.cell - t.half; t.surf[k] = x < -20 ? SURF.SAND : x < 20 ? SURF.GRASS : SURF.MUD; }
+  E.ruts(t, [[-60, 3], [60, 3]], 1); const view = settled(viewOf(t), { x: 0, z: 0 }), seen = new Map(), at = (x, z) => seen.get(`${x} ${z}`), bad = [];
+  for (const c of view.chunks) {
+    const { position: p, aSoilA: a, aSoilB: b } = c.mesh.geometry.attributes, w = CH / [1, 2, 4, 8][c.lod] + 1;
+    for (let v = 0; v < p.count; v++) {
+      const kinds = [...a.array.slice(v * 4, v * 4 + 4), ...b.array.slice(v * 4, v * 4 + 3)], all = kinds.reduce((q, r) => q + r), key = `${p.getX(v)} ${p.getZ(v)}`; if (Math.abs(all - 255) > 3) bad.push(`${key} is ${all} of 255`);
+      if (v < w * w && seen.has(key) && seen.get(key).join() !== kinds.join()) bad.push(`${key} is ${seen.get(key)} here and ${kinds} there`); seen.set(key, kinds);
+    }
+  }
+  const k = new Kinds(2); k.set(0, SURF.GRAVEL, 0, 1, 0, 0.5); k.copy(0, 1); const rutX = [...seen.keys()].map((q) => q.split(' ').map(Number)).filter(([x, z]) => x === 0 && Math.abs(z - 3) < 2).sort((p, q) => at(...q)[SURF.DIRT] - at(...p)[SURF.DIRT])[0];
+  if (at(-40, -20)?.[SURF.SAND] !== 255 || at(0, -20)?.[SURF.GRASS] !== 255 || at(40, -20)?.[SURF.MUD] !== 255) bad.push('a surface is not drawn as what it is');
+  if (!(at(...rutX)[SURF.DIRT] > 200)) bad.push(`a rut in grass is not down to the soil (${at(...rutX)})`);
+  if (k.b[4 + SURF.MUD - 4] !== 255 || k.b[7] !== 128) bad.push('a rut full of mud is not mud');
+  check(!bad.length, bad.length ? `soil: ${bad.slice(0, 3).join('; ')} (${bad.length} faults). See Kinds in src/render/soil.js` : `soil: each of ${seen.size} points of the ground is of its surface, and the same on both sides where two pieces meet; a rut in grass is down to the soil`);
 }

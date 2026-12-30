@@ -207,7 +207,7 @@ async function boot() {
 
   card.loading('Building the scene');
   const atmosphere = buildAtmosphere(scene, renderer);
-  const ground = new TerrainView(terrain, scene, renderer);
+  const ground = new TerrainView(terrain, scene);
   const trees = buildTrees(scene, terrain), markers = buildMarkers(scene, terrain);
   // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
   const { view: truck, error: modelError } = await vehicleView(scene, vehicle);
@@ -223,7 +223,7 @@ async function boot() {
   const applyGraphics = () => {
     lens.set(effectsFor(graphics, effectsOn));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, graphics.ratio)); atmosphere.shadowSize(graphics.shadows);
-    ground.detail = graphics.ground; effects.share = graphics.dust; trees.setLight(graphics.light); truck.plain(graphics.light); truck.belly(true);
+    ground.detail = graphics.ground; ground.plain(graphics.light); effects.share = graphics.dust; trees.setLight(graphics.light); truck.plain(graphics.light); truck.belly(true);
     document.body.classList.toggle('light', graphics.light);
   };
   applyGraphics();
