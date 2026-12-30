@@ -16,6 +16,7 @@ import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mj
 import { saidOf, stands } from './said.js';
 import serverPart from './server.js';
 import gold from './gold.js';
+import { ROAD_PACES, roadSpeed } from './pace.js';
 import { Match, SECONDS, POINTS, needs, paceOn } from './match.js';
 import { PROPS } from '../../src/props.js';
 import { hints, matchView, STYLE } from './matchView.js';
@@ -425,17 +426,20 @@ const { terrain: winding } = await serpentine();
 // Robots on the starter trail, without a server: each drives in a world of its own, as in tools/robot.mjs, so none is in another's way. They get round in the time of a round, within the lane, first with care and then at the measured pace.
 {
   const t = await ground('pine-forest'), { best } = gold['pine-forest'].lanes['Trail head'], [lane] = lanesOf(t), m = new Match({ lanes: [{ ...lane, best, pace: paceOn(t.lab.trail.obstacles) }], now: () => 0 }); m.lane = lane.index; const time = SECONDS.drive * m._needs();
-  const play = (t) => ['Rosie', 'Rob'].map((name) => {
+  // Each has its own luck here, one low and one high: left to chance they now and then draw the same whole speed, and the checks below would fail once in a while.
+  const chance = Math.random, play = (t) => ['Rosie', 'Rob'].map((name, i) => {
+    let n = 0; Math.random = () => (i ? 0.95 - 0.1 * (n++ % 4) : 0.05 + 0.1 * (n++ % 4));
     const world = new World(t), truck = world.add(), sent = [], bot = robotPart({ world, truck, terrain: t, name, send: (m) => { if (m.do === 'attempt') sent.push(m); } });
     const view = (phase) => bot.message({ view: { phase, me: 1, round: 1, lane: lane.index } }); view('count'); bot.drive(0.016); view('drive');
     for (let s = 0; s < time; s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); world.events.length = 0; }
-    return { name, sent };
+    Math.random = chance; return { name, sent };
   });
   // The trail as it is, with logs, roots and rocks on it, and the same one without them: there nothing may cost an egg.
   const bare = Object.assign(Object.create(t), { trees: t.trees.filter((q) => !PROPS[q.kind].lies), lab: { ...t.lab, id: 'bare-trail', trail: { ...t.lab.trail, obstacles: undefined } } }); bare.indexTrees();
   const done = play(t), clean = play(bare), all = done.flatMap((d) => d.sent), said = (m) => (m.cleared ? `${m.time.toFixed(0)} s` : `${(m.along * 100).toFixed(0)} % of the way`), told = (list) => list.map((d) => `${d.name} ${d.sent.map(said).join(', ')}`).join('; ');
   check(clean.every((d) => d.sent.length > 1) && clean.flatMap((d) => d.sent).every((m) => m.cleared && m.eggs === 10), `robots: in a round of ${time.toFixed(0)} s on the starter trail without its obstacles they come to the finish with ten eggs each time (${told(clean)})`);
   check(done.every((d) => d.sent.length > 1) && all.every((m) => m.cleared), `robots: on it as it is, over what lies there, they come to the finish each time (${told(done)})`);
+  { const odd = []; for (const about of [10, 12, 20, 25, 35, 40]) for (let i = 0; i <= 200; i++) { const v = roadSpeed(about, i / 200); if (!ROAD_PACES.includes(v)) odd.push(`${v} km/h`); } check(!odd.length, odd.length ? `robots: along a road they drive at speeds the result to beat was not measured at (${[...new Set(odd)].slice(0, 4).join(', ')}), and may beat it by chance. See roadSpeed and ROAD_PACES in mods/challenges/pace.js` : 'robots: along a road they drive only at speeds the result to beat was measured at'); }
   check(all.every((m) => total(m.time, m.eggs) > best - 0.5) && done[0].sent[1].time !== done[1].sent[1].time, `robots: none has a better result than the one to beat, ${best} s, and they do not all drive the same`);
   // A round on a trail where large things lie leaves time to crawl: 6 km/h on rough, where one without any has time for 12.
   { const long = (obstacles) => SECONDS.drive * needs({ length: 650, pace: paceOn(obstacles) }), [none, some, many, rough] = [undefined, 'some', 'many', 'rough'].map(long); check(none === 195 && some === none && many > none && Math.abs(rough - 390) < 1, `rounds: on a trail of 650 m a round has ${none.toFixed(0)} s where nothing lies, ${some.toFixed(0)}, ${many.toFixed(0)} and ${rough.toFixed(0)} s from some obstacles to rough`); }

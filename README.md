@@ -547,7 +547,8 @@ A match stays on one lab. The server (`mods/challenges/match.js`) keeps the cloc
 its own attempts: only what cannot be true is refused. That will do among friends, and is no protection against cheats.
 
 Without the eggs, full throttle is the quickest way over 21 of the 23 lanes that have an obstacle; with them, over
-none. On the long trail of Pine forest flat out stays the quickest for the bench driver, which steers round nothing and breaks all ten: steer round what lies there, and you beat it. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
+none. On the long trail of Pine forest the bench driver, which steers round nothing, does best at 32 km/h with three eggs left: steer round what lies there, and you beat it. Along a road the result to beat is
+measured at every whole speed from 8 to 48 km/h, for which eggs break hangs on the speed, and the robots drive only at those. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
 `make gold` measures the labs that are new or have changed, your own ones too; another `"side"` for a lane is a change
 as well. Until then a lab has no gold to win, and neither has a copy of a starter lab with other lanes. A driver whose page does
 not run from the project's folder is told that silver is the most there.

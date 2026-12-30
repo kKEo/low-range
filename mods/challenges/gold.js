@@ -413,8 +413,8 @@ export default {
   "said": "Trail head: 4 m to either side, 643.0 m of road",
   "lanes": {
    "Trail head": {
-    "best": 110.9,
-    "pace": 35
+    "best": 110.6,
+    "pace": 32
    }
   }
  }

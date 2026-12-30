@@ -1,7 +1,7 @@
 // A robot in a match: it joins every one that is opened on its track, takes the lane slowly at first, and then at
 // about the pace that was measured to be best, so that it can be beaten. A road too long to be taken slowly it takes at that pace from the first.
 import { Rules } from './rules.js';
-import { paceOf } from './pace.js';
+import { paceOf, roadSpeed } from './pace.js';
 import { SECONDS, needs, paceOn } from './match.js';
 import gold from './gold.js';
 import { driverFor, secondsFor } from '../../src/driver.js';
@@ -20,7 +20,7 @@ export default (bot) => {
 
   const set = () => {   // back to the start, with the truck set up for this attempt
     const { best = null, pace = 25 } = measured[zone.name] || {}, p = tries === 0 && fits(best) ? 'own' : slid === view.lane ? 10 : best === null ? 25 : pace;
-    how = paceOf(zone, p); if (p !== 'own') how = { ...how, cap: Math.min(how.cap, zone.follow ? Math.max(most, zone.run?.cap || 0) : Infinity) * (0.8 + Math.random() * 0.4) };   // flat out on a road the bends set the pace, the same for every robot: at 48 km/h and less the cap does
+    how = paceOf(zone, p); if (p !== 'own') how = { ...how, cap: zone.follow ? roadSpeed(Math.min(how.cap, Math.max(most, zone.run?.cap || 0)), Math.random()) : how.cap * (0.8 + Math.random() * 0.4) };   // flat out on a road the bends set the pace, the same for every robot: at 48 km/h and less the cap does
     how.seconds = secondsFor(world, zone, how); steer = driverFor(world, zone);
     tries++; t = 0; rest = 0;
     world.send({ type: 'start', value: view.lane });
