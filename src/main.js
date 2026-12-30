@@ -222,7 +222,7 @@ async function boot() {
   // The undergrowth and the animals. They follow the ground and the trees when those are edited.
   const nature = new Nature(scene, terrain, trees, effects.fx, graphics.light), gaze = new THREE.Vector3();
   ground.onChange = (rc) => nature.reground(rc);
-  const woods = { refresh() { trees.refresh(); nature.replant(); } };
+  const woods = { refresh() { trees.refresh(); nature.replant(); }, prepare() { trees.prepare(); } };
   const hud = new Hud(), sound = new Sound();
   const focus = new THREE.Vector3(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz);
   for (let i = 0; i < 40; i++) {   // build the ground in view before the first frame

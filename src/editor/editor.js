@@ -108,6 +108,7 @@ export class Editor {
   enter(x, z, heading) {
     if (this.active) return;
     this.active = true;
+    this.trees.prepare?.();
     Object.assign(this.cam, { x, z, y: this.terrain.heightAt(x, z), yaw: heading, pitch: 0.75, dist: this.lab ? 40 : 70 });
     this.fog0 = this.scene.fog.density;
     document.body.classList.add('editing'); this.root.hidden = false;
