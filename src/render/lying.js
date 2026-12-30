@@ -31,12 +31,13 @@ const _c = new THREE.Color(), _c2 = new THREE.Color();
 
 /** A dome: across x and z in units of r, up in units of h. every: how many points of the stamp to a step, 1 for all of them. */
 function dome(id, look, stamp, tones, every) {
+  const stone = PROPS.some((p) => p.lies === id && p.of === 'rock');   // its grain comes with the material (stone.js)
   const { n, H, reach } = stamp, w = n + 1, f = new Faces(), at = (i) => (i / n * 2 - 1) * reach, P = (i, j) => [at(i), H[j * w + i], at(j)];
   const paint = (a, b, c, k) => {
     if (a[1] <= UNDER && b[1] <= UNDER && c[1] <= UNDER) return;
     const y = (a[1] + b[1] + c[1]) / 3, d = Math.hypot(a[0] + b[0] + c[0], a[2] + b[2] + c[2]) / 3;
     if (id === 'stump' && y > 0.85 && d < 0.5) mix(_c, CUT, Math.floor(d * 26) % 2 ? 0.9 : 0.1);   // sawn off, with rings
-    else mix(_c, tones, 0.22 * hash(k, look + 1) + 0.2 + 0.5 * Math.max(0, y));   // lighter where the weather gets at it
+    else mix(_c, tones, (stone ? 0.05 : 0.22) * hash(k, look + 1) + 0.2 + 0.5 * Math.max(0, y));   // lighter where the weather gets at it
     f.add(a, b, c, _c);
   };
   for (let j = 0; j < n; j += every) for (let i = 0; i < n; i += every) {

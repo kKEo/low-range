@@ -12,6 +12,8 @@ import { analyticGround } from '../src/physics/ground.js';
 import { checkTrack } from '../server/check.mjs';
 import * as THREE from '../vendor/three.module.js';
 import { meshesOf, placeOf } from '../src/render/lying.js';
+import { stonePictures, stoneMaterial, stoneOf, LAYERS, STONES } from '../src/render/stone.js';
+import { buildTrees } from '../src/render/world.js';
 import { ENV } from '../src/physics/config.js';
 import { World } from '../src/world.js';
 import { buildLab, newLab, labDef, labToText, labFromText } from '../src/lab.js';
@@ -192,6 +194,59 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   const { terrain: t } = await pad(); E.plantTrees(t, 0, 0, 22, 260, PROP.STONE, rnd(77)); const p = PROPS[PROP.STONE], some = t.trees.slice(0, 100), marks = new Set(some.map((o) => `${lookOf(p, o.rot)} ${slimOf(p, o.rot).toFixed(4)}`)), wide = some.map((o) => slimOf(p, o.rot)), sorts = new Set(some.map((o) => lookOf(p, o.rot)));
   let off = 0; for (let i = 1; i < 500; i++) { const q = i * 0.0479 % 24, was = [Math.floor(q), 1 - 0.4 * (q % 1)], rot = turnFor(p, i * 0.37, q); off = Math.max(off, lookOf(p, rot) === was[0] ? Math.abs(slimOf(p, rot) - was[1]) : 9, Math.abs(Math.sin(rot - i * 0.37)) * 5); }
   check(some.length === 100 && marks.size === 100 && sorts.size > 20 && Math.min(...wide) >= 0.6 && Math.max(...wide) <= 1 && Math.max(...wide) - Math.min(...wide) > 0.35 && off < 0.07, `shapes: of 100 rocks strewn at random no two are the same; they have ${sorts.size} shapes and are ${Math.min(...wide).toFixed(2)} to ${Math.max(...wide).toFixed(2)} times as wide as long; turned in the editor one keeps its shape, and its width to ${percent(off)}`);
+}
+
+// What rocks are made of, drawn. The pictures go on without a seam, lean to no side as a whole, and no two are the same.
+{
+  const { data, size, layers } = stonePictures(), at = (l, x, y, c) => data[((l * size + y) * size + x) * 4 + c], bad = [], light = [];
+  for (let l = 0; l < layers; l++) {
+    let seam = 0, inside = 0; const lean = [0, 0], all = [];
+    for (let i = 0; i < size; i++) for (const c of [2, 3]) { seam += Math.abs(at(l, size - 1, i, c) - at(l, 0, i, c)) + Math.abs(at(l, i, size - 1, c) - at(l, i, 0, c)); inside += Math.abs(at(l, 200, i, c) - at(l, 201, i, c)) + Math.abs(at(l, i, 200, c) - at(l, i, 201, c)); }
+    for (let y = 0; y < size; y += 4) for (let x = 0; x < size; x += 4) { lean[0] += at(l, x, y, 0); lean[1] += at(l, x, y, 1); all.push(at(l, x, y, 2)); }
+    const n = all.length, mean = all.reduce((a, b) => a + b) / n, spread = Math.sqrt(all.reduce((a, b) => a + (b - mean) ** 2, 0) / n); light.push(all);
+    if (seam > 1.6 * inside + size) bad.push(`${LAYERS[l]} has a seam: ${(seam / inside).toFixed(1)} times the step between two points inside it`);
+    if (Math.abs(lean[0] / n - 127.5) > 4 || Math.abs(lean[1] / n - 127.5) > 4) bad.push(`${LAYERS[l]} leans to one side as a whole`);
+    if (mean < 100 || mean > 150 || spread < 15) bad.push(`${LAYERS[l]} is ${mean.toFixed(0)} light with a spread of ${spread.toFixed(0)}`);
+  }
+  for (let a = 0; a < layers; a++) for (let b = 0; b < a; b++) if (light[a].reduce((s, v, i) => s + Math.abs(v - light[b][i]), 0) / light[a].length < 12) bad.push(`${LAYERS[a]} and ${LAYERS[b]} look the same`);
+  check(layers === 5 && !bad.length, bad.length ? `stone: ${bad.join('; ')}. See PAINT in src/render/stone.js` : `stone: ${LAYERS.join(', ')}: ${layers} pictures of ${size} points a side, without seams and each unlike the others`);
+}
+// The material finds every place in three.js's own that it goes into, uses no word that the shader language keeps for itself (a rock would not be drawn, but still be there), moves no corner, and with light graphics looks into the texture once.
+{
+  const kept = /\b(patch|sample|buffer|shared|resource|common|partition|active|filter|input|output|superp|noise|half|fixed|namespace|using|cast|union|enum|typedef|template|this|goto|inline|noinline|public|static|extern|external|interface|long|short|double|unsigned|sizeof|class|coherent|volatile|restrict|readonly|writeonly|atomic_uint|subroutine|smooth|noperspective)\b/, bad = [], looks = {};
+  for (const grown of [false, true]) for (const light of [false, true]) {
+    const sh = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} }, asked = [], own = (of) => of.replace(/\/\/.*|#include <.*>/g, '');
+    const watch = (text) => ({ replace(a, b) { if (!text.includes(a)) asked.push(a); return watch(text.replace(a, () => b)); }, toString: () => text });
+    sh.vertexShader = watch(sh.vertexShader); sh.fragmentShader = watch(sh.fragmentShader); const m = stoneMaterial({ grown, light }); m.onBeforeCompile(sh);
+    const f = own(String(sh.fragmentShader)), v = own(String(sh.vertexShader)), word = (f + v).match(kept), name = `${grown ? 'grown' : 'bare'}${light ? ', light' : ''}`;
+    looks[name] = (f.match(/= stoneAt\(/g) || []).length;
+    if (asked.length) bad.push(`${name}: three.js has no ${asked.join(', ')} any more`);
+    if (word) bad.push(`${name}: "${word[0]}" is a word of the shader language`);
+    if (/transformed\s*[-+*/]?=[^=]|gl_Position\s*=/.test(v)) bad.push(`${name}: it moves corners`);
+    if (!sh.uniforms.uStone.value.isDataArrayTexture) bad.push(`${name}: it has no texture`);
+  }
+  if (looks['bare, light'] !== 2 || looks['grown, light'] !== 2 || looks.bare !== 3 || looks.grown !== 4) bad.push(`it looks into the texture ${JSON.stringify(looks)} times`);   // with light graphics one of the two, by the way a face looks
+  check(!bad.length, bad.length ? `stone: ${bad.join('; ')}. See stoneMaterial in src/render/stone.js` : 'stone: the material goes into every place it needs, with and without moss and light graphics, and changes no shape');
+}
+// Which stone it is goes by the country and not by the road; what grows on it by the woods; where a pool reaches it is told, also when the pool comes later.
+{
+  const on = async (name, change = () => {}) => { const { terrain: t } = await buildLab({ ...newLab('stone', 'Stone', { size: 64, cell: 0.5 }), surface: SURF[name] }); change(t); return t; }, bad = [], rocks = (t, wood = 0) => Array.from({ length: 60 }, (_, i) => stoneOf(t, { x: (i % 10 - 4.5) * 3, z: (Math.floor(i / 10) - 2.5) * 4, r: 0.5, h: 0.3, y: 10, rot: i * 0.77 }, wood)), of = (list) => [...new Set(list.map((s) => STONES[s.stone].id))].sort().join();
+  const strip = (t) => { for (let j = 0; j < t.nv; j++) for (let i = 60; i <= 68; i++) t.surf[j * t.nv + i] = SURF.DIRT; }, grass = await on('GRASS', strip), wood = rocks(grass, 1), open = rocks(grass);
+  if (of(wood) !== 'granite' || of(open) !== 'granite') bad.push(`on grass with a road of dirt through it they are of ${of(open)}`);
+  if (!wood.every((s) => s.growth > 0.2) || !open.some((s) => s.growth < 0) || !open.some((s) => s.growth > 0)) bad.push('moss is not in the woods, or no lichen in the open');
+  const hard = of(rocks(await on('ROCK'))), dry = of(rocks(await on('DIRT'))), mud = of(rocks(await on('MUD')));
+  if (!/^(slate|sandstone|sandstone,slate)$/.test(hard) || dry !== 'sandstone' || mud !== 'slate') bad.push(`on rock they are of ${hard}, on dirt of ${dry}, in mud of ${mud}`);
+  if (new Set(open.map((s) => s.tint.r.toFixed(4))).size < 55 || !open.every((s) => s.growth >= -1 && s.growth <= 1 && Number.isFinite(s.tint.r + s.soil.g + s.water))) bad.push('they have no tints of their own, or a number is out of range');
+  const { terrain: t } = await pad(), scene = new THREE.Scene(), stone = E.layThing(t, PROP.STONE, 0, 0, 1, 0.8, 0.5); E.layThing(t, PROP.ROCK, 5, 5, 1, 0.8, 0.5); E.layThing(t, PROP.LOG, -6, 5, 1, 2, 0.3);
+  const { warn, error } = console; console.warn = console.error = () => {};   // the post's model does not load under Node, and is not looked at here
+  const trees = buildTrees(scene, t), drawn = () => scene.children.filter((c) => c.count > 0), mark = () => drawn().filter((c) => c.geometry.attributes.aStone).map((c) => c.geometry.attributes.aStone.getW(0)); trees.update({ x: 0, z: 0 });
+  const all = drawn(), mats = new Set(all.filter((c) => c.geometry.attributes.aStone).map((c) => c.material)), before = Math.max(...mark());
+  if (!(all.length >= 4 && all.every((c) => c.receiveShadow)) || mats.size !== 1 || mark().length !== 2) bad.push(`of ${all.length} meshes some take no shadow, or the rocks are drawn in ${mats.size} materials`);
+  t.poolY = Float64Array.from([-Infinity, stone.y + 0.1]); t.pooled = new Uint16Array(t.nv * t.nv).fill(1); trees.update({ x: 0, z: 0 }); const after = Math.max(...mark());
+  if (!(before < -100 && Math.abs(after - stone.y - 0.1) < 1e-4)) bad.push(`the water at a rock is at ${before.toFixed(1)} m without a pool, and at ${after.toFixed(1)} m with one`);
+  trees.setLight(true); trees.update({ x: 0, z: 0 }); if (mark().length !== 2) bad.push('with light graphics there is no stone');
+  await new Promise((r) => setTimeout(r, 100)); Object.assign(console, { warn, error });
+  check(!bad.length, bad.length ? `stone: ${bad.join('; ')}` : `stone: granite on grass, also on a road through it, ${hard.replace(',', ' or ')} on rock, sandstone on dirt, slate in mud; moss in the woods and lichen in the open; one material for all of them, in the shade of what stands by, wet where a pool that was made later reaches`);
 }
 
 // The truck meets them. Speeds are held as a driver would; "whole" is every number finite and the truck on its wheels.

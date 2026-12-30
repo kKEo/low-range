@@ -83,7 +83,7 @@ export const RULES = [
   // What is drawn
   { files: 'src/render/truck.js src/render/body.js src/render/cab.js src/render/driver.js src/render/instruments.js src/render/movers.js src/render/shapes.js src/render/suspension.js src/render/powertrain.js src/render/models.js src/render/modelView.js src/render/preview.js src/render/views.js src/render/others.js', run: 'vehicles suspension powertrain driver models', why: 'the truck as it is drawn' },
   { files: 'src/render/terrainMesh.js src/render/pools.js src/render/groundMap.js src/render/cameraRig.js src/graphics.js', run: 'graphics', why: 'the ground as it is drawn' },
-  { files: 'src/render/world.js src/render/effects.js src/render/lying.js', run: 'labs.test.mjs props', why: 'what is drawn on the ground' },
+  { files: 'src/render/world.js src/render/effects.js src/render/lying.js src/render/stone.js', run: 'labs.test.mjs props', why: 'what is drawn on the ground' },
   { files: 'src/render/plants.js src/render/leaves.js src/render/flora.js src/render/creatures.js src/render/animals.js', run: 'nature', why: 'undergrowth and animals as they are drawn' },
   { files: 'vendor/', run: 'vehicles suspension powertrain driver models ground page', why: 'three.js, for all that draws' },
 
