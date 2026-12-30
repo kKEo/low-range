@@ -167,7 +167,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .hint { margin: 5px 0 0; font: 14px/1.3 var(--body); color: var(--khaki); }
 .hint:empty { display: none; }
 #sheet .gap { margin-top: 12px; }
-#animals-row { margin-top: 6px; }
+#animals-row, #effects-row { margin-top: 6px; }
 .say { margin: 0; font: 15px/1.3 var(--body); }
 
 /* Choices as segments, as in the garage. */
@@ -213,9 +213,10 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 
 /* A switch: what is on is amber. */
 .switch { display: flex; align-items: center; gap: 14px; width: calc(100% + 2 * var(--pad)); margin: 0 calc(-1 * var(--pad)); padding: 8px var(--pad); border: 0; text-align: left; font: inherit; color: var(--bone); background: none; }
-button.switch:hover { background: rgba(236, 229, 208, 0.07); }
+button.switch:not(:disabled):hover { background: rgba(236, 229, 208, 0.07); }
 #sheet .switch:focus-visible { outline-offset: -2px; }
 .switch > span:first-child { flex: 1; min-width: 0; }
+.switch:disabled { opacity: 0.55; cursor: default; }
 .switch b { display: block; font: 600 16px/1.25 var(--body); }
 .switch small { display: block; font: 14px/1.3 var(--body); color: var(--khaki); }
 .sw { flex: none; display: flex; align-items: center; gap: 8px; font: 600 13px/1 var(--body); color: var(--khaki); }
@@ -746,7 +747,7 @@ body.touching #sheet .opt input { margin: 0; }
         </div>
       </div>
       <div class="pane" id="pane-setup" hidden>
-        <div class="sec"><fieldset><legend>Graphics</legend><div class="seg" id="graphics-pick"></div><p class="hint" id="graphics-note"></p></fieldset></div>
+        <div class="sec"><fieldset><legend>Graphics</legend><div class="seg" id="graphics-pick"></div><p class="hint" id="graphics-note"></p></fieldset><div id="effects-row"><p class="hint" id="effects-note"></p></div></div>
         <div class="sec"><fieldset><legend>Nature</legend><div class="seg" id="nature-pick"></div><p class="hint" id="nature-note"></p></fieldset><div id="animals-row"></div></div>
         <div class="sec" id="full-sec"><p class="hint" id="full-note" hidden>For full screen on an iPhone, use Share, then Add to Home Screen, and open the game from there.</p></div>
         <div class="sec" id="server-sec" hidden>

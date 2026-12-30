@@ -314,12 +314,24 @@ its own. A lab pad has plants and animals once twelve trees stand on it; test pa
 
 | Choice | What is drawn |
 | --- | --- |
-| Automatic | Light on a phone or tablet, full elsewhere. If full takes more than 40 ms a frame for four seconds of driving, it goes down to light for that visit. |
+| Automatic | Light on a phone or tablet, full elsewhere. If full takes more than 40 ms a frame for four seconds of driving, it goes on without sun shafts and motion blur, and if that is not enough, it goes down to light, each for that visit. |
 | Full | Up to 1.5 pixels per CSS pixel and a 2048 pixel shadow map |
 | Light | One pixel per CSS pixel, a 1024 pixel shadow map, less dust, coarser ground from nearer by, plain trees beyond 60 m as simpler shapes without shadows, no blur behind the instruments, and no engine or gearbox where the body hides them |
 
 At Base camp light draws about 0.35 million triangles a frame, against 1 million for full, and in a wood 0.2 against 1.3. Below 20 frames a second the simulation cannot keep up
 with the clock and runs slower than real time; the page then says so, and what may help. The levels are in `src/graphics.js`. None of it changes how a truck drives.
+
+Full graphics have two **effects**, each with a switch of its own under Graphics. Light has neither, and a browser that cannot draw them goes on without.
+
+| Effect | What it does |
+| --- | --- |
+| Sun shafts | Light stands in the air between trees and beside the truck, clearest towards the sun. The more shade the trees round the truck throw, the more of it shows; in the open the picture stays as it is. |
+| Motion blur | The ground and the trees leave streaks with speed, and the wheels with their turning. The trucks themselves stay sharp. There is none in the editor or on pause. It starts switched off where the system asks for reduced motion. |
+
+Both are laid over the finished picture by `src/render/lens.js`. With neither on, the scene goes straight to the canvas. Otherwise it is drawn into a target that three.js treats like the canvas,
+so that colours, water and glass come out the same. **The shafts** look 40 m into the air in 8 steps, at half the resolution, and ask the sun's shadow map at each whether the sun gets there; that map
+reaches 26 m round the truck. **The blur** goes by the depth of the picture: where a point is, and where it was a frame ago, given the camera then, and for the four nearest trucks the body and each wheel then.
+The shutter is open for 12 ms whatever the frame rate, and no streak is longer than 2.5 % of the picture's width. Strength, steps and shutter are constants at the top of the file.
 
 ## Vehicles
 
@@ -1051,7 +1063,8 @@ wheel, the door or the roof, leaning or not.
 stock truck's model loaded by the three.js loader and moved by the rig, against the built-in drawing.
 `test/nature.test.mjs` checks the undergrowth and the animals: that each is where it belongs, that the animals get out of a
 truck's way, that a bush leaves the driving alone, and that every shape is sound.
-`test/graphics.test.mjs` checks which graphics level is drawn when, what counts as slow, and the water of pools as it is drawn: that
+`test/graphics.test.mjs` checks which graphics level is drawn when, what counts as slow, and which effects go with it; of motion blur that the truck stands still in the picture and the ground does not, that a rolling
+tyre goes with the ground where it touches it, and that the streaks are as long at any frame rate; and the water of pools as it is drawn: that
 its edge is where the ground meets its level, or the mud in a rut, near and far, that it is drawn anew when it changes, and that the camera stays over it.
 `test/touch.test.mjs` checks the touch controls: how far a finger steers and presses, how keys, gamepad and fingers add up, and the
 buttons of game mods, down to a horn that another driver hears, and that none of the controls lies over another.
@@ -1135,7 +1148,7 @@ src/flora.js            the undergrowth: the plants, where they grow, the levels
 src/fauna.js            the animals: where each lives, how fast and how shy it is
 src/wildlife.js         what the animals do (no drawing, runs under Node)
 src/nature.js           brings those together for the page
-src/graphics.js         the graphics levels, and the watch on slow frames (runs under Node)
+src/graphics.js         the graphics levels and effects, and the watch on slow frames (runs under Node)
 src/terrain.js          world generation and ground queries
 src/rutMud.js           how a ground point holds the mud in a rut
 src/pools.js            puddles and pools: how far the water of each spreads, and how high it holds
@@ -1168,7 +1181,7 @@ tools/                  the build of the public site, dev server with its WebSoc
 test/                   the tests, and their list with the categories and the files each stands for (list)
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             terrain mesh and the water of pools (pools), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
+src/render/             sun shafts and motion blur (lens), terrain mesh and the water of pools (pools), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, what lies on the ground (lying: its meshes; grain: what it is made of), plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)

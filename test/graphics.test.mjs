@@ -1,7 +1,7 @@
 // Checks the drawing without a screen: which graphics level is drawn for a pick, when frames count as slow, and the water of puddles
 // and pools: its shape, its look, and that it is drawn anew when it changes.
 // Run: node test/graphics.test.mjs
-import { GRAPHICS, FULL, LIGHT, AUTO, SLOW, LATE, Pace, levelFor, pickedGraphics, keepGraphics } from '../src/graphics.js';
+import { GRAPHICS, FULL, LIGHT, AUTO, SLOW, LATE, Pace, levelFor, pickedGraphics, keepGraphics, EFFECTS, pickedEffects, keepEffect, effectsFor, lessThan } from '../src/graphics.js';
 import { World } from '../src/world.js';
 import { Terrain } from '../src/terrain.js';
 import * as THREE from '../vendor/three.module.js';
@@ -10,6 +10,8 @@ import { TerrainView } from '../src/render/terrainMesh.js';
 import { CameraRig } from '../src/render/cameraRig.js';
 import { poolMesh, MURKY } from '../src/render/pools.js';
 import { Vehicle } from '../src/physics/vehicle.js';
+import { Lens, Motion, EXPOSURE, shadeAt, usualFor } from '../src/render/lens.js';
+import fs from 'node:fs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 
@@ -21,6 +23,73 @@ const store = new Map();
 Object.defineProperty(globalThis, 'localStorage', { value: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, configurable: true });
 const first = pickedGraphics(); keepGraphics('light'); const kept = pickedGraphics(); keepGraphics('gone');
 check(first === AUTO && kept === 'light' && pickedGraphics() === AUTO, 'the pick is kept in the browser; one that is not known counts as automatic');
+
+// --- sun shafts and motion blur (src/render/lens.js) ---
+const asTheyCome = pickedEffects(), still = pickedEffects(true); keepEffect('blur', true); keepEffect('shafts', false); const mine = pickedEffects(true);
+check(asTheyCome.shafts && asTheyCome.blur && still.shafts && !still.blur && mine.blur && !mine.shafts, 'effects: on as they come, but no motion blur where the system asks for less motion; what was picked is kept and counts for more');
+const both = { shafts: true, blur: true }, none = { shafts: false, blur: false };
+check(EFFECTS.every(({ id }) => effectsFor(FULL, both)[id] && !effectsFor(LIGHT, both)[id]), 'effects: with full graphics only');
+check(lessThan(FULL, both) === 'effects' && lessThan(FULL, { ...none, blur: true }) === 'effects' && lessThan(FULL, none) === 'light' && lessThan(LIGHT, none) === '', 'effects: slow frames take them away first, and full graphics after that');
+{
+  const wood = Array.from({ length: 60 }, (_, i) => ({ x: (i % 8) * 6 - 21, z: Math.floor(i / 8) * 6 - 21, r: 0.22, h: 9 })), rocks = wood.map((t) => ({ ...t, r: 1.5, h: 1 }));
+  const inWood = shadeAt(wood, 0, 0, 0.56), few = shadeAt(wood.slice(0, 6), 0, 0, 0.56);
+  check(shadeAt([], 0, 0, 0.56) === 0 && shadeAt(rocks, 0, 0, 0.56) === 0 && few > 0 && few < inWood && inWood > 0.4 && inWood < 1 && shadeAt(wood, 200, 0, 0.56) === 0 && usualFor(inWood) < usualFor(few) && usualFor(0) > 0.95,
+    `shafts: they show among trees and not in the open (shade ${inWood.toFixed(2)} in a wood)`);
+}
+{
+  // Without a screen: what is drawn into what. A browser that cannot do it gets the plain picture, is told once, and is not asked again.
+  const log = [], gl = { NO_ERROR: 0, getError: () => 0, isContextLost: () => false };
+  const renderer = { debug: {}, info: {}, at: null, broken: false, setRenderTarget(t) { this.at = t; }, getContext: () => gl, wide: 801, getDrawingBufferSize(v) { return v.set(this.wide, 601); }, render(what) { if (this.at && this.broken) throw new Error('no such format'); log.push([what.isScene ? 'scene' : 'pass', this.at]); } };
+  const sun = new THREE.DirectionalLight(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), told = [], lens = new Lens(renderer, sun, (e) => told.push(e.message));
+  sun.shadow.map = { depthTexture: new THREE.DepthTexture(4, 4) };
+  const drawn = (on) => { log.length = 0; lens.set(on); lens.render(scene, camera); return log.map(([w, t]) => `${w}${t ? ` ${t.width}x${t.height}` : ''}`).join(', '); };
+  const off = drawn(none), shafts = drawn({ shafts: true, blur: false }), picture = lens.targets.scene, freed = drawn(none) === 'scene' && lens.targets === null;
+  check(off === 'scene' && shafts === 'scene 801x601, pass 400x300, pass 400x300, pass' && freed, `lens: with nothing on, the scene goes straight to the canvas, and nothing is held (${shafts})`);
+  // The picture has to come out as on the canvas, and three.js does that for a target of this kind only. Look here after an update of vendor/.
+  const three = fs.readFileSync(new URL('../vendor/three.module.js', import.meta.url), 'utf8');
+  check(picture.isXRRenderTarget && picture.texture.colorSpace === THREE.SRGBColorSpace && picture.texture.internalFormat === 'RGBA8' && picture.samples === 4
+    && /currentRenderTarget === null \|\| currentRenderTarget\.isXRRenderTarget === true/.test(three) && /currentRenderTarget\.isXRRenderTarget === true \? currentRenderTarget\.texture\.colorSpace/.test(three), 'lens: three.js draws into its target with the tone and the colours of the canvas');
+  drawn({ shafts: true, blur: false }); renderer.wide = 1000; const wider = drawn({ shafts: true, blur: false });
+  check(wider === 'scene 1000x601, pass 500x300, pass 500x300, pass' && lens.targets.motion.width === 1000, `lens: it follows the size of the canvas (${wider})`);
+  renderer.broken = true; const warn = drawn(both), again = drawn(both);
+  check(warn === 'scene' && again === 'scene' && told.length === 1 && lens.broken && !lens.active, 'lens: a browser that cannot do it gets the plain picture, and is told once');
+}
+
+// Motion blur: where each point was in the picture before, by the matrices the shader gets.
+{
+  const flat = () => new World(Terrain.flat({ size: 256, cell: 0.5, level: 10, surface: 0 })), M = 1 + 4, eye = (cam) => new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+  /** How far (x, y, z), a point of kind k, goes across the picture while the shutter is open, in half widths and half heights. */
+  const go = (m, cam, k, p) => { const q = new THREE.Vector4(p.x, p.y, p.z, 1).sub(new THREE.Vector4(...eye(cam), 0)).applyMatrix4(m.uniforms.uWas.value[k]), n = p.clone().project(cam), s = m.uniforms.uShare.value; return new THREE.Vector2((n.x - q.x / q.w) * s, (n.y - q.y / q.w) * s); };
+  /** A camera that rides beside the truck, or stands. */
+  const look = (cam, c, side = 7) => { cam.position.set(c.px + side, c.py + 1, c.pz); cam.lookAt(c.px, c.py, c.pz); cam.updateMatrixWorld(true); };
+  const cam = () => { const c = new THREE.PerspectiveCamera(58, 16 / 9, 0.15, 6000); return c; };
+  /** Roll at v m/s for one frame of dt, without physics: the body, the axles, and the wheels as they roll. */
+  const roll = (v, speed, dt) => { for (const b of [v.chassis, ...v.axles.map((a) => a.body)]) b.pz += speed * dt; for (const w of v.wheels) w.angle += speed * dt / v.cfg.tire.radius; };
+  const ride = (speed, dt, { cut = false, follow = true, side = 7 } = {}) => {
+    const w = flat(), v = w.add(), c = cam(), m = new Motion(); for (let i = 0; i < 60; i++) w.update(0.03);
+    look(c, v.chassis, side); const first = m.frame(c, [v], dt); roll(v, speed, dt); if (follow) look(c, v.chassis, side); if (cut) m.cut();
+    return { v, c, m, first, on: m.frame(c, [v], dt) };
+  };
+  const { v, c, m, first, on } = ride(10, 1 / 60), k = v.chassis, at = new Float64Array(3); k.toWorld(0.8, 0.2, 0.4, at);
+  const body = go(m, c, 1, new THREE.Vector3(...at)), ground = go(m, c, 0, new THREE.Vector3(k.px + 1, 10, k.pz)), ahead = new THREE.Vector3(k.px + 1, 10, k.pz + 1).project(c).sub(new THREE.Vector3(k.px + 1, 10, k.pz).project(c));
+  check(!first && on && body.length() < 1e-6 && ground.length() > 0.01 && ground.x * ahead.x < 0, `blur: seen from a camera that goes along, the truck stands still and the ground runs backwards (${body.length().toExponential(1)} against ${ground.length().toFixed(3)})`);
+  const off = [], top = [];   // a very short frame: in a long one the tread there has lifted off by the end
+  for (const side of [7, -7]) for (const follow of [true, false]) {
+    const r = ride(6, 1 / 960, { side, follow }), R = r.v.cfg.tire.radius;
+    r.v.wheels.forEach((w, i) => { const hub = r.m.uniforms.uHub.value[i], h = new THREE.Vector3(hub.x, hub.y, hub.z).add(eye(r.c)), low = h.clone().setY(h.y - R), high = h.clone().setY(h.y + R), still = go(r.m, r.c, 0, low); off.push(go(r.m, r.c, M + i, low).sub(still).length()); top.push(go(r.m, r.c, M + i, high).sub(go(r.m, r.c, 0, high)).length()); });
+  }
+  check(Math.max(...off) < 3e-4 && Math.min(...top) > 0.015, `blur: where a rolling tyre stands on the ground it goes with the ground, on either side, and its top runs ahead (${Math.max(...off).toExponential(1)} against ${Math.min(...top).toFixed(3)})`);
+  const lengths = [30, 60, 120].map((hz) => { const r = ride(10, 1 / hz); return go(r.m, r.c, 0, new THREE.Vector3(r.v.chassis.px + 1, 10, r.v.chassis.pz)).length(); });
+  check(Math.max(...lengths) / Math.min(...lengths) < 1.01 && !ride(10, 1 / 60, { cut: true }).on && !ride(400, 1 / 60).on && !ride(10, 0).on, `blur: as long at 30, 60 and 120 frames a second (${lengths.map((l) => l.toFixed(4)).join(', ')}), and none after a cut, over a jump or when time stands still`);
+  const spin = ride(0, 1 / 60); for (const w of spin.v.wheels) w.angle += 4; spin.m.frame(spin.c, [spin.v], 1 / 60);
+  const hub = spin.m.uniforms.uHub.value[0], rim = new THREE.Vector3(hub.x, hub.y + 0.4, hub.z).add(eye(spin.c)), q = new THREE.Vector4(rim.x, rim.y, rim.z, 1).sub(new THREE.Vector4(...eye(spin.c), 0)).applyMatrix4(spin.m.uniforms.uWas.value[M]);
+  check(Number.isFinite(q.x) && Math.abs(go(spin.m, spin.c, M, rim).x) < 0.12 && go(spin.m, spin.c, 0, rim).length() < 1e-6 && EXPOSURE < 1 / 60, 'blur: a wheel that spins on the spot smears, by no more than it can and stay a wheel, and the ground under it does not');
+  // The next trucks count too, the nearest ones, and one that was put somewhere else goes with the ground for a frame.
+  const w = flat(), all = Array.from({ length: 6 }, () => w.add()), cc = cam(), mm = new Motion(); all.forEach((x, i) => { x.reset?.(i * 6, 0, 0); for (const b of [x.chassis, ...x.axles.map((a) => a.body)]) b.px += [0, 40, 10, 100, 20, 30][i]; });
+  look(cc, all[0].chassis); mm.frame(cc, all, 1 / 60); for (const b of [all[2].chassis, ...all[2].axles.map((a) => a.body)]) b.pz += 20; mm.frame(cc, all, 1 / 60);
+  const there = new THREE.Vector3(all[2].chassis.px, all[2].chassis.py, all[2].chassis.pz);
+  check(mm.uniforms.uTrucks.value === 4 && [1, 2, 3, 4].some((i) => go(mm, cc, i, there).length() < 1e-6), 'blur: of other trucks the nearest three, and one that was put somewhere else leaves no streak across the picture');
+}
 
 const run = (frames) => { const p = new Pace(), said = []; for (const ms of frames) { const a = p.frame(ms); if (a) said.push(a); } return said; };
 const of = (ms, seconds) => new Array(Math.ceil(seconds * 1000 / ms)).fill(ms);
