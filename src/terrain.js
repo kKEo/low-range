@@ -567,8 +567,8 @@ export class Terrain {
           }
         } else if (beside >= 2) {
           const n = 8 + Math.floor(rand() * 13);
-          for (let k = 0; k < n; k++) { const h = 0.07 + 0.15 * rand() * rand(); put(PROP.ROCK, ...at((rand() - 0.5) * 12, (rand() - 0.5) * 5), rand() * 40, Math.max(0.1, h * (0.9 + 0.7 * rand())), h); }
-        } else for (let k = pick < 0.5 ? 1 : 2; k > 0; k--) { const h = 0.18 + rand() * 0.1; put(PROP.ROCK, ...at(k * 3 - 4, side * (0.7 + rand() * 0.9) * (k > 1 ? -1 : 1)), rand() * 40, h * (1 + 0.4 * rand()), h); }
+          for (let k = 0; k < n; k++) { const h = 0.07 + 0.15 * rand() * rand(); put(PROP.STONE, ...at((rand() - 0.5) * 12, (rand() - 0.5) * 5), rand() * 40, Math.max(0.1, h * (1 + 0.6 * rand())), h); }
+        } else for (let k = pick < 0.5 ? 1 : 2; k > 0; k--) { const h = 0.18 + rand() * 0.1; put(PROP.STONE, ...at(k * 3 - 4, side * (0.7 + rand() * 0.9) * (k > 1 ? -1 : 1)), rand() * 40, h * (1 + 0.4 * rand()), h); }
       }
     }
 
@@ -578,7 +578,7 @@ export class Terrain {
       const x = (rand() - 0.5) * 2 * lim, z = (rand() - 0.5) * 2 * lim, turn = rand() * 40, big = rand(), tall = rand();
       this.bare(x, z, b);
       if (b[0] < 2.2 || b[1] * b[1] + b[2] * b[2] > 0.2 || road(x, z)) continue;
-      if (rocks < 90 && this.surface(x, z) === ROCK) { rocks++; put(big < 0.3 ? PROP.SLAB : PROP.ROCK, x, z, turn, 0.7 + big * 0.8, 0.35 + tall * 0.65); } else if (logs < 110 && wood(x, z) >= 14) {
+      if (rocks < 90 && this.surface(x, z) === ROCK) { rocks++; put(big < 0.3 ? PROP.FLAGSTONE : PROP.STONE, x, z, turn, 0.7 + big * 0.8, 0.35 + tall * 0.65); } else if (logs < 110 && wood(x, z) >= 14) {
         const r = 1.6 + big * 2.6, sn = Math.sin(turn), cs = Math.cos(turn);
         let free = true; for (let s = -r; s <= r && free; s += 0.7) free = !this.propsNear(x + sn * s, z + cs * s).some((o) => Math.hypot(o.x - x - sn * s, o.z - z - cs * s) < 1);
         if (free) { logs++; put(PROP.LOG, x, z, turn, r, 0.2 + tall * 0.35); }

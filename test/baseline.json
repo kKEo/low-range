@@ -623,11 +623,11 @@
   },
   "pine-forest/Trail head": {
    "cleared": true,
-   "time": 92.972,
+   "time": 92.99,
    "roll": 14.5,
-   "pitch": 19.8,
+   "pitch": 19.7,
    "left": 4,
-   "hash": "d76ffce8e3ed957c"
+   "hash": "a9a1c74918a81cd5"
   }
  },
  "mixed": [
@@ -1317,11 +1317,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 93.01,
-     "roll": 19.7,
+     "time": 93.094,
+     "roll": 19.8,
      "pitch": 19.9,
      "left": 4,
-     "hash": "1735acc056adac18"
+     "hash": "9d75401fa1a6cba5"
     }
    },
    "mixed": [
@@ -2011,11 +2011,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.955,
-     "roll": 14.4,
-     "pitch": 19.8,
-     "left": 3.99,
-     "hash": "fe35ec66ca8fd532"
+     "time": 92.974,
+     "roll": 14.5,
+     "pitch": 19.7,
+     "left": 4,
+     "hash": "2da98369101ba7ed"
     }
    },
    "mixed": [
@@ -2707,11 +2707,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.706,
+     "time": 92.734,
      "roll": 15.4,
      "pitch": 20.1,
-     "left": 4,
-     "hash": "92ac28ac1e8d2b16"
+     "left": 3.99,
+     "hash": "17d989b77d295d21"
     }
    },
    "mixed": [
@@ -3401,11 +3401,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.778,
+     "time": 92.781,
      "roll": 23.7,
-     "pitch": 20.5,
+     "pitch": 20.4,
      "left": 4,
-     "hash": "16b3582cbbf06abc"
+     "hash": "58ff91d31752ee1d"
     }
    },
    "mixed": [
@@ -4095,11 +4095,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.825,
-     "roll": 22.4,
-     "pitch": 19.9,
-     "left": 4,
-     "hash": "8ebb89533b3797dd"
+     "time": 92.814,
+     "roll": 22.5,
+     "pitch": 19.8,
+     "left": 3.99,
+     "hash": "d248f90dafbc6b03"
     }
    },
    "mixed": [
@@ -4789,11 +4789,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.713,
-     "roll": 24.9,
+     "time": 92.715,
+     "roll": 24.8,
      "pitch": 19.2,
      "left": 4,
-     "hash": "32a5f2d5ee197e7f"
+     "hash": "5ea4896abfbb2c16"
     }
    },
    "mixed": [
