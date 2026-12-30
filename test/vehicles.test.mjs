@@ -14,6 +14,8 @@ import { TruckView } from '../src/render/truck.js';
 import { Coat } from '../src/render/dirt.js';
 import * as THREE from '../vendor/three.module.js';
 import { KEPT, changed } from './shader.mjs';
+import { Tracks } from '../src/render/tracks.js';
+import { buildLab } from '../src/lab.js';
 
 const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
 const saidAsync = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
@@ -130,4 +132,37 @@ try {
   const { vertex, fragment, missing } = changed(a.coat.materials[0]), word = (vertex + fragment).match(KEPT); if (missing.length) bad.push(`three.js has no ${missing.join(', ')} any more`); if (word) bad.push(`"${word[0]}" is a word of the shader language`);
   const c = a.v.chassis, p = new THREE.Vector3(c.px, c.py, c.pz).applyMatrix4(a.coat.uniforms.uToTruck.value); if (p.length() > 1e-6) bad.push('it is not reckoned from the middle of the truck');
   check(!bad.length, bad.length ? `coat: ${bad.join('; ')}. See src/render/dirt.js` : `coat: ${a.coat.materials.length} materials of a truck carry it, each truck has its own, and glass, lamps and the cab stay as they are`);
+}
+
+// What driving leaves behind (src/render/tracks.js, dirt.js): marks on the ground, and dirt on the truck. Both go by the poses, as they come from other pages as well.
+{
+  const bad = [], over = [], laid = {};
+  const at = async (id) => (await buildLab((await import(`../labs/${id}.js`)).default)).terrain;
+  /** Drive a truck on terrain t from (x, z) for some seconds, laying tracks sixty times a second. */
+  const drive = (t, x, z, seconds, { tracks = new Tracks(new THREE.Scene(), t), v = new Vehicle(t, buildVehicle(STOCK, ENV)), coat = null, eachFrame = () => {} } = {}) => {
+    v.reset(x, z, 0); for (let f = 0; f < seconds * 60; f++) { for (let i = 0; i < Math.round(1 / 60 / DT); i++) { if (i % 16 === 0) v.applyDriver(1, 0, 0, 0, 1 / 60); v.step(DT); } tracks.lay([v], 1 / 60, { x: v.chassis.px, z: v.chassis.pz }); if (coat) coat.update(t, 1 / 60); eachFrame(v, tracks, f); } return { v, tracks };
+  };
+  for (const [id, x, z] of [['ruts', -40, -26], ['ruts', -8, -26], ['ruts', 8, -26], ['surfaces', 0, -84]]) {
+    const t = await at(id), { tracks } = drive(t, x, z, 5), P = tracks.at.position.array, M = tracks.at.aMark.array; laid[`${id} ${x}`] = tracks.used; let low = 0;
+    for (let s = 0; s < tracks.used; s++) for (const [a, b] of [[0, 3], [1, 4], [2, 5], [0, 1], [1, 2]]) { const p = (s * 6 + a) * 3, q = (s * 6 + b) * 3; low = Math.max(low, t.heightAt((P[p] + P[q]) / 2, (P[p + 2] + P[q + 2]) / 2) - (P[p + 1] + P[q + 1]) / 2); if (Math.hypot(P[p] - P[q], P[p + 2] - P[q + 2]) > 0.5) bad.push('a piece is longer than 50 cm'); }
+    over.push(low); if (tracks.used < 40) bad.push(`${id}: only ${tracks.used} pieces`);
+  }
+  const t = await at('surfaces'), { tracks, v } = drive(t, 0, -84, 2), n = tracks.used, end = (s) => { const P = tracks.at.position.array, p = s * 18; return [P[p], P[p + 2], P[p + 9], P[p + 11]]; };
+  v.reset(0, 20, 0); tracks.lay([v], 1 / 60, { x: 0, z: 20 }); for (let i = 0; i < 40; i++) v.step(DT); tracks.lay([v], 1 / 60, { x: 0, z: 20 }); if (tracks.used !== n) bad.push('a line runs to where the truck was put');
+  drive(t, -32, -60, 2, { tracks }); if (tracks.used !== n) bad.push('asphalt takes a mark');
+  const high = new Vehicle(t, buildVehicle(STOCK, ENV)); high.reset(16, -60, 0); high.chassis.py += 3; for (const a of high.axles) a.body.py += 3; for (let f = 0; f < 10; f++) { for (const b of [high.chassis, ...high.axles.map((a) => a.body)]) b.pz += 0.2; tracks.lay([high], 1 / 60, { x: 16, z: -60 }); } if (tracks.used !== n) bad.push('a truck in the air leaves marks');
+  const M = tracks.at.aMark.array, cell = (q) => Math.round((q + t.half) / t.cell); tracks.clear([cell(-3), cell(-100), cell(3), cell(0)]); if (Array.from({ length: n * 6 }, (_, i) => M[i * 4 + 2]).some((q) => q > 0)) bad.push('marks stay where the ground was changed');
+  const few = drive(t, 0, -84, 5, { tracks: new Tracks(new THREE.Scene(), t, 50) }).tracks; if (few.used !== 50 || few.next === 0 && few.used < 50) bad.push('the store grows');
+  few.show(false); if (few.used || few.mesh.visible) bad.push('they stay when switched off');
+  const { vertex, fragment, missing } = changed(tracks.material), word = (vertex + fragment).match(KEPT); if (missing.length || word) bad.push(`the shader: ${missing.join(', ') || word[0]}`);
+  check(!bad.length && Math.max(...over) < 0.03, bad.length ? `tracks: ${[...new Set(bad)].join('; ')}. See src/render/tracks.js` : `tracks: they lie on the ground, at most ${(1000 * Math.max(...over)).toFixed(0)} mm under it between two points, also in ruts; none in the air, on asphalt or to where a truck is put, and none where the ground was changed`);
+
+  const fresh = (t) => { const v = new Vehicle(t, buildVehicle(STOCK, ENV)); return { v, coat: new Coat(v, new TruckView(new THREE.Scene(), v)) }; }, mud = await at('mud'), a = fresh(mud), b = fresh(mud), bands = (c) => c.coat.bands.map((q) => q.x.toFixed(2)).join(' '), wrong = [];
+  a.v.drive.transfer = 2; drive(mud, -24, -14, 8, a); const muddy = a.coat.bands.map((q) => q.x); b.coat.update(mud, 1 / 60);
+  if (!(muddy[0] > 0.2 && muddy[0] >= muddy[4] && muddy[4] >= muddy[7] && muddy[0] <= 0.88) || a.coat.tyres.every((q) => q.x < 0.3)) wrong.push(`after a mud pit the bands hold ${bands(a)}`);
+  if (b.coat.bands.some((q) => q.x > 0) || b.coat.tyres.some((q) => q.x > 0)) wrong.push('the truck beside it is dirty as well');
+  const ford = await at('wading'), c = fresh(ford); c.coat.bands.forEach((q) => q.set(0.8, 0.5, 0)); drive(ford, -24, -22.5, 9, c); const [low, top] = [c.coat.bands[0], c.coat.bands[6]];
+  if (!(low.x < 0.5 && top.x === 0.8) || !(low.z > top.z)) wrong.push(`after a ford of 40 cm the bands hold ${bands(c)}`);
+  const d = fresh(t); drive(t, 0, -84, 6, d); if (!(d.coat.bands[1].y > 0.005 && d.coat.bands[1].x === 0)) wrong.push('a dry dirt road leaves no dust, or mud');
+  check(!wrong.length, wrong.length ? `dirt: ${wrong.join('; ')}. See src/render/dirt.js` : `dirt: a mud pit leaves mud from the wheels up (${bands(a)}), a ford of 40 cm washes off what it reaches (${bands(c)} of 0.80), a dry road leaves dust, and each truck has its own`);
 }

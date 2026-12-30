@@ -113,7 +113,7 @@ export class TruckView {
   }
 
   /** All that is drawn of it, and of that what a coat is not laid on: what is inside (see dirt.js). */
-  pieces() { return [this.body, ...this.axles, ...this.wheels, this.suspension.root]; }
+  pieces() { return { body: [this.body, ...this.axles, this.suspension.root], wheels: this.wheels }; }
   get bare() { const all = new Set([this.cab]); this.driver.group.traverse((o) => all.add(o)); for (const [name, o] of this.nodes) if (name !== 'bonnet') o.traverse((n) => all.add(n)); return all; }
 
   /** Light up the dashboard: for the truck you sit in. Returns whether it has one. */

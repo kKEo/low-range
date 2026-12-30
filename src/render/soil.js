@@ -190,6 +190,29 @@ export const rutMudMaterial = () => soiled('rut', new THREE.MeshStandardMaterial
 /** The mud in a pit. */
 export const pitMudMaterial = () => soiled('pit', new THREE.MeshStandardMaterial({ color: 0x4a3320, metalness: 0 }), `Soil soil = mudOf(${PIT});`);
 
+/** The marks of tyres (tracks.js). life: seconds until they are gone. They are lit as the ground is, and lie in the shade of the trucks with it. */
+export function markMaterial(life) {
+  const uNow = { value: 0 }, m = soiled('mark', new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), `
+  float age = (uNow - vMark.w) / ${life.toFixed(1)}, off = length(vViewPosition), plain = vMark.z * (1.0 - smoothstep(0.35, 1.0, age)) * (1.0 - smoothstep(50.0, 70.0, off)) * (1.0 - smoothstep(0.80, 1.0, abs(vMark.x)));
+  if (plain < 0.01) discard;
+  // The tread from the height of a point and of one beside it either way; too fine to be seen, it is left out.
+  float wide = max(fwidth(vMark.y), fwidth(vMark.x) * vWay.w), fine = 1.0 - smoothstep(0.012, 0.04, wide), e = 0.006, h = pressed(vMark.xy, vWay.z), hx = pressed(vMark.xy + vec2(e / vWay.w, 0.0), vWay.z), hy = pressed(vMark.xy + vec2(0.0, e), vWay.z);
+  vec2 way = normalize(vWay.xy), slope = vec2(hx - h, hy - h) / e * 0.022 * fine;
+  Soil soil = Soil(mix(0.86, 0.72 + 0.36 * h, fine), h, 0.92, 1.0, 0.0, 1.0, mix(0.9, 0.7 + 0.3 * h, fine), -vec3(way.y * slope.x + way.x * slope.y, 0.0, -way.x * slope.x + way.y * slope.y));`,
+  { vertex: ['\nattribute vec4 aMark, aWay; varying vec4 vMark, vWay;', '\nvMark = aMark; vWay = aWay;'], then: 'diffuseColor.a *= plain;', pars: `
+  uniform float uNow; varying vec4 vMark, vWay;
+  float stamp(vec2 p, vec2 at, vec2 big) { vec2 d = abs(p - at) - big; return 1.0 - smoothstep(-0.006, 0.006, max(d.x, d.y)); }
+  /** How high the ground stands in the mark, 0 where a block of the tread pressed, 1 between them. p: across, -1 .. 1, and along, metres. smear: how much of it is dragged out into streaks. */
+  float pressed(vec2 p, float smear) {
+    float side = p.x < 0.0 ? -1.0 : 1.0, x = abs(p.x) * 0.14, beat = 0.099, y = mod(p.y + (side > 0.0 ? 0.0 : beat * 0.5), beat) - beat * 0.5;
+    float block = max(stamp(vec2(x, y + (x - 0.04) * 0.3), vec2(0.040, 0.0), vec2(0.031, 0.029)), stamp(vec2(x, y), vec2(0.110, 0.0), vec2(0.024, 0.025)));
+    float streak = 0.5 + 0.28 * sin(p.x * 31.0) + 0.22 * sin(p.x * 73.0 + 1.3);
+    return mix(1.0 - block, streak, smear) + 0.5 * smoothstep(0.86, 0.96, abs(p.x));   // and what was pressed out stands along its edges
+  }` }), own = m.onBeforeCompile;
+  m.onBeforeCompile = (shader) => { own(shader); shader.uniforms.uNow = uNow; }; m.clock = uNow;
+  return m;
+}
+
 /** Light graphics: one look into the pictures for a pixel. */
 export function plainSoil(material, on) {
   if (!!material.defines.SOIL_PLAIN === on) return;

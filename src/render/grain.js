@@ -198,12 +198,16 @@ export function textureOf(set) {
 const CLOUD = 32;
 let clouds = null;
 /** Noise in space, for what does not go by a side: where moss settles, the cracks in cut wood. A number for each of 32 x 32 x 32 points, over and over; looked up, for to reckon it anew for each pixel took longer than all else. */
-function cloud() {
+export function cloud() {
   if (clouds) return clouds;
   let s = 20261230; const data = Uint8Array.from({ length: CLOUD ** 3 }, () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) >>> 24);
   clouds = new THREE.Data3DTexture(data, CLOUD, CLOUD, CLOUD); clouds.format = THREE.RedFormat; clouds.wrapS = clouds.wrapT = clouds.wrapR = THREE.RepeatWrapping; clouds.magFilter = clouds.minFilter = THREE.LinearFilter; clouds.unpackAlignment = 1; clouds.needsUpdate = true;
   return clouds;
 }
+
+/** Looks it up: lumps(p), 0 .. 1, a lump to a unit of p. Its texture goes to uLumps. */
+export const LUMPS = `uniform lowp sampler3D uLumps;
+        float lumps(vec3 p) { vec3 i = floor(p), f = fract(p); return texture(uLumps, (i + f * f * (3.0 - 2.0 * f) + 0.5) / ${CLOUD.toFixed(1)}).r; }`;
 
 // --- the material -----------------------------------------------------------------------------------
 
@@ -263,8 +267,7 @@ export function grainMaterial(set, { log = false, grown = false, light = false }
         uniform sampler2DArray uStone;${wood ? ' varying vec3 vCut;' : ''}${HEAD}
 const float SIDE[${kinds.length}] = ${row((s) => layer(s.side))}, TOP[${kinds.length}] = ${row((s) => layer(s.top))}, DULL[${kinds.length}] = ${row((s) => s.rough)};${wood ? `
         const vec3 FACE[${kinds.length}] = ${tones(0)}, RING[${kinds.length}] = ${tones(1)};` : ''}
-        ${grown || wood ? `uniform lowp sampler3D uLumps;
-        float lumps(vec3 p) { vec3 i = floor(p), f = fract(p); return texture(uLumps, (i + f * f * (3.0 - 2.0 * f) + 0.5) / ${CLOUD.toFixed(1)}).r; }` : ''}
+        ${grown || wood ? `${LUMPS}` : ''}
         vec4 stoneAt(vec2 p, float layer) { vec4 t = texture(uStone, vec3(p, layer)); t.xy = t.xy * 2.0 - 1.0; return t; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         int kind = int(vKind.x + 0.5); float own = vKind.y${grown ? ', growth = vKind.z' : ''};

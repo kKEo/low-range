@@ -65,7 +65,7 @@ export class ModelView {
   }
 
   /** See TruckView. */
-  pieces() { return [this.body.node, ...this.rest.map((p) => p.node), this.suspension.root]; }
+  pieces() { return { body: [this.body.node, ...this.axles.map((p) => p.node), this.suspension.root], wheels: this.wheels.map((p) => p.node) }; }
   get bare() { const all = new Set(); if (this.driver) this.driver.group.traverse((o) => all.add(o)); return all; }
 
   /** Light up the dashboard, if the model has places for the dials. Returns whether it has. */

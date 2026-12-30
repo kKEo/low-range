@@ -83,7 +83,7 @@ export class Others {
       o.holder.visible = on;
       if (!on) continue;
       if (this.adjust) this.adjust(id, o.ghost.v, o.ghost.dt);
-      o.view.update(o.ghost.braking); o.coat.update();
+      o.view.update(o.ghost.braking); o.coat.update(this.terrain, o.ghost.dt);
       const c = o.ghost.v.chassis;
       o.view.near(!eye || Math.hypot(eye.x - c.px, eye.y - c.py, eye.z - c.pz) < 30);
       o.tag.position.set(c.px, c.py + 2.1, c.pz);
