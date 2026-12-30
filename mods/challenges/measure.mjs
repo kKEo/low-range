@@ -1,5 +1,5 @@
 // Finds the result to beat for gold on every timed lane: the best the bench driver manages with the stock truck,
-// over its own careful drive and seven steady speeds. Writes mods/challenges/gold.js.
+// over its own careful drive and seven steady speeds, or along a road every whole speed from 8 to 48 km/h. Writes mods/challenges/gold.js.
 // Run: node mods/challenges/measure.mjs [lab id ...] [--all]      (or: make gold)
 //      Labs whose ground and lanes are as they were, and that the truck drives as it did, are skipped; --all measures
 //      them too. How the truck drives is taken from test/baseline.json, so after "make baseline" the labs that it now
@@ -18,7 +18,7 @@ import { ENV } from '../../src/physics/config.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { readBaseline } from '../../tools/baseline.mjs';
 import { Rules } from './rules.js';
-import { PACES, paceOf } from './pace.js';
+import { PACES, ROAD_PACES, paceOf } from './pace.js';
 import { saidOf, stands } from './said.js';
 
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gold.js'), DT = ENV.substep;
@@ -49,7 +49,7 @@ export async function measureLab(id) {
   for (const zone of terrain.zones) {
     if (!zone.goal) continue;
     let best = null, pace = 'own';
-    for (const p of PACES) { const a = attempt(terrain, zone, p); if (a.cleared && (best === null || a.total < best)) { best = a.total; pace = p; } }
+    for (const p of zone.follow ? ROAD_PACES : PACES) { const a = attempt(terrain, zone, p); if (a.cleared && (best === null || a.total < best)) { best = a.total; pace = p; } }
     lanes[zone.name] = { best: best === null ? null : Math.round(best * 10) / 10, pace };
   }
   const said = saidOf(terrain);

@@ -315,7 +315,7 @@ const kept = (t) => [...t.zones.flatMap((z) => [[z.x, z.z], z.goal]), ...t.roads
 export const onTrail = (t) => t.trees.filter((q) => PROPS[q.kind].lies && t.roads.some((P) => off(P, q.x, q.z) - q.r < LIMIT.tree));
 /** How far a lying thing keeps from (x, z), metres; below 0 it lies on it. A log is as long as it is, everything else round. */
 function gap(o, x, z) {
-  if (o.kind !== PROP.LOG) return Math.hypot(o.x - x, o.z - z) - o.r;
+  if (!PROPS[o.kind].long) return Math.hypot(o.x - x, o.z - z) - o.r;
   const sn = Math.sin(o.rot), cs = Math.cos(o.rot), s = clamp((x - o.x) * sn + (z - o.z) * cs, -o.r, o.r);
   return Math.hypot(o.x + sn * s - x, o.z + cs * s - z) - o.h / 2;
 }
@@ -325,10 +325,10 @@ function gap(o, x, z) {
  * high(what): how high such a thing is here, from the level's own range. side: 1 or -1, whichever side the spot is on. On the open ones there is a way round or between the wheels; a log, two of them and strewn rocks go right across.
  */
 const SPOTS = {
-  log: ({ put, high, rand }) => put(PROP.LOG, 0, (rand() - 0.5) * 1.6, Math.PI / 2 + (rand() - 0.5) * 0.7, 3 + rand() * 1.2, high('log')),
-  twin: ({ put, high, rand }) => { const turn = Math.PI / 2 + (rand() - 0.5) * 0.4, far = 4.5 + rand() * 2; for (const s of [-far / 2, far / 2]) put(PROP.LOG, s, (rand() - 0.5) * 1.2, turn, 3 + rand(), 0.75 * high('log')); },   // never a wheelbase apart: with an axle on each of two high logs the truck goes over, also at a crawl
-  half: ({ put, high, rand, side }) => { const r = 1.5 + rand() * 0.5; put(PROP.LOG, 0, side * (r - 0.2 + rand() * 0.4), Math.PI / 2 + (rand() - 0.5) * 0.5, r, high('log')); },
-  stump: ({ put, high, rand, side }) => { const o = side * (2.5 + rand() * 0.5); put(PROP.STUMP, 0, o, rand() * 40, 0.4 + rand() * 0.2, high('stump')); put(PROP.ROOTS, 0, o, rand() * 40, 2.3 + rand() * 0.2, high('roots')); },
+  log: ({ put, high, rand }) => put(PROP.TIMBER, 0, (rand() - 0.5) * 1.6, Math.PI / 2 + (rand() - 0.5) * 0.7, 3 + rand() * 1.2, high('log')),
+  twin: ({ put, high, rand }) => { const turn = Math.PI / 2 + (rand() - 0.5) * 0.4, far = 4.5 + rand() * 2; for (const s of [-far / 2, far / 2]) put(PROP.TIMBER, s, (rand() - 0.5) * 1.2, turn, 3 + rand(), 0.75 * high('log')); },   // never a wheelbase apart: with an axle on each of two high logs the truck goes over, also at a crawl
+  half: ({ put, high, rand, side }) => { const r = 1.5 + rand() * 0.5; put(PROP.TIMBER, 0, side * (r - 0.2 + rand() * 0.4), Math.PI / 2 + (rand() - 0.5) * 0.5, r, high('log')); },
+  stump: ({ put, high, rand, side }) => { const o = side * (2.5 + rand() * 0.5); put(PROP.STUB, 0, o, rand() * 40, 0.4 + rand() * 0.2, high('stump')); put(PROP.ROOTS, 0, o, rand() * 40, 2.3 + rand() * 0.2, high('roots')); },
   rocks: ({ put, high, rand, side }) => { for (let k = 0, n = 1 + Math.floor(rand() * 3); k < n; k++) { const h = high('rock'); put(PROP.STONE, k * 3 - 3, side * (0.7 + rand() * 0.9) * (k % 2 ? -1 : 1), rand() * 40, h * (1 + 0.4 * rand()), h); } },
   gate: ({ put, high, rand, side }) => { const mid = side * (0.3 + rand() * 0.5); for (const e of [-1, 1]) { const h = high('rock'), r = h * (1.1 + 0.4 * rand()); put(PROP.STONE, (rand() - 0.5) * 1.2, mid + e * (1.25 + r), rand() * 40, r, h); } },
   slab: ({ put, high, rand, side }) => put(PROP.FLAGSTONE, 0, side * (0.6 + rand() * 0.7), rand() * 40, 0.6 + rand() * 0.4, high('rock')),
@@ -358,7 +358,7 @@ function strew(t, biome, { soft = { apart: 1, high: 1 } }, level, ranks, rand) {
   const lim = t.half - 6, o = new Float64Array(3), more = (t.size / 256) ** 2;
   biome.aside.forEach((many, k) => {
     for (let n = Math.round(many * more), tries = 12 * n; n > 0 && tries > 0; tries--) {
-      const x = (rand() - 0.5) * 2 * lim, z = (rand() - 0.5) * 2 * lim, turn = rand() * 40, big = rand(), tall = rand(), thing = k ? lying(big < 0.3 ? PROP.FLAGSTONE : PROP.STONE, x, z, turn, 0.6 + big * 0.8, 0.3 + tall * 0.6) : lying(PROP.LOG, x, z, turn, 1.6 + big * 2.4, 0.2 + tall * 0.35);
+      const x = (rand() - 0.5) * 2 * lim, z = (rand() - 0.5) * 2 * lim, turn = rand() * 40, big = rand(), tall = rand(), thing = k ? lying(big < 0.3 ? PROP.FLAGSTONE : PROP.STONE, x, z, turn, 0.6 + big * 0.8, 0.3 + tall * 0.6) : lying(PROP.TIMBER, x, z, turn, 1.6 + big * 2.4, 0.2 + tall * 0.35);
       t.bare(x, z, o);
       if (o[1] * o[1] + o[2] * o[2] > 0.2 || t.roads.some((P) => off(P, x, z) < LIMIT.tree + 1.5 + thing.r) || t.mudPits.some((p) => gap(thing, p.x, p.z) < 1.5 * p.rx) || t.trees.some((q) => gap(thing, q.x, q.z) < 0.6) || things.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + thing.r)) continue;
       things.push(thing); n--;
@@ -391,7 +391,7 @@ function strew(t, biome, { soft = { apart: 1, high: 1 } }, level, ranks, rand) {
 export function walkTrail(terrain) {
   const { biome, ground, obstacles } = terrain.lab.trail, level = row(OBSTACLES, obstacles ?? 'none', 'level of obstacles'), made = row(GROUNDS, ground, 'ground'), { wear, pits: most = 0 } = made, steepest = steepestOf(made, row(BIOMES, biome, 'biome')), pits = terrain.mudPits, laid = onTrail(terrain);
   const road = wear > 0.5 ? Object.assign(Object.create(terrain), { heights: terrain.heights.map((h, k) => h + dugDepth(terrain, k)) }) : terrain, o = new Float64Array(3), y = (x, z) => { road.bare(x, z, o); return o[0]; };
-  const out = { grade: 0, side: 0, turn: Infinity, tree: Infinity, edge: Infinity, pit: Infinity, pits: pits.length, high: 0, clear: Infinity, faults: [] }, tall = { [PROP.LOG]: 'log', [PROP.ROCK]: 'rock', [PROP.SLAB]: 'rock', [PROP.STONE]: 'rock', [PROP.FLAGSTONE]: 'rock', [PROP.STUMP]: 'stump', [PROP.ROOTS]: 'roots' }, large = [];
+  const out = { grade: 0, side: 0, turn: Infinity, tree: Infinity, edge: Infinity, pit: Infinity, pits: pits.length, high: 0, clear: Infinity, faults: [] }, tall = { [PROP.LOG]: 'log', [PROP.TIMBER]: 'log', [PROP.ROCK]: 'rock', [PROP.SLAB]: 'rock', [PROP.STONE]: 'rock', [PROP.FLAGSTONE]: 'rock', [PROP.STUMP]: 'stump', [PROP.STUB]: 'stump', [PROP.ROOTS]: 'roots' }, large = [];
   const free = kept(terrain);
   for (const q of laid) {
     if (!level.log) { out.tree = Math.min(out.tree, ...terrain.roads.map((P) => off(P, q.x, q.z) - q.r)); continue; }

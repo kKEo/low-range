@@ -623,11 +623,11 @@
   },
   "pine-forest/Trail head": {
    "cleared": true,
-   "time": 92.99,
-   "roll": 14.5,
-   "pitch": 19.7,
-   "left": 4,
-   "hash": "a9a1c74918a81cd5"
+   "time": 92.884,
+   "roll": 11.7,
+   "pitch": 14.3,
+   "left": 3.99,
+   "hash": "d0d844d22f6aab54"
   }
  },
  "mixed": [
@@ -1317,11 +1317,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 93.094,
-     "roll": 19.8,
-     "pitch": 19.9,
+     "time": 93.052,
+     "roll": 15.2,
+     "pitch": 16.6,
      "left": 4,
-     "hash": "9d75401fa1a6cba5"
+     "hash": "424c77f08a42b862"
     }
    },
    "mixed": [
@@ -2011,11 +2011,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.974,
-     "roll": 14.5,
-     "pitch": 19.7,
+     "time": 92.973,
+     "roll": 11.7,
+     "pitch": 14.3,
      "left": 4,
-     "hash": "2da98369101ba7ed"
+     "hash": "e7151407191b2d5b"
     }
    },
    "mixed": [
@@ -2707,11 +2707,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.734,
-     "roll": 15.4,
-     "pitch": 20.1,
-     "left": 3.99,
-     "hash": "17d989b77d295d21"
+     "time": 92.65,
+     "roll": 12.4,
+     "pitch": 17.3,
+     "left": 4,
+     "hash": "0b0899ad6b0e8137"
     }
    },
    "mixed": [
@@ -3401,11 +3401,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.781,
-     "roll": 23.7,
-     "pitch": 20.4,
-     "left": 4,
-     "hash": "58ff91d31752ee1d"
+     "time": 92.874,
+     "roll": 18.8,
+     "pitch": 14.6,
+     "left": 3.99,
+     "hash": "babe700d5faf01c9"
     }
    },
    "mixed": [
@@ -4095,11 +4095,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.814,
-     "roll": 22.5,
-     "pitch": 19.8,
-     "left": 3.99,
-     "hash": "d248f90dafbc6b03"
+     "time": 92.777,
+     "roll": 16.3,
+     "pitch": 18.2,
+     "left": 4,
+     "hash": "cce4751bb7793073"
     }
    },
    "mixed": [
@@ -4789,11 +4789,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.715,
-     "roll": 24.8,
-     "pitch": 19.2,
+     "time": 92.831,
+     "roll": 21.5,
+     "pitch": 16.8,
      "left": 4,
-     "hash": "5ea4896abfbb2c16"
+     "hash": "2af4765ddc45f843"
     }
    },
    "mixed": [

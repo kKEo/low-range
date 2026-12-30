@@ -5,14 +5,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PROPS, PROP, MIXED, STEEP, LEGACY_PROPS, propTable, propMap, sizeOf, lookOf, slimOf, turnFor } from '../src/props.js';
-import { bake, stampOf, HEAP } from '../src/lying.js';
+import { bake, stampOf, formOf, HEAP } from '../src/lying.js';
 import { SURF } from '../src/surfaces.js';
 import { groundHash } from '../src/together.js';
 import { analyticGround } from '../src/physics/ground.js';
 import { checkTrack } from '../server/check.mjs';
 import * as THREE from '../vendor/three.module.js';
-import { meshesOf, placeOf } from '../src/render/lying.js';
-import { stonePictures, stoneMaterial, stoneOf, LAYERS, STONES } from '../src/render/stone.js';
+import { meshOf, placeOf } from '../src/render/lying.js';
+import { picturesOf, grainMaterial, logShadow, stoneOf, woodOf, SETS, STONES, WOODS, BEND } from '../src/render/grain.js';
 import { buildTrees } from '../src/render/world.js';
 import { ENV } from '../src/physics/config.js';
 import { World } from '../src/world.js';
@@ -118,7 +118,7 @@ const turnOf = (kind, k) => turnFor(PROPS[kind], 0, k);
 }
 
 // On a pad with one of each: bare ground beyond them, the height they say on top, no jump on the way over, and what they are made of.
-const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return E.layThing(t, kind, -22 + i * 7, 3, 0.4 + i, (p.r[0] + p.r[1]), (p.h[0] + p.h[1])); });
+const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return E.layThing(t, kind, -27 + i * 6.75, 3, 0.4 + i, (p.r[0] + p.r[1]), (p.h[0] + p.h[1])); });
 {
   const { terrain: t } = await pad(), level = t.heightAt(0, 0), all = oneOfEach(t), out = new Float64Array(3), bad = [];
   for (const o of all) {
@@ -134,6 +134,7 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
       }
     }
     for (let a = 0; a < 40; a++) for (let q = 0; q < 1; q += 0.02) top = Math.max(top, t.heightAt(o.x + Math.cos(a) * q * o.r, o.z + Math.sin(a) * q * o.r) - level);
+    if (p.long) for (let a = -o.r; a <= o.r; a += 0.004) for (let b = -0.4; b <= 0.4; b += 0.01) top = Math.max(top, t.heightAt(o.x + Math.sin(o.rot) * a + Math.cos(o.rot) * b, o.z + Math.cos(o.rot) * a - Math.sin(o.rot) * b) - level);   // a log is as thick as it says at one place of its length
     const made = t.surface(o.x, o.z), bare = (t.bare(o.x, o.z, out), out[0]);
     if (Math.abs(top - o.h) > 0.05 * o.h || jump > 1e-3 || wrong || made !== SURF[p.of.toUpperCase()] || t.lyingAt(o.x, o.z) !== o || bare !== level) bad.push(`${p.id}: top ${(top * 100).toFixed(1)} cm for ${(o.h * 100).toFixed(1)}, a jump of ${(jump * 1000).toFixed(1)} mm, ${wrong} points beyond it that are not bare ground, made of surface ${made}`);
   }
@@ -152,22 +153,23 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     `on a slope: logs of 30 cm on a ramp of 15°, one along it and one across, stand ${along.concat(across).map((h) => (h * 100).toFixed(1)).join(', ')} cm out of it from end to end, and ride along when the ground is raised`);
 }
 
-// What is drawn is what the tyres feel: every corner of the near meshes that is above the ground lies on the ground query, on the level and on a slope. So do points inside the faces. The far ones are coarser, and stay near it.
+// What is drawn is what the tyres feel: every corner of the near meshes that is above the ground lies on the ground query, on the level and on a slope. So do points inside the faces. A log's mesh is bent on the graphics card: here by the same text, run as JavaScript. The far ones are coarser, and stay near it.
 {
+  const bent = new Function('q1', 'high', 'u', 'thin', 'sway', 'out1', 'steer', 'steep', 'tall', 'less', 'much', 'most', 'bend', 'back', 'front', `${BEND.replace(/float /g, 'const ')}; return [acrossIt, highIt, alongIt];`);
   const m = new THREE.Matrix4(), p = new THREE.Vector3(), out = new Float64Array(3), bad = []; let corners = 0, most = 0, off = 0, tris = 0; const slim = [1, 0];
   for (const g of [0, Math.tan(15 * Math.PI / 180)]) {
     const { terrain: t } = await pad(), c = t.cell;
     for (let iz = 0; iz < t.nv; iz++) for (let ix = 0; ix < t.nv; ix++) t.heights[iz * t.nv + ix] = 20 + g * (iz * c - t.half) - 0.5 * g * (ix * c - t.half);
     t.rebuildFluid();
-    for (const kind of LYING) for (let look = 0; look < PROPS[kind].looks; look++) for (const part of PROPS[kind].narrow ? [0.02, 0.5, 0.98] : [0]) {   // as wide as long, in between, and at the narrowest
-      const q = PROPS[kind], o = E.layThing(t, kind, (look % 6 - 2.5) * 8, -20 + LYING.indexOf(kind) * 7, turnOf(kind, look + part) + 270 * look, (q.r[0] + q.r[1]) * 1.1, q.h[0] + q.h[1]);
+    for (const kind of LYING) for (let look = 0; look < PROPS[kind].looks; look++) for (const part of PROPS[kind].narrow || PROPS[kind].varies ? [0.02, 0.5, 0.98] : [0]) {   // as wide as long, in between, and at the narrowest
+      const q = PROPS[kind], o = E.layThing(t, kind, (look % 6 - 2.5) * 8, -26 + LYING.indexOf(kind) * 6.5, turnOf(kind, look + part) + 270 * look, (q.r[0] + q.r[1]) * 1.1, q.h[0] + q.h[1]);
       t.trees = [o];
-      if (q.narrow || lookOf(q, o.rot) !== look) o.rot = Math.fround(turnOf(kind, look + part));
+      if (q.narrow || q.varies || lookOf(q, o.rot) !== look) o.rot = Math.fround(turnOf(kind, look + part));
       t.indexTrees(); slim[0] = Math.min(slim[0], slimOf(q, o.rot)); slim[1] = Math.max(slim[1], q.narrow ? slimOf(q, o.rot) : 0);
-      for (const { near, far, ends } of meshesOf(kind, look)) for (const end of ends) {
-        placeOf(o, end, m); tris = Math.max(tris, near.attributes.position.count / 3);
+      const { near, far } = meshOf(kind, look), form = q.long && formOf(o); {
+        placeOf(o, m); tris = Math.max(tris, near.attributes.position.count / 3);
         if (far.attributes.position.count * 3 > near.attributes.position.count || !far.attributes.position.count) bad.push(`${q.id} has a far shape of ${far.attributes.position.count / 3} triangles, for ${near.attributes.position.count / 3} near`);
-        const P = near.attributes.position, seen = (x, y, z, what) => { p.set(x, y, z).applyMatrix4(m); t.bare(p.x, p.z, out); if (p.y < out[0] + 0.002) return; const d = Math.abs(p.y - t.heightAt(p.x, p.z)); corners++; if (d > most) most = d; if (d > 1e-3) { off++; if (bad.length < 4) bad.push(`${q.id} ${look}: ${what} is ${(d * 1000).toFixed(1)} mm off`); } };
+        const A = near.attributes, P = !form ? A.position : new THREE.Float32BufferAttribute(Array.from({ length: A.position.count }, (_, i) => bent(A.position.getX(i), A.position.getY(i), A.position.getZ(i), A.aKnot.getX(i), A.aKnot.getY(i), A.aKnot.getZ(i), A.aKnot.getW(i), A.aCut.getZ(i), o.h, form.less, form.much, form.most, form.bend, form.back, form.front)).flat(), 3), seen = (x, y, z, what) => { p.set(x, y, z).applyMatrix4(m); t.bare(p.x, p.z, out); if (p.y < out[0] + 0.002) return; const d = Math.abs(p.y - t.heightAt(p.x, p.z)); corners++; if (d > most) most = d; if (d > 1e-3) { off++; if (bad.length < 4) bad.push(`${q.id} ${look}: ${what} is ${(d * 1000).toFixed(1)} mm off`); } };
         for (let i = 0; i < P.count; i += 3) {
           for (let k = 0; k < 3; k++) seen(P.getX(i + k), P.getY(i + k), P.getZ(i + k), 'a corner');
           seen((P.getX(i) + P.getX(i + 1) + P.getX(i + 2)) / 3, (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3, (P.getZ(i) + P.getZ(i + 1) + P.getZ(i + 2)) / 3, 'the middle of a face');
@@ -196,9 +198,29 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   check(some.length === 100 && marks.size === 100 && sorts.size > 20 && Math.min(...wide) >= 0.6 && Math.max(...wide) <= 1 && Math.max(...wide) - Math.min(...wide) > 0.35 && off < 0.07, `shapes: of 100 rocks strewn at random no two are the same; they have ${sorts.size} shapes and are ${Math.min(...wide).toFixed(2)} to ${Math.max(...wide).toFixed(2)} times as wide as long; turned in the editor one keeps its shape, and its width to ${percent(off)}`);
 }
 
-// What rocks are made of, drawn. The pictures go on without a seam, lean to no side as a whole, and no two are the same.
+// No two logs and no two stumps are alike either. For logs of 5 m and 30 cm, the same measure: over the ground they cover, turned round and mirrored to fit best. Those of before differ by less than 1 %, the stumps by 5 %.
 {
-  const { data, size, layers } = stonePictures(), at = (l, x, y, c) => data[((l * size + y) * size + x) * 4 + c], bad = [], light = [];
+  const { terrain: t } = await pad(), level = t.heightAt(0, 0), field = (kind, look) => { t.trees = []; const o = E.layThing(t, kind, 0, 0, turnFor(PROPS[kind], 0, look), PROPS[kind].long ? 2.5 : 0.5, PROPS[kind].long ? 0.3 : 0.4), F = []; for (let a = -40; a <= 40; a++) for (let b = -12; b <= 12; b++) F.push(Math.max(0, PROPS[kind].long ? t.heightAt(b * 0.03, a * 0.065) - level : t.heightAt(b * 0.05, a * 0.0154) - level) / o.h); return F; };
+  const apart = (A, B) => { let best = Infinity; for (const ma of [1, -1]) for (const mb of [1, -1]) { let sum = 0, n = 0; for (let a = -40; a <= 40; a++) for (let b = -12; b <= 12; b++) { const p = A[(a + 40) * 25 + b + 12], q = B[(ma * a + 40) * 25 + mb * b + 12]; if (p || q) { sum += (p - q) ** 2; n++; } } best = Math.min(best, Math.sqrt(sum / n)); } return best; };
+  const mean = (kind) => { const F = Array.from({ length: PROPS[kind].looks }, (_, k) => field(kind, k + (PROPS[kind].old ? 0 : k * 0.618 % 1))), d = []; for (let i = 0; i < F.length; i++) for (let j = 0; j < i; j++) d.push(apart(F[i], F[j])); return [d.reduce((a, b) => a + b) / d.length, Math.min(...d)]; };
+  const log = mean(PROP.LOG), timber = mean(PROP.TIMBER), stump = mean(PROP.STUMP), stub = mean(PROP.STUB);
+  check(timber[0] >= 0.15 && stub[0] >= 0.15 && log[0] < 0.02 && stump[0] < 0.15 && timber[1] > 0.05, `shapes: two logs differ by ${percent(timber[0])} on average and ${percent(timber[1])} at the least, two stumps by ${percent(stub[0])} and ${percent(stub[1])}; the ones of before by ${percent(log[0])} and ${percent(stump[0])}`);
+  // A log is as thick as it says at its thickest, tapers to little more than half with its foot and its dents, and bends to a side by a tenth of its half length at most. Turned in the editor it stays the one it is.
+  const p = PROPS[PROP.TIMBER], bad = []; let least = 1, off = 0;
+  for (let k = 0; k < 12; k++) for (const f of [0.02, 0.3, 0.6, 0.98]) for (const [r, h] of [[2.5, 0.3], [0.4, 0.4], [5, 0.2], [1, 0.8]]) {
+    const o = { kind: PROP.TIMBER, rot: turnFor(p, 1, k + f), r, h }, form = formOf(o), T = Array.from({ length: 9 }, (_, i) => form.thick(i) / h); least = Math.min(least, ...T);
+    if (Math.abs(Math.max(...T) - 1) > 1e-9 || Math.abs(form.bend) > 0.1001 * r || !(form.back < 0 && form.front > 0)) bad.push(`look ${k}, ${2 * r} m by ${h * 100} cm`);
+    const again = formOf({ ...o, rot: turnFor(p, 2.4, k + f) }); off = Math.max(off, Math.abs(again.bend - form.bend) / r, Math.abs(again.thick(0) - form.thick(0)) / h);
+  }
+  // Far off it has all its knots as well: with fewer it would lie elsewhere, and jump as one comes near.
+  for (let k = 0; k < 12; k++) { const { near, far } = meshOf(PROP.TIMBER, k), rows = (g) => new Set(Array.from({ length: g.attributes.aKnot.count }, (_, i) => [g.attributes.position.getZ(i), g.attributes.aKnot.getX(i), g.attributes.aKnot.getY(i)].join())).size; if (rows(far) !== 9 || rows(near) !== 9) bad.push(`far off look ${k} is bent at ${rows(far)} places, not 9: they`); }
+  check(!bad.length && least > 0.55 && least < 0.7 && off < 0.05, bad.length ? `logs: ${bad.slice(0, 3).join('; ')} have another shape than they say` : `logs: each is as thick as it says at its thickest and tapers to ${percent(least)} of that at the most; turned in the editor its bend and its thin end stay, to ${percent(off)}`);
+}
+
+// What rocks and logs are made of, drawn. The pictures go on without a seam, lean to no side as a whole, and no two are the same.
+{
+  for (const set of ['stone', 'wood']) {
+  const { data, size, layers } = picturesOf(set), LAYERS = SETS[set].layers, at = (l, x, y, c) => data[((l * size + y) * size + x) * 4 + c], bad = [], light = [];
   for (let l = 0; l < layers; l++) {
     let seam = 0, inside = 0; const lean = [0, 0], all = [];
     for (let i = 0; i < size; i++) for (const c of [2, 3]) { seam += Math.abs(at(l, size - 1, i, c) - at(l, 0, i, c)) + Math.abs(at(l, i, size - 1, c) - at(l, i, 0, c)); inside += Math.abs(at(l, 200, i, c) - at(l, 201, i, c)) + Math.abs(at(l, i, 200, c) - at(l, i, 201, c)); }
@@ -209,24 +231,26 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     if (mean < 100 || mean > 150 || spread < 15) bad.push(`${LAYERS[l]} is ${mean.toFixed(0)} light with a spread of ${spread.toFixed(0)}`);
   }
   for (let a = 0; a < layers; a++) for (let b = 0; b < a; b++) if (light[a].reduce((s, v, i) => s + Math.abs(v - light[b][i]), 0) / light[a].length < 12) bad.push(`${LAYERS[a]} and ${LAYERS[b]} look the same`);
-  check(layers === 5 && !bad.length, bad.length ? `stone: ${bad.join('; ')}. See PAINT in src/render/stone.js` : `stone: ${LAYERS.join(', ')}: ${layers} pictures of ${size} points a side, without seams and each unlike the others`);
+  check(layers === 5 && !bad.length, bad.length ? `${set}: ${bad.join('; ')}. See PAINT in src/render/grain.js` : `${set}: ${LAYERS.join(', ')}: ${layers} pictures of ${size} points a side, without seams and each unlike the others`);
+  }
 }
 // The material finds every place in three.js's own that it goes into, uses no word that the shader language keeps for itself (a rock would not be drawn, but still be there), moves no corner, and with light graphics looks into the texture once.
 {
   const kept = /\b(patch|sample|buffer|shared|resource|common|partition|active|filter|input|output|superp|noise|half|fixed|namespace|using|cast|union|enum|typedef|template|this|goto|inline|noinline|public|static|extern|external|interface|long|short|double|unsigned|sizeof|class|coherent|volatile|restrict|readonly|writeonly|atomic_uint|subroutine|smooth|noperspective)\b/, bad = [], looks = {};
-  for (const grown of [false, true]) for (const light of [false, true]) {
+  for (const [set, log] of [['stone', false], ['wood', false], ['wood', true]]) for (const grown of [false, true]) for (const light of [false, true]) {
     const sh = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} }, asked = [], own = (of) => of.replace(/\/\/.*|#include <.*>/g, '');
     const watch = (text) => ({ replace(a, b) { if (!text.includes(a)) asked.push(a); return watch(text.replace(a, () => b)); }, toString: () => text });
-    sh.vertexShader = watch(sh.vertexShader); sh.fragmentShader = watch(sh.fragmentShader); const m = stoneMaterial({ grown, light }); m.onBeforeCompile(sh);
-    const f = own(String(sh.fragmentShader)), v = own(String(sh.vertexShader)), word = (f + v).match(kept), name = `${grown ? 'grown' : 'bare'}${light ? ', light' : ''}`;
+    sh.vertexShader = watch(sh.vertexShader); sh.fragmentShader = watch(sh.fragmentShader); const m = grainMaterial(set, { log, grown, light }); m.onBeforeCompile(sh);
+    const f = own(String(sh.fragmentShader)), v = own(String(sh.vertexShader)), word = (f + v).match(kept), name = `${log ? 'log ' : set === 'wood' ? 'wood ' : ''}${grown ? 'grown' : 'bare'}${light ? ', light' : ''}`;
     looks[name] = (f.match(/= stoneAt\(/g) || []).length;
     if (asked.length) bad.push(`${name}: three.js has no ${asked.join(', ')} any more`);
     if (word) bad.push(`${name}: "${word[0]}" is a word of the shader language`);
-    if (/transformed(\.\w+|\[\w+\])?\s*[-+*/]?=[^=]|gl_Position(\.\w+)?\s*[-+*/]?=/.test(v)) bad.push(`${name}: it moves corners`);
+    if (log ? !v.includes(BEND) || (v.match(/transformed\s*=/g) || []).length !== 1 : /transformed(\.\w+|\[\w+\])?\s*[-+*/]?=[^=]|gl_Position(\.\w+)?\s*[-+*/]?=/.test(v)) bad.push(`${name}: it moves corners`);
     if (!sh.uniforms.uStone.value.isDataArrayTexture) bad.push(`${name}: it has no texture`);
   }
-  if (looks['bare, light'] !== 2 || looks['grown, light'] !== 2 || looks.bare !== 3 || looks.grown !== 4) bad.push(`it looks into the texture ${JSON.stringify(looks)} times`);   // with light graphics one of the two, by the way a face looks
-  check(!bad.length, bad.length ? `stone: ${bad.join('; ')}. See stoneMaterial in src/render/stone.js` : 'stone: the material goes into every place it needs, with and without moss and light graphics, and changes no shape');
+  const count = (what, bare) => looks[`${what}bare, light`] === 3 && looks[`${what}grown, light`] === 3 && looks[`${what}bare`] === bare && looks[`${what}grown`] === bare + 1; if (!count('', 3) || !count('wood ', 3) || !count('log ', 2)) bad.push(`it looks into the texture ${JSON.stringify(looks)} times`);   // with light graphics one of the three, by the way a face looks
+  { const sh = { vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: '' }; logShadow().onBeforeCompile(sh); if (!sh.vertexShader.includes(BEND) || !/vec3 transformed = vec3\(acrossIt/.test(sh.vertexShader)) bad.push('the shadow of a log is not bent as the log is'); }
+  check(!bad.length, bad.length ? `grain: ${bad.join('; ')}. See grainMaterial in src/render/grain.js` : 'grain: the material of rocks, logs and stumps goes into every place it needs, with and without moss and light graphics; it changes no shape but the bend of a log, and its shadow bends with it');
 }
 // Which stone it is goes by the country and not by the road; what grows on it by the woods; where a pool reaches it is told, also when the pool comes later.
 {
@@ -242,13 +266,16 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   const { terrain: t } = await pad(), scene = new THREE.Scene(), stone = E.layThing(t, PROP.STONE, 0, 0, 1, 0.8, 0.5); E.layThing(t, PROP.ROCK, 5, 5, 1, 0.8, 0.5); E.layThing(t, PROP.LOG, -6, 5, 1, 2, 0.3);
   const { warn, error } = console; console.warn = console.error = () => {};   // the post's model does not load under Node, and is not looked at here
   const trees = buildTrees(scene, t), drawn = () => scene.children.filter((c) => c.count > 0), mark = () => drawn().filter((c) => c.geometry.attributes.aStone).map((c) => c.geometry.attributes.aStone.getW(0)); trees.update({ x: 0, z: 0 });
-  const all = drawn(), mats = new Set(all.filter((c) => c.geometry.attributes.aStone).map((c) => c.material)), before = Math.max(...mark());
-  if (!(all.length >= 4 && all.every((c) => c.receiveShadow)) || mats.size !== 1 || mark().length !== 2) bad.push(`of ${all.length} meshes some take no shadow, or the rocks are drawn in ${mats.size} materials`);
+  const all = drawn(), mats = new Set(all.filter((c) => c.geometry.attributes.aStone).map((c) => c.material)), bends = all.filter((c) => c.geometry.attributes.aKnot), before = Math.max(...mark());
+  if (!(all.length === 3 && all.every((c) => c.receiveShadow)) || mats.size !== 2 || mark().length !== 3 || bends.length !== 1 || !bends[0].customDepthMaterial) bad.push(`of ${all.length} meshes some take no shadow, or rocks and logs are drawn in ${mats.size} materials`);
   t.poolY = Float64Array.from([-Infinity, stone.y + 0.1]); t.pooled = new Uint16Array(t.nv * t.nv).fill(1); trees.update({ x: 0, z: 0 }); const after = Math.max(...mark());
   if (!(before === t.waterY && Math.abs(after - stone.y - 0.1) < 1e-4)) bad.push(`the water at a rock is at ${before.toFixed(1)} m without a pool, and at ${after.toFixed(1)} m with one`);
-  trees.setLight(true); trees.update({ x: 0, z: 0 }); if (mark().length !== 2) bad.push('with light graphics there is no stone');
+  trees.setLight(true); trees.update({ x: 0, z: 0 }); if (mark().length !== 3) bad.push('with light graphics there is no stone');
   await new Promise((r) => setTimeout(r, 100)); Object.assign(console, { warn, error });
-  check(!bad.length, bad.length ? `stone: ${bad.join('; ')}` : `stone: granite on grass, also on a road through it, ${hard.replace(',', ' or ')} on rock, sandstone on dirt, slate in mud; moss in the woods and lichen in the open; one material for all of them, in the shade of what stands by, wet where a pool that was made later reaches`);
+  { const logs = (con, w) => Array.from({ length: 200 }, (_, i) => woodOf(grass, { kind: PROP.TIMBER, x: (i % 20 - 9.5) * 3, z: (Math.floor(i / 20) - 4.5) * 5, r: 2, h: 0.3, y: 10, rot: i }, w, con)), sorts = (l) => [...new Set(l.map((s) => WOODS[s.stone].id))].sort().join(); const pines = logs(1, 1), oaks = logs(0, 1), alone = logs(NaN, 0), grey = pines.filter((s) => s.stone === 3).length;
+    if (sorts(pines) !== 'bare,spruce' || sorts(oaks) !== 'bare,birch,oak' || sorts(alone) !== 'bare,birch,oak,spruce' || grey < 25 || grey > 80 || !pines.every((s) => s.growth > 0) || !alone.every((s) => s.growth <= 0)) bad.push(`logs among conifers are of ${sorts(pines)}, among broadleaves of ${sorts(oaks)}, in the open of ${sorts(alone)}, ${grey} of 200 grey`);
+    const at = (turn, long) => { const [x, z, rot, r, h] = E.aimThing(PROP.TIMBER, 3.137, 4.219, 3.137 + Math.sin(turn) * long, 4.219 + Math.cos(turn) * long, { r: 1, h: 0.3, look: 2.3 }); return woodOf(grass, E.lying(PROP.TIMBER, x, z, rot, r, h), 1, 1).own; }, seen = new Set(); for (let i = 0; i < 400; i++) seen.add(at(i * 0.0157, 1 + i % 40 * 0.22)); if (seen.size !== 1) bad.push(`a log that is turned and drawn longer is ${seen.size} others on the way`); }
+  check(!bad.length, bad.length ? `stone: ${bad.join('; ')}` : `stone: granite on grass, also on a road through it, ${hard.replace(',', ' or ')} on rock, sandstone on dirt, slate in mud; moss in the woods and lichen in the open; one material for all of them, in the shade of what stands by, wet where a pool that was made later reaches; logs are of the trees around them`);
 }
 
 // The truck meets them. Speeds are held as a driver would; "whole" is every number finite and the truck on its wheels.
@@ -267,6 +294,8 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     return { ...seen, z: v.chassis.pz, whole: Number.isFinite(v.chassis.px + v.chassis.py + v.chassis.pz + v.axles[0].body.py + v.axles[1].body.py) && v.chassis.r11 > 0.9 };
   };
   const log = (h) => (t) => E.layThing(t, PROP.LOG, 0, 0, Math.PI / 2, 3, h);
+  // The new ones: at their thick end and at their thin one, also one that is hollow, and one that was split.
+  for (const look of [1, 2, 3]) for (const at of [-2.2, 2.2]) { const got = await go((t) => E.layThing(t, PROP.TIMBER, at, 0, turnFor(PROPS[PROP.TIMBER], Math.PI / 2, look + 0.9), 3, 0.3), { kmh: 4, seconds: 30 }); check(got.z >= 9 && got.whole && got.wood, `logs: at a crawl in 4L the truck gets over one of 30 cm, look ${look}, near its ${at < 0 ? 'thick' : 'thin'} end`); }
   const crawl = await go(log(0.2), { kmh: 4, seconds: 25 }), fast = await go(log(0.3), { kmh: 20, mode: '4H' });
   check(crawl.z >= 9 && crawl.whole && crawl.wood && fast.z >= 9 && fast.whole, `logs: at a crawl in 4L the truck gets over one of 20 cm, with its tyres on wood, and at 20 km/h it is whole and upright past one of 30 cm`);
   for (const [kind, look] of [['ROCK', 2], ['STONE', 0], ['STONE', 2], ['FLAGSTONE', 1]]) {
@@ -278,7 +307,7 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
 
 // Through a file they come back as they were, to the last bit. A size out of range is cut down to what the kind may have.
 {
-  const { terrain: t, base } = await pad(); oneOfEach(t); E.plantTrees(t, 10, -15, 5, 20, PROP.ROCK, rnd(8)); E.plantTrees(t, 22, -15, 5, 20, PROP.STONE, rnd(18)); E.plantTrees(t, 22, 15, 5, 12, PROP.FLAGSTONE, rnd(19)); E.plantTrees(t, -15, -15, 6, 8, MIXED, rnd(9));
+  const { terrain: t, base } = await pad(); oneOfEach(t); E.plantTrees(t, 10, -15, 5, 20, PROP.ROCK, rnd(8)); E.plantTrees(t, 22, -15, 5, 20, PROP.STONE, rnd(18)); E.plantTrees(t, 22, 15, 5, 12, PROP.FLAGSTONE, rnd(19)); E.plantTrees(t, 0, 20, 7, 14, PROP.TIMBER, rnd(20)); E.plantTrees(t, -20, 18, 6, 14, PROP.STUB, rnd(23)); E.plantTrees(t, -15, -15, 6, 8, MIXED, rnd(9));
   const { terrain: back } = await buildLab(labFromText(labToText(await labDef(t, base)))), a = new Float64Array(3), b = new Float64Array(3); let same = groundHash(t) === groundHash(back) && t.trees.length === back.trees.length;
   for (let x = -25; x < 28; x += 0.13) for (let z = -20; z < 20; z += 0.17) { t.probe(x, z, a); back.probe(x, z, b); if (a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2]) same = false; }
   const edits = E.collectEdits(t, base); edits.trees[2] = 80; edits.trees[3] = 9;   // the first one, a rock, as a damaged or a made-up file might have it
@@ -292,10 +321,10 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
 // They are ground, so their size and turn are in its fingerprint. A ground without any keeps the one it had.
 {
   const mark = async (turn, r, h, kind = PROP.ROCK) => { const { terrain: t } = await pad(); E.layThing(t, kind, 1, 2, turn, r, h); return groundHash(t); };
-  const was = await mark(0.5, 0.5, 0.3), others = await Promise.all([mark(0.51, 0.5, 0.3), mark(0.5, 0.51, 0.3), mark(0.5, 0.5, 0.31), mark(0.5, 0.5, 0.3, PROP.SLAB), mark(0.5, 0.5, 0.3, PROP.STONE), mark(0.51, 0.5, 0.3, PROP.STONE)]);
+  const was = await mark(0.5, 0.5, 0.3), others = await Promise.all([mark(0.51, 0.5, 0.3), mark(0.5, 0.51, 0.3), mark(0.5, 0.5, 0.31), mark(0.5, 0.5, 0.3, PROP.SLAB), mark(0.5, 0.5, 0.3, PROP.STONE), mark(0.51, 0.5, 0.3, PROP.STONE), mark(0.5, 0.5, 0.3, PROP.TIMBER), mark(0.51, 0.5, 0.3, PROP.TIMBER)]);
   const gold = (await import('../mods/challenges/gold.js')).default, moved = [];
   for (const id of ['steps', 'rocks', 'ruts']) if (groundHash((await buildLab(await readLab(ROOT, id))).terrain) !== gold[id].ground) moved.push(id);
-  check(was === await mark(0.5, 0.5, 0.3) && !others.includes(was) && new Set(others).size === 6 && !moved.length, moved.length ? `fingerprint: ${moved.join(', ')} have another than in mods/challenges/gold.js, though nothing lies there` : 'fingerprint: a rock turned, wider, higher or of another kind makes another ground; the starter labs keep the fingerprints that the gold times go by');
+  check(was === await mark(0.5, 0.5, 0.3) && !others.includes(was) && new Set(others).size === 8 && !moved.length, moved.length ? `fingerprint: ${moved.join(', ')} have another than in mods/challenges/gold.js, though nothing lies there` : 'fingerprint: a rock turned, wider, higher or of another kind makes another ground; the starter labs keep the fingerprints that the gold times go by');
 }
 
 // Mud in a rut does not cover a log that lies across it: its tyres grip wood.
@@ -318,7 +347,7 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
 // A lane with a log, rocks and a stump, as the editor puts them down: after Save lab and a reload, after Export and Import, and as a shared track, the bench drives it exactly as it did before.
 {
   const { terrain: t, base } = await pad(); t.lab.starts = [{ name: 'Lane', x: 0, z: -14, heading: 0, tip: '', goal: [0, 13, 3], run: { mode: '4L', locks: true, throttle: 0.5, cap: 8, seconds: 40 } }];
-  E.layThing(t, PROP.LOG, ...E.aimThing(PROP.LOG, -2.5, -5, 2.5, -4.6, { r: 1, h: 0.25 })); E.plantTrees(t, 0, 1, 3, 25, PROP.STONE, rnd(21), { r: [0.12, 0.12], h: [0.06, 0.1] }); E.layThing(t, PROP.STUMP, ...E.aimThing(PROP.STUMP, 0.8, 6, 0.8, 6, { r: 0.4, h: 0.2 }));
+  E.layThing(t, PROP.TIMBER, ...E.aimThing(PROP.TIMBER, -2.5, -5, 2.5, -4.6, { r: 1, h: 0.25, look: 5.6 })); E.plantTrees(t, 0, 1, 3, 25, PROP.STONE, rnd(21), { r: [0.12, 0.12], h: [0.06, 0.1] }); E.layThing(t, PROP.STUB, ...E.aimThing(PROP.STUB, 0.8, 6, 0.8, 6, { r: 0.4, h: 0.2 }));
   const def = await labDef(t, base), dir = await fs.mkdtemp(path.join(os.tmpdir(), 'lr-things-')), drive = async (d) => { const { terrain } = await buildLab(d), r = driveStart(terrain, terrain.zones[0]); return `${r.cleared} ${r.time.toFixed(3)} ${r.roll} ${r.pitch} ${r.hash}`; };
   await fs.mkdir(path.join(dir, 'labs')); await writeLab(dir, def);
   const runs = [await drive(def), await drive(await readLab(dir, def.id)), await drive(labFromText(labToText(def))), await drive((await checkTrack(JSON.parse(JSON.stringify(def)))).def)], live = driveStart(t, { ...t.lab.starts[0] });

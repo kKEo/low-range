@@ -202,7 +202,7 @@ export class TrailForm {
     g.strokeStyle = g.fillStyle = SOOT; g.lineWidth = 3;
     for (const o of onTrail(t)) {
       const x = X(o.x), y = Y(o.z);
-      if (PROPS[o.kind].lies !== 'log') { g.beginPath(); g.arc(x, y, 2.2, 0, 6.3); g.fill(); continue; }
+      if (!PROPS[o.kind].long) { g.beginPath(); g.arc(x, y, 2.2, 0, 6.3); g.fill(); continue; }
       const dx = X(o.x + Math.sin(o.rot)) - x, dy = Y(o.z + Math.cos(o.rot)) - y, k = Math.max(o.r, 6 / Math.hypot(dx, dy)); g.beginPath(); g.moveTo(x - dx * k, y - dy * k); g.lineTo(x + dx * k, y + dy * k); g.stroke();
     }
   }
