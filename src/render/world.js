@@ -242,7 +242,7 @@ export function buildTrees(scene, terrain) {
   });
   refresh();
   /** Get ready for rocks and logs where there are none yet, or the first one laid in the editor would hold up the page. */
-  const prepare = () => { picturesOf('stone'); picturesOf('wood'); };
+  const prepare = () => { picturesOf('stone'); setTimeout(() => picturesOf('wood'), 300); };   // not both at once: each takes a tenth of a second or more
   return { refresh, update, setReal, setLight, prepare };
 }
 

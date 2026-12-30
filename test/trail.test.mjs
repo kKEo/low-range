@@ -143,7 +143,8 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
         kinds.add(PROPS[q.kind].id); if (q.h > HIGH[level]) bad.push(`${what}: a ${PROPS[q.kind].id} ${(q.h * 100).toFixed(0)} cm high lies on it`);
         for (const [x, z] of [[t.zones[0].x, t.zones[0].z], t.zones[0].goal, ...t.roads.slice(1).flatMap((P) => [P[0], P[P.length - 1]])]) clear = Math.min(clear, Math.hypot(q.x - x, q.z - z) - q.r);
       }
-      if (things(t).some((s) => stand(t).some((q) => { const sn = Math.sin(s.rot), cs = Math.cos(s.rot), a = PROPS[s.kind].long ? Math.max(-s.r, Math.min(s.r, (q.x - s.x) * sn + (q.z - s.z) * cs)) : 0; return Math.hypot(q.x - s.x - a * sn, q.z - s.z - a * cs) < (s.kind === PROP.LOG ? s.h / 2 : s.r) + q.r; }))) bad.push(`${what}: a tree stands in a rock or a log`);
+      // The ground is asked at the trunk's middle and round it. (A trunk may stand on a slope of a log's foot under the ground, so what counts is what comes out of it.)
+      if (stand(t).some((q) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => t.lyingAt(q.x + a * q.r, q.z + b * q.r)))) bad.push(`${what}: a tree stands in a rock or a log`);
       if (things(t).length <= on.length) bad.push(`${what}: nothing lies off the trail`);
       if (t.lab.trail.obstacles !== level || /undefined/.test(t.lab.tip)) bad.push(`${what}: the recipe or the tip does not say so`);
       many[level] = made.obstacles; spots[level] += made.obstacles;

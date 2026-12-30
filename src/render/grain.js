@@ -172,7 +172,7 @@ export function grainMaterial(set, { log = false, grown = false, light = false }
         vec3 transformed = vec3(acrossIt, highIt, alongIt);
         vStone = transformed; vTurn = mat3(viewMatrix) * mat3(instanceMatrix); vCut = vec3(q1 * thick, (high - 0.5) * thick, aCut.x > 0.5 ? aCut.y * thick : -1.0);` : `#include <begin_vertex>
         vec3 across = instanceMatrix[0].xyz, up = instanceMatrix[1].xyz, along = instanceMatrix[2].xyz, big = vec3(length(across), length(up), length(along));
-        vStone = position * big; vTurn = mat3(viewMatrix) * mat3(across / big.x, up / big.y, along / big.z);${wood ? ' vCut = vec3(vStone.xz, aCut > 0.5 ? 1.0 : -1.0);' : ''}`}
+        vStone = position * big; vTurn = mat3(viewMatrix) * mat3(across / big.x, up / big.y, along / big.z);${wood ? ' vCut = vec3(vStone.xz, aCut - 0.5);' : ''}`}
         vSoil = aSoil; vKind = vec4(aStone.xyz, (instanceMatrix * vec4(transformed, 1.0)).y - aStone.w);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -200,9 +200,9 @@ const float SIDE[${kinds.length}] = ${row((s) => layer(s.side))}, TOP[${kinds.le
           ${log ? '' : `vec4 c = stoneAt(${Z[0]}, SIDE[kind]); grain += c * share.z; lean += ${lean(Z, 'c')} * share.z;`} }`}
         diffuseColor.rgb *= ${(1 - depth / 2).toFixed(2)} + ${depth.toFixed(2)} * grain.z;
         ${wood ? `
-        float cutAt = step(-0.001, vCut.z);
+        float cutAt = step(-0.001, vCut.z); vec2 apart = fwidth(vCut.xy);
         if (cutAt > 0.5) {   // sawn or broken: rings round the middle, cracks out from it, and at its edge the bark
-          float far = length(vCut.xy) + (lumps(vec3(vCut.xy * 9.0, own * 50.0)) - 0.5) * 0.02, fine = fwidth(far) / 0.017, ring = 0.5 + 0.5 * sin(far * 370.0 + own * 6.0) * (1.0 - smoothstep(0.2, 0.55, fine));
+          float far = length(vCut.xy) + (lumps(vec3(vCut.xy * 9.0, own * 50.0)) - 0.5) * 0.02, fine = max(apart.x, apart.y) / 0.017, ring = 0.5 + 0.5 * sin(far * 370.0 + own * 6.0) * (1.0 - smoothstep(0.2, 0.55, fine));
           float split = lumps(vec3(normalize(vCut.xy + 1e-4) * 3.4, own * 30.0)), wear = lumps(vec3(vCut.xy * 60.0, own * 20.0));
           vec3 bare = mix(FACE[kind], RING[kind], 0.75 * ring) * (0.78 + 0.3 * wear) * (1.0 - 0.45 * smoothstep(0.80, 0.86, split) * smoothstep(0.02, 0.08, far));
           float rim = 1.0 - smoothstep(0.009, 0.013, vCut.z);

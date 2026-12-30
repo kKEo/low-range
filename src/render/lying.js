@@ -18,8 +18,8 @@ const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
 class Faces {
   constructor() { this.pos = []; this.col = []; this.cut = []; }
 
-  /** cut: 1 where it is wood without bark. */
-  add(a, b, c, color, cut) { this.pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) this.col.push(color.r, color.g, color.b); this.cut.push(cut, cut, cut); }
+  /** cut: for each corner 1 where it is wood without bark. In between the material draws the edge. */
+  add(a, b, c, color, cut) { this.pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) this.col.push(color.r, color.g, color.b); this.cut.push(...cut); }
 
   geometry() {
     const g = new THREE.BufferGeometry();
@@ -37,10 +37,9 @@ function dome(id, look, stamp, tones, every) {
   const paint = (i, j, i2, j2, i3, j3, k) => {
     const a = P(i, j), b = P(i2, j2), c = P(i3, j3);
     if (a[1] <= UNDER && b[1] <= UNDER && c[1] <= UNDER) return;
-    const y = (a[1] + b[1] + c[1]) / 3, d = Math.hypot(a[0] + b[0] + c[0], a[2] + b[2] + c[2]) / 3;
-    const sawn = cut ? cut[j * w + i] + cut[j2 * w + i2] + cut[j3 * w + i3] > 1 : id === 'stump' && y > 0.85 && d < 0.5;
+    const y = (a[1] + b[1] + c[1]) / 3, sawn = (p, k) => ((cut ? cut[k] : id === 'stump' && p[1] > 0.85 && Math.hypot(p[0], p[2]) < 0.5) ? 1 : 0);
     mix(_c, tones, 0.05 * hash(k, look + 1) + 0.2 + 0.5 * Math.max(0, y));   // lighter where the weather gets at it; its grain comes with the material (grain.js)
-    f.add(a, b, c, _c, sawn ? 1 : 0);
+    f.add(a, b, c, _c, [sawn(a, j * w + i), sawn(b, j2 * w + i2), sawn(c, j3 * w + i3)]);
   };
   for (let j = 0; j < n; j += every) for (let i = 0; i < n; i += every) {
     const e = every, k = Math.floor((j * w + i) / 3);
@@ -50,11 +49,11 @@ function dome(id, look, stamp, tones, every) {
 }
 
 /**
- * A log, straight: across it and up in units of its thickness, along it from -1 to 1, a row of points at each knot. aKnot: how much thinner it is there, how far off to a side, how far this point is
+ * A log, straight, with all its knots far off as well, or it would jump to a side as one comes near: across it and up in units of its thickness, along it from -1 to 1, a row of points at each knot. aKnot: how much thinner it is there, how far off to a side, how far this point is
  * beyond where the full thickness ends, and how the line goes on there. aCut: 1 on the two cut faces, how deep below the bark, and how steep that end is.
  */
 function log(stamp, line, every) {
-  const { n, H, reach } = stamp, at = (i) => (i / n * 2 - 1) * reach, rows = !line ? [0, KNOTS] : every > 1 ? [0, KNOTS / 2, KNOTS] : Array.from({ length: KNOTS + 1 }, (_, k) => k), pos = [], nor = [], knot = [], cut = [];
+  const { n, H, reach } = stamp, at = (i) => (i / n * 2 - 1) * reach, rows = !line ? [0, KNOTS] : Array.from({ length: KNOTS + 1 }, (_, k) => k), pos = [], nor = [], knot = [], cut = [];
   const point = (i, high, k, out, [nx, ny, nz], sawn) => {
     const front = k > 0, steer = !line || !out ? 0 : front ? line.sway[KNOTS] - line.sway[KNOTS - 1] : line.sway[1] - line.sway[0];
     pos.push(at(i), high, k / KNOTS * 2 - 1); nor.push(nx, ny, nz); knot.push(line ? line.thin[k] : 0, line ? line.sway[k] : 0, out, steer); cut.push(sawn ? 1 : 0, sawn ? H[i] - high : 0, line ? line.ends[front ? 1 : 0] : STEEP);

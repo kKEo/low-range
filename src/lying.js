@@ -126,7 +126,7 @@ const PLAIN = { thin: new Array(KNOTS + 1).fill(0), sway: new Array(KNOTS + 1).f
  * The shape of one log along its length, from the entry `o` in terrain.trees: { back, front: where its full thickness ends, metres from its middle; ends; look: its line;
  * and three numbers that the drawing works from as well: less (how much it tapers), much (how strongly its line shows), bend (metres) }. At a place u along it, -1 .. 1, it is
  *   h * (1 - less * (1 - u) / 2 - much * thin + most)   thick,   and   bend * sway   off to a side.
- * Its front end is the thick one, which is as thick as the size says. A short thick one tapers less: its faces would be too steep.
+ * The front end is the thick one, and its thickest place is as thick as the size says. A short thick one tapers less: its faces would be too steep.
  */
 export function formOf(o) {
   const p = PROPS[o.kind], line = p.varies ? lineOf(lookOf(p, o.rot)) : PLAIN, part = p.varies ? partOf(p, o.rot) : 0, taper = p.varies ? 0.05 + 0.22 * part : 0, wave = part * 1.6 % 1;

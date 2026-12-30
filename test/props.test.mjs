@@ -212,6 +212,8 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     if (Math.abs(Math.max(...T) - 1) > 1e-9 || Math.abs(form.bend) > 0.1001 * r || !(form.back < 0 && form.front > 0)) bad.push(`look ${k}, ${2 * r} m by ${h * 100} cm`);
     const again = formOf({ ...o, rot: turnFor(p, 2.4, k + f) }); off = Math.max(off, Math.abs(again.bend - form.bend) / r, Math.abs(again.thick(0) - form.thick(0)) / h);
   }
+  // Far off it has all its knots as well: with fewer it would lie elsewhere, and jump as one comes near.
+  for (let k = 0; k < 12; k++) { const { near, far } = meshOf(PROP.TIMBER, k), rows = (g) => new Set(Array.from({ length: g.attributes.aKnot.count }, (_, i) => [g.attributes.position.getZ(i), g.attributes.aKnot.getX(i), g.attributes.aKnot.getY(i)].join())).size; if (rows(far) !== 9 || rows(near) !== 9) bad.push(`far off look ${k} is bent at ${rows(far)} places, not 9: they`); }
   check(!bad.length && least > 0.55 && least < 0.7 && off < 0.05, bad.length ? `logs: ${bad.slice(0, 3).join('; ')} have another shape than they say` : `logs: each is as thick as it says at its thickest and tapers to ${percent(least)} of that at the most; turned in the editor its bend and its thin end stay, to ${percent(off)}`);
 }
 
@@ -272,7 +274,7 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   await new Promise((r) => setTimeout(r, 100)); Object.assign(console, { warn, error });
   { const logs = (con, w) => Array.from({ length: 200 }, (_, i) => woodOf(grass, { kind: PROP.TIMBER, x: (i % 20 - 9.5) * 3, z: (Math.floor(i / 20) - 4.5) * 5, r: 2, h: 0.3, y: 10, rot: i }, w, con)), sorts = (l) => [...new Set(l.map((s) => WOODS[s.stone].id))].sort().join(); const pines = logs(1, 1), oaks = logs(0, 1), alone = logs(NaN, 0), grey = pines.filter((s) => s.stone === 3).length;
     if (sorts(pines) !== 'bare,spruce' || sorts(oaks) !== 'bare,birch,oak' || sorts(alone) !== 'bare,birch,oak,spruce' || grey < 25 || grey > 80 || !pines.every((s) => s.growth > 0) || !alone.every((s) => s.growth <= 0)) bad.push(`logs among conifers are of ${sorts(pines)}, among broadleaves of ${sorts(oaks)}, in the open of ${sorts(alone)}, ${grey} of 200 grey`);
-    const from = (d) => { const [x, z, rot, r, h] = E.aimThing(PROP.TIMBER, 3, 4, 3 + d, 4 + d, { r: 1, h: 0.3, look: 2.3 }); return woodOf(grass, { kind: PROP.TIMBER, x, z, r, h, y: 10, rot }, 1, 1).own; }; if (from(1.2) !== from(3.1)) bad.push('a log that is drawn longer becomes another'); }
+    const at = (turn, long) => { const [x, z, rot, r, h] = E.aimThing(PROP.TIMBER, 3.137, 4.219, 3.137 + Math.sin(turn) * long, 4.219 + Math.cos(turn) * long, { r: 1, h: 0.3, look: 2.3 }); return woodOf(grass, E.lying(PROP.TIMBER, x, z, rot, r, h), 1, 1).own; }, seen = new Set(); for (let i = 0; i < 400; i++) seen.add(at(i * 0.0157, 1 + i % 40 * 0.22)); if (seen.size !== 1) bad.push(`a log that is turned and drawn longer is ${seen.size} others on the way`); }
   check(!bad.length, bad.length ? `stone: ${bad.join('; ')}` : `stone: granite on grass, also on a road through it, ${hard.replace(',', ' or ')} on rock, sandstone on dirt, slate in mud; moss in the woods and lichen in the open; one material for all of them, in the shade of what stands by, wet where a pool that was made later reaches; logs are of the trees around them`);
 }
 
