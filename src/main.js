@@ -12,6 +12,7 @@ import { GROUND_SURFACES } from './surfaces.js';
 import { TRANSFER } from './physics/drivetrain.js';
 import { TerrainView } from './render/terrainMesh.js';
 import { buildAtmosphere, buildTrees, buildMarkers } from './render/world.js';
+import { Lens } from './render/lens.js';
 import { vehicleView } from './render/views.js';
 import { Others } from './render/others.js';
 import { Together } from './net.js';
@@ -30,7 +31,7 @@ import { kitText, parseKit } from './upgrades.js';
 import { Workshop } from './workshop.js';
 import { NATURE } from './flora.js';
 import { Nature } from './nature.js';
-import { GRAPHICS, FULL, LIGHT, AUTO, SLOW, LATE, Pace, levelFor, pickedGraphics, keepGraphics } from './graphics.js';
+import { GRAPHICS, LIGHT, AUTO, SLOW, LATE, Pace, levelFor, pickedGraphics, keepGraphics, EFFECTS, pickedEffects, keepEffect, effectsFor, lessThan } from './graphics.js';
 import { stockVehicle } from './vehicles.js';
 import { Mods } from './modHost.js';
 import { modsText } from './mods.js';
@@ -68,6 +69,8 @@ function fail(what, err, file, line) {
   console.error(err); fault(err, file, line);
   card.fail(`${what} Reload the page. If it happens again, use a current Chrome, Edge, Firefox or Safari with hardware acceleration switched on.`, String(err && err.message ? err.message : err));
 }
+
+const NO_EFFECTS = 'Sun shafts and motion blur do not work in this browser, so they are off.';
 
 const mods = new Mods();   // the game mods that are on; without any, nothing of them is loaded
 mods.failed = fault;
@@ -212,8 +215,13 @@ async function boot() {
   let graphicsPick = pickedGraphics(), tooSlow = false;   // tooSlow: automatic graphics went down to light on this visit
   const phone = window.matchMedia('(pointer: coarse)').matches;
   let graphics = levelFor(graphicsPick, phone);
+  const effectsOn = pickedEffects(window.matchMedia('(prefers-reduced-motion: reduce)').matches);   // sun shafts and motion blur, as switched on for this visit
+  const lens = new Lens(renderer, atmosphere.sun, (e) => {
+    console.warn('No effects:', e); hud.toast(`${NO_EFFECTS} Update the browser, or drive on without them.`, 8); card.effects({}, NO_EFFECTS);
+  });
   /** Draw at the level `graphics`. Nature has its own say in it (see setGraphics). */
   const applyGraphics = () => {
+    lens.set(effectsFor(graphics, effectsOn));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, graphics.ratio)); atmosphere.shadowSize(graphics.shadows);
     ground.detail = graphics.ground; effects.share = graphics.dust; trees.setLight(graphics.light); truck.plain(graphics.light); truck.belly(true);
     document.body.classList.toggle('light', graphics.light);
@@ -325,7 +333,7 @@ async function boot() {
     ...about, track: { ...about.track, mark: about.track.mark || (!lab && editor.own ? 'Edited' : '') },
     starts: terrain.zones.length, notes: [labError, carError, modelError, ...mods.notes].filter(Boolean),
     tracks: listLabs, vehicles: () => fleet,
-    nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], sizes: SIZES, cells: CELLS, cellsFor, surfaces: GROUND_SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
+    nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], effects: EFFECTS, sizes: SIZES, cells: CELLS, cellsFor, surfaces: GROUND_SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
     /** To the wheel. On a phone Drive fills the screen by itself, until the driver leaves full screen. */
     drive: () => { begin(); if (handheld.matches && wantFull && canFill && !installed()) setFull(true); },
     /** The main button: "Load Climbs and drive". The mark it leaves takes the driver straight to the wheel on the page as it loads again (see the end of boot). */
@@ -344,6 +352,7 @@ async function boot() {
     },
     setNature: (level, animals) => setNature(level, animals),
     setGraphics: (id) => { graphicsPick = id; tooSlow = false; keepGraphics(graphicsPick); setGraphics(); },
+    setEffect: (id, on) => { effectsOn[id] = on; keepEffect(id, on); pace.reset(); setGraphics(); },
     setFull: (on) => fillScreen(on),
     /** The driver typed another name: keep it, and tell the others on the dev server. In an online game they see it from the next visit on. */
     rename: (text) => { driver = text.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; try { localStorage.setItem('low-range-driver', driver); } catch { /* no storage */ } rejoin(); return driver; },
@@ -355,7 +364,7 @@ async function boot() {
   const setNature = (level, animals) => { nature.set(level, animals); card.nature(nature.level, nature.on); };
   setNature(nature.level, nature.on);
 
-  // --- graphics: full or light, in Set-up on the start card. Automatic is light on a phone, and wherever full turns out too slow -----
+  // --- graphics: full or light, and the effects, in Set-up on the start card. Automatic is light on a phone, and wherever full is too slow even without effects -----
   const pace = new Pace();
   let warned = false;   // that the game runs slow: said once at each level
   const setGraphics = () => {
@@ -365,19 +374,27 @@ async function boot() {
       applyGraphics(); nature.setLight(graphics.light); setNature(nature.level, nature.on);
     }
     card.graphics(graphicsPick, graphicsPick === AUTO ? `Now ${graphics.name.toLowerCase()}. ${graphics.tip}` : graphics.tip);
+    lens.set(effectsFor(graphics, effectsOn));
+    card.effects(effectsFor(graphics, lens.broken ? {} : effectsOn), lens.broken ? NO_EFFECTS : graphics.light ? 'Sun shafts and motion blur need full graphics. To have them, pick Full.' : '');
   };
   setGraphics();
   /** A frame at the wheel took ms milliseconds. */
   const watchPace = (ms) => {
     const average = pace.frame(ms);
-    if (average > SLOW && graphicsPick === AUTO && graphics === FULL) {
+    const less = lessThan(graphics, lens.on);
+    if (average > SLOW && graphicsPick === AUTO && less === 'effects') {
+      for (const { id } of EFFECTS) effectsOn[id] = false;   // for this visit: the picks are kept as they were
+      setGraphics();
+      hud.toast('The picture was slow, so sun shafts and motion blur are now off. To change that, open Set-up on the start card.', 7);
+      card.note('The picture was slow, so sun shafts and motion blur are now off. To change that, open Set-up.');
+    } else if (average > SLOW && graphicsPick === AUTO && less === 'light') {
       tooSlow = true; setGraphics();
       hud.toast('The picture was slow, so the graphics are now light. To change that, open Set-up on the start card.', 7);
       card.note('The picture was slow, so the graphics are now light. To change that, open Set-up.');
     } else if (average > LATE && !warned) {
       warned = true;
-      const less = graphics !== LIGHT ? 'pick Light under Graphics' : nature.level > 0 ? 'pick Trees only under Nature' : nature.wildlife.animals.length ? 'switch Animals off' : '';
-      hud.toast(`This device cannot keep up, so the game runs slower than real time.${less ? ` It may help to ${less}, in Set-up on the start card.` : ''}`, 8);
+      const help = graphics !== LIGHT ? 'pick Light under Graphics' : nature.level > 0 ? 'pick Trees only under Nature' : nature.wildlife.animals.length ? 'switch Animals off' : '';
+      hud.toast(`This device cannot keep up, so the game runs slower than real time.${help ? ` It may help to ${help}, in Set-up on the start card.` : ''}`, 8);
     }
   };
 
@@ -620,10 +637,11 @@ async function boot() {
     document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);
     showTouch();
     hud.update(vehicle, dt);
-    if (!workshop.open) renderer.render(scene, camera);
+    lens.among(terrain.trees, focus.x, focus.z, dt);
+    if (!workshop.open) { lens.render(scene, camera, driving && !paused && !editor.active ? { dt, vehicles: [vehicle, ...others.vehicles()] } : null, rig.cut); rig.cut = false; }
   }
   // For the console and for tests. world.send({ type: 'transfer', value: '4L' }) is how to change the truck from there.
-  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, mods, predictor, card, get run() { return world.runs[me]; } };
+  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, mods, predictor, card, lens, get run() { return world.runs[me]; } };
   requestAnimationFrame(frame);
   if (route.has('edit')) openEditor();
   // One press: the main button of the card or of the garage asked for this load ("Load Climbs and drive"), so the driver goes straight to the wheel.

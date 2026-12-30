@@ -272,11 +272,11 @@ export class StartCard {
    *   game: the online game the page is in, or null; server: 'game' on the game server, '' otherwise (see serve)
    *   mods: the game mods there are to pick; notes: what went wrong while loading, each saying what to do
    *   tracks(): the labs as listLabs of editor/labs.js gives them; vehicles(): the vehicles as garage.js lists them, for their names
-   *   nature, graphics: the levels to pick from; sizes, cells, cellsFor(size), surfaces, newLab: what a new lab can be, and what it is unless told
+   *   nature, graphics: the levels to pick from; effects: what may be switched on besides; sizes, cells, cellsFor(size), surfaces, newLab: what a new lab can be, and what it is unless told
    * and what it may do
    *   drive(); load(choice): load the page again at the choice's address, and call depart() just before; edit(); garage(): show the garage on the picked truck (the card has covered itself before, see cover)
    *   makeLab({ name, size, cell, surface, copy }): keep a new lab and open it in the editor, or throw an Error that says what to do
-   *   setNature(level, animals), setGraphics(id), setFull(on), rename(name): each answered through nature(), graphics(), full(), and by the name as it was taken
+   *   setNature(level, animals), setGraphics(id), setEffect(id, on), setFull(on), rename(name): each answered through nature(), graphics(), effects(), full(), and by the name as it was taken
    */
   begin(page) {
     this.page = page; this._know(page);
@@ -345,6 +345,9 @@ export class StartCard {
 
   /** Which graphics are picked, and the line about what is drawn now. */
   graphics(id, tip) { check($('graphics-pick'), 'graphics', id); $('graphics-note').textContent = tip; }
+
+  /** Which effects are drawn, { id: on }, and why none can be switched on, if so. */
+  effects(on, why = '') { for (const [id, b] of this.effectsOf) { setSwitch(b, on[id]); b.disabled = !!why; } $('effects-note').textContent = why; }
 
   /** The page fills the screen, or no longer. */
   full(on) { setSwitch(this.fills, on); }
@@ -514,11 +517,12 @@ export class StartCard {
     new MutationObserver(arrange).observe(root, { childList: true }); arrange();
   }
 
-  /** Set-up: graphics and nature as segments, the animals and full screen as switches. */
+  /** Set-up: graphics and nature as segments, the effects, the animals and full screen as switches. */
   _setup() {
     const { page } = this;
     segments($('graphics-pick'), 'graphics', page.graphics.map((g) => [g.id, g.name]), '', (v) => page.setGraphics(v));
     segments($('nature-pick'), 'nature', page.nature.map((n, i) => [i, n.name, n.tip]), '', (v) => page.setNature(Number(v), this.animalsOn));
+    this.effectsOf = new Map(page.effects.map((e) => [e.id, switchOf(e.name, '', (on) => page.setEffect(e.id, on))])); $('effects-row').prepend(...this.effectsOf.values());
     this.animals = switchOf('Animals', '', (on) => page.setNature(this.level, on)); $('animals-row').append(this.animals);
     this.fills = switchOf('Full screen', '', (on) => page.setFull(on)); $('full-sec').prepend(this.fills);
   }

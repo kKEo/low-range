@@ -20,6 +20,7 @@ export class CameraRig {
     this.yaw = 0.6; this.pitch = 0.24; this.dist = 9; this.heading = heading;
     this.drag = -10;                 // when the mouse last turned the view, seconds
     this.pos = new THREE.Vector3(); this.ready = false;
+    this.cut = true;                 // the view jumps with the next frame: nothing to blur it against. Whoever draws sets it back
     const held = new Map();          // the mouse button or the fingers on the view: pointer id -> where it is
     const apart = () => { const [a, b] = held.values(); return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)); };
     const zoom = (by) => { this.dist = clamp(this.dist * by, 4.5, 45); };
@@ -39,13 +40,13 @@ export class CameraRig {
   }
 
   /** Switch to the next view. Returns its name. */
-  next() { this.mode = (this.mode + 1) % CAMERAS.length; this.ready = false; this.look.yaw = this.look.pitch = 0; return CAMERAS[this.mode]; }
+  next() { this.mode = (this.mode + 1) % CAMERAS.length; this.ready = false; this.cut = true; this.look.yaw = this.look.pitch = 0; return CAMERAS[this.mode]; }
 
   /** Looking out from the driver's seat? */
   get inCab() { return this.mode === SEAT; }
 
   /** The truck was put down somewhere else: look from behind it at once, without swinging over. */
-  behind(heading) { this.heading = heading; this.yaw = 0; this.ready = false; }
+  behind(heading) { this.heading = heading; this.yaw = 0; this.ready = false; this.cut = true; }
 
   /** Place the camera for this frame. Behind the start card (driving false) it circles the truck slowly. */
   update(vehicle, dt, now, driving) {
