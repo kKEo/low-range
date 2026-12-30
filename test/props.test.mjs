@@ -222,7 +222,7 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     looks[name] = (f.match(/= stoneAt\(/g) || []).length;
     if (asked.length) bad.push(`${name}: three.js has no ${asked.join(', ')} any more`);
     if (word) bad.push(`${name}: "${word[0]}" is a word of the shader language`);
-    if (/transformed\s*[-+*/]?=[^=]|gl_Position\s*=/.test(v)) bad.push(`${name}: it moves corners`);
+    if (/transformed(\.\w+|\[\w+\])?\s*[-+*/]?=[^=]|gl_Position(\.\w+)?\s*[-+*/]?=/.test(v)) bad.push(`${name}: it moves corners`);
     if (!sh.uniforms.uStone.value.isDataArrayTexture) bad.push(`${name}: it has no texture`);
   }
   if (looks['bare, light'] !== 2 || looks['grown, light'] !== 2 || looks.bare !== 3 || looks.grown !== 4) bad.push(`it looks into the texture ${JSON.stringify(looks)} times`);   // with light graphics one of the two, by the way a face looks
@@ -236,6 +236,8 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   if (!wood.every((s) => s.growth > 0.2) || !open.some((s) => s.growth < 0) || !open.some((s) => s.growth > 0)) bad.push('moss is not in the woods, or no lichen in the open');
   const hard = of(rocks(await on('ROCK'))), dry = of(rocks(await on('DIRT'))), mud = of(rocks(await on('MUD')));
   if (!/^(slate|sandstone|sandstone,slate)$/.test(hard) || dry !== 'sandstone' || mud !== 'slate') bad.push(`on rock they are of ${hard}, on dirt of ${dry}, in mud of ${mud}`);
+  { const wide = { surf: new Uint8Array(1025 * 1025).fill(SURF.ROCK), half: 512, cell: 1, n: 1024, nv: 1025, waterY: 0, poolLevel: () => -Infinity }, both = new Set(); for (let x = -500; x < 500; x += 40) for (let z = -500; z < 500; z += 40) both.add(STONES[stoneOf(wide, { x, z, r: 0.5, h: 0.3, y: 10, rot: 1 }, 0).stone].id); if (both.size !== 2) bad.push(`a wide country of rock is all of ${[...both]}`); }
+  { const one = (rot) => JSON.stringify(stoneOf(grass, { x: 3.21, z: 4, r: 0.5, h: 0.3, y: 10, rot }, 0.5)); if (one(1) !== one(8000.3)) bad.push('one that is turned becomes another'); }
   if (new Set(open.map((s) => s.tint.r.toFixed(4))).size < 55 || !open.every((s) => s.growth >= -1 && s.growth <= 1 && Number.isFinite(s.tint.r + s.soil.g + s.water))) bad.push('they have no tints of their own, or a number is out of range');
   const { terrain: t } = await pad(), scene = new THREE.Scene(), stone = E.layThing(t, PROP.STONE, 0, 0, 1, 0.8, 0.5); E.layThing(t, PROP.ROCK, 5, 5, 1, 0.8, 0.5); E.layThing(t, PROP.LOG, -6, 5, 1, 2, 0.3);
   const { warn, error } = console; console.warn = console.error = () => {};   // the post's model does not load under Node, and is not looked at here
@@ -243,7 +245,7 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   const all = drawn(), mats = new Set(all.filter((c) => c.geometry.attributes.aStone).map((c) => c.material)), before = Math.max(...mark());
   if (!(all.length >= 4 && all.every((c) => c.receiveShadow)) || mats.size !== 1 || mark().length !== 2) bad.push(`of ${all.length} meshes some take no shadow, or the rocks are drawn in ${mats.size} materials`);
   t.poolY = Float64Array.from([-Infinity, stone.y + 0.1]); t.pooled = new Uint16Array(t.nv * t.nv).fill(1); trees.update({ x: 0, z: 0 }); const after = Math.max(...mark());
-  if (!(before < -100 && Math.abs(after - stone.y - 0.1) < 1e-4)) bad.push(`the water at a rock is at ${before.toFixed(1)} m without a pool, and at ${after.toFixed(1)} m with one`);
+  if (!(before === t.waterY && Math.abs(after - stone.y - 0.1) < 1e-4)) bad.push(`the water at a rock is at ${before.toFixed(1)} m without a pool, and at ${after.toFixed(1)} m with one`);
   trees.setLight(true); trees.update({ x: 0, z: 0 }); if (mark().length !== 2) bad.push('with light graphics there is no stone');
   await new Promise((r) => setTimeout(r, 100)); Object.assign(console, { warn, error });
   check(!bad.length, bad.length ? `stone: ${bad.join('; ')}` : `stone: granite on grass, also on a road through it, ${hard.replace(',', ' or ')} on rock, sandstone on dirt, slate in mud; moss in the woods and lichen in the open; one material for all of them, in the shade of what stands by, wet where a pool that was made later reaches`);

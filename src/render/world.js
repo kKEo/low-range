@@ -7,7 +7,7 @@ import { loadModel } from './models.js';
 import { REAL } from './plants.js';
 import { meshesOf, placeOf } from './lying.js';
 import { living, leafMaterial } from './leaves.js';
-import { stoneMaterial, stoneOf, dressing, dress } from './stone.js';
+import { stoneMaterial, stonePictures, stoneOf, dressing, dress } from './stone.js';
 import { Habitat } from '../habitat.js';
 
 export const SUN_DIR = new THREE.Vector3(0.52, 0.56, 0.64).normalize();
@@ -139,9 +139,9 @@ export function buildTrees(scene, terrain) {
   const looks = new Map();   // the realistic shapes, made when they are first drawn: look -> { near, far, size }
   const farGeo = new Map();   // the simple shapes, made when they are first drawn
   let groups = [], seen = null;
-  // Rocks are drawn in a stone material: one for all of them, by how much is drawn. Made when the first rock is.
+  // Rocks are drawn in a stone material: one for all of them, by how much is drawn. Made when the first rock is, and its pictures with it: while the page still loads, and not in the first frame.
   const stones = new Map(), isStone = (k) => k.of === 'rock';
-  const stoneMat = () => { const key = `${real} ${light}`; if (!stones.has(key)) stones.set(key, stoneMaterial({ grown: real, light })); return stones.get(key); };
+  const stoneMat = () => { const key = `${real} ${light}`; if (!stones.has(key)) { stonePictures(); stones.set(key, stoneMaterial({ grown: real, light })); } return stones.get(key); };
   let pooled = null;   // the pools that the rocks were last looked at with
   /** What each rock is of and what grows on it: by the ground and the woods round it, and the water it stands in. */
   const lookAtStones = () => {
@@ -232,7 +232,9 @@ export function buildTrees(scene, terrain) {
     }).catch((e) => console.warn(`${k.name} is not drawn:`, e.message));
   });
   refresh();
-  return { refresh, update, setReal, setLight };
+  /** Get ready for rocks where there are none yet, or the first one laid in the editor would hold up the page. */
+  const prepare = () => { stonePictures(); };
+  return { refresh, update, setReal, setLight, prepare };
 }
 
 /** A striped pole with a pennant at every place the number keys jump to, and a pair of green ones at each finish. */

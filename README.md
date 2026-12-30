@@ -754,7 +754,7 @@ Rocks are drawn in a material of their own (`src/render/stone.js`): grain, crack
 drawn, laid on from three sides and measured in metres. Which stone a rock is of goes by the country within ten metres, so a rock on a trail
 is like those beside it: grey granite on grass and in the woods, slate or sandstone on rock and gravel, sandstone on dry soil, slate in mud. On
 Realistic moss grows on them in the woods and lichen in the open, soil lies at their foot, and they are dark and wet where a pool reaches them.
-With light graphics they have the stone alone, for one look into the texture a pixel in place of three or four. Only the light and the colour
+Light graphics take one look into the texture a pixel in place of three or four. Only the light and the colour
 change, never the shape. To add a stone, add a row to `STONES`, and a picture to `PAINT` and `LAYERS` if it needs one.
 
 The generated world has them on its trails, every 45 to
