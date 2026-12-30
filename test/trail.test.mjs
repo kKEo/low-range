@@ -127,7 +127,7 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
 // What lies on the trail. With every country and every ground: the level of obstacles changes neither the line nor the ground, only what lies there and the trees that make room for it; it is the same every time;
 // what one meets is as high as the level says and no higher, nearer together from one level to the next, and what makes one country unlike another; and it keeps clear of start, finish and forks.
 {
-  const LIES = { 'pine-forest': ['log', 'roots', 'stone', 'stump'], 'mixed-woodland': ['log', 'roots', 'stone', 'stump'], 'rocky-upland': ['stone', 'flagstone'], 'marsh-meadow': ['log', 'stone'] }, HIGH = { some: 0.36, many: 0.41, rough: 0.46 }, bad = [], spots = { some: 0, many: 0, rough: 0 }, seen = new Set(); let n = 0, clear = Infinity;
+  const LIES = { 'pine-forest': ['timber', 'roots', 'stone', 'stub'], 'mixed-woodland': ['timber', 'roots', 'stone', 'stub'], 'rocky-upland': ['stone', 'flagstone'], 'marsh-meadow': ['timber', 'stone'] }, HIGH = { some: 0.36, many: 0.41, rough: 0.46 }, bad = [], spots = { some: 0, many: 0, rough: 0 }, seen = new Set(); let n = 0, clear = Infinity;
   const things = (t) => t.trees.filter((q) => PROPS[q.kind].lies), stand = (t) => t.trees.filter((q) => !PROPS[q.kind].lies);
   for (const [i, { id: biome }] of BIOMES.entries()) for (const [j, { id: ground }] of GROUNDS.entries()) {
     const recipe = { seed: 600 + 4 * i + j, biome, ground, profile: PROFILES[(i + j) % 3].id }, bare = await generateTrail({ ...recipe, obstacles: 'none' }), kinds = new Set(), many = {};
@@ -143,13 +143,13 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
         kinds.add(PROPS[q.kind].id); if (q.h > HIGH[level]) bad.push(`${what}: a ${PROPS[q.kind].id} ${(q.h * 100).toFixed(0)} cm high lies on it`);
         for (const [x, z] of [[t.zones[0].x, t.zones[0].z], t.zones[0].goal, ...t.roads.slice(1).flatMap((P) => [P[0], P[P.length - 1]])]) clear = Math.min(clear, Math.hypot(q.x - x, q.z - z) - q.r);
       }
-      if (things(t).some((s) => stand(t).some((q) => { const sn = Math.sin(s.rot), cs = Math.cos(s.rot), a = s.kind === PROP.LOG ? Math.max(-s.r, Math.min(s.r, (q.x - s.x) * sn + (q.z - s.z) * cs)) : 0; return Math.hypot(q.x - s.x - a * sn, q.z - s.z - a * cs) < (s.kind === PROP.LOG ? s.h / 2 : s.r) + q.r; }))) bad.push(`${what}: a tree stands in a rock or a log`);
+      if (things(t).some((s) => stand(t).some((q) => { const sn = Math.sin(s.rot), cs = Math.cos(s.rot), a = PROPS[s.kind].long ? Math.max(-s.r, Math.min(s.r, (q.x - s.x) * sn + (q.z - s.z) * cs)) : 0; return Math.hypot(q.x - s.x - a * sn, q.z - s.z - a * cs) < (s.kind === PROP.LOG ? s.h / 2 : s.r) + q.r; }))) bad.push(`${what}: a tree stands in a rock or a log`);
       if (things(t).length <= on.length) bad.push(`${what}: nothing lies off the trail`);
       if (t.lab.trail.obstacles !== level || /undefined/.test(t.lab.tip)) bad.push(`${what}: the recipe or the tip does not say so`);
       many[level] = made.obstacles; spots[level] += made.obstacles;
     }
     if (!(many.some > 3 && many.many > 1.2 * many.some && many.rough > many.many)) bad.push(`${biome}, ${ground}: ${many.some}, ${many.many} and ${many.rough} spots from some to rough`);
-    for (const k of kinds) seen.add(`${biome} ${k}`); if (kinds.has('flagstone') !== (biome === 'rocky-upland') || kinds.has('stump') && !LIES[biome].includes('stump')) bad.push(`${biome}, ${ground}: on it lie ${[...kinds].join(', ')}`);
+    for (const k of kinds) seen.add(`${biome} ${k}`); if (kinds.has('flagstone') !== (biome === 'rocky-upland') || kinds.has('stub') && !LIES[biome].includes('stub')) bad.push(`${biome}, ${ground}: on it lie ${[...kinds].join(', ')}`);
   }
   for (const [biome, kinds] of Object.entries(LIES)) for (const k of kinds) if (!seen.has(`${biome} ${k}`)) bad.push(`${biome}: no ${k} on any of its trails`);
   if (!(clear >= 14)) bad.push(`something lies ${clear.toFixed(1)} m from a start, a finish or a fork`);
@@ -166,7 +166,7 @@ for (const [i, biome] of ['pine-forest', 'mixed-woodland', 'rocky-upland', 'mars
 {
   const { terrain: t } = await generateTrail({ seed: 77, biome: 'pine-forest', obstacles: 'rough' }), [line] = t.roads, s = along(line), at = (q) => { let k = 0, d = Infinity; line.forEach(([x, z], i) => { const e = Math.hypot(q.x - x, q.z - z); if (e < d) { d = e; k = i; } }); return [s[k], d]; };
   const met = onTrail(t).map((q) => [...at(q), q]).filter(([, d]) => d < 4).sort((a, b) => a[0] - b[0]), groups = []; for (const [far, , q] of met) { const g = groups[groups.length - 1]; if (g && far - g.far < 10) { g.of.push(q); g.far = far; } else groups.push({ far, of: [q] }); }
-  const sort = ({ of }) => (of.some((q) => q.kind === PROP.LOG) ? (of.filter((q) => q.kind === PROP.LOG).length > 1 ? 'twin' : of[0].r > 2.5 ? 'log' : 'half') : of.some((q) => q.kind === PROP.ROOTS) ? 'stump' : 'rocks'), row = groups.map(sort), twice = row.filter((k, i) => i && k === row[i - 1]).length;
+  const sort = ({ of }) => (of.some((q) => q.kind === PROP.TIMBER) ? (of.filter((q) => q.kind === PROP.TIMBER).length > 1 ? 'twin' : of[0].r > 2.5 ? 'log' : 'half') : of.some((q) => q.kind === PROP.ROOTS) ? 'stump' : 'rocks'), row = groups.map(sort), twice = row.filter((k, i) => i && k === row[i - 1]).length;
   check(row.length > 12 && !twice && new Set(row).size >= 4, `obstacles: one after the other along a trail through the pines lie ${row.join(', ')}${twice ? `, ${twice} times the same twice in a row` : ''}`);
 }
 

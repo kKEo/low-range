@@ -280,7 +280,7 @@ in the browser.
 | Trees only | The trees, as plain shapes. The lightest. |
 | Bushes | Bushes, junipers and saplings too |
 | Undergrowth | Ferns, tall grass, heather, wild flowers, reeds, mushrooms, small stones and fallen branches too. The default. |
-| Realistic | Everything with leaves, needles and bark, moving in the wind; oaks, birches, spruces and pines instead of two kinds of tree; thicker undergrowth, and finer animals with fur; moss, lichen and soil on the rocks |
+| Realistic | Everything with leaves, needles and bark, moving in the wind; oaks, birches, spruces and pines instead of two kinds of tree; thicker undergrowth, and finer animals with fur; moss, lichen and soil on the rocks and logs |
 
 In a wood in the open world, that is about 0.8, 1.2, 1.4 and 2.4 million triangles a frame, shadows included.
 
@@ -747,15 +747,22 @@ tilt from the ground under it, and rides along when that is changed.
 
 No two rocks are alike. There are 24 shapes of rock, from six recipes that take turns (a block, a wedge, a boulder, a ridge, one that has split
 and one with a step), and 12 of slab from four. On top of that each one is narrower across than it is long, by up to 40 %. Both go by the turn it was put down with, so
-the file holds nothing more than place, size and turn. The rocks and slabs from before, 6 shapes and 4, stay in the list as kinds marked
-`old`, for another shape is another ground to drive on: tracks that have them drive as they did, and the editor puts down only the new ones.
+the file holds nothing more than place, size and turn. The kinds from before stay in the list marked `old`, for another shape is another ground
+to drive on: tracks that have them drive as they did, and the editor puts down only the new ones.
 
-Rocks are drawn in a material of their own (`src/render/stone.js`): grain, cracks and bumps from a texture that is reckoned when the first rock is
-drawn, laid on from three sides and measured in metres. Which stone a rock is of goes by the country within ten metres, so a rock on a trail
-is like those beside it: grey granite on grass and in the woods, slate or sandstone on rock and gravel, sandstone on dry soil, slate in mud. On
-Realistic moss grows on them in the woods and lichen in the open, soil lies at their foot, and they are dark and wet where a pool reaches them.
-Light graphics take one look into the texture a pixel in place of three or four. Only the light and the colour
-change, never the shape. To add a stone, add a row to `STONES`, and a picture to `PAINT` and `LAYERS` if it needs one.
+Nor are two logs. A log has one of 12 cross-sections, from four recipes (round, flattened, split, hollowed by rot), and a line: how thick it is and how far
+off to a side at nine points along it, straight in between. The line gives it a thick end and a thin one, a foot where the roots began, dents and a bend, and
+its ends are sawn off or broken; how much it tapers and bends goes by its turn. Its size is its length and its thickness where it is thickest. A stump is one of 12: cut level,
+slanting or in two steps, or broken off, with three to seven roots.
+
+What lies on the ground is drawn in a material of its own (`src/render/grain.js`): grain, cracks and bumps from a texture that is reckoned before it is
+first needed, laid on from three sides and measured in metres. Which stone a rock is of goes by the country within ten metres, so a rock on a trail
+is like those beside it: grey granite on grass and in the woods, slate or sandstone on rock and gravel, sandstone on dry soil, slate in mud.
+Logs, stumps and roots are of what grows around them, spruce, oak or birch, and some are old and grey without their bark; their cut ends have rings. On
+Realistic moss grows on all of it in the woods and lichen in the open, soil lies at its foot, and it is dark and wet where a pool reaches it.
+Light graphics take one look into the texture a pixel in place of up to four. Only the light and the colour
+change, never the shape. To add a stone or a wood, add a row to `STONES` or `WOODS`, and a picture to `PAINT` and `SETS` if it needs one. The mesh of
+a log is straight, and the graphics card bends it, by the same text that the tests hold against the ground query (`BEND`).
 
 The generated world has them on its trails, every 45 to
 110 m, small enough for the stock truck in low range, and larger ones beside them (`_strew` in `src/terrain.js`). Their sizes are held to what each kind allows, so
@@ -1162,7 +1169,7 @@ src/physics/            body, vehicle (bodies, state, the order of the step), co
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             terrain mesh and the water of pools (pools), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
-                        sky, trees, particles, what lies on the ground (lying: its meshes; stone: what rocks are made of), plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
+                        sky, trees, particles, what lies on the ground (lying: its meshes; grain: what it is made of), plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/
 ```

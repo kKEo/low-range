@@ -30,7 +30,7 @@ export function drawGround(canvas, t) {
   g.lineCap = 'round';
   for (const o of t.trees) {
     const p = PROPS[o.kind]; if (!p?.lies) continue;
-    const half = p.lies === 'log' ? o.r : 0, dx = Math.sin(o.rot) * half, dz = Math.cos(o.rot) * half;
+    const half = p.long ? o.r : 0, dx = Math.sin(o.rot) * half, dz = Math.cos(o.rot) * half;
     g.strokeStyle = p.of === 'wood' ? '#5a3d22' : '#d9d4c8'; g.lineWidth = Math.max(1.6, (half ? o.h : 1.6 * o.r) * s);
     g.beginPath(); g.moveTo(X(o.x - dx), Y(o.z - dz)); g.lineTo(X(o.x + dx) + 0.01, Y(o.z + dz)); g.stroke();
   }

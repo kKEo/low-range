@@ -9,8 +9,10 @@
 //   beam   a cross-section along a straight line, with ends: { n, reach, H }. It is in units of h across, from -reach
 //          to reach, and as long as 2 r on the ground. Its ends fall off at the steepest slope there is, STEEP
 // A dome may be narrower across than it is long (slimOf in props.js): then its measure across is r times that.
+// A beam may have a line as well: how thick it is and how far it is off to a side, at KNOTS + 1 points from one end to the other, and straight in between
+// (lineOf). So every face of it is flat, and what is drawn meets the ground query wherever it is looked at.
 // A stamp goes on under the ground at its rim, so there is no edge to it where the ground is a little uneven.
-import { PROPS, STEEP, lookOf, slimOf } from './props.js';
+import { PROPS, STEEP, lookOf, partOf, slimOf } from './props.js';
 import { SURF } from './surfaces.js';
 
 /**
@@ -81,7 +83,68 @@ function arms(list, half, u, v) {
 }
 const spread = (rnd, n, tall, length) => { const turn = rnd() * 6.28; return Array.from({ length: n }, (_, i) => [turn + (i + 0.6 * rnd()) / n * 2 * Math.PI, (rnd() - 0.5) * 0.9, tall[0] + rnd() * (tall[1] - tall[0]), length[0] + rnd() * (length[1] - length[0])]); };
 
+// --- logs ---
+
+/** How many straight pieces a log is made of from end to end. */
+export const KNOTS = 8;
+const LEAN = 3.7;   // no side of a cross-section is steeper: what taper and bend add stays within STEEP
+const bulge = (u, w) => Math.sqrt(Math.max(0, 1 - (u / w) ** 2)), skirt = (u, w) => LEAN * Math.max(0, Math.abs(u) - 0.97 * w);   // where it would curl in under itself it goes straight down
+/** The cross-sections of logs, which take turns: a round one, one that lies flattened, one that was split, with its flat side up, and one hollowed by rot. */
+const SECTIONS = [
+  (rnd) => { const w = 0.46 + 0.1 * rnd(), a = (rnd() - 0.5) * 0.16; return (u) => 0.5 + a * u + 0.5 * bulge(u, w) - skirt(u, w); },
+  (rnd) => { const w = 0.66 + 0.14 * rnd(), a = (rnd() - 0.5) * 0.5; return (u) => 0.3 + a * u + 0.7 * bulge(u, w) - skirt(u, w); },
+  (rnd) => { const w = 0.56 + 0.12 * rnd(), slant = (rnd() < 0.5 ? -1 : 1) * (0.35 + 0.5 * rnd()), at = 0.72 + 0.1 * rnd(); return (u) => Math.min(at + slant * u, 0.45 + 0.8 * bulge(u, w)) - skirt(u, w); },
+  (rnd) => { const w = 0.52 + 0.12 * rnd(), at = (rnd() - 0.5) * 0.3, wide = 0.16 + 0.1 * rnd(), deep = 0.35 + 0.25 * rnd(); return (u) => 0.4 + 0.6 * bulge(u, w) - deep * Math.max(0, 1 - Math.abs(u - at) / wide) - skirt(u, w); },
+];
+/** A cross-section that is nowhere steeper than LEAN, goes well under the ground at both ends, and is 1 high. */
+function section(f) {
+  const reach = 1, n = 32, step = 2 * reach / n, most = LEAN * step * 0.998, at = (i) => (i / n * 2 - 1) * reach, H = Array.from({ length: n + 1 }, (_, i) => Math.min(f(at(i)), LEAN * (reach - Math.abs(at(i))) - RIM - 0.05));
+  for (let round = 0; round < 60; round++) {
+    const top = Math.max(...H); for (let i = 0; i <= n; i++) if (H[i] > 0) H[i] /= top;
+    for (let i = 1; i <= n; i++) H[i] = Math.min(H[i], H[i - 1] + most);
+    for (let i = n - 1; i >= 0; i--) H[i] = Math.min(H[i], H[i + 1] + most);
+  }
+  return (u) => H[Math.round((u / reach + 1) / 2 * n)];
+}
+const fine = (v) => Math.round(v * 4096) / 4096;
+const lines = new Map();
+/**
+ * The line of one look of a log. thin: by how much of its thickness it is thinner at each knot than where it is thickest, by knots, a foot where the roots began, and the dents between them.
+ * sway: how far it is off to a side, -1 .. 1. ends: how steeply it ends at the back and at the front, rise over run: sawn off, or broken, which is a long slope.
+ */
+export function lineOf(look) {
+  if (!lines.has(look)) {
+    const rnd = random(0x6b21 + look * 7919), at = (k) => k / KNOTS * 2 - 1, foot = look % 3 === 1, knots = new Set([1 + Math.floor(rnd() * 3), 4 + Math.floor(rnd() * 3)]), way = rnd() < 0.5 ? -1 : 1, bow = look % 4, turn = (rnd() - 0.5) * 0.8;
+    const thin = Array.from({ length: KNOTS + 1 }, (_, k) => fine(k === KNOTS && foot ? 0 : (foot ? (k === KNOTS - 1 ? 0.06 : 0.1) : 0) + (knots.has(k) ? 0 : 0.03 + 0.05 * rnd())));
+    const sway = Array.from({ length: KNOTS + 1 }, (_, k) => { const u = at(k); return fine(way * (bow === 0 ? u * u - 0.4 : bow === 1 ? 0.8 * (u * u * u - 0.6 * u) : bow === 2 ? 0.9 * Math.abs(u - turn) - 0.45 : 0.55 * u * u + 0.4 * u * u * u - 0.2)); });
+    lines.set(look, { thin, sway, ends: [look % 3 === 0 ? 3.9 : fine(1.6 + rnd()), look % 2 === 0 ? 3.9 : fine(1.8 + 1.2 * rnd())] });
+  }
+  return lines.get(look);
+}
+const PLAIN = { thin: new Array(KNOTS + 1).fill(0), sway: new Array(KNOTS + 1).fill(0), ends: [STEEP, STEEP] };
+/**
+ * The shape of one log along its length, from the entry `o` in terrain.trees: { back, front: where its full thickness ends, metres from its middle; ends; look: its line;
+ * and three numbers that the drawing works from as well: less (how much it tapers), much (how strongly its line shows), bend (metres) }. At a place u along it, -1 .. 1, it is
+ *   h * (1 - less * (1 - u) / 2 - much * thin + most)   thick,   and   bend * sway   off to a side.
+ * Its front end is the thick one, which is as thick as the size says. A short thick one tapers less: its faces would be too steep.
+ */
+export function formOf(o) {
+  const p = PROPS[o.kind], line = p.varies ? lineOf(lookOf(p, o.rot)) : PLAIN, part = p.varies ? partOf(p, o.rot) : 0, taper = p.varies ? 0.05 + 0.22 * part : 0, wave = part * 1.6 % 1;
+  const raw = (k) => taper * (1 - k / KNOTS) + line.thin[k]; let least = Infinity, step = 0;
+  for (let k = 0; k <= KNOTS; k++) { least = Math.min(least, raw(k)); if (k) step = Math.max(step, Math.abs(raw(k) - raw(k - 1))); }
+  const reach = 1.2 * o.r / KNOTS, much = p.varies ? Math.min(1, 0.1 * reach / (step * o.h)) : 0, less = much * taper, most = much * least, bend = p.varies ? 0.1 * (1 - 4 * Math.abs(wave - 0.5)) * o.r : 0;
+  const thick = (k) => o.h * (1 - less * (1 - k / KNOTS) - much * line.thin[k] + most);
+  return { line, less, much, most, bend, ends: line.ends, back: thick(0) / line.ends[0] - o.r, front: o.r - thick(KNOTS) / line.ends[1], thick };
+}
+
 const RECIPES = {
+  timber: { cells: 32, reach: 1, beam: true, make: (rnd, look) => section(SECTIONS[look % SECTIONS.length](rnd)) },
+  // What is left of a tree: cut low or high above its roots, level, slanting or in two steps, or broken off, with a splintered edge. Three to seven roots.
+  stub: { cells: 40, reach: 1.3, rounds: 60, soft: 1, make: (rnd, look) => {
+    const sort = look % 4, list = spread(rnd, 3 + look % 5, [0.3, 0.7], [0.8, 1.05]), wide = 0.36 + 0.16 * rnd(), a = rnd() * 6.28, slant = [0.12, 0.7 + 0.5 * rnd(), 0.15, 0.4][sort], ca = Math.cos(a), sa = Math.sin(a), step = 0.3 + 0.2 * rnd(), jag = Array.from({ length: 9 }, () => rnd() * 0.45);
+    const top = (u, v) => { const s = u * ca + v * sa, t = v * ca - u * sa; return 1 - slant * (s + wide) - (sort === 2 && s > 0 ? step : 0) - (sort === 3 ? jag[Math.min(8, Math.max(0, Math.floor((t / wide + 1) * 4.5)))] : 0); };
+    return Object.assign((u, v) => Math.max(Math.min(top(u, v), 1.02 - 3.2 * (Math.hypot(u, v) - wide)), arms(list, 0.24, u, v)), { cut: (u, v) => top(u, v) < 1.02 - 3.2 * (Math.hypot(u, v) - wide) && top(u, v) > arms(list, 0.24, u, v) });
+  } },
   rock: { cells: 32, reach: 1.3, make: (rnd) => stone(rnd, { sides: 7, side: [1.3, 2.4], tops: 3, slant: 0.45 }) },
   slab: { cells: 32, reach: 1.3, make: (rnd) => stone(rnd, { sides: 6, side: [2.6, 4.2], tops: 2, slant: 0.12 }) },
   stone: { cells: 32, reach: 1.3, rounds: 60, soft: 2, make: (rnd, look) => fitted(ROCKS[look % ROCKS.length](rnd)) },
@@ -143,11 +206,13 @@ export function bake(id, look, ratio, narrow = 1, roll = 0) {
   for (let k = 0; k < soft && !worn; k++) { smooth(); worn = wear(); }
   if (worn && roll < 50) return bake(id, look, ratio, narrow, roll + 1);   // too thin to be as high as it should: worn down for ever, it would end as nothing. Another of the same sort
   for (let i = 0; i < H.length; i++) H[i] = Math.round(H[i] * FINE) / FINE;
-  if (!soft) return { beam: !!beam, n, reach, H };
+  // Where wood was cut or broken, by points: that is drawn without bark. A stamp without it says nothing of that.
+  const cut = f.cut ? Uint8Array.from(H, (_, k) => (f.cut(at(k % w), at(Math.floor(k / w))) ? 1 : 0)) : null;
+  if (!soft) return { beam: !!beam, n, reach, H, cut };
   // Smoothed and worn it is smaller than it was. So it is stretched until its rim comes to r at its furthest, which makes no face steeper: a rock is as large as it says.
   let far = 0; const rim = (k, o, i, j, di, dj) => { if (H[k] > 0 && H[o] <= 0) { const q = H[k] / (H[k] - H[o]); far = Math.max(far, Math.hypot(at(i + di * q), at(j + dj * q))); } };
   for (let j = 1; j < n; j++) for (let i = 1; i < n; i++) { const k = j * w + i; rim(k, k + 1, i, j, 1, 0); rim(k, k - 1, i, j, -1, 0); rim(k, k + w, i, j, 0, 1); rim(k, k - w, i, j, 0, -1); }
-  return { beam: false, n, reach: Math.round(reach / Math.min(far, 1) * 4096) / 4096, H };
+  return { beam: false, n, reach: Math.round(reach / Math.min(far, 1) * 4096) / 4096, H, cut };
 }
 
 const baked = new Map();
@@ -179,13 +244,17 @@ export function layDown(o, bare, { half, cell }) {
   const along = clamp((front - back) / (2 * far), -TILT, TILT), across = clamp((left - right) / (2 * wide), -TILT, TILT);
   o.y = stamp.beam ? (mid + front + back) / 3 : (mid + front + back + left + right) / 5;
   o.gx = along * sn + across * cs; o.gz = along * cs - across * sn;
+  const form = stamp.beam && p.varies ? formOf(o) : null;
   const l = {
     of: o, surf: SURF[p.of.toUpperCase()], beam: stamp.beam, H: stamp.H, n: stamp.n, w: stamp.n + 1,
     fx: (o.x + half) / cell, fz: (o.z + half) / cell, cell, y: o.y, gx: o.gx, gz: o.gz, sn, cs, h: o.h, r: o.r,
     reach: stamp.reach, inv: stamp.n / (2 * stamp.reach), per: 1 / (stamp.beam ? o.h : o.r), perB: 1 / (stamp.beam ? o.h : o.r * slim),   // inv: cells per unit of the stamp; per, perB: units per metre, along it and across it
+    // Of a log with a line: its thickness and how far it is off to a side at each knot, metres, where its full thickness begins and ends, knots per metre, and how steep its two ends are.
+    T: form && Float64Array.from({ length: KNOTS + 1 }, (_, k) => form.thick(k)), C: form && Float64Array.from({ length: KNOTS + 1 }, (_, k) => form.bend * form.line.sway[k]),
+    back: form ? form.back : 0, front: form ? form.front : 0, knots: form ? KNOTS / (form.front - form.back) : 0, end0: form ? form.ends[0] : 0, end1: form ? form.ends[1] : 0,
     ex: 0.5, ez: 0.5,   // how far it goes from its middle along x and z, grid cells
   };
-  const a = l.beam ? l.r + 0.1 * l.h : l.reach * l.r, b = l.beam ? l.reach * l.h : a * slim;
+  const a = l.beam ? l.r + 0.1 * l.h : l.reach * l.r, b = l.beam ? l.reach * l.h + (form ? 1.3 * Math.abs(form.bend) : 0) : a * slim;
   l.ex = (a * Math.abs(sn) + b * Math.abs(cs)) / cell; l.ez = (a * Math.abs(cs) + b * Math.abs(sn)) / cell;
   return l;
 }
@@ -202,7 +271,21 @@ export function over(list, at, out) {
   for (let i = 0; i < list.length; i++) {
     const l = list[i], ox = x - l.fx, oz = z - l.fz;
     if (ox > l.ex || ox < -l.ex || oz > l.ez || oz < -l.ez) continue;
-    const dx = ox * l.cell, dz = oz * l.cell, a = (dx * l.sn + dz * l.cs) * l.per, b = (dx * l.cs - dz * l.sn) * l.perB, reach = l.reach;
+    const dx = ox * l.cell, dz = oz * l.cell;
+    if (l.T !== null) {   // a log that tapers and bends: all in metres
+      const a = dx * l.sn + dz * l.cs, T = l.T, C = l.C, s = (a - l.back) * l.knots, k = s <= 0 ? 0 : s >= KNOTS ? KNOTS - 1 : s | 0, on = s - k;
+      const dc = (C[k + 1] - C[k]) * l.knots, c = C[k] + (C[k + 1] - C[k]) * on, inside = s > 0 && s < KNOTS, dt = inside ? (T[k + 1] - T[k]) * l.knots : 0, t = s <= 0 ? T[0] : s >= KNOTS ? T[KNOTS] : T[k] + (T[k + 1] - T[k]) * on;
+      const q = (dx * l.cs - dz * l.sn - c) / t;
+      if (q <= -l.reach || q >= l.reach) continue;
+      const H = l.H, fb = (q + l.reach) * l.inv, ib = fb | 0, slope = (H[ib + 1] - H[ib]) * l.inv, f = H[ib] + (H[ib + 1] - H[ib]) * (fb - ib), end = a < 0 ? (l.r + a) * l.end0 : (l.r - a) * l.end1;
+      if (end <= -RIM * t) continue;
+      const cut = end < t * f, y = l.y + l.gx * dx + l.gz * dz + (cut ? end : t * f);
+      if (!(y > out[0])) continue;
+      const fa = cut ? (a < 0 ? l.end0 : -l.end1) : dt * (f - q * slope) - dc * slope, fbb = cut ? 0 : slope;
+      out[0] = y; out[1] = l.gx + fa * l.sn + fbb * l.cs; out[2] = l.gz + fa * l.cs - fbb * l.sn;
+      top = l; continue;
+    }
+    const a = (dx * l.sn + dz * l.cs) * l.per, b = (dx * l.cs - dz * l.sn) * l.perB, reach = l.reach;
     if (b <= -reach || b >= reach) continue;
     const H = l.H, fb = (b + reach) * l.inv, ib = fb | 0, tb = fb - ib;
     let f, fa = 0, fbb;   // its height here, and the slopes along it and across it, all in the stamp's units

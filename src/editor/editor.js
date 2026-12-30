@@ -219,7 +219,7 @@ export class Editor {
   _overlay() {
     const u = this.ground.overlay, h = this.hit, tool = TOOLS[this.tool], soft = tool.uses.includes('e');
     // A road is as wide as the truck's track makes it, whatever the brush size; the brush is for filling ruts in.
-    const size = this._laysRoad() && !this.shift && !this.stroke ? E.roadReach(this.terrain) : this._single() ? (this.shift ? CLEAR : PROPS[this.kind].lies === 'log' ? Math.max(CLEAR, this._thing()[1]) : this._thing()[0]) : this.size, f = this.rampFrom || this.snap || this.dry;
+    const size = this._laysRoad() && !this.shift && !this.stroke ? E.roadReach(this.terrain) : this._single() ? (this.shift ? CLEAR : PROPS[this.kind].long ? Math.max(CLEAR, this._thing()[1]) : this._thing()[0]) : this.size, f = this.rampFrom || this.snap || this.dry;
     u.uEd.value.set($('ed-contours').checked ? 1 : 0, $('ed-steep').checked ? 1 : 0, h || f ? 1 : 0);
     if (h) u.uBrush.value.set(h.x, h.z, size, size * (soft ? Math.min(this.hard, 0.98) : 0.98)); else u.uBrush.value.set(1e6, 1e6, 1, 0.5);
     if (f) u.uMark.value.set(f.x, f.z, size); else u.uMark.value.set(0, 0, 0);
@@ -392,7 +392,7 @@ export class Editor {
     if (!cancel) this._layThing();
     this.laying = null;
     if (!cancel && L.thing) {
-      if (PROPS[this.kind].lies === 'log') { this.things.set(this.kind, [L.thing.r, L.thing.h]); this._labels(); }   // the next click gives one as long
+      if (PROPS[this.kind].long) { this.things.set(this.kind, [L.thing.r, L.thing.h]); this._labels(); }   // the next click gives one as long
       this._finish(this.history.commit());
       if (t.heaped) this.hud.toast(`More than ${HEAP} things lie on one spot, and the truck does not feel the last of them. Take some out.`, 6);
       return;
@@ -404,7 +404,7 @@ export class Editor {
   /** What a thing is called with its size, as the readout says it. */
   _sizeText(kind, r, h) {
     const p = PROPS[kind], cm = Math.round(h * 100), m = (2 * r).toFixed(1);
-    return p.lies === 'log' ? `${p.name} ${m} m long, ${cm} cm thick` : `${p.name} ${m} m wide, ${cm} cm high`;
+    return p.long ? `${p.name} ${m} m long, ${cm} cm thick` : `${p.name} ${m} m wide, ${cm} cm high`;
   }
 
   // --- roads -------------------------------------------------------------------------------------
@@ -840,7 +840,7 @@ export class Editor {
     $('ed-strength-out').textContent = tool === 'mud' ? `${Math.round(25 + 75 * this.strength)} cm` : tool === 'block' ? `${Math.round(this._blockHeight() * 100)} cm` : `${Math.round((tool === 'ruts' ? this._wear() : this.strength) * 100)} %`;
     $('ed-edge-out').textContent = `${Math.round((1 - this.hard) * 100)} %`;
     if (tool === 'objects' && PROPS[this.kind]?.lies) {
-      const p = PROPS[this.kind], log = p.lies === 'log', [r, h] = this._thing(), most = this.layMode ? 'up to ' : '', at = (v, [a, b]) => Math.round(100 * Math.log(v / a) / Math.log(b / a));
+      const p = PROPS[this.kind], log = p.long, [r, h] = this._thing(), most = this.layMode ? 'up to ' : '', at = (v, [a, b]) => Math.round(100 * Math.log(v / a) / Math.log(b / a));
       $('ed-thing-name').textContent = log ? 'Length' : 'Size'; $('ed-thingh-name').textContent = log ? 'Thickness' : 'Height';
       $('ed-thing-out').textContent = `${most}${(2 * r).toFixed(1)} m`; $('ed-thingh-out').textContent = `${most}${Math.round(h * 100)} cm`;
       $('ed-thing').value = at(r, p.size.r); $('ed-thingh').value = at(h, p.size.h);

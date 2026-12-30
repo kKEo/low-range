@@ -5,9 +5,10 @@ import { PROPS, MARKERS, lookOf } from '../props.js';
 import { lanesOf } from '../lanes.js';
 import { loadModel } from './models.js';
 import { REAL } from './plants.js';
-import { meshesOf, placeOf } from './lying.js';
+import { meshOf, placeOf } from './lying.js';
 import { living, leafMaterial } from './leaves.js';
-import { stoneMaterial, stonePictures, stoneOf, dressing, dress } from './stone.js';
+import { grainMaterial, picturesOf, logShadow, stoneOf, woodOf, dressing, dress, dressed } from './grain.js';
+import { formOf } from '../lying.js';
 import { Habitat } from '../habitat.js';
 
 export const SUN_DIR = new THREE.Vector3(0.52, 0.56, 0.64).normalize();
@@ -129,6 +130,13 @@ const LOOKS = { conifer: ['spruce', 'spruce', 'pine'], broadleaf: ['oak', 'birch
 const NEAR = 60, STEP = 6;   // trees within NEAR metres get all their leaves, and rocks and logs all their faces; looked at again every STEP metres
 const NEAR_LIGHT = 20;       // for rocks and logs with light graphics: far enough that the truck stands on the faces the tyres feel
 
+/** What share of the trees around a place are conifers, 0 .. 1, or NaN where there are no trees: a function of x and z. */
+function coniferShare(t) {
+  const n = Math.ceil(t.size / 16), all = new Uint16Array(n * n), con = new Uint16Array(n * n), at = (v) => Math.min(n - 1, Math.max(0, Math.floor((v + t.half) / 16)));
+  for (const o of t.trees) if (PROPS[o.kind].solid === 0.5) { const k = at(o.z) * n + at(o.x); all[k]++; if (PROPS[o.kind].shape === 'conifer') con[k]++; }
+  return (x, z) => { let a = 0, c = 0; for (let j = at(z - 16); j <= at(z + 16); j++) for (let i = at(x - 16); i <= at(x + 16); i++) { a += all[j * n + i]; c += con[j * n + i]; } return c / a; };
+}
+
 /** Everything on the ground (terrain.trees), each kind drawn as props.js says: from a built-in shape, from a model, or, for what lies there, from its stamp. */
 export function buildTrees(scene, terrain) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
@@ -139,15 +147,17 @@ export function buildTrees(scene, terrain) {
   const looks = new Map();   // the realistic shapes, made when they are first drawn: look -> { near, far, size }
   const farGeo = new Map();   // the simple shapes, made when they are first drawn
   let groups = [], seen = null;
-  // Rocks are drawn in a stone material: one for all of them, by how much is drawn. Made when the first rock is, and its pictures with it: while the page still loads, and not in the first frame.
-  const stones = new Map(), isStone = (k) => k.of === 'rock';
-  const stoneMat = () => { const key = `${real} ${light}`; if (!stones.has(key)) { stonePictures(); stones.set(key, stoneMaterial({ grown: real, light })); } return stones.get(key); };
+  // What lies on the ground is drawn in stone or in wood: one material for all rocks, one for all logs and one for stumps and roots, by how much is drawn. Made when the first of them is,
+  // and its pictures with it: while the page still loads, and not in the first frame.
+  const grains = new Map(), setOf = (k) => (k.of === 'rock' ? 'stone' : 'wood'); let shadow = null;
+  const grainOf = (k) => { const set = setOf(k), log = !!k.long, key = `${set} ${log} ${real} ${light}`; if (!grains.has(key)) { picturesOf(set); grains.set(key, grainMaterial(set, { log, grown: real, light })); } return grains.get(key); };
   let pooled = null;   // the pools that the rocks were last looked at with
-  /** What each rock is of and what grows on it: by the ground and the woods round it, and the water it stands in. */
-  const lookAtStones = () => {
+  /** What each thing is of and what grows on it: by the ground and the woods round it, and the water it stands in. */
+  const lookAround = () => {
     pooled = terrain.pooled; seen = null;
-    const mine = groups.filter((g) => g.stones); if (!mine.length) return;
-    const habitat = new Habitat(terrain); for (const g of mine) g.stones = g.list.map((o) => stoneOf(terrain, o, habitat.woodAt(o.x, o.z)));
+    const mine = groups.filter((g) => g.things); if (!mine.length) return;
+    const habitat = new Habitat(terrain), near = coniferShare(terrain);
+    for (const g of mine) g.things = g.list.map((o) => { const wood = habitat.woodAt(o.x, o.z); return setOf(g.k) === 'stone' ? stoneOf(terrain, o, wood) : woodOf(terrain, o, wood, near(o.x, o.z)); });
   };
   const shade = (t) => c.setScalar(0.8 + ((t.rot * 7.3) % 1) * 0.4);
   const place = (mesh, i, t, k, at, tint, size = 1) => {
@@ -171,10 +181,9 @@ export function buildTrees(scene, terrain) {
       if (k.lies) {   // solid ground to the truck, so it is drawn whatever is left out of nature
         for (let look = 0; look < k.looks; look++) {
           const mine = terrain.trees.filter((t) => t.kind === kind && lookOf(k, t.rot) === look);
-          if (mine.length) for (const { near, far, ends } of meshesOf(kind, look)) {
-            const n = mine.length * ends.length, stone = isStone(k), draw = (geo, casts) => { const mesh = instanced(stone ? dressing(geo, n) : geo, stone ? stoneMat() : mat, n, casts); mesh.receiveShadow = true; return mesh; };
-            groups.push({ ends, list: mine, stones: stone ? [] : null, reach: light ? NEAR_LIGHT : NEAR, near: draw(near, true), far: draw(far, false) });
-          }
+          if (!mine.length) continue;
+          const { near, far } = meshOf(kind, look), draw = (geo, casts) => { const mesh = instanced(dressing(geo, mine.length), grainOf(k), mine.length, casts); mesh.receiveShadow = true; if (k.long) mesh.customDepthMaterial = shadow ||= logShadow(); return mesh; };
+          groups.push({ k, list: mine, things: [], forms: k.long ? mine.map(formOf) : null, reach: light ? NEAR_LIGHT : NEAR, near: draw(near, true), far: draw(far, false) });
         }
         return;
       }
@@ -201,18 +210,18 @@ export function buildTrees(scene, terrain) {
         list.forEach((t, i) => place(mesh, i, t, k, piece.at, piece.tint));
       }
     });
-    lookAtStones();
+    lookAround();
   };
-  const settled = (g, a, b) => { for (const [mesh, n] of [[g.near, a], [g.far, b]]) if (mesh) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; if (g.stones) mesh.geometry.attributes.aStone.needsUpdate = mesh.geometry.attributes.aSoil.needsUpdate = true; } };
+  const settled = (g, a, b) => { for (const [mesh, n] of [[g.near, a], [g.far, b]]) if (mesh) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; if (g.things) dressed(mesh); } };
   /** Where things come in two shapes (trees when realistic or with light graphics, rocks and logs always): the full one near the eye, the simpler one far off. */
   const update = (eye) => {
-    if (terrain.pooled !== pooled) lookAtStones();
+    if (terrain.pooled !== pooled) lookAround();
     if (!groups.length || (seen && Math.hypot(seen.x - eye.x, seen.z - eye.z) < STEP)) return;
     seen = { x: eye.x, z: eye.z };
     for (const g of groups) {
       let a = 0, b = 0;
-      if (g.ends) {
-        g.list.forEach((t, j) => { for (const end of g.ends) { const near = Math.hypot(t.x - eye.x, t.z - eye.z) < g.reach, mesh = near ? g.near : g.far, i = near ? a++ : b++; mesh.setMatrixAt(i, placeOf(t, end, m)); if (g.stones) dress(mesh, i, g.stones[j]); else mesh.setColorAt(i, shade(t)); } });
+      if (g.things) {
+        g.list.forEach((t, j) => { const near = Math.hypot(t.x - eye.x, t.z - eye.z) < g.reach, mesh = near ? g.near : g.far, i = near ? a++ : b++; mesh.setMatrixAt(i, placeOf(t, m)); dress(mesh, i, g.things[j], g.forms && g.forms[j], t.h); });
         settled(g, a, b); continue;
       }
       for (const t of g.list) if (!g.far || Math.hypot(t.x - eye.x, t.z - eye.z) < NEAR) place(g.near, a++, t, g.k, null, true, g.size); else place(g.far, b++, t, g.k, null, true, g.size);
@@ -232,8 +241,8 @@ export function buildTrees(scene, terrain) {
     }).catch((e) => console.warn(`${k.name} is not drawn:`, e.message));
   });
   refresh();
-  /** Get ready for rocks where there are none yet, or the first one laid in the editor would hold up the page. */
-  const prepare = () => { stonePictures(); };
+  /** Get ready for rocks and logs where there are none yet, or the first one laid in the editor would hold up the page. */
+  const prepare = () => { picturesOf('stone'); picturesOf('wood'); };
   return { refresh, update, setReal, setLight, prepare };
 }
 

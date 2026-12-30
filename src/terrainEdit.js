@@ -574,7 +574,7 @@ export function layThing(t, kind, x, z, turn, r, h) {
  * across `heading`. look: which of its variants it is. Returns [x, z, turn, r, h], as layThing takes them.
  */
 export function aimThing(kind, ax, az, bx, bz, { r, h, heading = 0, look = 0 }) {
-  const p = PROPS[kind], dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz), log = p.lies === 'log', short = d < 0.3, turn = turnFor(p, short ? heading + Math.PI / 2 : Math.atan2(dx, dz), look);
+  const p = PROPS[kind], dx = bx - ax, dz = bz - az, d = Math.hypot(dx, dz), log = p.long, short = d < 0.3, turn = turnFor(p, short ? heading + Math.PI / 2 : Math.atan2(dx, dz), look);
   if (!log || short) return [ax, az, turn, ...sizeOf(p, r, h)];
   const half = Math.min(Math.max(d / 2, p.size.r[0]), p.size.r[1]);
   return [ax + dx / d * half, az + dz / d * half, turn, ...sizeOf(p, half, h)];
@@ -603,7 +603,7 @@ export function plantTrees(t, x, z, r, count, kind, rand = Math.random, sizes = 
 function away(o, x, z) {
   const dx = x - o.x, dz = z - o.z, p = PROPS[o.kind];
   if (!p?.lies) return Math.hypot(dx, dz);
-  if (p.lies !== 'log') return Math.max(0, Math.hypot(dx, dz) - 0.8 * o.r);
+  if (!p.long) return Math.max(0, Math.hypot(dx, dz) - 0.8 * o.r);
   const sn = Math.sin(o.rot), cs = Math.cos(o.rot), a = dx * sn + dz * cs, along = Math.max(0, Math.abs(a) - o.r);
   return Math.max(0, Math.hypot(along, dx * cs - dz * sn) - 0.5 * o.h);
 }
@@ -642,8 +642,8 @@ export function tileSpan(t, id) {
 
 // A few heights at fixed spots. If a saved record was made on a different generated world, they differ.
 // GENERATOR goes last: raise it when the generator builds something new that the spots may miss (2: ruts on the trails; 3: logs, roots and rocks on them; 4: trails that meet
-// each other and the proving ground level; 5: puddles and pools on them; 6: rocks of other shapes).
-const GENERATOR = 6, SPOTS = 48;
+// each other and the proving ground level; 5: puddles and pools on them; 6: rocks of other shapes; 7: logs and stumps too).
+const GENERATOR = 7, SPOTS = 48;
 function probe(t) {
   const out = [], len = t.heights.length;
   for (let i = 0; i < SPOTS; i++) out.push(Math.round(t.heights[(i * 86243 + 4099) % len] * 1000) / 1000);

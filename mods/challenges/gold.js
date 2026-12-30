@@ -408,13 +408,13 @@ export default {
   }
  },
  "pine-forest": {
-  "ground": "fa2fa509c9d9a6c7",
-  "drove": "e24b02f8fbbf0447",
+  "ground": "58e77add0b0244f7",
+  "drove": "4cc875d37a89a634",
   "said": "Trail head: 4 m to either side, 643.0 m of road",
   "lanes": {
    "Trail head": {
-    "best": 112.3,
-    "pace": 250
+    "best": 110.9,
+    "pace": 35
    }
   }
  }

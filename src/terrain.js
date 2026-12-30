@@ -559,10 +559,10 @@ export class Terrain {
         const way = Math.atan2(ux, uz), side = rand() < 0.5 ? 1 : -1, pick = rand(), at = (s, o) => [x + ux * s + uz * o, z + uz * s - ux * o];   // s along the trail, o across it
         const beside = [9, -9, 13, -13].filter((o) => stony(...at(0, o))).length;
         if (wood(x, z) >= 3) {
-          if (pick < 0.6) put(PROP.LOG, ...at(0, (rand() - 0.5) * 1.6), way + Math.PI / 2 + (rand() - 0.5) * 0.7, 3 + rand() * 1.5, 0.16 + rand() * 0.14);
+          if (pick < 0.6) put(PROP.TIMBER, ...at(0, (rand() - 0.5) * 1.6), way + Math.PI / 2 + (rand() - 0.5) * 0.7, 3 + rand() * 1.5, 0.16 + rand() * 0.14);
           else {   // where a tree was cut at the edge of the trail: its stump, and for some of them the roots, which run out under the wheels
             const spot = at(0, side * (2.7 + rand() * 0.4));
-            put(PROP.STUMP, ...spot, rand() * 40, 0.4 + rand() * 0.2, 0.25 + rand() * 0.15);
+            put(PROP.STUB, ...spot, rand() * 40, 0.4 + rand() * 0.2, 0.25 + rand() * 0.15);
             if (pick < 0.9) put(PROP.ROOTS, ...spot, rand() * 40, 2.3 + rand() * 0.2, 0.12 + rand() * 0.09);
           }
         } else if (beside >= 2) {
@@ -581,7 +581,7 @@ export class Terrain {
       if (rocks < 90 && this.surface(x, z) === ROCK) { rocks++; put(big < 0.3 ? PROP.FLAGSTONE : PROP.STONE, x, z, turn, 0.7 + big * 0.8, 0.35 + tall * 0.65); } else if (logs < 110 && wood(x, z) >= 14) {
         const r = 1.6 + big * 2.6, sn = Math.sin(turn), cs = Math.cos(turn);
         let free = true; for (let s = -r; s <= r && free; s += 0.7) free = !this.propsNear(x + sn * s, z + cs * s).some((o) => Math.hypot(o.x - x - sn * s, o.z - z - cs * s) < 1);
-        if (free) { logs++; put(PROP.LOG, x, z, turn, r, 0.2 + tall * 0.35); }
+        if (free) { logs++; put(PROP.TIMBER, x, z, turn, r, 0.2 + tall * 0.35); }
       }
     }
     this.trees = this.trees.concat(things); this.indexTrees();
