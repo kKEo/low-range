@@ -32,12 +32,13 @@ const PLACE = `
 
 // r: the light met on the way to what is seen there, of what REACH metres of level ground in full sun hold. b: the same if no shade stood in the way. g: how far it is, of REACH.
 const SHAFTS = `
-  uniform highp sampler2DShadow tShadow; uniform mat4 uShadow; uniform float uUp; varying vec2 vUv;
+  uniform highp sampler2DShadow tShadow, tFar; uniform mat4 uShadow, uFar; uniform float uUp, uTrees; varying vec2 vUv;
   ${PLACE}
   float lit(vec3 p) {
     vec3 s = (uShadow * vec4(p, 1.0)).xyz; vec2 off = abs(s.xy - 0.5);
-    float known = 1.0 - smoothstep(0.38, 0.49, max(off.x, off.y));   // beyond the shadow map all counts as lit, and shade fades towards its edge
-    return known <= 0.0 || s.z >= 1.0 ? 1.0 : mix(1.0, texture(tShadow, s), known);
+    float known = 1.0 - smoothstep(0.38, 0.49, max(off.x, off.y)), beyond = 1.0;   // beyond the shadow map there is the one of the trees far off; without that all counts as lit there
+    if (known < 1.0 && uTrees > 0.0) beyond = texture(tFar, (uFar * vec4(p, 1.0)).xyz);
+    return known <= 0.0 || s.z >= 1.0 ? beyond : mix(beyond, texture(tShadow, s), known);
   }
   void main() {
     vec3 to = placeOf(vUv); float far = length(to), way = min(far, ${REACH.toFixed(1)}); vec3 dir = to / far;
@@ -188,23 +189,23 @@ const stand = (v) => ({
   hubs: v.wheels.map((w) => { const b = v.axles[w.axle].body; b.toWorld(w.lx, 0, 0, _at); return pose(b, _at[0], _at[1], _at[2]).multiply(_r.makeRotationY(w.steer)); }),
 });
 /** The box round a truck's body, in chassis coordinates, down to its axles and not to the ground. The measures are the drawn truck's (body.js), and what is fitted to it. */
-function boxOf(v, low, high) {
+export function boxOf(v, low, high) {
   const c = v.chassis, [front, rear] = [v.cfg.axles[0].z, v.cfg.axles[v.cfg.axles.length - 1].z]; let floor = -0.44;
   for (const { body: b } of v.axles) floor = Math.min(floor, (b.px - c.px) * c.r01 + (b.py - c.py) * c.r11 + (b.pz - c.pz) * c.r21 - 0.14);
   low.set(-1.02, floor, rear - 1.12); high.set(1.02, 1.25, front + 1.05);
 }
 
 export class Lens {
-  /** sun: the DirectionalLight whose shadows stand in the air. failed(error): told once if this browser cannot do it; from then on the scene is drawn plain. */
-  constructor(renderer, sun, failed = () => {}) {
-    this.renderer = renderer; this.sun = sun; this.failed = failed;
+  /** sun: the DirectionalLight whose shadows stand in the air. failed(error): told once if this browser cannot do it; from then on the scene is drawn plain. far: the light that carries the shadows of trees far off (world.js). */
+  constructor(renderer, sun, failed = () => {}, far = null) {
+    this.renderer = renderer; this.sun = sun; this.far = far; this.failed = failed;
     this.on = { shafts: false, blur: false }; this.strength = STRENGTH;
     this.broken = false; this.targets = null; this.seen = null; this.proven = new Set(); this.motion = new Motion(); this.size = new THREE.Vector2();
     this.eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.sheet = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)));
     this.sheet.frustumCulled = false;
     const place = { tDepth: { value: null }, uUnproject: { value: new THREE.Matrix4() } };   // shared by the passes
-    this.shafts = pass({ ...place, tShadow: { value: null }, uShadow: { value: new THREE.Matrix4() }, uUp: { value: 0 } }, SHAFTS);
+    this.shafts = pass({ ...place, tShadow: { value: null }, tFar: { value: null }, uShadow: { value: new THREE.Matrix4() }, uFar: { value: new THREE.Matrix4() }, uTrees: { value: 0 }, uUp: { value: 0 } }, SHAFTS);
     this.smooth = pass({ tAir: { value: null }, uStep: { value: new THREE.Vector2() } }, SMOOTH);
     const wide = { value: 1 };   // the height of the picture over its width
     this.moves = pass({ ...place, ...this.motion.uniforms, uWide: wide }, MOTION);
@@ -258,6 +259,7 @@ export class Lens {
     if (shafts) {
       const s = this.shafts.uniforms, m = this.smooth.uniforms, { width: w, height: h } = T.air;
       s.tShadow.value = sun.shadow.map.depthTexture; s.uShadow.value.copy(sun.shadow.matrix).multiply(_m.makeTranslation(x, y, z));   // read anew each frame: shadowSize() replaces the map
+      const far = this.far?.visible && this.far.shadow.map; s.uTrees.value = far ? 1 : 0; s.tFar.value = far ? far.depthTexture : s.tShadow.value; if (far) s.uFar.value.copy(this.far.shadow.matrix).multiply(_m.makeTranslation(x, y, z));
       s.uUp.value = y - sun.target.position.y;   // the target of the sun is the truck: how high the eye is over the ground there
       this._pass(this.shafts, T.air);
       m.tAir.value = T.air.texture; m.uStep.value.set(1 / w, 1 / h); this._pass(this.smooth, T.air2);

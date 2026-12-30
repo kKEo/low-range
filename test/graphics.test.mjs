@@ -6,7 +6,8 @@ import { World } from '../src/world.js';
 import { Terrain } from '../src/terrain.js';
 import * as THREE from '../vendor/three.module.js';
 import * as E from '../src/terrainEdit.js';
-import { TerrainView } from '../src/render/terrainMesh.js';
+import { TerrainView, openSky } from '../src/render/terrainMesh.js';
+import { farShade, farShadows, buildTrees } from '../src/render/world.js';
 import { soilMaterial, rutMudMaterial, pitMudMaterial, plainSoil, Kinds, SOILS } from '../src/render/soil.js';
 import { SETS } from '../src/render/grain.js';
 import { GROUND_SURFACES, SURF } from '../src/surfaces.js';
@@ -285,4 +286,25 @@ const sheets = (view) => view.chunks.filter((c) => c.water?.visible).map((c) => 
   if (!(at(...rutX)[SURF.DIRT] > 200)) bad.push(`a rut in grass is not down to the soil (${at(...rutX)})`);
   if (k.b[4 + SURF.MUD - 4] !== 255 || k.b[7] !== 128) bad.push('a rut full of mud is not mud');
   check(!bad.length, bad.length ? `soil: ${bad.slice(0, 3).join('; ')} (${bad.length} faults). See Kinds in src/render/soil.js` : `soil: each of ${seen.size} points of the ground is of its surface, and the same on both sides where two pieces meet; a rut in grass is down to the soil`);
+}
+
+// --- light and shade: how much of the sky the ground sees, and the shadows of trees far off ---
+{
+  const flat = pad(0.25, () => 0, 64), hill = pad(0.25, (x, z) => 0.3 * x - 0.2 * z, 64), rut = pad(0.25, (x) => (Math.abs(x) < 0.4 ? -0.3 : 0), 64), step = pad(0.25, (x) => (x > 0 ? 1 : 0), 64), crest = pad(0.25, (x) => -Math.abs(x) * 0.5, 64);
+  const at = (t, x, z = 0) => { const i = Math.round((x + t.half) / t.cell), j = Math.round((z + t.half) / t.cell); return openSky(t, i, j, t.heights[j * t.nv + i]); };
+  const inRut = at(rut, 0), foot = at(step, 0), below = openSky(rut, 128, 128, rut.heights[128 * rut.nv + 128] + 0.2);
+  check(at(flat, 0) === 1 && at(flat, -32, -32) === 1 && at(hill, 3, 5) > 0.999 && at(crest, 0) === 1 && inRut < 0.8 && inRut > 0.3 && foot < 0.75 && at(step, 10) === 1 && at(step, -10) === 1 && below > inRut,
+    `shade: level ground and an even slope see all of the sky, the bottom of a rut ${(100 * inRut).toFixed(0)} % and the foot of a step ${(100 * foot).toFixed(0)} %`);
+}
+{
+  const own = { lights_fragment_begin: 'nothing we know', shadowmap_pars_fragment: '' }, left = !farShade(own) && own.lights_fragment_begin === 'nothing we know', scene = new THREE.Scene(), far = farShadows(scene), S = far.light.shadow;
+  const { lights_fragment_begin: L, shadowmap_pars_fragment: P } = THREE.ShaderChunk, twice = farShade() && (THREE.ShaderChunk.lights_fragment_begin === L);
+  const open = (t) => (t.match(/^\s*#\s*if/gm) || []).length, shut = (t) => (t.match(/^\s*#\s*endif/gm) || []).length, whole = open(L) === shut(L) && open(P) === shut(P) && L.split('*= farShade()').length === 2 && P.includes('float farShade()');
+  const drawn = (x, trees) => { S.needsUpdate = false; far.update(new THREE.Vector3(x, 0, 0), trees); return S.needsUpdate; };
+  const off = drawn(0, 1); far.set(true); const log = [drawn(0, 1), drawn(5, 1), drawn(19, 1), drawn(21, 1), drawn(30, 1), drawn(30, 2), drawn(30, 2)].join();
+  check(left && twice && whole && !off && log === 'true,false,false,true,false,true,false' && far.light.intensity === 0 && !S.autoUpdate,
+    `shade: the shadows of trees far off are drawn again after 20 m or when the trees change, and not else (${log}); the light shader takes them${left ? ', and is left alone where it is another one' : ''}`);
+  const t = pad(0.5, () => 0, 64); t.trees = [0, 1].flatMap((kind) => Array.from({ length: 5 }, (_, i) => ({ kind, x: i * 4, z: kind * 6, y: 10, r: 0.2, h: 8, rot: i }))); const trees = buildTrees(scene, t), hidden = () => scene.children.filter((o) => o.isInstancedMesh && o.castShadow && !o.layers.isEnabled(0)), was = trees.changes, n = hidden().reduce((q, o) => q + o.count, 0);
+  t.trees = t.trees.slice(1); trees.refresh(); const fewer = hidden().reduce((q, o) => q + o.count, 0); trees.setLight(true); const none = hidden().length;
+  check(n === 10 && fewer === 9 && trees.changes > was && none === 0 && hidden().every((o) => o.layers.test(S.camera.layers)), `shade: every tree throws one (${n}, and ${fewer} after one was taken out), and with light graphics none does`);
 }

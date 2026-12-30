@@ -78,6 +78,26 @@ function addOverlay(material, u) {
   };
 }
 
+// Where the sky is looked for from a point of the ground: in four directions and against each of them, at these distances, metres.
+const AROUND = [0.5, 1, 2, 3], WAYS = [[1, 0], [0, 1], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2]], LOOKS = WAYS.length * AROUND.length;
+const steps = new Map();   // for a grid, by its cell and its width: how many points on that is, as [across, along, both in one]
+function stepsOf(t) {
+  const key = `${t.cell} ${t.nv}`; let l = steps.get(key);
+  if (!l) { l = new Int32Array(LOOKS * 3); WAYS.forEach(([x, z], w) => AROUND.forEach((r, k) => { const a = Math.round(x * r / t.cell), b = Math.round(z * r / t.cell); l.set([a, b, b * t.nv + a], (w * AROUND.length + k) * 3); })); steps.set(key, l); }
+  return l;
+}
+/** How much of the sky the point (i, j) of the ground's grid sees, 0 .. 1, at height y: all of it on the level and on an even slope, less in a rut, a ditch or at the foot of a step. l: stepsOf(t). */
+export function openSky(t, i, j, y, l = stepsOf(t)) {
+  const H = t.heights, N = t.n, nv = t.nv, k = j * nv + i, far = Math.ceil(AROUND[AROUND.length - 1] / t.cell), inside = i >= far && j >= far && i <= N - far && j <= N - far; let shut = 0, most = 0;
+  for (let n = 0; n < LOOKS; n++) {
+    const a = l[n * 3], b = l[n * 3 + 1], both = l[n * 3 + 2], q = n % AROUND.length;
+    const h = inside ? H[k + both] + H[k - both] : H[clamp(j + b, 0, N) * nv + clamp(i + a, 0, N)] + H[clamp(j - b, 0, N) * nv + clamp(i - a, 0, N)];   // both ways together, so that a slope takes nothing
+    const s = (h / 2 - y) / AROUND[q]; if (s > most) most = s;
+    if (q === AROUND.length - 1) { if (most > 0) shut += most / (0.6 + most); most = 0; }
+  }
+  return 1 - 0.9 * shut / WAYS.length;
+}
+
 export class TerrainView {
   constructor(terrain, scene) {
     this.t = terrain; this.noise = simplex(977); this.scene = scene;
@@ -196,7 +216,7 @@ export class TerrainView {
   invalidate(rc) {
     if (this.onChange) this.onChange(rc);
     if (this.apron && (rc[0] <= 0 || rc[1] <= 0 || rc[2] >= this.t.n || rc[3] >= this.t.n)) { const old = this.apron; this.group.remove(old); old.geometry.dispose(); this.group.add(this.apron = this._apron(this.t.lab)); }   // the edge it goes on from has moved
-    const reach = 9, nc = this.nc;   // a vertex's shading looks up to 8 cells to each side at the coarsest detail
+    const reach = Math.max(9, Math.ceil(AROUND[AROUND.length - 1] / this.t.cell) + 1), nc = this.nc;   // a vertex's shading looks up to 8 cells to each side at the coarsest detail, and for the sky (openSky)
     const cx0 = Math.max(0, Math.floor((rc[0] - reach) / CH)), cx1 = Math.min(nc - 1, Math.floor((rc[2] + reach) / CH));
     const cz0 = Math.max(0, Math.floor((rc[1] - reach) / CH)), cz1 = Math.min(nc - 1, Math.floor((rc[3] + reach) / CH));
     for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
@@ -247,7 +267,7 @@ export class TerrainView {
    * the ground and the physics, so it meets the walls of the rut where the tyres find it.
    */
   _buildMud(cx, cz) {
-    const t = this.t, H = t.heights, M = t.mud, nv = t.nv, N = t.n, cell = t.cell, half = t.half, noise = this.noise, x0 = cx * CH, z0 = cz * CH;
+    const t = this.t, H = t.heights, M = t.mud, nv = t.nv, N = t.n, cell = t.cell, half = t.half, noise = this.noise, x0 = cx * CH, z0 = cz * CH, looks = stepsOf(t);
     let any = false;
     for (let j = 0; j <= CH && !any; j++) for (let k = (z0 + j) * nv + x0, e = k + CH; k <= e; k++) if (M[k] !== 0) { any = true; break; }
     if (!any) return null;
@@ -259,7 +279,7 @@ export class TerrainView {
       const y1 = (a, b) => { const q = clamp(j + b, 0, N) * nv + clamp(i + a, 0, N); return M[q] !== 0 ? mudAt(t, q)[0] : y; };
       const gx = (y1(1, 0) - y1(-1, 0)) / (2 * cell), gz = (y1(0, 1) - y1(0, -1)) / (2 * cell), il = 1 / Math.sqrt(gx * gx + 1 + gz * gz);
       const wx = i * cell - half, wz = j * cell - half, shade = 1 + 0.16 * noise(wx * 0.9, wz * 0.9), a = MUD_TONES[0], b = MUD_TONES[1], v = pos.length / 3;
-      pos.push(wx, y, wz); nor.push(-gx * il, il, -gz * il); mud.push(y - H[k], thin);
+      pos.push(wx, y, wz); nor.push(-gx * il, il, -gz * il); mud.push(y - H[k], thin, openSky(t, i, j, y, looks));
       col.push((a.r + (b.r - a.r) * thin) * shade, (a.g + (b.g - a.g) * thin) * shade, (a.b + (b.b - a.b) * thin) * shade);
       at.set(k, v);
       return v;
@@ -268,19 +288,19 @@ export class TerrainView {
       for (const [a, b, c] of [[[i, j], [i, j + 1], [i + 1, j]], [[i + 1, j], [i, j + 1], [i + 1, j + 1]]]) {
         if (M[a[1] * nv + a[0]] === 0 && M[b[1] * nv + b[0]] === 0 && M[c[1] * nv + c[0]] === 0) continue;
         const p = point(...a), q = point(...b), r = point(...c);
-        if (mud[p * 2] > 0 || mud[q * 2] > 0 || mud[r * 2] > 0) idx.push(p, q, r);
+        if (mud[p * 3] > 0 || mud[q * 3] > 0 || mud[r * 3] > 0) idx.push(p, q, r);
       }
     }
     if (!idx.length) return null;
     const geo = new THREE.BufferGeometry(), put = (name, list, n) => geo.setAttribute(name, new THREE.Float32BufferAttribute(list, n));
-    put('position', pos, 3); put('normal', nor, 3); put('color', col, 3); put('aMud', mud, 2);
+    put('position', pos, 3); put('normal', nor, 3); put('color', col, 3); put('aMud', mud, 3);
     geo.setIndex(idx); geo.computeBoundingSphere();
     return geo;
   }
 
   _build(cx, cz, s) {
     const t = this.t, H = t.heights, S = t.surf, M = t.mud, nv = t.nv, cell = t.cell, half = t.half, N = t.n, noise = this.noise;
-    const P = t.pooled, n = CH / s, w = n + 1, base = w * w, count = base + 4 * w;
+    const P = t.pooled, looks = stepsOf(t), n = CH / s, w = n + 1, base = w * w, count = base + 4 * w;
     const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), col = new Float32Array(count * 3), kinds = new Kinds(count);
     let share = null;   // far off, how much of what each corner stands for the water of a pool hides
     const x0 = cx * CH, z0 = cz * CH, id = 1 / (2 * s * cell);
@@ -327,7 +347,7 @@ export class TerrainView {
           if (sum > 0) (share ||= new Float32Array(count))[v] = sum / (s * s * MURKY);
           if (P[k] !== 0) pos[v * 3 + 1] = Math.max(h, t.poolY[P[k]]);
         }
-        col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl; kinds.set(v, sf, worn, muddy, white, damp);
+        col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = bl; kinds.set(v, sf, worn, muddy, white, damp, openSky(t, gi, gj, h, looks));
       }
     }
     const idx = new Uint16Array(n * n * 6 + 4 * n * 12);

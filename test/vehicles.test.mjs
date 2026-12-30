@@ -11,6 +11,9 @@ import path from 'node:path';
 import { FORMAT, checkVehicle, resolveVehicle } from '../src/vehicles.js';
 import { ROOT, loadVehicle, rebuildIndex } from '../tools/vehicles.mjs';
 import { TruckView } from '../src/render/truck.js';
+import { Coat } from '../src/render/dirt.js';
+import * as THREE from '../vendor/three.module.js';
+import { KEPT, changed } from './shader.mjs';
 
 const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
 const saidAsync = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
@@ -115,4 +118,16 @@ try {
     for (; stop < 10 / DT && v.kmh > 1; stop++) { if (stop % 16 === 0) v.applyDriver(0, 1, 0, 0, 0.016); v.step(DT); }
     check(level && top > 50 && stop * DT < 6 && !v.upsideDown && Number.isFinite(v.chassis.px), `${cfg.name}: rests level (${pitch.toFixed(2)}° pitch), reaches ${top.toFixed(0)} km/h in 8 s on asphalt and stops from there in ${(stop * DT).toFixed(1)} s`);
   }
+}
+
+// The coat of a truck (src/render/dirt.js): on what is outside and underneath, and each truck has its own.
+{
+  const make = () => { const v = settle(buildVehicle(STOCK, ENV), 0.1), view = new TruckView(new THREE.Scene(), v), glass = view.glass, cab = view.cab.material, coat = new Coat(v, view); coat.update(); return { v, view, coat, glass, cab }; }, a = make(), b = make(), bad = [];
+  if (a.view.glass !== a.glass || !a.coat.materials.every((m) => !m.transparent) || a.view.cab.material !== a.cab) bad.push('the glass or the cab has one as well');
+  if (a.coat.materials.some((m) => b.coat.materials.includes(m)) || a.coat.uniforms.uToTruck === b.coat.uniforms.uToTruck) bad.push('two trucks share theirs');
+  for (const m of [a.view.body.children[0], ...a.view.wheels, ...a.view.axles, a.view.suspension.onChassis].map((o) => o.material)) if (!a.coat.materials.includes(m)) bad.push(`the ${m.type} of a part has none`);
+  a.view.update(true); if (a.view.tailMat.emissiveIntensity < 1 || a.coat.materials.includes(a.view.tailMat)) bad.push('the tail lamps do not glow');
+  const { vertex, fragment, missing } = changed(a.coat.materials[0]), word = (vertex + fragment).match(KEPT); if (missing.length) bad.push(`three.js has no ${missing.join(', ')} any more`); if (word) bad.push(`"${word[0]}" is a word of the shader language`);
+  const c = a.v.chassis, p = new THREE.Vector3(c.px, c.py, c.pz).applyMatrix4(a.coat.uniforms.uToTruck.value); if (p.length() > 1e-6) bad.push('it is not reckoned from the middle of the truck');
+  check(!bad.length, bad.length ? `coat: ${bad.join('; ')}. See src/render/dirt.js` : `coat: ${a.coat.materials.length} materials of a truck carry it, each truck has its own, and glass, lamps and the cab stay as they are`);
 }

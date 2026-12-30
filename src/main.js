@@ -14,6 +14,8 @@ import { TerrainView } from './render/terrainMesh.js';
 import { buildAtmosphere, buildTrees, buildMarkers } from './render/world.js';
 import { Lens } from './render/lens.js';
 import { vehicleView } from './render/views.js';
+import { Coat } from './render/dirt.js';
+import { standOver } from './render/soil.js';
 import { Others } from './render/others.js';
 import { Together } from './net.js';
 import { groundHash, roomOf } from './together.js';
@@ -210,7 +212,7 @@ async function boot() {
   const ground = new TerrainView(terrain, scene);
   const trees = buildTrees(scene, terrain), markers = buildMarkers(scene, terrain);
   // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
-  const { view: truck, error: modelError } = await vehicleView(scene, vehicle);
+  const { view: truck, error: modelError } = await vehicleView(scene, vehicle), coat = new Coat(vehicle, truck);
   const effects = new Effects(scene);
   let graphicsPick = pickedGraphics(), tooSlow = false;   // tooSlow: automatic graphics went down to light on this visit
   const phone = window.matchMedia('(pointer: coarse)').matches;
@@ -218,12 +220,12 @@ async function boot() {
   const effectsOn = pickedEffects(window.matchMedia('(prefers-reduced-motion: reduce)').matches);   // sun shafts and motion blur, as switched on for this visit
   const lens = new Lens(renderer, atmosphere.sun, (e) => {
     console.warn('No effects:', e); hud.toast(`${NO_EFFECTS} Update the browser, or drive on without them.`, 8); card.effects({}, NO_EFFECTS);
-  });
+  }, atmosphere.far);
   /** Draw at the level `graphics`. Nature has its own say in it (see setGraphics). */
   const applyGraphics = () => {
     lens.set(effectsFor(graphics, effectsOn));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, graphics.ratio)); atmosphere.shadowSize(graphics.shadows);
-    ground.detail = graphics.ground; ground.plain(graphics.light); effects.share = graphics.dust; trees.setLight(graphics.light); truck.plain(graphics.light); truck.belly(true);
+    ground.detail = graphics.ground; ground.plain(graphics.light); atmosphere.distant(!graphics.light); effects.share = graphics.dust; trees.setLight(graphics.light); truck.plain(graphics.light); truck.belly(true);
     document.body.classList.toggle('light', graphics.light);
   };
   applyGraphics();
@@ -631,7 +633,7 @@ async function boot() {
     if (graphics.light) truck.belly(!hidesBelly(vehicle.chassis, camera.position));
     camera.getWorldDirection(gaze);
     nature.update(paused && !editor.active ? 0 : dt, now, camera.position, gaze, editor.active ? editor.focus || focus : camera.position, [vehicle, ...others.vehicles()]);
-    atmosphere.update(camera, focus, now);
+    atmosphere.update(camera, focus, now, trees.changes); coat.update(); standOver([vehicle, ...others.vehicles()], camera.position);
     // From the driver's seat the truck's own dials stand in for those on the page.
     const seated = driving && !editor.active && rig.inCab;
     document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);

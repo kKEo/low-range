@@ -11,6 +11,9 @@ import { grainMaterial, picturesOf, logShadow, stoneOf, woodOf, dressing, dress,
 import { formOf } from '../lying.js';
 import { Habitat } from '../habitat.js';
 
+const FAR_LAYER = 1;      // what is only there to throw a shadow into the far shadow map, and is never seen itself
+const FAR_REACH = 120, FAR_STEP = 20;   // that map reaches so many metres round the truck, and is drawn again when it has gone so far from its middle
+
 export const SUN_DIR = new THREE.Vector3(0.52, 0.56, 0.64).normalize();
 const HORIZON = new THREE.Color(0xc9d9df);
 
@@ -63,6 +66,55 @@ function skyMaterial() {
   });
 }
 
+/**
+ * Let a second shadow map shade the sun beyond the first one. A light without brightness carries it, and three.js would only take that light's own shine away with it; so its light shader is
+ * changed here, before any material is compiled: where a scene has two such maps, the second one is the first light's too. Returns false where the text it looks for is another one.
+ */
+export function farShade(chunks = THREE.ShaderChunk) {
+  if (chunks.lights_fragment_begin.includes('farShade')) return true;
+  const own = /RE_Direct\( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);/, loop = chunks.lights_fragment_begin.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
+  const rest = chunks.lights_fragment_begin.slice(loop), at = chunks.shadowmap_pars_fragment.lastIndexOf('#endif');
+  if (loop < 0 || !own.test(rest) || at < 0 || !/float getShadow\( sampler2DShadow shadowMap/.test(chunks.shadowmap_pars_fragment)) return false;
+  chunks.lights_fragment_begin = chunks.lights_fragment_begin.slice(0, loop) + rest.replace(own, (line) => `
+    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF )
+      #if UNROLLED_LOOP_INDEX == 0
+        if ( receiveShadow ) directLight.color *= farShade();
+        ${line}
+      #endif
+    #else
+      ${line}
+    #endif`);
+  chunks.shadowmap_pars_fragment = `${chunks.shadowmap_pars_fragment.slice(0, at)}
+  #if NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF )
+    float farShade() {
+      vec2 in1 = abs( vDirectionalShadowCoord[ 0 ].xy - 0.5 ), in2 = abs( vDirectionalShadowCoord[ 1 ].xy - 0.5 );
+      float there = smoothstep( 0.42, 0.5, max( in1.x, in1.y ) ) * ( 1.0 - smoothstep( 0.42, 0.5, max( in2.x, in2.y ) ) );
+      if ( there <= 0.0 ) return 1.0;
+      return mix( 1.0, texture( directionalShadowMap[ 1 ], vDirectionalShadowCoord[ 1 ].xyz + vec3( 0.0, 0.0, directionalLightShadows[ 1 ].shadowBias ) ), there );   // one look: they are far off, and soft as they are
+    }
+  #endif
+  #endif`;
+  return true;
+}
+
+/** The shadows of trees far off. Neither the trees nor the sun move, so their map is drawn again only now and then. light: the one that carries it. */
+export function farShadows(scene) {
+  const light = new THREE.DirectionalLight(0xffffff, 0), shadow = light.shadow, c = shadow.camera, can = farShade();
+  light.castShadow = true; light.visible = false; shadow.mapSize.set(2048, 2048); shadow.autoUpdate = false; shadow.bias = -0.001; shadow.normalBias = 0.3;
+  c.left = c.bottom = -FAR_REACH; c.right = c.top = FAR_REACH; c.near = 1; c.far = 700; c.layers.set(FAR_LAYER); scene.add(light, light.target);
+  if (!can) console.warn('Trees far off are drawn without shadows: the light shader of three.js is another one than farShade in src/render/world.js expects.');
+  let drawn = -1; const at = light.target.position;
+  return {
+    light,
+    set(on) { if (light.visible === (on && can)) return; light.visible = on && can; drawn = -1; if (!light.visible) { shadow.map?.depthTexture?.dispose(); shadow.map?.dispose(); shadow.map = null; } },
+    /** focus: where the truck is; trees: how often the trees have changed (buildTrees). */
+    update(focus, trees) {
+      if (!light.visible || (trees === drawn && Math.max(Math.abs(at.x - focus.x), Math.abs(at.z - focus.z)) <= FAR_STEP)) return;
+      drawn = trees; at.copy(focus); light.position.copy(focus).addScaledVector(SUN_DIR, 350); shadow.needsUpdate = true;
+    },
+  };
+}
+
 export function buildAtmosphere(scene, renderer) {
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), skyMaterial());
   sky.scale.setScalar(4000); sky.frustumCulled = false; sky.renderOrder = -10;
@@ -82,12 +134,17 @@ export function buildAtmosphere(scene, renderer) {
   const sc = sun.shadow.camera; sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26; sc.near = 1; sc.far = 260;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target);
+  const distant = farShadows(scene);
   scene.add(new THREE.HemisphereLight(0xcfe2f5, 0x5d5040, 0.35));
 
   let span = 26;
   return {
-    sky, sun,
-    update(camera, focus, time) {
+    sky, sun, far: distant.light,
+    /** With shadows of trees far off, or without. */
+    distant(on) { distant.set(on); },
+    /** trees: how often what stands on the ground has changed (buildTrees), for its shadows far off. */
+    update(camera, focus, time, trees = 0) {
+      distant.update(focus, trees);
       sky.position.copy(camera.position); sky.material.uniforms.uTime.value = time;
       sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(SUN_DIR, 120 * span / 26);
     },
@@ -143,6 +200,7 @@ export function buildTrees(scene, terrain) {
   // Per kind, the pieces to draw at every one of them. A kind with a model has none until the model has loaded.
   const pieces = PROPS.map((k) => (k.shape ? [{ geo: SHAPES[k.shape](), mat: k.solid ? mat : living(mat.clone(), { bends: true }), at: null, tint: true }] : []));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  let changes = 0, thrown = null;   // thrown: what throws the shadows far off, by the shape of the tree
   let meshes = [], real = false, light = false, leaves = null, soft = null;   // soft: leaves that lie down under the truck
   const looks = new Map();   // the realistic shapes, made when they are first drawn: look -> { near, far, size }
   const farGeo = new Map();   // the simple shapes, made when they are first drawn
@@ -211,6 +269,15 @@ export function buildTrees(scene, terrain) {
       }
     });
     lookAround();
+    if (thrown) for (const old of thrown) { scene.remove(old); old.dispose(); }
+    thrown = []; changes++;
+    if (!light) PROPS.forEach((k, kind) => {
+      if (!FAR_SHAPES[k.shape]) return;
+      const list = terrain.trees.filter((t) => t.kind === kind); if (!list.length) return;
+      if (!farGeo.has(k.shape)) farGeo.set(k.shape, FAR_SHAPES[k.shape]());
+      const mesh = new THREE.InstancedMesh(farGeo.get(k.shape), mat, list.length); mesh.layers.set(FAR_LAYER); mesh.castShadow = true; mesh.frustumCulled = false;
+      list.forEach((t, i) => place(mesh, i, t, k, null, false)); scene.add(mesh); thrown.push(mesh);
+    });
   };
   const settled = (g, a, b) => { for (const [mesh, n] of [[g.near, a], [g.far, b]]) if (mesh) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; if (g.things) dressed(mesh); } };
   /** Where things come in two shapes (trees when realistic or with light graphics, rocks and logs always): the full one near the eye, the simpler one far off. */
@@ -243,7 +310,7 @@ export function buildTrees(scene, terrain) {
   refresh();
   /** Get ready for rocks and logs where there are none yet, or the first one laid in the editor would hold up the page. */
   const prepare = () => { picturesOf('stone'); setTimeout(() => picturesOf('wood'), 300); };   // not both at once: each takes a tenth of a second or more
-  return { refresh, update, setReal, setLight, prepare };
+  return { refresh, update, setReal, setLight, prepare, get changes() { return changes; } };
 }
 
 /** A striped pole with a pennant at every place the number keys jump to, and a pair of green ones at each finish. */

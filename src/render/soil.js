@@ -6,6 +6,7 @@ import * as THREE from '../../vendor/three.module.js';
 import { GROUND_SURFACES, SURF } from '../surfaces.js';
 import { SETS, textureOf } from './grain.js';
 import { SUN_DIR } from './world.js';
+import { boxOf } from './lens.js';
 
 // How each surface's picture is laid on. size: metres that it covers. depth: how strongly its light and dark show; lean: how strongly its relief does. dull: 0 .. 1, a mirror to none at all.
 export const SOILS = {
@@ -25,13 +26,13 @@ const MIRE = 7.3, DEEP = 0.16, LOOKS = 12;   // LOOKS: steps in which the eye's 
 
 if (GROUND_SURFACES.length !== 7 || SETS.ground.layers.length !== 8) throw new Error('src/render/soil.js draws seven ground surfaces. For another one, add a picture to PAINT and SETS.ground in src/render/grain.js, a line to SOILS, and room for it in KINDS.');
 
-/** How much of each surface a point of the mesh is: seven shares, and how wet it is. Two attributes of four bytes. */
+/** How much of each surface a point of the mesh is: seven shares, and how wet it is; and how much of the sky it sees. Attributes of four bytes, as graphics cards like them. */
 export class Kinds {
-  constructor(count) { this.a = new Uint8Array(count * 4); this.b = new Uint8Array(count * 4); this.w = new Float64Array(7); }
+  constructor(count) { this.a = new Uint8Array(count * 4); this.b = new Uint8Array(count * 4); this.c = new Uint8Array(count * 4); this.w = new Float64Array(7); }
   /**
-   * Point v is of `surface`. worn: how much of a rut shows there, 0 .. 1; mud: how much of it the mud in that rut covers; snow: how much lies there; wet: 0 .. 1, for mud how thin it is.
+   * Point v is of `surface`. worn: how much of a rut shows there, 0 .. 1; mud: how much of it the mud in that rut covers; snow: how much lies there; wet: 0 .. 1, for mud how thin it is; sky: how much of it is open, 0 .. 1.
    */
-  set(v, surface, worn = 0, mud = 0, snow = 0, wet = 0) {
+  set(v, surface, worn = 0, mud = 0, snow = 0, wet = 0, sky = 1) {
     const w = this.w, { GRASS, DIRT, GRAVEL, MUD, SAND } = SURF; w.fill(0); w[surface] = 1;
     // What the wheels leave: bare soil in grass, gravel with the fines showing, sand that no longer lies in ripples.
     const gone = surface === GRASS ? worn : surface === GRAVEL || surface === SAND ? 0.6 * worn : 0; w[surface] -= gone; w[DIRT] += gone;
@@ -39,16 +40,48 @@ export class Kinds {
     const a = this.a, b = this.b, o = v * 4;
     for (let i = 0; i < 4; i++) a[o + i] = Math.round(w[i] * 255);
     for (let i = 0; i < 3; i++) b[o + i] = Math.round(w[i + 4] * 255);
-    b[o + 3] = Math.round(Math.min(1, Math.max(0, wet)) * 255);
+    b[o + 3] = Math.round(Math.min(1, Math.max(0, wet)) * 255); this.c[o] = Math.round(sky * 255);
   }
-  copy(from, to) { for (const l of [this.a, this.b]) l.copyWithin(to * 4, from * 4, from * 4 + 4); }
-  on(geo) { geo.setAttribute('aSoilA', new THREE.BufferAttribute(this.a, 4, true)); geo.setAttribute('aSoilB', new THREE.BufferAttribute(this.b, 4, true)); }
+  copy(from, to) { for (const l of [this.a, this.b, this.c]) l.copyWithin(to * 4, from * 4, from * 4 + 4); }
+  on(geo) { geo.setAttribute('aSoilA', new THREE.BufferAttribute(this.a, 4, true)); geo.setAttribute('aSoilB', new THREE.BufferAttribute(this.b, 4, true)); geo.setAttribute('aSoilC', new THREE.BufferAttribute(this.c, 4, true)); }
+}
+
+// What stands over the ground and takes light from the sky away: the trucks. For each of the nearest its body, as a box, and its tyres, as balls.
+const TRUCKS = 4, TYRES = 4;
+const UNDER = {
+  uUnder: { value: 0 }, uToTruck: { value: Array.from({ length: TRUCKS }, () => new THREE.Matrix4()) },
+  uBoxLow: { value: Array.from({ length: TRUCKS }, () => new THREE.Vector3()) }, uBoxHigh: { value: Array.from({ length: TRUCKS }, () => new THREE.Vector3()) },
+  uTyre: { value: Array.from({ length: TRUCKS * TYRES }, () => new THREE.Vector4()) },
+};
+const _at = new Float64Array(3), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
+/** Tell the ground where the trucks stand. vehicles: this page's own first; eye: where the camera is. */
+export function standOver(vehicles, eye) {
+  const far = (v) => Math.hypot(v.chassis.px - eye.x, v.chassis.py - eye.y, v.chassis.pz - eye.z), near = vehicles.length > TRUCKS ? vehicles.slice().sort((a, b) => far(a) - far(b)).slice(0, TRUCKS) : vehicles;
+  UNDER.uUnder.value = near.length;
+  near.forEach((v, t) => {
+    const c = v.chassis; UNDER.uToTruck.value[t].compose(_p.set(c.px, c.py, c.pz), _q.set(c.qx, c.qy, c.qz, c.qw), _one).invert();
+    boxOf(v, UNDER.uBoxLow.value[t], UNDER.uBoxHigh.value[t]);
+    for (let w = 0; w < TYRES; w++) { const wheel = v.wheels[w], u = UNDER.uTyre.value[t * TYRES + w]; if (!wheel) { u.set(0, 1e6, 0, 0); continue; } v.axles[wheel.axle].body.toWorld(wheel.lx, 0, 0, _at); u.set(_at[0], _at[1], _at[2], v.cfg.tire.radius); }
+  });
 }
 
 const list = (key) => `float[](${GROUND_SURFACES.map((s) => SOILS[s.id][key].toFixed(3)).join(', ')})`;
 const PARS = `
   uniform lowp sampler2DArray uSoil; varying vec3 vSpot, vSlope;   // the place in the world, metres, and which way the ground looks there
   const float SIZE[7] = ${list('size')}, DEPTH[7] = ${list('depth')}, LEAN[7] = ${list('lean')}, DULL[7] = ${list('dull')};
+  uniform int uUnder; uniform mat4 uToTruck[${TRUCKS}]; uniform vec3 uBoxLow[${TRUCKS}], uBoxHigh[${TRUCKS}]; uniform vec4 uTyre[${TRUCKS * TYRES}];
+  /** How much of the sky the trucks leave: less under a body, the lower it is, and little where a tyre stands. */
+  float underTrucks() {
+    float left = 1.0;
+    for (int t = 0; t < uUnder; t++) {
+      vec3 q = (uToTruck[t] * vec4(vSpot, 1.0)).xyz; if (dot(q, q) > 30.0) continue;
+      float gap = max(uBoxLow[t].y - q.y, 0.05); vec2 off = max(max(uBoxLow[t].xz - q.xz, q.xz - uBoxHigh[t].xz), 0.0), into = min(q.xz - uBoxLow[t].xz, uBoxHigh[t].xz - q.xz);
+      float soft = 0.25 + gap, over = (1.0 - smoothstep(0.0, soft, length(off))) * (0.55 + 0.45 * smoothstep(0.0, soft, min(into.x, into.y)));
+      left *= 1.0 - 0.82 * over / (1.0 + 0.6 * gap * gap);
+      for (int w = t * ${TYRES}; w < t * ${TYRES} + ${TYRES}; w++) { vec3 d = uTyre[w].xyz - vSpot; float far = dot(d, d) + 1e-4, r = uTyre[w].w; left *= 1.0 - 0.9 * min(1.0, r * r / far) * clamp(d.y / sqrt(far), 0.0, 1.0); }
+    }
+    return left;
+  }
   const int MUDDY = ${SURF.MUD};
   struct Soil { float shade, high, dull, gloss, silt, sun, sky; vec3 lean; };   // silt: how much of it is cloudy water; sun, sky: how much of their light gets there
   vec3 spotX, spotY;   // how the place changes from one pixel to the next
@@ -114,13 +147,13 @@ const DONE = `vec3 bare = diffuseColor.rgb; diffuseColor.rgb = mix(bare * ${BRIG
 /** Give a material the picture of the ground. here: GLSL that makes \`Soil soil\` for a point; vary: what that needs from the corners. */
 function soiled(name, material, here, { vertex = ['', ''], pars = '', then = '' } = {}) {
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.uSoil = { value: textureOf('ground') };
+    Object.assign(shader.uniforms, UNDER, { uSoil: { value: textureOf('ground') } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vSpot, vSlope;${vertex[0]}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvSpot = (modelMatrix * vec4(transformed, 1.0)).xyz; vSlope = mat3(modelMatrix) * objectNormal;${vertex[1]}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}${pars}`)
-      .replace('#include <color_fragment>', `${START}\n${here}\n${DONE}\n${then}`)
+      .replace('#include <color_fragment>', `${START}\n${here}\nsoil.sky *= underTrucks();\n${DONE}\n${then}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = soil.dull;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= soil.gloss; material.specularColorBlended *= soil.gloss; material.specularF90 *= soil.gloss;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= soil.sun; reflectedLight.directSpecular *= soil.sun; reflectedLight.indirectDiffuse *= soil.sky; reflectedLight.indirectSpecular *= soil.sky;')
@@ -142,16 +175,17 @@ export const soilMaterial = () => soiled('ground', new THREE.MeshStandardMateria
     soil = Soil(mix(soil.shade, other.shade, k), mix(soil.high, other.high, k), mix(soil.dull, other.dull, k), mix(soil.gloss, other.gloss, k), mix(soil.silt, other.silt, k), mix(soil.sun, other.sun, k), mix(soil.sky, other.sky, k), mix(soil.lean, other.lean, k));
   }
   #endif
+  soil.sky *= vSky;
   if (one != MUDDY) soil.dull = mix(soil.dull, 0.72, vSoilB.w * (1.0 - 0.5 * soil.high));   // at the edge of water`,
-{ vertex: ['\nattribute vec4 aSoilA, aSoilB; varying vec4 vSoilA, vSoilB;', '\nvSoilA = aSoilA; vSoilB = aSoilB;'], pars: 'varying vec4 vSoilA, vSoilB;' });
+{ vertex: ['\nattribute vec4 aSoilA, aSoilB, aSoilC; varying vec4 vSoilA, vSoilB; varying float vSky;', '\nvSoilA = aSoilA; vSoilB = aSoilB; vSky = aSoilC.x;'], pars: 'varying vec4 vSoilA, vSoilB; varying float vSky;' });
 
 /**
  * The mud in ruts. It fades in over the first centimetres and is opaque from there on, so it does not show how deep it is. It hides what is drawn after it and
- * lies behind or under it: the water of a pool. aMud of its mesh: its depth in metres, and how thin it is.
+ * lies behind or under it: the water of a pool. aMud of its mesh: its depth in metres, how thin it is, and how much of the sky it sees.
  */
 export const rutMudMaterial = () => soiled('rut', new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
-  'if (vMud.x <= 0.0) discard;\nSoil soil = mudOf(vMud.y);',
-  { vertex: ['\nattribute vec2 aMud; varying vec2 vMud;', '\nvMud = aMud;'], pars: 'varying vec2 vMud;', then: 'diffuseColor.a *= smoothstep(0.0, 0.025, vMud.x);' });
+  'if (vMud.x <= 0.0) discard;\nSoil soil = mudOf(vMud.y); soil.sky *= vMud.z;',
+  { vertex: ['\nattribute vec3 aMud; varying vec3 vMud;', '\nvMud = aMud;'], pars: 'varying vec3 vMud;', then: 'diffuseColor.a *= smoothstep(0.0, 0.025, vMud.x);' });
 
 /** The mud in a pit. */
 export const pitMudMaterial = () => soiled('pit', new THREE.MeshStandardMaterial({ color: 0x4a3320, metalness: 0 }), `Soil soil = mudOf(${PIT});`);
