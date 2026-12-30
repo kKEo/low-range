@@ -195,7 +195,7 @@ export function textureOf(set) {
   return t;
 }
 
-const CLOUD = 32;
+export const CLOUD = 32;
 let clouds = null;
 /** Noise in space, for what does not go by a side: where moss settles, the cracks in cut wood. A number for each of 32 x 32 x 32 points, over and over; looked up, for to reckon it anew for each pixel took longer than all else. */
 export function cloud() {

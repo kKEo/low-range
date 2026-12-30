@@ -16,6 +16,7 @@ import { Lens } from './render/lens.js';
 import { vehicleView } from './render/views.js';
 import { Coat } from './render/dirt.js';
 import { Tracks } from './render/tracks.js';
+import { Rings } from './render/pools.js';
 import { standOver } from './render/soil.js';
 import { Others } from './render/others.js';
 import { Together } from './net.js';
@@ -232,7 +233,7 @@ async function boot() {
   applyGraphics();
   // The undergrowth and the animals. They follow the ground and the trees when those are edited.
   const nature = new Nature(scene, terrain, trees, effects.fx, graphics.light), gaze = new THREE.Vector3();
-  const tracks = new Tracks(scene, terrain); tracks.show(!graphics.light);
+  const tracks = new Tracks(scene, terrain), rings = new Rings(); tracks.show(!graphics.light); rings.on = !graphics.light;
   ground.onChange = (rc) => { nature.reground(rc); tracks.clear(rc); };
   const woods = { refresh() { trees.refresh(); nature.replant(); }, prepare() { trees.prepare(); } };
   const hud = new Hud(), sound = new Sound();
@@ -375,7 +376,7 @@ async function boot() {
     const now = levelFor(graphicsPick, phone, tooSlow);
     if (now !== graphics) {
       graphics = now; warned = false; pace.reset();
-      applyGraphics(); tracks.show(!graphics.light); nature.setLight(graphics.light); setNature(nature.level, nature.on);
+      applyGraphics(); tracks.show(!graphics.light); rings.on = !graphics.light; nature.setLight(graphics.light); setNature(nature.level, nature.on);
     }
     card.graphics(graphicsPick, graphicsPick === AUTO ? `Now ${graphics.name.toLowerCase()}. ${graphics.tip}` : graphics.tip);
     lens.set(effectsFor(graphics, effectsOn));
@@ -623,7 +624,7 @@ async function boot() {
         zoneT = 0;
         hud.zone(run ? `${lab.name} · ${run.label}` : terrain.placeName(c.px, c.pz));
       }
-      effects.emit(vehicle, dt); effects.update(dt, canvas.clientHeight);
+      effects.emit(vehicle, dt); effects.update(dt, canvas.clientHeight, atmosphere.sun);
       sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, effects.slide, effects.rough, vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);
     }
     mods.tell('frame', dt, now);
@@ -636,7 +637,7 @@ async function boot() {
     camera.getWorldDirection(gaze);
     nature.update(paused && !editor.active ? 0 : dt, now, camera.position, gaze, editor.active ? editor.focus || focus : camera.position, [vehicle, ...others.vehicles()]);
     const trucks = [vehicle, ...others.vehicles()];
-    atmosphere.update(camera, focus, now, trees.changes); coat.update(terrain, paused || editor.active ? 0 : dt); standOver(trucks, camera.position); if (!paused && !editor.active) tracks.lay(trucks, dt, camera.position);
+    atmosphere.update(camera, focus, now, trees.changes); coat.update(terrain, paused || editor.active ? 0 : dt); standOver(trucks, camera.position); if (!paused && !editor.active) tracks.lay(trucks, dt, camera.position); rings.update(terrain, trucks, paused ? 0 : dt, camera.position);
     // From the driver's seat the truck's own dials stand in for those on the page.
     const seated = driving && !editor.active && rig.inCab;
     document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);

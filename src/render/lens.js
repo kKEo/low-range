@@ -2,15 +2,20 @@
 // between it. Motion blur: what moves across the picture while the shutter is open leaves a streak. With nothing of it switched on, the scene goes straight to the canvas.
 
 import * as THREE from '../../vendor/three.module.js';
+import { cloud, CLOUD, LUMPS } from './grain.js';
 
 export const REACH = 40;            // metres of air that are looked through; the sun's shadow map reaches 26 m round the truck
 const STEPS = 8;                    // looks at the shadow map along the way
 const THICK = 0.022;                // how much of the light a metre of air scatters
 const STRENGTH = 1.4;               // how much of that shows, looking into the sun
 const HIGH = 7;                      // the haze lies on the ground: this many metres up there is a third of it
+const PATCH = 9, UNEVEN = 0.95;     // the haze is not the same everywhere: patches so many metres large, and how much thicker or thinner they are than it is on average
+const WIND = [0.55, 0.04, 0.32];    // metres a second at which they drift
 const OPEN = 0.97, WOOD = 0.66;     // the share of sunlit air that the picture is taken to show already, in the open and in a wood: with more sun the air is brighter, with less it is darker
 const AROUND = 24;                  // metres round the truck in which trees count for a wood
 const CROWN = 10;                   // a crown is this many times as wide as its trunk, which is what `r` of a tree says (see world.js)
+/** How thick the haze is where the noise is n, against what it is on average. As in the shader, for the test. */
+export const thickAt = (n) => { const q = Math.min(1, Math.max(0, (n - 0.22) / 0.56)); return 1 + UNEVEN * (2 * q * q * (3 - 2 * q) - 1); };
 const TINT = [1.0, 0.93, 0.78];
 export const EXPOSURE = 0.012;      // seconds the shutter is open: a time, not a share of a frame, so that speed looks the same at 30 and at 120 frames a second
 export const LONGEST = 0.025;       // the longest streak, of the picture's width
@@ -32,7 +37,8 @@ const PLACE = `
 
 // r: the light met on the way to what is seen there, of what REACH metres of level ground in full sun hold. b: the same if no shade stood in the way. g: how far it is, of REACH.
 const SHAFTS = `
-  uniform highp sampler2DShadow tShadow, tFar; uniform mat4 uShadow, uFar; uniform float uUp, uTrees; varying vec2 vUv;
+  uniform highp sampler2DShadow tShadow, tFar; uniform mat4 uShadow, uFar; uniform float uUp, uTrees; uniform vec3 uDrift;
+  ${LUMPS} varying vec2 vUv;
   ${PLACE}
   float lit(vec3 p) {
     vec3 s = (uShadow * vec4(p, 1.0)).xyz; vec2 off = abs(s.xy - 0.5);
@@ -44,7 +50,7 @@ const SHAFTS = `
     vec3 to = placeOf(vUv); float far = length(to), way = min(far, ${REACH.toFixed(1)}); vec3 dir = to / far;
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), sum = 0.0, all = 0.0;
     for (int i = 0; i < ${STEPS}; i++) {
-      float t = way * (float(i) + grain) / ${STEPS.toFixed(1)}, w = exp(-${THICK} * t - max(uUp + dir.y * t, 0.0) / ${HIGH.toFixed(1)});
+      float t = way * (float(i) + grain) / ${STEPS.toFixed(1)}, w = exp(-${THICK} * t - max(uUp + dir.y * t, 0.0) / ${HIGH.toFixed(1)}) * (1.0 + ${UNEVEN} * (2.0 * smoothstep(0.22, 0.78, lumps(dir * t / ${PATCH.toFixed(1)} + uDrift)) - 1.0));   // as much more here as less there, in sun and shade alike
       sum += w * lit(dir * t); all += w;
     }
     float each = way / ${(STEPS * (1 - Math.exp(-THICK * REACH)) / THICK).toFixed(3)};
@@ -205,7 +211,7 @@ export class Lens {
     this.sheet = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)));
     this.sheet.frustumCulled = false;
     const place = { tDepth: { value: null }, uUnproject: { value: new THREE.Matrix4() } };   // shared by the passes
-    this.shafts = pass({ ...place, tShadow: { value: null }, tFar: { value: null }, uShadow: { value: new THREE.Matrix4() }, uFar: { value: new THREE.Matrix4() }, uTrees: { value: 0 }, uUp: { value: 0 } }, SHAFTS);
+    this.shafts = pass({ ...place, tShadow: { value: null }, tFar: { value: null }, uShadow: { value: new THREE.Matrix4() }, uFar: { value: new THREE.Matrix4() }, uTrees: { value: 0 }, uDrift: { value: new THREE.Vector3() }, uLumps: { value: cloud() }, uUp: { value: 0 } }, SHAFTS);
     this.smooth = pass({ tAir: { value: null }, uStep: { value: new THREE.Vector2() } }, SMOOTH);
     const wide = { value: 1 };   // the height of the picture over its width
     this.moves = pass({ ...place, ...this.motion.uniforms, uWide: wide }, MOTION);
@@ -260,6 +266,7 @@ export class Lens {
       const s = this.shafts.uniforms, m = this.smooth.uniforms, { width: w, height: h } = T.air;
       s.tShadow.value = sun.shadow.map.depthTexture; s.uShadow.value.copy(sun.shadow.matrix).multiply(_m.makeTranslation(x, y, z));   // read anew each frame: shadowSize() replaces the map
       const far = this.far?.visible && this.far.shadow.map; s.uTrees.value = far ? 1 : 0; s.tFar.value = far ? far.depthTexture : s.tShadow.value; if (far) s.uFar.value.copy(this.far.shadow.matrix).multiply(_m.makeTranslation(x, y, z));
+      const now = performance.now() / 1000; [x, y, z].forEach((q, i) => s.uDrift.value.setComponent(i, (((q - WIND[i] * now) / PATCH) % CLOUD + CLOUD) % CLOUD));   // within the noise's first repeat, or it would be too large a number
       s.uUp.value = y - sun.target.position.y;   // the target of the sun is the truck: how high the eye is over the ground there
       this._pass(this.shafts, T.air);
       m.tAir.value = T.air.texture; m.uStep.value.set(1 / w, 1 / h); this._pass(this.smooth, T.air2);

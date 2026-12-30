@@ -7,7 +7,7 @@ import { RUT } from '../physics/config.js';
 import { SURFACES, SURF } from '../surfaces.js';
 import { mudBelow, mudThin } from '../rutMud.js';
 import { dugDepth, mudAt, poolDepth } from '../terrainEdit.js';
-import { poolMesh, farPools, poolMaterial, MURKY } from './pools.js';
+import { poolMesh, farPools, poolMaterial, lakeMaterial, MURKY } from './pools.js';
 import { Kinds, soilMaterial, rutMudMaterial, pitMudMaterial, plainSoil } from './soil.js';
 
 const CH = 64;
@@ -121,7 +121,7 @@ export class TerrainView {
 
     this.apron = terrain.lab ? this._apron(terrain.lab) : null; if (this.apron) this.group.add(this.apron);
 
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(terrain.size, terrain.size), new THREE.MeshStandardMaterial({ color: 0x2c6a70, roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.78, depthWrite: false }));
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(terrain.size, terrain.size), lakeMaterial());
     water.rotation.x = -Math.PI / 2; water.position.y = terrain.waterY; water.renderOrder = 2; scene.add(water);
     this.mudGeo = new THREE.CircleGeometry(1, 48);
     this.mudMat = pitMudMaterial(); addOverlay(this.mudMat, this.overlay);   // and on a mud pit

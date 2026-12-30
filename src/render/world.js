@@ -348,15 +348,19 @@ export class Particles {
     this.pos = new Float32Array(count * 3); this.vel = new Float32Array(count * 3);
     this.col = new Float32Array(count * 4); this.size = new Float32Array(count);
     this.life = new Float32Array(count); this.age = new Float32Array(count).fill(1e9);
+    this.floor = new Float32Array(count).fill(-1e4);   // the ground a cloud of dust stands on: it thins out towards that, and is not cut off by it
     this.grow = new Float32Array(count); this.grav = new Float32Array(count); this.alpha = new Float32Array(count);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4));
-    geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1)); geo.setAttribute('aFloor', new THREE.BufferAttribute(this.floor, 1));
     this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uScale: { value: 600 } },
-      vertexShader: 'attribute vec4 aCol; attribute float aSize; uniform float uScale; varying vec4 vCol; void main() { vCol = aCol; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / max(-mv.z, 0.3); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: `varying vec4 vCol; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = vCol.a * smoothstep(1.0, 0.25, d); if (a < 0.004) discard; gl_FragColor = vec4(vCol.rgb, a);
+      transparent: true, depthWrite: false, uniforms: { uScale: { value: 600 }, tShadow: { value: null }, uShadow: { value: new THREE.Matrix4() }, uShade: { value: 0 } },
+      vertexShader: `attribute vec4 aCol; attribute float aSize, aFloor; uniform float uScale, uShade; uniform mat4 uShadow; uniform highp sampler2DShadow tShadow; varying vec4 vCol; varying vec2 vOver;
+        void main() { vCol = aCol; vOver = vec2(position.y - aFloor, aSize);
+          if (uShade > 0.0) { vec3 s = (uShadow * vec4(position, 1.0)).xyz; vec2 off = abs(s.xy - 0.5); if (max(off.x, off.y) < 0.49 && s.z < 1.0) vCol.rgb *= mix(0.4, 1.0, texture(tShadow, vec3(s.xy, s.z - 0.002))); }   // in the shade it is dark
+          vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / max(-mv.z, 0.3); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec4 vCol; varying vec2 vOver; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = vCol.a * smoothstep(1.0, 0.25, d) * smoothstep(0.0, 0.3 * vOver.y, vOver.x + (0.5 - gl_PointCoord.y) * vOver.y); if (a < 0.004) discard; gl_FragColor = vec4(vCol.rgb, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -371,10 +375,11 @@ export class Particles {
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b;
-    this.alpha[i] = alpha; this.size[i] = size; this.life[i] = life; this.age[i] = 0; this.grow[i] = grow; this.grav[i] = grav;
+    this.alpha[i] = alpha; this.size[i] = size; this.life[i] = life; this.age[i] = 0; this.grow[i] = grow; this.grav[i] = grav; this.floor[i] = grav < 0 ? y - 0.12 : -1e4;
   }
 
-  update(dt, viewportHeight) {
+  /** sun: the light whose shadow map says where there is shade; without it all of it is in the sun. */
+  update(dt, viewportHeight, sun = null) {
     const { pos, vel, col, age, life, size, grow, grav, alpha } = this;
     for (let i = 0; i < this.n; i++) {
       if (age[i] >= life[i]) { if (col[i * 4 + 3] !== 0) { col[i * 4 + 3] = 0; size[i] = 0; } continue; }
@@ -387,7 +392,8 @@ export class Particles {
       col[i * 4 + 3] = alpha[i] * Math.min(1, t * 8) * (1 - t) * (1 - t);
     }
     const a = this.points.geometry.attributes;
-    a.position.needsUpdate = true; a.aCol.needsUpdate = true; a.aSize.needsUpdate = true;
-    this.mat.uniforms.uScale.value = viewportHeight * 0.9;
+    a.position.needsUpdate = true; a.aCol.needsUpdate = true; a.aSize.needsUpdate = true; a.aFloor.needsUpdate = true;
+    const u = this.mat.uniforms, map = sun && sun.shadow.map; u.uScale.value = viewportHeight * 0.9;
+    u.uShade.value = map ? 1 : 0; u.tShadow.value = map ? map.depthTexture : null; if (map) u.uShadow.value = sun.shadow.matrix;   // the matrix itself: three.js sets it just before the map is drawn
   }
 }

@@ -7,15 +7,15 @@ import { Terrain } from '../src/terrain.js';
 import * as THREE from '../vendor/three.module.js';
 import * as E from '../src/terrainEdit.js';
 import { TerrainView, openSky } from '../src/render/terrainMesh.js';
-import { farShade, farShadows, buildTrees } from '../src/render/world.js';
+import { farShade, farShadows, buildTrees, Particles } from '../src/render/world.js';
 import { soilMaterial, rutMudMaterial, pitMudMaterial, plainSoil, Kinds, SOILS } from '../src/render/soil.js';
-import { SETS } from '../src/render/grain.js';
+import { SETS, cloud, CLOUD } from '../src/render/grain.js';
 import { GROUND_SURFACES, SURF } from '../src/surfaces.js';
 import { KEPT, changed } from './shader.mjs';
 import { CameraRig } from '../src/render/cameraRig.js';
-import { poolMesh, MURKY } from '../src/render/pools.js';
+import { poolMesh, poolMaterial, lakeMaterial, Rings, MURKY } from '../src/render/pools.js';
 import { Vehicle } from '../src/physics/vehicle.js';
-import { Lens, Motion, EXPOSURE, shadeAt, usualFor } from '../src/render/lens.js';
+import { Lens, Motion, EXPOSURE, shadeAt, usualFor, thickAt } from '../src/render/lens.js';
 import fs from 'node:fs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
@@ -307,4 +307,24 @@ const sheets = (view) => view.chunks.filter((c) => c.water?.visible).map((c) => 
   const t = pad(0.5, () => 0, 64); t.trees = [0, 1].flatMap((kind) => Array.from({ length: 5 }, (_, i) => ({ kind, x: i * 4, z: kind * 6, y: 10, r: 0.2, h: 8, rot: i }))); const trees = buildTrees(scene, t), hidden = () => scene.children.filter((o) => o.isInstancedMesh && o.castShadow && !o.layers.isEnabled(0)), was = trees.changes, n = hidden().reduce((q, o) => q + o.count, 0);
   t.trees = t.trees.slice(1); trees.refresh(); const fewer = hidden().reduce((q, o) => q + o.count, 0); trees.setLight(true); const none = hidden().length;
   check(n === 10 && fewer === 9 && trees.changes > was && none === 0 && hidden().every((o) => o.layers.test(S.camera.layers)), `shade: every tree throws one (${n}, and ${fewer} after one was taken out), and with light graphics none does`);
+}
+
+// --- what moves in the air and on the water ---
+{
+  // The haze is thicker here and thinner there, and on average what it was: looked up between the points of the noise, as the graphics card does it.
+  const d = cloud().image.data, at = (x, y, z) => d[((z % CLOUD) * CLOUD + y % CLOUD) * CLOUD + x % CLOUD] / 255, soft = (f) => f * f * (3 - 2 * f), r1 = rnd(5); let sum = 0, least = 9, most = 0; const N = 60000;
+  for (let i = 0; i < N; i++) { const p = [r1(), r1(), r1()].map((q) => q * CLOUD), j = p.map(Math.floor), f = p.map((q, k) => soft(q - j[k])); let n = 0; for (let c = 0; c < 8; c++) { const o = [c & 1, c >> 1 & 1, c >> 2]; n += at(j[0] + o[0], j[1] + o[1], j[2] + o[2]) * o.reduce((w, b, k) => w * (b ? f[k] : 1 - f[k]), 1); } const h = thickAt(n); sum += h; least = Math.min(least, h); most = Math.max(most, h); }
+  check(Math.abs(sum / N - 1) < 0.02 && least >= 0 && least < 0.2 && most > 1.8, `haze: in patches from ${least.toFixed(2)} to ${most.toFixed(2)} of what it is on average, and that is ${(sum / N).toFixed(3)} of what it was`);
+}
+{
+  const fx = new Particles(new THREE.Scene(), 4), map = { depthTexture: new THREE.DepthTexture(4, 4) }, sun = { shadow: { map: null, matrix: new THREE.Matrix4() } }, u = fx.mat.uniforms;
+  fx.emit(0, 5, 0, 0, 1, 0, 1, 1, 1, 1, 0.5, 2, 1, -0.25); fx.emit(0, 5, 0, 0, 1, 0, 1, 1, 1, 1, 0.1, 2, 0, 9.8); fx.update(0.1, 600, sun); const before = u.uShade.value; sun.shadow.map = map; fx.update(0.1, 600, sun);
+  check(fx.floor[0] < 5 && fx.floor[0] > 4.5 && fx.floor[1] < -1000 && before === 0 && u.uShade.value === 1 && u.tShadow.value === map.depthTexture && u.uShadow.value === sun.shadow.matrix, 'dust: it thins out towards the ground it was raised from, clods do not, and it asks the shadow map of the sun as soon as there is one');
+}
+{
+  const bad = []; for (const [name, m] of [['a pool', poolMaterial(null)], ['the lake', lakeMaterial()]]) { const { vertex, fragment, missing, uniforms } = changed(m), word = (vertex + fragment).match(KEPT); if (missing.length || word) bad.push(`${name}: ${missing.join(', ') || `"${word[0]}" is a word of the shader language`}`); if (uniforms.uRings?.value.length !== 16) bad.push(`${name} has no rings`); if ((vertex.match(/varying vec2 vPlace/g) || []).length !== 1) bad.push(`${name} says twice where it is`); }
+  const t = pad(0.5, (x, z) => (Math.hypot(x, z) < 28 ? -0.3 : 0), 64); t.pools = [{ x: 0, z: 0, y: 9.95 }]; t.rebuildFluid(); const w = new World(t), v = w.add(); for (let i = 0; i < 30; i++) w.update(0.03);
+  const rings = new Rings(), R = changed(lakeMaterial()).uniforms.uRings.value, eye = { x: 0, z: 0 }, made = () => R.filter((r) => r.w > 0).length, roll = (speed, n) => { for (let f = 0; f < n; f++) { for (const b of [v.chassis, ...v.axles.map((a) => a.body)]) b.pz += speed / 60; rings.update(t, [v], 1 / 60, eye); } };
+  roll(0, 30); const still = made(); roll(2, 60); const moving = made(); roll(2, 600); const later = made(), dry = new Rings(); t.pools = []; t.rebuildFluid(); for (let f = 0; f < 60; f++) { v.chassis.pz += 0.03; dry.update(t, [v], 1 / 60, eye); }
+  check(!bad.length && still === 0 && moving >= 8 && later === 16 && made() === 0, bad.length ? `water: ${bad.join('; ')}. See src/render/pools.js` : `water: ripples and rings go into its shader; a truck that stands in it makes none, one that moves ${moving} in a second and never more than 16, and none on dry ground`);
 }
