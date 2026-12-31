@@ -417,5 +417,72 @@ export default {
     "pace": 32
    }
   }
+ },
+ "boulder-gully": {
+  "ground": "4b8f8b38a0852712",
+  "drove": "9943a3d4526043d4",
+  "said": "Trail head: 4 m to either side, 219.7 m of road",
+  "lanes": {
+   "Trail head": {
+    "best": 32,
+    "pace": 30
+   }
+  }
+ },
+ "quarry-ring": {
+  "ground": "8be993baa1dab1e4",
+  "drove": "e8b1f8a57e856165",
+  "said": "Start line: 4 m to either side, 1052.2 m of road",
+  "lanes": {
+   "Start line": {
+    "best": 112.7,
+    "pace": 250
+   }
+  }
+ },
+ "fire-break": {
+  "ground": "50f5c7cc6d449dff",
+  "drove": "7e1714aeec0af108",
+  "said": "Trail head: 4 m to either side, 125.9 m of road",
+  "lanes": {
+   "Trail head": {
+    "best": 13.1,
+    "pace": 250
+   }
+  }
+ },
+ "crossways": {
+  "ground": "73928911fec8ef7b",
+  "drove": "7243fce53964386c",
+  "said": "Start line: 4 m to either side, 1369.1 m of road",
+  "lanes": {
+   "Start line": {
+    "best": 133,
+    "pace": 250
+   }
+  }
+ },
+ "trials-ground": {
+  "ground": "12cd226c6e1d780a",
+  "drove": "f56b93e600fbc8bd",
+  "said": "Section 1: 4 m to either side, 57.8 m of road; Section 2: 4 m to either side, 64.6 m of road; Section 3: 4 m to either side, 88.6 m of road; Section 4: 4 m to either side, 116.5 m of road",
+  "lanes": {
+   "Section 1": {
+    "best": 7.5,
+    "pace": 250
+   },
+   "Section 2": {
+    "best": 9.9,
+    "pace": 22
+   },
+   "Section 3": {
+    "best": 16.6,
+    "pace": 250
+   },
+   "Section 4": {
+    "best": 22,
+    "pace": 29
+   }
+  }
  }
 };
