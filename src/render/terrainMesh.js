@@ -21,6 +21,7 @@ export const RUT_TONES = SURFACES.map((s) => s.rutTones.map((h) => new THREE.Col
 export const rutShow = (wear) => Math.min(1, 1.8 * wear / RUT.levels);
 /** The mud in ruts, from stiff to thin. */
 export const MUD_TONES = [new THREE.Color(0x5e432b), new THREE.Color(0x4a3320)];
+const LAST = 1;   // the ground is drawn after all else that is solid: it takes the longest for a pixel, and so none is reckoned that a tree or the truck hides
 const CHURNED = 0.3;   // how thin the mud of muddy ground is, 0 stiff .. 1 thin; in its ruts thinner
 const PAINT = new THREE.Color(0xd8d2bd), SNOW = new THREE.Color(0xeef1f2);
 
@@ -114,7 +115,7 @@ export class TerrainView {
     const nc = this.nc = terrain.n / CH;
     for (let cz = 0; cz < nc; cz++) for (let cx = 0; cx < nc; cx++) {
       const mesh = new THREE.Mesh(undefined, this.material);
-      mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.visible = false;
+      mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.visible = false; mesh.renderOrder = LAST;
       this.group.add(mesh);
       this.chunks.push({ cx, cz, mesh, lod: -1, geos: [null, null, null, null], wx: (cx + 0.5) * CH * terrain.cell - terrain.half, wz: (cz + 0.5) * CH * terrain.cell - terrain.half });
     }
@@ -159,7 +160,7 @@ export class TerrainView {
     }
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); kinds.on(geo);
     const mesh = new THREE.Mesh(geo, this.material);
-    mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.renderOrder = LAST;
     return mesh;
   }
 
@@ -171,7 +172,7 @@ export class TerrainView {
     for (const m of this.mud) this.scene.remove(m);
     this.mud = this.t.mudPits.map((p) => {
       const m = new THREE.Mesh(this.mudGeo, this.mudMat);
-      m.rotation.x = -Math.PI / 2; m.scale.set(p.rx, p.rz, 1); m.position.set(p.x, p.y, p.z); m.receiveShadow = true;
+      m.rotation.x = -Math.PI / 2; m.scale.set(p.rx, p.rz, 1); m.position.set(p.x, p.y, p.z); m.receiveShadow = true; m.renderOrder = LAST - 0.5;   // before the ground, which lies under it and is as costly
       this.scene.add(m);
       return m;
     });

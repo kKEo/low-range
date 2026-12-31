@@ -122,16 +122,16 @@ const PARS = `
     float near = 1.0 - smoothstep(22.0, 45.0, far);
     if (near > 0.0) {
       float up = max(dot(eye, n), 0.2); vec2 go = -(eye - n * dot(eye, n)).xz / up * ${DEEP} * near; at -= 0.3 * go;   // it stands a little over the mesh and goes down below it
-      float was = 1.0, over = 1.0;   // the height of the ray, and how far it was over the mud
-      for (int i = 1; i <= ${LOOKS}; i++) {
-        float ray = 1.0 - float(i) / ${LOOKS.toFixed(1)}, gap = ray - max(mudHigh(at + go * (1.0 - ray)), line);
+      float was = 1.0, over = 1.0, steps = floor(mix(${LOOKS.toFixed(1)}, 5.0, smoothstep(4.0, 24.0, far)));   // the height of the ray, and how far it was over the mud; fewer steps where they are smaller than one can see
+      for (float i = 1.0; i <= steps; i += 1.0) {
+        float ray = 1.0 - i / steps, gap = ray - max(mudHigh(at + go * (1.0 - ray)), line);
         if (gap <= 0.0) { was = mix(was, ray, over / (over - gap)); break; }
         was = ray; over = gap;
       }
       at += go * (1.0 - was);
       vec2 to = vec2(${(SUN_DIR.x / SUN_DIR.y).toFixed(4)}, ${(SUN_DIR.z / SUN_DIR.y).toFixed(4)}) * ${DEEP}; float here = max(mudHigh(at), line), most = 0.0;
-      for (int i = 1; i <= 5; i++) { float rise = 0.07 * float(i); most = max(most, mudHigh(at + to * rise) - here - rise); }
-      sun = 1.0 - 0.85 * near * smoothstep(0.0, 0.07, most);
+      if (far < 28.0) for (int i = 1; i <= 4; i++) { float rise = 0.08 * float(i); most = max(most, mudHigh(at + to * rise) - here - rise); }
+      sun = 1.0 - 0.85 * near * (1.0 - smoothstep(18.0, 28.0, far)) * smoothstep(0.0, 0.07, most);
     }
 #endif
     vec4 clod = mudPicture(at, SIZE[MUDDY], MUDDY), whole = mudPicture(at, ${MIRE.toFixed(1)}, 7);

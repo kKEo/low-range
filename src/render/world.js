@@ -72,20 +72,22 @@ function skyMaterial() {
  */
 export function farShade(chunks = THREE.ShaderChunk) {
   if (chunks.lights_fragment_begin.includes('farShade')) return true;
-  const own = /RE_Direct\( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight \);/, loop = chunks.lights_fragment_begin.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
-  const rest = chunks.lights_fragment_begin.slice(loop), at = chunks.shadowmap_pars_fragment.lastIndexOf('#endif');
-  if (loop < 0 || !own.test(rest) || at < 0 || !/float getShadow\( sampler2DShadow shadowMap/.test(chunks.shadowmap_pars_fragment)) return false;
-  chunks.lights_fragment_begin = chunks.lights_fragment_begin.slice(0, loop) + rest.replace(own, (line) => `
-    #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF )
-      #if UNROLLED_LOOP_INDEX == 0
+  const two = 'defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF )', L = chunks.lights_fragment_begin, loop = L.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'), rest = L.slice(loop);
+  const body = /(for \( int i = 0; i < NUM_DIR_LIGHTS; i \+\+ \) \{)([\s\S]+?)(RE_Direct\([^;]+;)(\s+\}\s+#pragma unroll_loop_end)/, coord = 'varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];', sum = 'vDirectionalShadowCoord[ i ] = directionalShadowMatrix[ i ] * shadowWorldPosition;', F = chunks.shadowmap_pars_fragment, at = F.lastIndexOf('#endif');
+  if (loop < 0 || !body.test(rest) || at < 0 || !F.includes('uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];') || ![F, chunks.shadowmap_pars_vertex].every((c) => c.includes(coord)) || !chunks.shadowmap_vertex?.includes(sum)) return false;
+  chunks.lights_fragment_begin = L.slice(0, loop) + rest.replace(body, (_, head, all, light, end) => `${head}
+    #if !( ${two} ) || UNROLLED_LOOP_INDEX == 0${all}
+      #if ${two} && ! defined( NO_FAR_SHADE )
         if ( receiveShadow ) directLight.color *= farShade();
-        ${line}
       #endif
-    #else
-      ${line}
-    #endif`);
-  chunks.shadowmap_pars_fragment = `${chunks.shadowmap_pars_fragment.slice(0, at)}
-  #if NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF )
+      ${light}
+    #endif${end}`);
+  // What is marked NO_FAR_SHADE has no use for the place in the second map, and leaves have so many corners that working it out for each would tell.
+  const less = `#ifdef NO_FAR_SHADE\n varying vec4 vDirectionalShadowCoord[ 1 ];\n #else\n ${coord}\n #endif`;
+  chunks.shadowmap_pars_vertex = chunks.shadowmap_pars_vertex.replace(coord, () => less);
+  chunks.shadowmap_vertex = chunks.shadowmap_vertex.replace(sum, () => `\n#if ! defined( NO_FAR_SHADE ) || UNROLLED_LOOP_INDEX == 0\n ${sum}\n #endif\n`);
+  chunks.shadowmap_pars_fragment = `${F.slice(0, at).replace(coord, () => less)}
+  #if NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF ) && ! defined( NO_FAR_SHADE )
     float farShade() {
       vec2 in1 = abs( vDirectionalShadowCoord[ 0 ].xy - 0.5 ), in2 = abs( vDirectionalShadowCoord[ 1 ].xy - 0.5 );
       float there = smoothstep( 0.42, 0.5, max( in1.x, in1.y ) ) * ( 1.0 - smoothstep( 0.42, 0.5, max( in2.x, in2.y ) ) );
@@ -196,7 +198,7 @@ function coniferShare(t) {
 
 /** Everything on the ground (terrain.trees), each kind drawn as props.js says: from a built-in shape, from a model, or, for what lies there, from its stamp. */
 export function buildTrees(scene, terrain) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 }); mat.defines.NO_FAR_SHADE = 1;   // a tree in the shade of another one far off does not show
   // Per kind, the pieces to draw at every one of them. A kind with a model has none until the model has loaded.
   const pieces = PROPS.map((k) => (k.shape ? [{ geo: SHAPES[k.shape](), mat: k.solid ? mat : living(mat.clone(), { bends: true }), at: null, tint: true }] : []));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
