@@ -26,6 +26,7 @@ import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 import { driveStart } from '../tools/bench.mjs';
 import { createServer } from '../tools/serve.mjs';
 import { LIMITS, checkTrack } from '../server/check.mjs';
+import { kindOf } from '../src/trail.js';
 import { serpentine, lengthOf, ROAD, FORK, START } from './serpentine.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
@@ -641,6 +642,8 @@ check(skipped.length === 0, skipped.length ? `labs/: ${skipped.map((s) => `${s.f
 for (const entry of labs) {
   const def = await readLab(ROOT, entry.id), { terrain: t } = await buildLab(def);
   const lim = t.half - EDGE, onPad = t.zones.every((z) => Math.abs(z.x) < lim && Math.abs(z.z) < lim && (!z.goal || (Math.abs(z.goal[0]) < lim && Math.abs(z.goal[1]) < lim)));
-  const level = t.zones.every((z) => { t.sample(z.x, z.z); return Math.hypot(t.gx, t.gz) < 0.2 && t.h > t.waterY + 0.3 && t.h > t.poolLevel(z.x, z.z); });
-  check(onPad && level, `${def.name}: ${def.size} m pad, ${t.zones.length} start${t.zones.length === 1 ? '' : 's'} on level dry ground inside it`);
+  // A hill climb is steep all the way, also where it starts: there the truck has to stand with the controls at rest, as it does on level ground.
+  const steep = !!kindOf(def.trail)?.even && !!def.trail, stands = (z) => { const world = new World(t), v = world.add(undefined, z), { px, pz } = v.chassis; for (let k = 0; k < 5000; k++) { if (k % 16 === 0) world.send({ type: 'drive', fwd: 0, back: 0, steer: 0, hand: 0, dt: 0.016 }); world.tick(); world.events.length = 0; } return Math.hypot(v.chassis.px - px, v.chassis.pz - pz) < 0.1; };
+  const level = t.zones.every((z) => { t.sample(z.x, z.z); return (steep ? Math.hypot(t.gx, t.gz) < 0.4 && stands(z) : Math.hypot(t.gx, t.gz) < 0.2) && t.h > t.waterY + 0.3 && t.h > t.poolLevel(z.x, z.z); });
+  check(onPad && level, `${def.name}: ${def.size} m pad, ${t.zones.length} start${t.zones.length === 1 ? '' : 's'} on ${steep ? 'dry ground inside it, steep as a hill climb is all the way, where the truck stands with the controls at rest' : 'level dry ground inside it'}`);
 }

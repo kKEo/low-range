@@ -628,6 +628,70 @@
    "pitch": 14.3,
    "left": 3.99,
    "hash": "d0d844d22f6aab54"
+  },
+  "boulder-gully/Trail head": {
+   "cleared": true,
+   "time": 95.334,
+   "roll": 13.5,
+   "pitch": 20.2,
+   "left": 4,
+   "hash": "f6b51d644b323500"
+  },
+  "quarry-ring/Start line": {
+   "cleared": true,
+   "time": 150.825,
+   "roll": 3.3,
+   "pitch": 9.5,
+   "left": 3.99,
+   "hash": "cfdb1231d20b7451"
+  },
+  "fire-break/Trail head": {
+   "cleared": true,
+   "time": 30.758,
+   "roll": 2.9,
+   "pitch": 17.7,
+   "left": 4,
+   "hash": "1560e44d31273b27"
+  },
+  "crossways/Start line": {
+   "cleared": true,
+   "time": 166.994,
+   "roll": 3.7,
+   "pitch": 8,
+   "left": 3.99,
+   "hash": "4185c7c83ba6e276"
+  },
+  "trials-ground/Section 1": {
+   "cleared": true,
+   "time": 36.009,
+   "roll": 7.4,
+   "pitch": 21.9,
+   "left": 4,
+   "hash": "f497331d52900387"
+  },
+  "trials-ground/Section 2": {
+   "cleared": true,
+   "time": 22.89,
+   "roll": 10,
+   "pitch": 23.9,
+   "left": 4,
+   "hash": "1de4ba3a98e277f4"
+  },
+  "trials-ground/Section 3": {
+   "cleared": true,
+   "time": 64.681,
+   "roll": 12.3,
+   "pitch": 22.2,
+   "left": 4,
+   "hash": "e33113141a83de3a"
+  },
+  "trials-ground/Section 4": {
+   "cleared": true,
+   "time": 44.459,
+   "roll": 11.7,
+   "pitch": 22.9,
+   "left": 4,
+   "hash": "3da0affc496606cc"
   }
  },
  "mixed": [
@@ -1322,6 +1386,70 @@
      "pitch": 16.6,
      "left": 4,
      "hash": "424c77f08a42b862"
+    },
+    "boulder-gully/Trail head": {
+     "cleared": true,
+     "time": 94.291,
+     "roll": 13.5,
+     "pitch": 22.3,
+     "left": 4,
+     "hash": "32304fe2b0902f02"
+    },
+    "quarry-ring/Start line": {
+     "cleared": true,
+     "time": 150.775,
+     "roll": 3.1,
+     "pitch": 9.7,
+     "left": 4,
+     "hash": "065307bb6cf599f9"
+    },
+    "fire-break/Trail head": {
+     "cleared": true,
+     "time": 30.443,
+     "roll": 2.8,
+     "pitch": 18.7,
+     "left": 4,
+     "hash": "ba0b130a997ba690"
+    },
+    "crossways/Start line": {
+     "cleared": true,
+     "time": 167.016,
+     "roll": 3.8,
+     "pitch": 8.2,
+     "left": 4,
+     "hash": "0634e2cabc92fef0"
+    },
+    "trials-ground/Section 1": {
+     "cleared": true,
+     "time": 39.748,
+     "roll": 9.1,
+     "pitch": 22.5,
+     "left": 4,
+     "hash": "e1037613a9d36025"
+    },
+    "trials-ground/Section 2": {
+     "cleared": true,
+     "time": 22.827,
+     "roll": 7.7,
+     "pitch": 23.7,
+     "left": 4,
+     "hash": "3d02d518e907bb42"
+    },
+    "trials-ground/Section 3": {
+     "cleared": true,
+     "time": 66.006,
+     "roll": 10.3,
+     "pitch": 23.1,
+     "left": 4,
+     "hash": "58ba02d0552572fc"
+    },
+    "trials-ground/Section 4": {
+     "cleared": true,
+     "time": 44.087,
+     "roll": 12.6,
+     "pitch": 27.1,
+     "left": 4,
+     "hash": "172fa8b75a3d8195"
     }
    },
    "mixed": [
@@ -2016,6 +2144,70 @@
      "pitch": 14.3,
      "left": 4,
      "hash": "e7151407191b2d5b"
+    },
+    "boulder-gully/Trail head": {
+     "cleared": true,
+     "time": 95.354,
+     "roll": 13.5,
+     "pitch": 20.2,
+     "left": 4,
+     "hash": "b9e40990b358142c"
+    },
+    "quarry-ring/Start line": {
+     "cleared": true,
+     "time": 150.824,
+     "roll": 3.3,
+     "pitch": 9.5,
+     "left": 4,
+     "hash": "1b3119b515a22813"
+    },
+    "fire-break/Trail head": {
+     "cleared": true,
+     "time": 30.758,
+     "roll": 2.9,
+     "pitch": 17.7,
+     "left": 4,
+     "hash": "af97a594ebdd7774"
+    },
+    "crossways/Start line": {
+     "cleared": true,
+     "time": 166.993,
+     "roll": 3.7,
+     "pitch": 8,
+     "left": 4,
+     "hash": "f20e9964817b1f1c"
+    },
+    "trials-ground/Section 1": {
+     "cleared": true,
+     "time": 36.009,
+     "roll": 7.4,
+     "pitch": 21.9,
+     "left": 4,
+     "hash": "68b5bd74fa0624d4"
+    },
+    "trials-ground/Section 2": {
+     "cleared": true,
+     "time": 22.89,
+     "roll": 10,
+     "pitch": 23.9,
+     "left": 4,
+     "hash": "3588340f205ee6d9"
+    },
+    "trials-ground/Section 3": {
+     "cleared": true,
+     "time": 64.678,
+     "roll": 12.3,
+     "pitch": 22.2,
+     "left": 4,
+     "hash": "84dc94eacb4a2cc4"
+    },
+    "trials-ground/Section 4": {
+     "cleared": true,
+     "time": 44.458,
+     "roll": 11.7,
+     "pitch": 22.9,
+     "left": 4,
+     "hash": "72c09d9d1143b867"
     }
    },
    "mixed": [
@@ -2712,6 +2904,70 @@
      "pitch": 17.3,
      "left": 4,
      "hash": "0b0899ad6b0e8137"
+    },
+    "boulder-gully/Trail head": {
+     "cleared": true,
+     "time": 95.035,
+     "roll": 14.8,
+     "pitch": 21.2,
+     "left": 4,
+     "hash": "1d8efcf8a281e5da"
+    },
+    "quarry-ring/Start line": {
+     "cleared": true,
+     "time": 150.812,
+     "roll": 3.8,
+     "pitch": 9.6,
+     "left": 4,
+     "hash": "0dc5c87bbc11a4a7"
+    },
+    "fire-break/Trail head": {
+     "cleared": true,
+     "time": 30.734,
+     "roll": 3,
+     "pitch": 18.3,
+     "left": 4,
+     "hash": "f4f1afe9dfa08385"
+    },
+    "crossways/Start line": {
+     "cleared": true,
+     "time": 166.691,
+     "roll": 4.1,
+     "pitch": 8.1,
+     "left": 3.99,
+     "hash": "fe68ae20416ea1ac"
+    },
+    "trials-ground/Section 1": {
+     "cleared": true,
+     "time": 34.068,
+     "roll": 7.8,
+     "pitch": 22.1,
+     "left": 4,
+     "hash": "c391b632039fde80"
+    },
+    "trials-ground/Section 2": {
+     "cleared": true,
+     "time": 22.674,
+     "roll": 9,
+     "pitch": 24.4,
+     "left": 4,
+     "hash": "50c270cb55fc3e7d"
+    },
+    "trials-ground/Section 3": {
+     "cleared": true,
+     "time": 64.346,
+     "roll": 14.3,
+     "pitch": 22.4,
+     "left": 4,
+     "hash": "6cf16e13782379f3"
+    },
+    "trials-ground/Section 4": {
+     "cleared": true,
+     "time": 44.363,
+     "roll": 11.4,
+     "pitch": 23.4,
+     "left": 4,
+     "hash": "8d9023a7e993e607"
     }
    },
    "mixed": [
@@ -3406,6 +3662,70 @@
      "pitch": 14.6,
      "left": 3.99,
      "hash": "babe700d5faf01c9"
+    },
+    "boulder-gully/Trail head": {
+     "cleared": true,
+     "time": 94.792,
+     "roll": 15.6,
+     "pitch": 22.2,
+     "left": 4,
+     "hash": "ac651fcd82ffb949"
+    },
+    "quarry-ring/Start line": {
+     "cleared": true,
+     "time": 150.801,
+     "roll": 9.7,
+     "pitch": 9.9,
+     "left": 4,
+     "hash": "0f8eba008cc3a968"
+    },
+    "fire-break/Trail head": {
+     "cleared": true,
+     "time": 30.378,
+     "roll": 5.4,
+     "pitch": 19.7,
+     "left": 4,
+     "hash": "766e916f4dad47a3"
+    },
+    "crossways/Start line": {
+     "cleared": true,
+     "time": 166.999,
+     "roll": 10.1,
+     "pitch": 8.3,
+     "left": 4,
+     "hash": "39882539eea7d55b"
+    },
+    "trials-ground/Section 1": {
+     "cleared": true,
+     "time": 36.851,
+     "roll": 11,
+     "pitch": 22.9,
+     "left": 4,
+     "hash": "ae9ef6cca42efd02"
+    },
+    "trials-ground/Section 2": {
+     "cleared": true,
+     "time": 23.134,
+     "roll": 11.5,
+     "pitch": 24.6,
+     "left": 4,
+     "hash": "ba0d056e44571a60"
+    },
+    "trials-ground/Section 3": {
+     "cleared": true,
+     "time": 67.5,
+     "roll": 17.3,
+     "pitch": 22.9,
+     "left": 4,
+     "hash": "679467622e45e25c"
+    },
+    "trials-ground/Section 4": {
+     "cleared": true,
+     "time": 44.397,
+     "roll": 15.6,
+     "pitch": 24.7,
+     "left": 4,
+     "hash": "42ee03635681b229"
     }
    },
    "mixed": [
@@ -4100,6 +4420,70 @@
      "pitch": 18.2,
      "left": 4,
      "hash": "cce4751bb7793073"
+    },
+    "boulder-gully/Trail head": {
+     "cleared": true,
+     "time": 93.75,
+     "roll": 13.6,
+     "pitch": 22.9,
+     "left": 4,
+     "hash": "b7a2c1508f52fcee"
+    },
+    "quarry-ring/Start line": {
+     "cleared": true,
+     "time": 151.041,
+     "roll": 3.5,
+     "pitch": 9.8,
+     "left": 3.99,
+     "hash": "6e3229f811c22340"
+    },
+    "fire-break/Trail head": {
+     "cleared": true,
+     "time": 30.397,
+     "roll": 2.9,
+     "pitch": 19.4,
+     "left": 4,
+     "hash": "194c34ace47d0422"
+    },
+    "crossways/Start line": {
+     "cleared": true,
+     "time": 167,
+     "roll": 4.2,
+     "pitch": 8.2,
+     "left": 4,
+     "hash": "fa2ca5fcc23c94e0"
+    },
+    "trials-ground/Section 1": {
+     "cleared": true,
+     "time": 36.96,
+     "roll": 9.7,
+     "pitch": 22.8,
+     "left": 4,
+     "hash": "914d84f4dcd3ec6e"
+    },
+    "trials-ground/Section 2": {
+     "cleared": true,
+     "time": 22.899,
+     "roll": 7.7,
+     "pitch": 23.4,
+     "left": 4,
+     "hash": "6317a0c62df0e274"
+    },
+    "trials-ground/Section 3": {
+     "cleared": true,
+     "time": 64.191,
+     "roll": 10.7,
+     "pitch": 23.4,
+     "left": 4,
+     "hash": "0c8488642e81526a"
+    },
+    "trials-ground/Section 4": {
+     "cleared": true,
+     "time": 44.151,
+     "roll": 12.7,
+     "pitch": 26.1,
+     "left": 4,
+     "hash": "f28d705e70b93252"
     }
    },
    "mixed": [
@@ -4794,6 +5178,70 @@
      "pitch": 16.8,
      "left": 4,
      "hash": "2af4765ddc45f843"
+    },
+    "boulder-gully/Trail head": {
+     "cleared": true,
+     "time": 93.156,
+     "roll": 14.2,
+     "pitch": 26.7,
+     "left": 4,
+     "hash": "103d2dd9af2adf7f"
+    },
+    "quarry-ring/Start line": {
+     "cleared": true,
+     "time": 150.717,
+     "roll": 9.5,
+     "pitch": 10.4,
+     "left": 3.99,
+     "hash": "33af050e0e4bb7b0"
+    },
+    "fire-break/Trail head": {
+     "cleared": true,
+     "time": 29.951,
+     "roll": 5.7,
+     "pitch": 21.3,
+     "left": 4,
+     "hash": "660837024119f678"
+    },
+    "crossways/Start line": {
+     "cleared": true,
+     "time": 166.764,
+     "roll": 10.8,
+     "pitch": 8.8,
+     "left": 3.99,
+     "hash": "2bcfa2eea93e9c52"
+    },
+    "trials-ground/Section 1": {
+     "cleared": true,
+     "time": 39.957,
+     "roll": 11.5,
+     "pitch": 23.8,
+     "left": 4,
+     "hash": "3c2c08a5cd088e11"
+    },
+    "trials-ground/Section 2": {
+     "cleared": true,
+     "time": 23.065,
+     "roll": 13.6,
+     "pitch": 26.6,
+     "left": 4,
+     "hash": "06cff6ae8a1a0c44"
+    },
+    "trials-ground/Section 3": {
+     "cleared": true,
+     "time": 68.635,
+     "roll": 13.4,
+     "pitch": 24.2,
+     "left": 4,
+     "hash": "290c3d7bb0e26ac5"
+    },
+    "trials-ground/Section 4": {
+     "cleared": true,
+     "time": 43.882,
+     "roll": 14.4,
+     "pitch": 27.3,
+     "left": 4,
+     "hash": "6b0fdba4b57900f2"
     }
    },
    "mixed": [

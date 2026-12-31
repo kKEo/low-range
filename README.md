@@ -97,7 +97,8 @@ one under **Track** on the start card (`H` brings the card back while driving) a
 **Load Steps and drive**, for example; the address then reads `#lab=<id>`, so a lab can be bookmarked. Loading
 takes a moment, because no world is generated.
 
-**What players see.** A lab of the project is for players when it is a trail map: today that is Pine forest. Every other one is
+**What players see.** A lab of the project is for players when it is a trail map: today those are Pine forest and one track of each other kind,
+Boulder gully, Quarry ring, Fire break, Crossways and Trials ground. Every other one is
 a **test lab**. The public site and the game server (`make online` as well) leave the test labs out of the list, and so does any
 other server that shows the page; `make dev` lists them under the heading **Test labs**. The address opens them everywhere:
 `#lab=steps` is Steps on the public site too, and there it stands in the list for as long as it is open. A test lab that was
@@ -122,6 +123,11 @@ changed in a browser stays under "Kept in this browser" there. The rule is `forP
 | Boulders | Single rocks up to 20, 35 and 50 cm to pick a line through, and a rock under each wheel track in turn |
 | Forest trail | A rutted track through the woods with logs across it, roots, rocks and stumps; three straights of it are timed |
 | Pine forest | A trail map (below): 640 m of winding trail with two hairpins, 19 m of climbs and two forks, timed from end to end |
+| Boulder gully | A rock crawl (below): 240 m up a gully between banks of boulders, climbing 27 m, with slab after slab in the way |
+| Quarry ring | A circuit (below): a gravel lap of 350 m with a rock here and there, raced over 3 laps |
+| Fire break | A hill climb (below): 140 m of gravel that gain 35 m, as steep as 16° all the way |
+| Crossways | A figure of eight (below): a lap of 460 m on hardpack dirt that crosses itself at a right angle, raced over 3 laps |
+| Trials ground | A trials course (below): four gullies of 74 to 133 m side by side on one hillside, each with a start of its own |
 | Wildlife | Woods, a lake, crags and a wallow, with the animals of each. Nothing is timed here. |
 
 Each lane has a **start** (orange pennant) on a number key and a **finish** (two green pennants). Driving
@@ -222,6 +228,10 @@ Cancel keeps nothing, until the button says "Saving the lab": then it is too lat
 
 The lab **Pine forest** is a trail map too, a starter lab: `make starter-labs` grows it from a fixed recipe when its file is
 missing. Written afresh after the generator has changed it is another trail: then run `make baseline` and `make gold`.
+The same goes for the starter track of each other kind: **Boulder gully** (rock crawl), **Quarry ring** (circuit), **Fire break** (hill climb),
+**Crossways** (figure of eight) and **Trials ground** (trials course). The seed of each was picked from 1 to 300 for what suits its kind: the gully with the
+most bends, the lap with the most bends, the hill climb that sways the most, the eight that crosses itself at a right angle, and the course whose sections
+grow longer from the first to the last. The stock truck, the short one and the truck from a model clear every lane of them, and the files say so.
 
 The kinds of track are the rows of `KINDS` in `src/trail.js`: how each is laid, how steep and how tight it may be, and what it
 goes with. The form takes its choices from there, and its words from `SAY` in `src/trailForm.js`, where its rules are. What a
@@ -615,7 +625,7 @@ another; every broken egg adds 5 seconds to the time. Low poles mark the sides o
 road (see Lab tracks, Lanes): leave it and the attempt does not count. `R` goes back to the start with ten fresh eggs.
 There is a bronze medal for getting through, silver for ten whole eggs, and gold for beating the best result of the bench
 driver. On the four lanes that it cannot clear, getting through is gold. Medals are kept in the browser, and stay there
-while the mod is off. Of the project's labs players find one with timed lanes under **Track**, Pine forest; the test labs that have
+while the mod is off. Of the project's labs players find six with timed lanes under **Track**, Pine forest and the starter track of each other kind; the test labs that have
 some are listed with `make dev`, and open by their links elsewhere.
 
 **Matches.** On the dev server, `J`, or **Match** on a touch screen, opens a match on the lab you are on, and the others

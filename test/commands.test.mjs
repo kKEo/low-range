@@ -181,6 +181,21 @@ let alone;
   check(def.trail?.biome === 'pine-forest' && def.size === 256 && world.lanes.length === 1 && lane.road && lane.length > 600 && forks === 2 && ['stock', 'swb', 'truck-model'].every((id) => def.starts[0].expect[id] === true), `starter trail: ${def.name} has one lane, its trail of ${lane.length.toFixed(0)} m, with ${forks} forks beside it, and expects every vehicle to clear it`);
 }
 
+// The starter tracks of the other kinds: each a trail map of its kind, with a lane on a road of its own for every start, a race over 3 laps where the kind has laps, and every vehicle expected to clear every lane.
+{
+  const WANT = { 'boulder-gully': ['crawl', 1, 0], 'quarry-ring': ['circuit', 1, 3], 'fire-break': ['hill', 1, 0], crossways: ['eight', 1, 3], 'trials-ground': ['trials', 4, 0] }, bad = [], said = [];
+  for (const [id, [kind, starts, laps]] of Object.entries(WANT)) {
+    const def = await readLab(ROOT, id).catch(() => null); if (!def) { bad.push(`${id} is not there: put it back with "make starter-labs"`); continue; }
+    const { terrain } = await buildLab(def), world = new World(terrain);
+    if (def.trail?.kind !== kind || /rough/.test(def.trail.obstacles ?? '')) bad.push(`${id} is a ${def.trail?.kind ?? 'lab'} with ${def.trail?.obstacles ?? 'no'} obstacles`);
+    if (world.lanes.length !== starts || world.lanes.some((l) => !l.road || (l.laps || 0) !== laps)) bad.push(`${id} has ${world.lanes.length} lanes, ${world.lanes.filter((l) => l.road).length} of them on a road, over ${world.lanes.map((l) => l.laps || 0).join(', ')} laps`);
+    if (!def.starts.every((s) => ['stock', 'swb', 'truck-model'].every((car) => s.expect?.[car] === true))) bad.push(`${id} does not expect every vehicle to clear every lane`);
+    if (!def.tip || /TIP|undefined/.test(def.tip)) bad.push(`${id} has no tip`);
+    said.push(`${def.name} (${world.lanes.map((l) => `${l.length.toFixed(0)} m`).join(', ')})`);
+  }
+  check(!bad.length, bad.length ? `starter tracks: ${bad.join('; ')}. See tools/make-labs.mjs` : `starter tracks: one of each other kind, each with a lane on its own road for every start, and every vehicle expected to clear it: ${said.join('; ')}`);
+}
+
 // One driver for all three. With a steering law of its own in the bench, the gold times or the robots, one of them could learn to follow a path and the others would still drive straight at the finish.
 {
   const DRIVE = ['tools/bench.mjs', 'mods/challenges/measure.mjs', 'mods/challenges/robot.js'], own = [];
