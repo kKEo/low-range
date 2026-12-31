@@ -17,6 +17,7 @@ export const SAY = {
   trail: 'One long way from one edge of the pad to the other, with hairpins, and with forks that join it again.',
   crawl: 'Short, steep and tight: a gully between banks of boulders, with slabs of stone in the way. Low range, and slowly.',
   circuit: 'A closed lap that bulges in and out round the middle of the pad, raced over laps. The poles are the line, and every lap is timed.',
+  eight: 'A lap in the shape of an eight, raced over laps. Its two loops meet in a crossing: look out for whoever comes the other way.',
   hill: 'One short run straight up a hillside, or down it, steep all the way and without a hairpin. A sprint against the clock, in low range.',
   'hill uphill': 'From the foot of the hillside to its top.',
   'hill downhill': 'From the top of the hillside to its foot. Brake early: it is as steep going down.',

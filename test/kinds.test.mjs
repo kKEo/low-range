@@ -3,11 +3,11 @@
 // Run: node test/kinds.test.mjs
 import { VEHICLE } from '../src/physics/config.js';
 import { PROP, PROPS } from '../src/props.js';
-import { layThing, settle } from '../src/terrainEdit.js';
+import { layThing, settle, dugDepth } from '../src/terrainEdit.js';
 import { buildLab, labDef, labToText, labFromText } from '../src/lab.js';
 import { groundHash } from '../src/together.js';
-import { lanesOf } from '../src/lanes.js';
-import { KINDS, CRAWLS, along, levelOf, onTrail, walkTrail, generateTrail } from '../src/trail.js';
+import { lanesOf, where } from '../src/lanes.js';
+import { KINDS, CRAWLS, along, levelOf, onTrail, walkTrail, crossingOf, generateTrail } from '../src/trail.js';
 import { driveStart } from '../tools/bench.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
@@ -186,4 +186,44 @@ for (const size of Object.keys(HILL.pads).map(Number)) {
     if (!r.cleared) bad.push(`${biome}, ${profile}: ${r.over ? 'it went over' : r.strayed !== null ? `it left the lane at ${r.strayed.toFixed(0)} m` : `it stopped ${r.left.toFixed(0)} m short`}`);
   }
   check(!bad.length, bad.length ? `hill, drives: ${bad.join('; ')}` : `hill, drives: the stock truck gets up and comes down (${said.join(', ')})`);
+}
+
+// Figure of eight (#91), in every country and on every ground, on both pads: a closed lap that crosses itself once, at 60° or more, with both passes at one height there; walkTrail finds
+// no fault in it, nothing lies or stands at the crossing, the lane of its start is the whole eight, and a truck at the crossing is found on the pass it is driving.
+const EIGHT = kind('eight');
+for (const size of Object.keys(EIGHT.pads).map(Number)) {
+  const bad = [], long = [], unlike = []; let n = 0, tight = Infinity, angle = Infinity, step = 0, tree = Infinity, thing = Infinity, lineOff = Infinity;
+  for (const [i, { id: biome }] of EIGHT.biomes.entries()) for (const [j, { id: ground, mud }] of EIGHT.grounds.entries()) {
+    const recipe = { kind: 'eight', size, seed: 900 + 7 * i + j, biome, ground, obstacles: 'many', laps: [3, 5, 10][(i + j) % 3] }, what = `${biome}, ${ground}`, made = await generateTrail(recipe), { terrain: t } = made, w = walkTrail(t), [P] = t.roads, far = along(P), round = far.at(-1), [lane] = lanesOf(t), [zone] = t.zones, met = crossingOf(P);
+    n++; long.push(made.length); tight = Math.min(tight, w.turn);
+    if (w.faults.length) bad.push(`${what}: ${w.faults.join('; ')}`);
+    if (P[0][0] !== P.at(-1)[0] || P[0][1] !== P.at(-1)[1] || t.roads.length !== 1) bad.push(`${what}: its road does not end where it begins`);
+    if (!met) { bad.push(`${what}: it does not cross itself`); continue; }
+    // Once: with the stretch round the crossing left out of one pass, it crosses itself nowhere else.
+    const [x, z, s1, s2, a] = met, gone = P.filter((_, k) => Math.abs(far[k] - s1) > 6), again = crossingOf([...gone, gone[0]]); if (again && Math.hypot(again[0] - x, again[1] - z) > 8) bad.push(`${what}: it crosses itself more than once`);
+    angle = Math.min(angle, a); unlike.push(Math.abs(s2 - s1) / round); lineOff = Math.min(lineOff, s1, round - s2);
+    // Over the crossing each wheel track of either pass stays level, but for the ruts of the other way: 4 m to either side of it, 0.8 m off the middle. The ruts are looked past, as walkTrail does.
+    const o = new Float64Array(3), dug = Object.assign(Object.create(t), { heights: t.heights.map((h, k) => h + dugDepth(t, k)) }), y = (px, pz) => { dug.bare(px, pz, o); return o[0]; };
+    for (const s of [s1, s2]) { const k = far.findIndex((f) => f >= s), [ax, az] = P[k - 1], l = Math.hypot(P[k][0] - ax, P[k][1] - az), ux = (P[k][0] - ax) / l, uz = (P[k][1] - az) / l; for (const side of [-0.8, 0.8]) { const hs = []; for (let d = -4; d <= 4; d += 0.5) hs.push(y(x + ux * d + uz * side, z + uz * d - ux * side)); step = Math.max(step, Math.max(...hs) - Math.min(...hs)); } }
+    for (const q of t.trees) { const d = Math.hypot(q.x - x, q.z - z) - q.r; if (PROPS[q.kind].lies) thing = Math.min(thing, d); else tree = Math.min(tree, d); }
+    if (Math.abs(made.length / 1000 - EIGHT.pads[size]) > 0.15 * EIGHT.pads[size]) bad.push(`${what}: a lap is ${made.length.toFixed(0)} m long`);
+    if (lane.laps !== recipe.laps || Math.abs(lane.lap - round) > 0.5 || Math.abs(lane.length - (recipe.laps * round - 8)) > 2) bad.push(`${what}: its lane is ${lane.length.toFixed(0)} m, of ${lane.laps} laps of ${lane.lap?.toFixed(0)} m`);
+    // A truck in the crossing, on its second lap: found on the pass it is driving, the first or the second, and not on the other.
+    const out = new Float64Array(2), found = [s1, s2].map((s) => { const on = round - 8 + s; where(lane, x, z, on - 5, out); return Math.abs(out[0] - on) < 1.5 && out[1] < 0.5; }); if (!found[0] || !found[1]) bad.push(`${what}: a truck in the crossing is not found on the pass it is driving`);
+    if (!!mud !== t.mud.some((m) => m)) bad.push(`${what}: ${mud ? 'there is no mud' : 'there is mud'}`);
+    if (j === i) {
+      const again2 = await generateTrail(recipe), bare = await generateTrail({ ...recipe, obstacles: 'none' }), rough = await generateTrail({ ...recipe, obstacles: 'rough' });
+      if (groundHash(again2.terrain) !== groundHash(t)) bad.push(`${what}: it came out otherwise the second time`);
+      if (JSON.stringify(bare.terrain.roads) !== JSON.stringify(rough.terrain.roads) || bare.tries !== rough.tries) bad.push(`${what}: its line hangs on the level of obstacles`);
+    }
+  }
+  const deg = (r) => (r * 180 / Math.PI).toFixed(0);
+  check(!bad.length && tight >= 17 && angle >= 60 * Math.PI / 180 && step < 0.06 && tree >= 20 && thing >= 14 && lineOff >= 27 && Math.min(...unlike) < 0.42, bad.length ? `eight, ${size} m: ${bad.slice(0, 6).join('; ')}` : `eight, ${size} m: ${n} of them have a lap of ${Math.min(...long).toFixed(0)} to ${Math.max(...long).toFixed(0)} m and cross themselves once, at ${deg(angle)}° or more; over the crossing a wheel track rises and falls ${(step * 100).toFixed(1)} cm at the most; no tree stands within ${tree.toFixed(0)} m of it and nothing lies within ${thing.toFixed(0)} m; the line is ${lineOff.toFixed(0)} m from it or more; the smaller loop is ${(Math.min(...unlike) * 100).toFixed(0)} % of the lap at the least; no turn is tighter than ${tight.toFixed(1)} m`);
+}
+
+// The stock truck with the bench driver: a race of three laps over the crossing to its end, on a track without obstacles, and without a knock: it never leaves the ground there by more than its springs take.
+{
+  const { terrain: t, length } = await generateTrail({ kind: 'eight', size: 192, seed: 31, ground: 'rutted' }), r = driveStart(t, t.zones[0], VEHICLE), { terrain: m } = await generateTrail({ kind: 'eight', size: 192, seed: 32, ground: 'muddy', biome: 'marsh-meadow' }); m.zones = [{ ...m.zones[0], laps: 1 }];
+  const mud = driveStart(m, m.zones[0], VEHICLE);
+  check(r.cleared && r.pitch < 12 && r.roll < 10 && mud.cleared, `eight, drives: the stock truck drives 3 laps of ${length.toFixed(0)} m on rutted dirt ${r.cleared ? `to the end in ${r.time.toFixed(0)} s` : `not to the end: ${r.strayed !== null ? `it left the lane at ${r.strayed.toFixed(0)} m` : `${r.left.toFixed(0)} m short`}`}, pitching ${r.pitch.toFixed(0)}° and rolling ${r.roll.toFixed(0)}° at the most, and a lap through mud ${mud.cleared ? `in ${mud.time.toFixed(0)} s` : 'not to its end'}`);
 }
