@@ -102,7 +102,31 @@ export default (game) => {
 
   const match = matchView(game, { el, rules, side, lanes });
 
-  let slow = 0;
+  let slow = 0, broke = false;
+  /** Does the server count? In a game on the game server it has these rules on the truck it drives, and tells this page what they note there. Without a line to it the page counts by itself, as everywhere else. */
+  const refereed = () => game.server === 'game' && game.net.online;
+  /**
+   * What the rules noted of this truck: an egg, the side of the lane, the end of an attempt. theirs: the rules on the server noted it, of the truck as the server drives it; otherwise
+   * those of this page, at once, of the truck as it is predicted. The page shows its own count while an attempt goes on, and the server's wherever the two differ.
+   */
+  const heard = (n, theirs = false) => {
+    if (theirs && !refereed()) return;   // nobody referees here
+    const a = rules.attempt(game.car);
+    if (n.type === 'egg') {
+      if (theirs) { if (!a.on || a.ended || n.eggs >= a.eggs) return; a.eggs = n.eggs; }   // a knock that only the server saw. One that only this page saw is put right when the attempt ends
+      broke = true; return;
+    }
+    if (!theirs && refereed()) return;   // of how an attempt went one word is said: the server's where it counts, this page's own elsewhere
+    if (theirs && n.type === 'end' && a.ended && a.lane === n.lane) { a.eggs = n.eggs; a.time = n.time; }   // the panel then shows what counted
+    if (n.type === 'end' && match.racing) match.report(n);
+    if (n.type === 'out') game.toast('You left the lane, so this attempt does not count. Press R to start again.', 5);
+    else if (n.type === 'void') game.toast('You reached the finish, but left the lane on the way. Press R to start again.', 5);
+    else if (n.type === 'end' && n.how === 'over') game.toast('The truck went over, and the eggs with it. Press R to start again.', 5);
+    else if (n.type === 'end' && n.cleared) {
+      const k = keep(n);
+      game.toast(`${game.zones[n.lane].name}: ${inWords(n)}. ${k.more ? `${MEDALS[k.medal][0].toUpperCase()}${MEDALS[k.medal].slice(1)} medal!` : k.isBest ? 'Your best so far.' : ''} ${k.medal < 3 ? `${toBeat(n.lane)}.`.replace('..', '.') : ''}`.trim(), 9);
+    }
+  };
   const show = () => {
     const a = rules.attempt(game.car);
     panel.hidden = a.lane < 0 || !game.driving; setPoles(a);
@@ -116,27 +140,17 @@ export default (game) => {
   };
 
   return {
-    message(m) { if (m.view) match.take(m.view); },
+    message(m) { if (m.view) match.take(m.view); if (m.note) heard(m.note, true); },
     line(online) { match.line(online); },
     /** The driver is back from the editor, and the ground or its starts may be other ones. The rules were told first, so the poles are stood afresh along a lane of the ground as it is now. */
     ground() { read(); fillCard(); show(); },
+    /** Of the driver's own truck: what the rules noted of it comes here, in the frame it happened in. */
+    event(e) { if (e.type === 'mod') heard(e.data); },
     frame(dt) {
-      let broke = false;
-      for (const n of rules.news.splice(0)) {
-        if (n.car !== game.car) continue;
-        if (n.type === 'end' && match.racing) match.report(n);
-        if (n.type === 'egg') broke = true;
-        else if (n.type === 'out') game.toast('You left the lane, so this attempt does not count. Press R to start again.', 5);
-        else if (n.type === 'void') game.toast('You reached the finish, but left the lane on the way. Press R to start again.', 5);
-        else if (n.type === 'end' && n.how === 'over') game.toast('The truck went over, and the eggs with it. Press R to start again.', 5);
-        else if (n.type === 'end' && n.cleared) {
-          const k = keep(n);
-          game.toast(`${game.zones[n.lane].name}: ${inWords(n)}. ${k.more ? `${MEDALS[k.medal][0].toUpperCase()}${MEDALS[k.medal].slice(1)} medal!` : k.isBest ? 'Your best so far.' : ''} ${k.medal < 3 ? `${toBeat(n.lane)}.`.replace('..', '.') : ''}`.trim(), 9);
-        }
-      }
       if (broke) game.play(crack);
       match.tick();
       if ((slow += dt) > 0.08 || broke) { slow = 0; show(); }
+      broke = false;
     },
   };
 };
