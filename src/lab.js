@@ -22,6 +22,8 @@ export const EDGE = 6;                           // the truck is put back this f
 
 /** Whether a lab of the project is offered to players: a trail map is. Every other one is a test lab, which opens by its link (#lab=steps) and is listed with "make dev" only. */
 export const forPlayers = (lab) => !!lab.trail;
+/** What a list of labs says of a lab under `trail`: its kind of track (KINDS in trail.js), true for a trail, false for a lab that is not a trail map. */
+export const trailMark = (lab) => !!lab.trail && (lab.trail.kind ?? true);
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** What to do about a pad there cannot be. */

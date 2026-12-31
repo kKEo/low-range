@@ -516,9 +516,10 @@ try {
     `labs folder: listed ${labs.map((l) => l.id).join(', ')}; left out ${skipped[0]?.file}`);
   await fs.rm(path.join(tmp, 'labs', 'broken.js'));
   await writeLab(tmp, { ...newLab('ridge', 'Ridge'), trail: { v: 1, seed: 7, biome: 'pine-forest', ground: 'hardpack', profile: 'uphill' } });
+  await writeLab(tmp, { ...newLab('ring', 'Ring'), trail: { v: 1, kind: 'circuit', seed: 7, biome: 'pine-forest', ground: 'hardpack', profile: 'mix' } });
   const marked = (await rebuildIndex(tmp)).labs.filter((l) => l.trail !== undefined).map((l) => `${l.id} ${l.trail}`).join();
-  check(marked === 'ridge true', `labs folder: the list marks which labs are trail maps, and no other (${marked || 'none is marked'})`);
-  await fs.rm(path.join(tmp, 'labs', 'ridge.js')); await rebuildIndex(tmp);
+  check(marked === 'ridge true,ring circuit', `labs folder: the list marks which labs are trail maps, and of what kind where it is no trail, and no other (${marked || 'none is marked'})`);
+  for (const id of ['ridge', 'ring']) await fs.rm(path.join(tmp, 'labs', `${id}.js`)); await rebuildIndex(tmp);
 
   // The dev server: serves the project, saves labs, and refuses what it should.
   await fs.writeFile(path.join(tmp, 'index.html'), '<!doctype html><title>t</title>');

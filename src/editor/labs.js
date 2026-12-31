@@ -1,7 +1,7 @@
 // The lab tracks as the page sees them: the files in the project's labs/ folder, the drafts kept in this
 // browser, and saving. A lab file is a module, so it is fetched only when its lab is picked.
 
-import { checkLab } from '../lab.js';
+import { checkLab, trailMark } from '../lab.js';
 import { loadDraft, listDrafts, keepDraft, clearDraft, notKept } from './store.js';
 
 const at = (p) => new URL(`../../${p}`, import.meta.url).href;
@@ -31,7 +31,7 @@ export async function listLabs() {
   for (const d of drafts) {
     if (!d || typeof d.id !== 'string') continue;
     const e = out.find((o) => o.id === d.id);
-    if (e) e.draft = true; else out.push({ id: d.id, name: d.name || d.id, tip: d.tip || '', size: d.size, cell: d.cell, trail: !!d.trail, inProject: false, draft: true });
+    if (e) e.draft = true; else out.push({ id: d.id, name: d.name || d.id, tip: d.tip || '', size: d.size, cell: d.cell, trail: trailMark(d), inProject: false, draft: true });
   }
   return { labs: out, writable: !!(await askServer()), unread: !found };
 }

@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { checkLab, labToText, labFromText } from '../src/lab.js';
+import { checkLab, labToText, labFromText, trailMark } from '../src/lab.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = (root) => path.join(root, 'labs');
@@ -39,7 +39,7 @@ export async function rebuildIndex(root, write = true) {
       if (`${def.id}.js` !== name) throw new Error(`Its "id" is "${def.id}", so the file must be called ${def.id}.js.`);
       const e = { id: def.id, name: def.name, tip: def.tip, size: def.size, cell: def.cell, starts: def.starts.length };
       if (def.order !== undefined) e.order = def.order;
-      if (def.trail) e.trail = true;   // a trail map: the Track sheet says so
+      if (def.trail) e.trail = trailMark(def);   // a trail map: the Track sheet says so, and of what kind
       labs.push(e);
     } catch (err) { skipped.push({ file: `labs/${name}`, why: err.message }); }
   }
