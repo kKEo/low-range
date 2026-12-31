@@ -19,7 +19,7 @@ import gold from './gold.js';
 import { ROAD_PACES, roadSpeed } from './pace.js';
 import { Match, SECONDS, POINTS, ROUND, needs, paceOn } from './match.js';
 import { PROPS } from '../../src/props.js';
-import { generateTrail } from '../../src/trail.js';
+import { generateTrail, crossingOf } from '../../src/trail.js';
 import { hints, matchView, STYLE } from './matchView.js';
 import pagePart from './page.js';
 import robotPart from './robot.js';
@@ -474,6 +474,14 @@ const { terrain: winding } = await serpentine();
   for (const at of [0, lane.length / 2, lane.length - 20]) { poles.stand(lane, at); const d = [...stand.values()].map(off); seen.push([stand.size, Math.min(...d), Math.max(...d)]); }
   check(lane.laps === 5 && Math.abs(lane.length - (5 * length - 8)) < 2 && seen.every(([n, least, most]) => n >= 60 && least > lane.side + 0.5 && most < lane.side + 1.6) && Math.abs(needs({ ...lane, pace: paceOn(g.lab.trail) }) - lane.length / ROUND.metres) < 1e-9,
     `circuit: on a race of 5 laps of ${length.toFixed(0)} m, ${seen.map((q) => q[0]).join(', ')} poles stand at its start, half way and near its end, all ${seen[0][1].toFixed(1)} to ${Math.max(...seen.map((q) => q[2])).toFixed(1)} m from the middle of the road; a round has ${(SECONDS.drive * needs(lane)).toFixed(0)} s, the time for all of it`);
+}
+
+// A figure of eight (#91): at its crossing no pole stands in the other way, on either pass.
+{
+  const { terrain: g } = await generateTrail({ kind: 'eight', size: 192, seed: 12 }), [lane] = lanesOf(g), [road] = g.roads, [x, z, s1, s2] = crossingOf(road), stand = new Map(), poles = new Poles((slot, px, pz) => { if (px === undefined) stand.delete(slot); else stand.set(slot, [px, pz]); });
+  const off = ([px, pz]) => Math.min(...road.map(([a, b]) => Math.hypot(a - px, b - pz))), seen = [];
+  for (const s of [s1, s2]) { poles.stand(lane, s - 8 + lane.lap); const all = [...stand.values()]; seen.push([all.length, Math.min(...all.map(off)), all.filter(([px, pz]) => Math.hypot(px - x, pz - z) < 12).length]); }
+  check(seen.every(([n, least]) => n >= 150 && least > lane.side + 0.5) && seen.every((q) => q[2] >= 4), `eight: with the truck in the crossing on either pass, ${seen.map((q) => q[0]).join(' and ')} poles stand, ${seen.map((q) => q[2]).join(' and ')} of them within 12 m of it, and none nearer to the middle of either way than ${Math.min(...seen.map((q) => q[1])).toFixed(1)} m`);
 }
 
 // Robots on a rock crawl from the form: nobody measured it, and in high range they would not get up it. So they take it as its start says, every time, and a round leaves time for that.

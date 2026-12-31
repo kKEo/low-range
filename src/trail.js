@@ -98,6 +98,7 @@ const WIDE = { apart: [58, 20], radius: [20, 4], sway: [5, 4], wave: 95, ease: 6
  *   tip       what the tip of its start says besides
  *   run       how the bench driver and the robots take it, as in a lab file. Left out, as any start
  *   even      it is steep all the way: its climb is spread evenly, where a trail has pitches and rests between them (climbs)
+ *   cross     it is closed and crosses itself once, see eight: both passes are at one height there, and nothing lies or stands near
  *   laps      for a track that is closed, and raced over laps: how many of them the form offers, the first to begin with. Its line ends where it begins, see loop
  */
 export const KINDS = [
@@ -105,6 +106,7 @@ export const KINDS = [
   { id: 'crawl', name: 'Rock crawl', pads: { 128: 0.25, 192: 0.6 }, line: (half, rand, noise) => spine(half, rand, noise, TIGHT), turn: 8, steeper: 2, short: 0.3, forks: false, biomes: BIOMES.filter((b) => b.id !== 'marsh-meadow'), grounds: GROUNDS.filter((g) => !g.mud), profiles: PROFILES, levels: CRAWLS,
     first: { biome: 'rocky-upland', obstacles: 'many' }, rise: [0.36, 6], gully: true, tip: ' Take low range, lock both differentials, and go at a crawl.', run: { mode: '4L', locks: true, throttle: 0.8, cap: 7 } },
   { id: 'circuit', name: 'Circuit', pads: { 128: 0.2, 192: 0.35, 256: 0.5 }, line: (half, rand) => loop(half, rand, 17), turn: 17, steeper: 1, forks: false, biomes: BIOMES, grounds: GROUNDS, profiles: PROFILES.filter((p) => p.way === 0), levels: OBSTACLES, first: { obstacles: 'some' }, laps: [3, 5, 10] },
+  { id: 'eight', name: 'Figure of eight', pads: { 192: 0.43, 256: 0.65 }, line: (half, rand) => eight(half, rand, 17), turn: 17, steeper: 1, forks: false, cross: true, biomes: BIOMES, grounds: GROUNDS, profiles: PROFILES.filter((p) => p.way === 0), levels: OBSTACLES, first: { obstacles: 'some' }, laps: [3, 5, 10] },
   { id: 'hill', name: 'Hill climb', pads: { 192: 0.14, 256: 0.2 }, line: (half, rand) => leg(half, rand, 25), turn: 25, steeper: 2.2, short: 0.3, even: true, forks: false, biomes: BIOMES.filter((b) => b.id !== 'marsh-meadow'), grounds: GROUNDS.filter((g) => !g.mud),
     profiles: PROFILES.filter((p) => p.way), levels: OBSTACLES, rise: [0.36, 6], tip: ' Take low range and lock both differentials: it is steep all the way.', run: { mode: '4L', locks: true, throttle: 0.9, cap: 12 } },
 ];
@@ -127,6 +129,8 @@ const TRIES = 8;                 // how often a trail that does not pass walkTra
 const BESIDE = 1.7;               // the boulders along a rock crawl leave this much free from the middle, metres: the stock truck is 0.95 m wide to either side, and in a hairpin its rear wheels cut in by 0.4
 const BANK = 0.4;                // along the bank behind those boulders another rock is tried this often on average, metres; on a road of more than 250 m less often, or there would be no room left for the woods (TREES)
 const LEDGE = 4;                  // the road of a rock crawl is level for this far to either side of its middle, metres, so that the boulders stand on it and not on the bank
+const CROSS = 28;                // the line of a figure of eight is at least this far from its crossing, along the way, metres
+const SIGHT = 22;                // no tree stands this near to the crossing of a figure of eight, metres, so that who comes to it sees the other way
 const CLEAR = 14;                // nothing lies on the trail this near to where the truck starts and finishes, nor where a fork leaves or joins, metres
 const TREES = 3500;              // the most trees, bushes and things on a map: a shared track may have 4000, and whoever edits it wants some to plant
 const FORK = { near: 25, turn: 24 };   // how far aside a fork goes at the least, metres, and the radius of the turns that take it there from a straight trail
@@ -220,6 +224,46 @@ function loop(half, rand, turn) {
     // Where it is straightest: the least turning over 20 m to either side.
     const m = P.length - 1, w = Math.round(20 / STEP), way = (i) => { const [a, b] = [P[((i % m) + m) % m], P[(((i + 1) % m) + m) % m]]; return Math.atan2(b[0] - a[0], b[1] - a[1]); };
     let best = 0, least = Infinity; for (let i = 0; i < m; i++) { let d = way(i + w) - way(i - w); d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); if (d < least) { least = d; best = i; } }
+    const from = P.slice(0, m); return [...from.slice(best), ...from.slice(0, best), from[best]];
+  }
+}
+
+/** Where a closed line crosses itself: [x, z, how far along it the first pass is, and the second, the angle between the two, radians, 0 to a right angle], or null where it does not. */
+export function crossingOf(P) {
+  const far = along(P), n = P.length - 1;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;   // the two that meet where it begins
+    const [ax, az] = P[i], [bx, bz] = P[j], dx = P[i + 1][0] - ax, dz = P[i + 1][1] - az, ex = P[j + 1][0] - bx, ez = P[j + 1][1] - bz, den = dx * ez - dz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const u = ((bx - ax) * ez - (bz - az) * ex) / den, v = ((bx - ax) * dz - (bz - az) * dx) / den;
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+    const turn = Math.abs(Math.atan2(den, dx * ex + dz * ez));
+    return [ax + dx * u, az + dz * u, far[i] + u * (far[i + 1] - far[i]), far[j] + v * (far[j + 1] - far[j]), Math.min(turn, Math.PI - turn)];
+  }
+  return null;
+}
+
+/**
+ * The centre line of a figure of eight: two round loops, one of them smaller than the other as often as not, and between them two straight runs that cross. It lies along one diagonal of the pad
+ * or near it, as large as the pad has room for; the seed turns it, and says at what angle it crosses itself: 75 to 105 degrees. Where a loop would turn tighter than `turn` the two are made more alike.
+ * It begins on its straightest stretch that is CROSS or more from the crossing along the way, and its last point is its first.
+ */
+function eight(half, rand, turn) {
+  const lim = half - EDGE, small = rand() < 0.5 ? 1 : 0.6 + 0.3 * rand(), which = rand() < 0.5, open = (75 + 30 * rand()) * DEG / 2, tilt = Math.PI / 4 + (rand() - 0.5) * 0.5;
+  for (let k = 1; ; k -= 0.1) {   // k: how much smaller the one loop is than the other, of what the seed asked for
+    // One loop with the radius r, on the side `to` of the crossing, which is at 0, 0: out along one of the two runs, round, and back along the other.
+    const loop = (r, to) => { const far = r / Math.tan(open), mid = r / Math.sin(open), sweep = Math.PI + 2 * open, out = [];
+      for (let i = 1; i <= 40; i++) out.push([far * i / 40 * Math.cos(open), far * i / 40 * Math.sin(open)]);
+      for (let i = 1; i < 160; i++) { const a = open + Math.PI / 2 - sweep * i / 160; out.push([mid + r * Math.cos(a), r * Math.sin(a)]); }
+      for (let i = 40; i >= 1; i--) out.push([far * i / 40 * Math.cos(open), -far * i / 40 * Math.sin(open)]);
+      return out.map(([x, z]) => [to * x, z]); };
+    const less = 1 - (1 - small) * Math.max(0, k), one = loop(which ? less : 1, 1), raw = [...one.slice(120), [0, 0], ...loop(which ? 1 : less, -1), [0, 0], ...one.slice(0, 120)];   // from the far end of a loop, so that the crossing is not where the line is closed
+    const turned = raw.map(([x, z]) => [x * Math.cos(tilt) - z * Math.sin(tilt), x * Math.sin(tilt) + z * Math.cos(tilt)]), box = [0, 1].map((c) => [Math.min(...turned.map((p) => p[c])), Math.max(...turned.map((p) => p[c]))]), scale = 2 * lim / Math.max(box[0][1] - box[0][0], box[1][1] - box[1][0]);
+    const placed = turned.map((p) => p.map((c, n) => (c - (box[n][0] + box[n][1]) / 2) * scale)), P = even([...placed, placed[0]]), far = along(P), round = far[far.length - 1], at = crossingOf(P);
+    if (k > 0 && (!at || tightest(lapped(P)) < turn + 2)) continue;
+    if (!at) return [[2 * half, 0], [2 * half, 1]];   // no eight came of it: grow gives this up, for it is off the pad
+    const m = P.length - 1, w = Math.round(12 / STEP), way = (i) => { const [a, b] = [P[((i % m) + m) % m], P[(((i + 1) % m) + m) % m]]; return Math.atan2(b[0] - a[0], b[1] - a[1]); }, off = (i) => Math.min(...[at[2], at[3]].map((s) => { const d = Math.abs(far[i] - s); return Math.min(d, round - d); }));
+    let best = 0, least = Infinity; for (let i = 0; i < m; i++) { let d = way(i + w) - way(i - w); d = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); if (off(i) >= CROSS && d < least - 1e-9) { least = d; best = i; } }
     const from = P.slice(0, m); return [...from.slice(best), ...from.slice(0, best), from[best]];
   }
 }
@@ -401,8 +445,8 @@ function off(P, x, z) {
   for (let i = 1; i < P.length; i++) { const [ax, az] = P[i - 1], dx = P[i][0] - ax, dz = P[i][1] - az, q = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1); d = Math.min(d, Math.hypot(ax + q * dx - x, az + q * dz - z)); }
   return d;
 }
-/** The spots [x, z] that stay clear on a trail with obstacles: where the truck starts and finishes, and where the roads end, which is also where forks leave the trail and join it. */
-const kept = (t) => [...t.zones.flatMap((z) => [[z.x, z.z], z.goal]), ...t.roads.flatMap((P) => [P[0], P[P.length - 1]])];
+/** The spots [x, z] that stay clear on a trail with obstacles: where the truck starts and finishes, where the roads end, which is also where forks leave the trail and join it, and where a figure of eight crosses itself. */
+const kept = (t) => [...t.zones.flatMap((z) => [[z.x, z.z], z.goal]), ...t.roads.flatMap((P) => [P[0], P[P.length - 1]]), ...(kindOf(t.lab.trail)?.cross ? [crossingOf(t.roads[0])].filter(Boolean).map((c) => c.slice(0, 2)) : [])];
 /** What lies on the trail of a map and on its forks: the entries of terrain.trees that reach nearer to the middle of a road than LIMIT.tree. */
 export const onTrail = (t) => t.trees.filter((q) => PROPS[q.kind].lies && t.roads.some((P) => off(P, q.x, q.z) - q.r < LIMIT.tree));
 /** How far a lying thing keeps from (x, z), metres; below 0 it lies on it. A log is as long as it is, everything else round. */
@@ -476,12 +520,12 @@ function strew(t, kind, biome, { soft = { apart: 1, high: 1 } }, level, ranks, r
     }
   });
   // Off the trail: where a tree could stand, and not in one.
-  const lim = t.half - 6, o = new Float64Array(3), more = (t.size / 256) ** 2;
+  const lim = t.half - 6, o = new Float64Array(3), more = (t.size / 256) ** 2, meet = kind.cross ? free[free.length - 1] : null;   // the crossing of a figure of eight (kept): nothing lies in sight of it
   biome.aside.forEach((many, k) => {
     for (let n = Math.round(many * more), tries = 12 * n; n > 0 && tries > 0; tries--) {
       const x = (rand() - 0.5) * 2 * lim, z = (rand() - 0.5) * 2 * lim, turn = rand() * 40, big = rand(), tall = rand(), thing = k ? lying(big < 0.3 ? PROP.FLAGSTONE : PROP.STONE, x, z, turn, 0.6 + big * 0.8, 0.3 + tall * 0.6) : lying(PROP.TIMBER, x, z, turn, 1.6 + big * 2.4, 0.2 + tall * 0.35);
       t.bare(x, z, o);
-      if (o[1] * o[1] + o[2] * o[2] > 0.2 || t.roads.some((P) => off(P, x, z) < LIMIT.tree + 1.5 + thing.r) || t.mudPits.some((p) => gap(thing, p.x, p.z) < 1.5 * p.rx) || t.trees.some((q) => gap(thing, q.x, q.z) < 0.6) || things.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + thing.r)) continue;
+      if (o[1] * o[1] + o[2] * o[2] > 0.2 || meet && Math.hypot(meet[0] - x, meet[1] - z) < SIGHT || t.roads.some((P) => off(P, x, z) < LIMIT.tree + 1.5 + thing.r) || t.mudPits.some((p) => gap(thing, p.x, p.z) < 1.5 * p.rx) || t.trees.some((q) => gap(thing, q.x, q.z) < 0.6) || things.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + thing.r)) continue;
       things.push(thing); n--;
     }
   });
@@ -597,6 +641,14 @@ async function grow(size, recipe, { kind, biome, ground, profile, level, laps },
 
   // 2. How high it is all along, and its forks. The hill under it is as high as the trail climbs, and flattens out before its foot and past its top.
   const way = climbs(far, profile.way, steepest, kind.rise ?? biome.rise, 2 * lim, rise, kind.short, kind.even), climb = profile.way * (Math.max(...way) - Math.min(...way));
+  const met = kind.cross ? crossingOf(line) : null;
+  if (kind.cross && !met) return null;
+  if (met) {   // both passes of the crossing at one height, and level there for more than a truck's length to either side: the ground has one height at every spot, so anything else would be a step across the other way
+    const round = far[far.length - 1], apart = (s, to) => { const d = Math.abs(s - to); return Math.min(d, round - d); }, was = [met[2], met[3]].map((s) => between(clamp(far.findIndex((f) => f >= s) - 1, 0, far.length - 2) + 0.5, way.map((y) => [y]))[0]), level = (was[0] + was[1]) / 2;
+    far.forEach((s, i) => [met[2], met[3]].forEach((to, k) => { const d = apart(s, to); way[i] += (level - was[k]) * (1 - smooth(8, 110, d)); way[i] += (level - way[i]) * (1 - smooth(6, 18, d)); }));
+    let steep = 0; for (let i = 1; i < way.length; i++) steep = Math.max(steep, Math.abs(way[i] - way[i - 1]) / (far[i] - far[i - 1]));   // what that made steeper than the ground allows is made as much flatter all round
+    if (steep > EASY * steepest) way.forEach((y, i) => { way[i] = level + (y - level) * EASY * steepest / steep; });
+  }
   const ways = kind.forks ? forks(line, way, lim, kind.turn, split) : [];
   if (kind.forks && !ways.length) return null;
   const soft = (q) => (q < -40 ? 0 : q > 40 ? q : (q + 40) * (q + 40) / 160), hill = (v) => (climb < 0 ? -climb : 0) + climb * (soft(v + lim) - soft(v - lim)) / (2 * lim);
@@ -630,10 +682,13 @@ async function grow(size, recipe, { kind, biome, ground, profile, level, laps },
   const at = (s) => { const i = clamp(far.findIndex((f) => f >= s), 1, far.length - 1), [a, b] = [roads[0][i - 1], roads[0][i]], q = (s - far[i - 1]) / (far[i] - far[i - 1]); return [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q, Math.atan2(b[0] - a[0], b[1] - a[1])]; };
   const length = far[far.length - 1], [x, z, heading] = at(HEAD), [gx, gz] = laps ? roads[0][0] : at(length - HEAD), sum = way.reduce((s, y, i) => s + (i ? Math.max(0, y - way[i - 1]) : 0), 0);
   if (ground.mud) for (const P of roads) layMudAlong(t, P, ground.mud);
-  if (ground.pits) pits(t, ground.pits, [[x, z], [gx, gz]], dig);
+  const meet = met ? place(met) : null;   // the crossing, on the pad
+  if (ground.pits) pits(t, ground.pits, [[x, z], [gx, gz], ...(meet ? [meet] : [])], dig);
   for (let k = 0; k < H.length; k++) H[k] = Math.round(H[k] * 256) / 256;   // in steps of 4 mm, which makes the file half as large
   await tick(0.9);
-  const ranks = wood(t, biome, plant, hills); settle(t);
+  let ranks = wood(t, biome, plant, hills);
+  if (meet) { const stay = t.trees.map((q) => Math.hypot(q.x - meet[0], q.z - meet[1]) > SIGHT); ranks = ranks.filter((_, i) => stay[i]); t.trees = t.trees.filter((_, i) => stay[i]); t.indexTrees(); }   // nothing stands where it would hide the other way
+  settle(t);
 
   t.lab = { id: 'trail', name: 'Trail', tip: '', size, cell: CELL, level: LEVEL, surface: biome.floor[0], trail: recipe, starts: [{ name: laps ? 'Start line' : 'Trail head', x, z, heading, tip: `${laps ? `Follow the ruts round, ${laps} laps. The green poles are the line.` : 'Follow the ruts to the green poles.'}${kind.forks ? ' Where the trail forks, both ways lead on. With Challenges on, keep to the one between the low poles.' : ''}${kind.tip ?? ''}`, goal: [gx, gz, 4], side: 4, follow: true, ...(laps && { laps }), ...(kind.run && { run: { ...kind.run } }) }] };
   t.zones = labZones(t.lab);
