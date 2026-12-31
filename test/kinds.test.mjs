@@ -9,12 +9,11 @@ import { groundHash } from '../src/together.js';
 import { lanesOf, where } from '../src/lanes.js';
 import { KINDS, CRAWLS, along, levelOf, onTrail, walkTrail, crossingOf, generateTrail } from '../src/trail.js';
 import { driveStart } from '../tools/bench.mjs';
+import { off, escape } from './gully.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const percent = (v) => `${(v * 100).toFixed(1)} %`, degrees = (v) => `${(Math.atan(v) * 180 / Math.PI).toFixed(1)}°`;
 const kind = (id) => KINDS.find((k) => k.id === id);
-/** How far (x, z) is from the line of points P, metres. */
-const off = (P, x, z) => { let d = Infinity; for (let i = 1; i < P.length; i++) { const [ax, az] = P[i - 1], dx = P[i][0] - ax, dz = P[i][1] - az, q = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); d = Math.min(d, Math.hypot(ax + q * dx - x, az + q * dz - z)); } return d; };
 /** The steepest that the ground beside the road is, from 3 to 9 m out, rise over run. */
 const wall = (t) => { const o = new Float64Array(3); let most = 0; for (const P of t.roads) for (let i = 1; i < P.length; i++) { const [x, z] = P[i], dx = x - P[i - 1][0], dz = z - P[i - 1][1], l = Math.hypot(dx, dz); for (const d of [-9, -7, -5, -3, 3, 5, 7, 9]) { t.bare(x + dz / l * d, z - dx / l * d, o); most = Math.max(most, Math.hypot(o[1], o[2])); } } return most; };
 
@@ -37,15 +36,6 @@ for (const size of Object.keys(CRAWL.pads).map(Number)) {
   check(!bad.length && tight >= 8 && tight < 12 && bank < 1.75, bad.length ? `crawl, ${size} m: ${bad.slice(0, 6).join('; ')}` : `crawl, ${size} m: ${n} of them are ${Math.min(...long).toFixed(0)} to ${Math.max(...long).toFixed(0)} m long, up to ${degrees(Math.max(...steep))} steep, turn with a radius of ${tight.toFixed(1)} m or more, and the ground beside them is no steeper than ${degrees(bank)}`);
 }
 
-/** Can a truck 1.6 m wide (the stock one is wider) get out of the gully round the line P, between the rocks that are 60 cm high or more? It is let run over the pad from the middle of the road, 25 cm at a time, but not out past either end. The furthest it gets from the line, metres: 9 is out. */
-const escape = (t, P) => {
-  const n = Math.round(t.size * 4), at = (i) => i / 4 - t.half, shut = new Uint8Array(n * n), stamp = (x, z, r, v) => { for (let j = Math.max(0, Math.ceil((z - r + t.half) * 4)); j <= Math.min(n - 1, (z + r + t.half) * 4); j++) for (let i = Math.max(0, Math.ceil((x - r + t.half) * 4)); i <= Math.min(n - 1, (x + r + t.half) * 4); i++) if (Math.hypot(at(i) - x, at(j) - z) < r) shut[j * n + i] = v; };
-  for (const q of t.trees) if (PROPS[q.kind].lies && q.h >= 0.6) stamp(q.x, q.z, q.r + 0.8, 1);
-  for (const [[x, z], [bx, bz]] of [[P[0], P[1]], [P[P.length - 1], P[P.length - 2]]]) { const l = Math.hypot(x - bx, z - bz); stamp(x + (x - bx) / l * 6, z + (z - bz) / l * 6, 7, 1); }
-  const [x, z] = P[P.length >> 1], todo = [Math.round((z + t.half) * 4) * n + Math.round((x + t.half) * 4)]; let most = 0;
-  while (todo.length && most < 9) { const k = todo.pop(), i = k % n, j = (k - i) / n; if (shut[k]) continue; shut[k] = 1; if ((i + j) % 4 === 0) most = Math.max(most, off(P, at(i), at(j))); if (i) todo.push(k - 1); if (i < n - 1) todo.push(k + 1); if (j) todo.push(k - n); if (j < n - 1) todo.push(k + n); }
-  return most;
-};
 
 // What lies on it. The level changes neither the line nor the ground. In the road lie slabs of all sizes, as high as the level says. Along both edges stand boulders so close together that no truck gets out between them, with a bank of rocks of every size behind them, and none of it reaches into the way. Measured here on its own, and not taken from the walk.
 {

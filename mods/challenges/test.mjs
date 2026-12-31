@@ -484,6 +484,18 @@ const { terrain: winding } = await serpentine();
   check(seen.every(([n, least]) => n >= 150 && least > lane.side + 0.5) && seen.every((q) => q[2] >= 4), `eight: with the truck in the crossing on either pass, ${seen.map((q) => q[0]).join(' and ')} poles stand, ${seen.map((q) => q[2]).join(' and ')} of them within 12 m of it, and none nearer to the middle of either way than ${Math.min(...seen.map((q) => q[1])).toFixed(1)} m`);
 }
 
+// A trials course from the form (#92): every section is a lane of the match. Whoever is last may pick any of them, and where nobody picks, one that was not driven yet comes up, until all were.
+// A round leaves the time that a crawl takes, by the length of the section.
+{
+  const { terrain: g, sections } = await generateTrail({ kind: 'trials', size: 192, seed: 12, obstacles: 'many' }), pace = paceOn(g.lab.trail), lanes = lanesOf(g).map((l) => ({ ...l, pace }));
+  let t = 0, picked = null; const m = new Match({ lanes, now: () => t, random: () => 0 }), to = (phase) => { for (let i = 0; i < 20000 && m.phase !== phase; i++) { t += 0.2; m.tick(); } }, driven = [], time = lanes.map((l) => SECONDS.drive * needs(l));
+  m.open('a', 'Ann', 5, 0); m.join('b', 'Ben'); m.begin('a');
+  for (let round = 0; round < 5; round++) { to('drive'); driven.push(m.lane); to('pick'); if (round === 0) { t += 2; m.tick(); picked = [m.pick(m.picker, 9), m.pick(m.picker, 2)]; } else if (round < 4) to('count'); }
+  const names = lanes.map((l) => l.name).join(), own = lanes.every((l, i) => l.index === i && Math.abs(l.length - (sections[i].length - 16)) < 1);
+  check(lanes.length === 4 && names === 'Section 1,Section 2,Section 3,Section 4' && own && picked?.[0] === false && picked[1] === true && driven[0] === 0 && driven[1] === 2 && new Set(driven).size === 4 && time.every((s, i) => Math.abs(s - Math.max(SECONDS.drive, lanes[i].length * 3.6 / pace)) < 0.01),
+    `trials: a match on a course of 4 sections has 4 lanes, ${lanes.map((l) => `${l.name} of ${l.length.toFixed(0)} m`).join(', ')}; after section 1 whoever is last picks section 3, and with nobody picking the rounds go to sections ${driven.slice(2).map((i) => i + 1).join(', ')}; the rounds last ${time.map((s) => s.toFixed(0)).join(', ')} s`);
+}
+
 // Robots on a rock crawl from the form: nobody measured it, and in high range they would not get up it. So they take it as its start says, every time, and a round leaves time for that.
 {
   const { terrain: g } = await generateTrail({ kind: 'crawl', size: 128, seed: 70, obstacles: 'many', biome: 'rocky-upland' }), [lane] = lanesOf(g), time = SECONDS.drive * needs({ length: lane.length, pace: paceOn(g.lab.trail) });
