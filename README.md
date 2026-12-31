@@ -188,6 +188,16 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
   The lane is that one road: whoever takes another one that branches off it is out as soon as it is further away than
   `"side"`, also when it comes back later. And where two legs of the road run closer together than twice `"side"`, a truck
   that crosses from one to the other may be called out or not, so give such a road a smaller `"side"`.
+- `"laps"`, a whole number from 1 to 50, makes the timed run a race over that many laps. It is for a start that says
+  `"follow": true` on a closed road: one whose end meets its beginning. Put the finish a few metres behind the start. The
+  first lap is from the start round to the finish, and every further one the whole ring, so the lane is as long as the
+  whole race: the bench and the robots drive all of it, and a round of Challenges has the time for it.
+
+  A lap counts for a truck that has gone round: it has to pass three marks in their order, a quarter, a half and three
+  quarters of the way, before the finish counts. Backing into the finish, or standing on it, counts for nothing. The name
+  plate reads `Lap 2 of 5 · 83.4 s`, every lap time is told as the lap ends, and at the end the whole time and the best
+  lap. Without `"laps"` the run is over at the finish, however the truck got there. Where no closed road leads round, the
+  start is timed once, and the lab editor says so. An older version of the simulator times one lap.
 
 **Trail maps.** `src/trail.js` grows a lab from a recipe, through country that fits it. There are two kinds of track:
 
@@ -636,7 +646,7 @@ The rules get the `world` (`src/world.js`), in the page as on the bench and in a
 | `runs` | For each truck the timed run it is on, or `null`: its `zone` (the start it began at), its `state` (`'ready'`, `'running'` or `'done'`) and its `time` in seconds |
 | `ground` | The ground, which is asked (see the first rule below), and `ground.zones`, the starts: each has a `name`, `x`, `z` and `heading`, and where a timed lane begins a `goal` (`[x, z, radius]`) |
 | `lab` | The lab track that is driven on, with its `id` and `name`, or `null` in the open world |
-| `lanes` | The timed lanes as they are now, one for every start with a finish; none in the open world. Each is plain data, in metres: `index` (the start's place in `ground.zones`), `name`, `path` (the way as points `[x, z]` from the start to the finish: two for a straight lane, more for one that follows a road), `road` (whether it is a road), `far` (how far along the way each of those points is), `length`, `side` (how far the middle of the truck may stray from the way) and `reach` (how near to the finish the run ends) |
+| `lanes` | The timed lanes as they are now, one for every start with a finish; none in the open world. Each is plain data, in metres: `index` (the start's place in `ground.zones`), `name`, `path` (the way as points `[x, z]` from the start to the finish: two for a straight lane, more for one that follows a road), `road` (whether it is a road), `far` (how far along the way each of those points is), `length`, `side` (how far the middle of the truck may stray from the way) and `reach` (how near to the finish the run ends). The lane of a race over laps has `laps` and `lap`, how many metres one of them is, and its way goes round that often (see Lanes) |
 | `time` | Seconds the world has run |
 
 | `e.type` | When `event(e)` of the rules is told |
