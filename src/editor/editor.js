@@ -12,7 +12,7 @@ import { History } from './history.js';
 import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft, loadFirst } from './store.js';
 import { askServer, saveToProject } from './labs.js';
 import { forPlayers, labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
-import { roadless, BESIDE } from '../lanes.js';
+import { roadless, lapless, BESIDE } from '../lanes.js';
 import { TONES } from '../render/terrainMesh.js';
 import { drawGround, onMap, traceRoad } from '../render/groundMap.js';
 
@@ -64,6 +64,9 @@ const CLEAR = 0.3;   // how near the pointer a rock or a log has to be for Shift
 // along when it is carried on, and how far back the ruts are worn again as the line grows.
 const SNAP = 3, LEASH = 2, STEP = 1, LEAD = 8, BACK = 8;
 
+// What the maker of a start with laps has to do where its race cannot be laid (lapless in lanes.js)
+const LAPLESS = `laps need a closed road. Lay the road with the Ruts tool (-) so that its end meets its beginning, put the start and its finish on it, the finish a few metres behind the start, and see that the start says "follow": true in the lab's file.`;
+
 export class Editor {
   /**
    * @param {object} o terrain, base (snapshot of the generated world), ground (TerrainView), trees, markers,
@@ -97,6 +100,7 @@ export class Editor {
     this.hosted = typeof use === 'function' || window.self !== window.top;
     this.downloads = typeof use === 'function' ? Promise.resolve().then(() => window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
     this.lost = [];   // the timed lanes whose start follows a road that does not lead to the finish (_marks)
+    this.once = [];   // those whose start says how many laps, and that are timed once all the same
     this._dom(); this._events();
     if (this.hosted) { $('ed-export').hidden = true; this.downloads.then((d) => { $('ed-export').hidden = !d; }); }
     if (this.lab) this._saved(this.draft ? 'saved' : this.saved ? 'project' : 'none');
@@ -522,11 +526,14 @@ export class Editor {
    * lane is the straight line, and its drivers are out of it at the first bend, so the maker is told at once, and under Starts for as long as it is so.
    */
   _marks() {
-    const was = this.lost; this.lost = roadless(this.terrain, this.markers.rebuild());
+    const was = this.lost, lanes = this.markers.rebuild(), once = this.once; this.lost = roadless(this.terrain, lanes);
+    this.once = lapless(this.terrain, lanes);   // starts that say how many laps, and are timed once all the same
     if (this.lab) this._startsText();
     const other = (a, b) => a.find((l) => !b.some((q) => q.index === l.index)), lane = other(this.lost, was), back = other(was, this.lost);
     if (lane) this.hud.toast(`No road leads from "${lane.name}" to its finish, so its lane is the straight line. Both have to be on one road, or within ${BESIDE} m of it. If the road is in pieces, lay the missing stretch with the Ruts tool (-), from the end of one piece to the end of the next. Go round a pool, not through it: ruts let its water sink.`, 12);
     else if (back && this.terrain.zones[back.index]?.goal) this.hud.toast(`A road leads from "${back.name}" to its finish again.`, 3);
+    const lap = other(this.once, once);
+    if (lap && !lane) this.hud.toast(`"${lap.name}" says ${this.terrain.zones[lap.index].laps} laps, but it is timed once: ${LAPLESS}`, 12);
   }
 
   /** Is the ground another one than everybody gets: changed here, or a lab that is only in this browser? */
@@ -644,7 +651,8 @@ export class Editor {
   _startsText() {
     const lab = this.lab, m = lab.starts.length, timed = lab.starts.filter((q) => q.goal).length;
     $('ed-starts').textContent = (m ? `${m} start${m === 1 ? '' : 's'}, ${timed ? `${timed} with a finish` : 'none with a finish yet'}. ${m === 1 ? 'Key 1 puts the truck there' : `Keys 1 to ${m % 10} put the truck at them`} when driving.` : 'No starts yet: the truck begins near the south edge. Centre the view where a run should begin, face the way to go, and press Add start.')
-      + this.lost.map((l) => ` No road leads from "${l.name}" to its finish: lay one with the Ruts tool, round any pool.`).join('');
+      + this.lost.map((l) => ` No road leads from "${l.name}" to its finish: lay one with the Ruts tool, round any pool.`).join('')
+      + this.once.filter((l) => !this.lost.includes(l)).map((l) => ` "${l.name}" is timed once, not over its laps: ${LAPLESS}`).join('');
   }
 
   async _export() {

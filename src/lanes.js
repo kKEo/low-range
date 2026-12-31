@@ -90,19 +90,37 @@ function stretch(far, s) {
  *   far      for each of those points how far along the way it is, metres; length: the whole way
  *   side     how far the middle of the truck may stray from the way, metres: what the start says, or else what the ground suggests (laneSide)
  *   reach    how near to the finish the timed run ends, metres
+ *   laps     for a start that says `laps` and follows a closed road: how many times the way leads to the finish. The first lap is from the start to the finish, and every further one the
+ *            whole ring; lap: how long that ring is, metres. Both are left out for any other start, also for one that says `laps` where no closed road leads round (lapless)
  */
 export function lanesOf(terrain) {
   const lanes = []; let roads = null;
   if (terrain.lab) terrain.zones.forEach((zone, index) => {
     if (!zone.goal) return;
-    const [gx, gz, reach] = zone.goal, road = zone.follow ? roadOf(roads ??= [...terrain.roads.map((P) => laid(P)), ...[...(joined(terrain.roads, true) || []), ...joined(terrain.roads)].map(([P, ring]) => ({ ...laid(P, ring || undefined), pieces: true }))], zone) : null, way = measured([[zone.x, zone.z], ...(road || []), [gx, gz]]);
-    lanes.push({ index, name: zone.name, ...way, road: !!road, side: zone.side ?? laneSide(terrain, zone, way), reach });
+    const [gx, gz, reach] = zone.goal, all = zone.follow ? roads ??= [...terrain.roads.map((P) => laid(P)), ...[...(joined(terrain.roads, true) || []), ...joined(terrain.roads)].map(([P, ring]) => ({ ...laid(P, ring || undefined), pieces: true }))] : null;
+    const race = all && zone.laps ? roadOf(all.filter((road) => road.round), zone, zone.laps) : null, road = race || (all ? roadOf(all, zone) : null), way = measured([[zone.x, zone.z], ...(road ? road.points : []), [gx, gz]]);
+    lanes.push({ index, name: zone.name, ...way, road: !!road, side: zone.side ?? laneSide(terrain, zone, way), reach, ...(race ? { laps: zone.laps, lap: race.round } : null) });
   });
   return lanes;
 }
 
 /** Those of a ground's lanes (lanesOf) whose start says that it follows a road, though none leads from there to the finish. The editor tells the maker. */
 export const roadless = (terrain, lanes) => lanes.filter((l) => terrain.zones[l.index].follow && !l.road);
+
+/** Those of a ground's lanes whose start says `laps`, though it is timed once: it does not say `follow` as well, or no closed road leads round from it to its finish. The editor tells the maker. */
+export const lapless = (terrain, lanes) => lanes.filter((l) => terrain.zones[l.index].laps && !l.laps);
+
+const _spot = [0, 0, 0, 0];
+/**
+ * What the truck has to pass on a lane with laps, for the timed run to count them (Run in lab.js): for every lap three marks [x, z, radius], a quarter, a half and three quarters of its way.
+ * The radius is a tenth of the lap, 3 m at the least and 15 m at the most: wide enough for a truck that is beside the road, and too narrow to reach from the mark before or from the finish.
+ * null for a lane without laps.
+ */
+export function marksOf(lane) {
+  if (!lane.laps) return null;
+  const first = lane.length - (lane.laps - 1) * lane.lap;
+  return Array.from({ length: lane.laps }, (_, k) => { const long = k ? lane.lap : first, from = k ? first + (k - 1) * lane.lap : 0; return [0.25, 0.5, 0.75].map((part) => { spot(lane, from + part * long, _spot); return [_spot[0], _spot[1], clamp(long / 10, 3, 15)]; }); });
+}
 
 /**
  * How far the middle of the truck may stray from the way to a finish, metres, where the start does not say. A lab's pad is level round its obstacles, so without sides a
@@ -143,8 +161,10 @@ function nearest({ path, far }, i, x, z) {
  * It may begin before the start and run on past the finish, and may have been laid from the finish to the start. Where it comes by the finish more than once the first time counts, for there
  * the timed run ends. Where more than one way leads there, by another road, from another leg close by or round a ring, it is the nearest; of two as near the one that is driven the way the
  * start faces; and of two roads alike the one that was laid first.
+ * With `laps` the roads are rings, and the way goes on round the ring from the finish, to the finish again, until it has been there that many times.
+ * Returns { points, round }: round is how long that ring is, metres.
  */
-function roadOf(roads, { x, z, heading, goal }) {
+function roadOf(roads, { x, z, heading, goal }, laps = 1) {
   const hx = Math.sin(heading), hz = Math.cos(heading); let best = null;
   for (const road of roads) {
     if (road.pieces && best && best.off < JOIN && best.short < goal[2]) break;
@@ -161,13 +181,19 @@ function roadOf(roads, { x, z, heading, goal }) {
     }
   }
   if (!best) return null;
-  const { road: { path, far }, way, from, to } = best, gap = Math.max(APART, Math.abs(to - from) / MOST), points = [];
+  const { road: { path, far, round }, way, from, to } = best, more = (laps - 1) * round, gap = Math.max(APART, (Math.abs(to - from) + more) / MOST), points = [];
   let [lx, lz] = [x, z];
-  for (let i = way > 0 ? 0 : path.length - 1; i >= 0 && i < path.length; i += way) {
-    const [px, pz] = path[i];
-    if ((far[i] - from) * way > 0 && (to - far[i]) * way > 0 && Math.hypot(px - lx, pz - lz) >= gap && Math.hypot(px - goal[0], pz - goal[1]) >= gap) { points.push([px, pz]); lx = px; lz = pz; }
+  const take = ([px, pz]) => { if (Math.hypot(px - lx, pz - lz) >= gap && Math.hypot(px - goal[0], pz - goal[1]) >= gap) { points.push([px, pz]); lx = px; lz = pz; } };
+  for (let i = way > 0 ? 0 : path.length - 1; i >= 0 && i < path.length; i += way) if ((far[i] - from) * way > 0 && (to - far[i]) * way > 0) take(path[i]);
+  if (more) {   // the further laps: the points of the ring in their order from where the way came to the finish, as often as it takes. The ring is in `path` twice (laid)
+    const n = path.length / 2, at = ((to % round) + round) % round;
+    for (let i = way > 0 ? stretch(far, at) + 1 : stretch(far, at), gone = 0; ; i += way) {
+      if (i >= n) { i -= n; gone += round; } else if (i < 0) { i += n; gone += round; }
+      if ((far[i] - at) * way + gone >= more) break;
+      if ((far[i] - at) * way + gone > 0) take(path[i]);
+    }
   }
-  return points;
+  return { points, round };
 }
 
 /** Along a road from the place `from`, forward (way 1) or back (-1), to where it comes to a finish: how far along the road that is, and how far from the middle of the finish. */

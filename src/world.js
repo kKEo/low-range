@@ -10,7 +10,7 @@ import { Vehicle } from './physics/vehicle.js';
 import { VEHICLE, ENV } from './physics/config.js';
 import { applyCommand, REFUSED } from './commands.js';
 import { Run, EDGE } from './lab.js';
-import { lanesOf } from './lanes.js';
+import { lanesOf, marksOf } from './lanes.js';
 
 const MAP_EDGE = 12;   // metres from the edge of the open world at which a truck is put back at the first start
 
@@ -66,7 +66,7 @@ export class World {
   get time() { return this.step * this.dt; }
 
   /**
-   * The timed lanes of the ground as it is now, one for every start with a finish: { index, name, path, road, far, length, side, reach }, see lanes.js. They are worked out
+   * The timed lanes of the ground as it is now, one for every start with a finish: { index, name, path, road, far, length, side, reach }, and for a race over laps { laps, lap }, see lanes.js. They are worked out
    * when they are asked for, and it is the same list until the ground or its starts are others, as after a stroke in the editor.
    */
   get lanes() {
@@ -177,5 +177,9 @@ export class World {
   groundChanged() { this._lanes = null; if (this.mods.length) this._mods('event', { type: 'ground' }); }
 
   // On a lab, driving from a start to its finish is a timed run.
-  _arm(car, zone) { this.runs[car] = this.lab && zone && zone.goal ? new Run(zone) : null; }
+  // A start that says how many laps has the marks of its lane, where a closed road leads round; where none does it is timed once (lapless in lanes.js). Only such a start asks for the lanes.
+  _arm(car, zone) {
+    const lane = this.lab && zone && zone.goal && zone.laps ? this.lanes.find((l) => this.ground.zones[l.index] === zone) : null;
+    this.runs[car] = this.lab && zone && zone.goal ? new Run(zone, lane ? marksOf(lane) : null) : null;
+  }
 }
