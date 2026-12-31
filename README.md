@@ -1046,7 +1046,7 @@ merge. GitHub runs all of them on every pull request.
 | `driving` | physics, commands, baseline | 2 min 25 s |
 | `truck` | vehicles, upgrades, suspension, powertrain, driver, models | 45 s |
 | `ground` | world, editor, props, nature, graphics | 45 s |
-| `labs` | labs, trail | 1 min 35 s |
+| `labs` | labs, trail, kinds | 2 min 50 s |
 | `page` | trailForm, touch, startCard | 15 s |
 | `online` | together, online | 15 s |
 | `server` | server, activity, report, dashboard | 2 min 25 s |
