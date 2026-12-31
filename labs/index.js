@@ -164,6 +164,56 @@ export default [
     "trail": true
   },
   {
+    "id": "boulder-gully",
+    "name": "Boulder gully",
+    "tip": "A rock crawl up a gully in the rocky upland: 240 m between two banks of boulders, climbing 27 m, with slab after slab in the way, up to 28 cm high. Low range, both differentials locked, and at a crawl.",
+    "size": 128,
+    "cell": 0.5,
+    "starts": 1,
+    "order": 19,
+    "trail": "crawl"
+  },
+  {
+    "id": "quarry-ring",
+    "name": "Quarry ring",
+    "tip": "A gravel circuit in the rocky upland: a lap of 350 m that bulges in and out, with 10 m of climbs and a rock here and there. A race over 3 laps: the green poles are the line, and every lap is timed.",
+    "size": 192,
+    "cell": 0.5,
+    "starts": 1,
+    "order": 20,
+    "trail": "circuit"
+  },
+  {
+    "id": "fire-break",
+    "name": "Fire break",
+    "tip": "A hill climb up a fire break in a pine forest: 140 m of gravel that gain 35 m, as steep as 16° and steep all the way. A sprint against the clock, in low range with both differentials locked.",
+    "size": 192,
+    "cell": 0.5,
+    "starts": 1,
+    "order": 21,
+    "trail": "hill"
+  },
+  {
+    "id": "crossways",
+    "name": "Crossways",
+    "tip": "A figure of eight through mixed woodland: a lap of 460 m on hardpack dirt, whose two loops meet in a crossing at a right angle. A race over 3 laps: look out for whoever comes the other way.",
+    "size": 192,
+    "cell": 0.5,
+    "starts": 1,
+    "order": 22,
+    "trail": "eight"
+  },
+  {
+    "id": "trials-ground",
+    "name": "Trials ground",
+    "tip": "A trials course in the rocky upland: four gullies side by side on one hillside, 74 to 133 m long, down and up by turns, each with slab after slab in the way. Keys 1 to 4 pick a section, and a path leads from each finish to the next start.",
+    "size": 192,
+    "cell": 0.5,
+    "starts": 4,
+    "order": 23,
+    "trail": "trials"
+  },
+  {
     "id": "dirt-n-mud",
     "name": "Dirt n Mud",
     "tip": "",
