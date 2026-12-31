@@ -3,7 +3,7 @@
 // the button "Match" and the panels do on a touch screen. Run: node mods/challenges/test.mjs   (make test runs it too)
 import { World } from '../../src/world.js';
 import { buildLab, labZones } from '../../src/lab.js';
-import { lanesOf, laneSide } from '../../src/lanes.js';
+import { lanesOf, laneSide, where } from '../../src/lanes.js';
 import { groundHash } from '../../src/together.js';
 import { flatten } from '../../src/terrainEdit.js';
 import { analyticGround } from '../../src/physics/ground.js';
@@ -17,7 +17,7 @@ import { saidOf, stands } from './said.js';
 import serverPart from './server.js';
 import gold from './gold.js';
 import { ROAD_PACES, roadSpeed } from './pace.js';
-import { Match, SECONDS, POINTS, needs, paceOn } from './match.js';
+import { Match, SECONDS, POINTS, ROUND, needs, paceOn } from './match.js';
 import { PROPS } from '../../src/props.js';
 import { generateTrail } from '../../src/trail.js';
 import { hints, matchView, STYLE } from './matchView.js';
@@ -456,6 +456,15 @@ const { terrain: winding } = await serpentine();
   const round = SECONDS.drive * needs({ length: lane.length }), [first] = drive(4, round), slid = drive(0.3, round), pace = (m) => m.along * lane.length / m.time * 3.6;
   check(first?.cleared, `robots: on a trail without run settings they come to the finish in a round of ${round.toFixed(0)} s, on the first try (${said(first)})${first?.cleared ? '' : '. A round has time for 12 km/h: a robot must not begin with a slower drive there (fits in mods/challenges/robot.js)'}`);
   check(slid.length === 2 && !slid[0].cleared && pace(slid[0]) > 15 && pace(slid[1]) < 13, `robots: one that slid off a trail takes it slowly on the next try (${slid.map((m) => `${pace(m).toFixed(0)} km/h on average, ${said(m)}`).join('; ')})`);
+}
+
+// A race over laps (#88): the lane is the ring as many times round as the start says, so a round has the time for all of it, the whole race is one attempt, and a truck on a later lap is in its lane.
+{
+  const steps = await ground('steps'), ring = Array.from({ length: 101 }, (_, i) => [20 * Math.sin(i * Math.PI / 50), -20 * Math.cos(i * Math.PI / 50)]), g = Object.create(steps); g.roads = [ring];
+  const lanes = (laps) => { g.zones = labZones({ ...steps.lab, starts: [{ name: 'Ring', x: 3, z: -20, heading: Math.PI / 2, tip: '', goal: [-1, -20, 3], follow: true, side: 3, laps }] }); return lanesOf(g); };
+  const [race] = lanes(5), [once] = lanes(1), out = new Float64Array(2); where(race, 20, 0, 3.2 * race.lap, out);
+  check(race.laps === 5 && Math.abs(race.length - once.length - 4 * race.lap) < 0.5 && Math.abs(needs(race) - race.length / ROUND.metres) < 1e-9 && needs(race) > 2 && needs(once) === 1 && Math.abs(out[0] - (once.length + 2.25 * race.lap)) < 3 && out[1] < 0.5,
+    `laps: a round on a race of 5 laps and ${race.length.toFixed(0)} m gets ${(SECONDS.drive * needs(race)).toFixed(0)} s, the time of its whole length, where one lap gets ${(SECONDS.drive * needs(once)).toFixed(0)} s; a truck a quarter round on its fourth lap is ${out[0].toFixed(0)} m along its lane`);
 }
 
 // Robots on a rock crawl from the form: nobody measured it, and in high range they would not get up it. So they take it as its start says, every time, and a round leaves time for that.

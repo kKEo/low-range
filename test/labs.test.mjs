@@ -20,7 +20,7 @@ import { Effects } from '../src/render/effects.js';
 import * as E from '../src/terrainEdit.js';
 import * as W from '../src/poolEdit.js';
 import { EDGE, SIZES, CELLS, cellsFor, expected, checkLab, buildLab, labDef, labZones, newLab, labToText, labFromText, slug, pack, Run } from '../src/lab.js';
-import { lanesOf, roadless, where, spot } from '../src/lanes.js';
+import { lanesOf, roadless, lapless, marksOf, where, spot } from '../src/lanes.js';
 import { buildMarkers } from '../src/render/world.js';
 import { ROOT, readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 import { driveStart } from '../tools/bench.mjs';
@@ -380,6 +380,9 @@ function slowly(t, p) {
   const back = labFromText(labToText(def)), { zones } = (await buildLab(back)).terrain, told = (list) => list.map((s) => `${s.side ?? '-'}${s.follow ? ' road' : ''}`).join(', ');
   check(told(back.starts) === '1.25 road, 1, 10, -, -, -' && JSON.stringify(back) === JSON.stringify(def) && told(zones) === told(back.starts) && JSON.stringify(back.starts[5]) === JSON.stringify(lane({})),
     `starts: a lane's width comes back from a lab file, brought into 1 to 10 m, and so does the mark that it follows a road; what is no number or no true is left out, and a start without either has neither (${told(back.starts)})`);
+  const laps = checkLab({ ...bare, starts: [3, 1, 50, 99, 0, -2, 2.5, '3', NaN, undefined].map((n) => lane({ follow: true, laps: n })) }), again = labFromText(labToText(laps)), counts = (list) => list.map((q) => q.laps ?? '-').join(' ');
+  check(counts(again.starts) === '3 1 50 50 - - - - - -' && JSON.stringify(again) === JSON.stringify(laps) && (await buildLab(again)).terrain.zones.map((z) => z.laps).join(' ') === '3 1 50 50 0 0 0 0 0 0',
+    `starts: how many laps a start says comes back from a lab file, a whole number from 1 to 50; anything else is left out (${counts(again.starts)})`);
 }
 
 // The lanes as data (src/lanes.js). The way of a start that follows a road is that road from the start to the finish, whichever way it was drawn, wherever it begins and ends, and whatever else runs into it.
@@ -402,6 +405,46 @@ function slowly(t, p) {
   const round = [0, 1, 3, 5].flatMap((first) => [Math.PI / 2, -Math.PI / 2].map((heading) => laneOn([ring(first)], { x: 0, z: -40, heading, goal: [40, 0, 2] }).length)), quarter = 20 * Math.PI, lap = laneOn([ring(2)], { x: 5, z: -40, heading: Math.PI / 2, goal: [0, -40, 3] }).length;
   check(beside.path.length > 740 && Math.abs(beside.length - far - 3) < 1.5 && Math.abs(early.length - 316) < 3 && round.every((l, i) => Math.abs(l - (i % 2 ? 3 : 1) * quarter) < 1) && Math.abs(lap - 4 * quarter + 5) < 1,
     `lanes: a start 3 m beside the road joins it (${beside.length.toFixed(1)} m); on a road that comes by the finish on two legs the way ends at the first (${early.length.toFixed(0)} m); and on a ring, wherever it was begun, it is the way the start faces: ${round.slice(0, 2).map((l) => l.toFixed(0)).join(' or ')} m to a finish a quarter round, ${lap.toFixed(0)} m to one just behind the start`);
+
+  // A race over laps (#88): a start that says `laps` and follows a closed road. Its way is the ring that many times round, and its run counts a lap only for a truck that went round.
+  {
+    const RACE = { x: 5, z: -40, heading: Math.PI / 2, goal: [0, -40, 3], laps: 3 }, once = 4 * quarter, race = laneOn([ring(2)], RACE), one = laneOn([ring(2)], { ...RACE, laps: 1 }), most = laneOn([ring(2)], { ...RACE, laps: 50 }), out = new Float64Array(2);
+    const turns = race.path.reduce((sum, p, i, P) => { if (i < 2) return 0; const [a, b] = [P[i - 2], P[i - 1]]; return sum + Math.atan2((b[0] - a[0]) * (p[1] - b[1]) - (b[1] - a[1]) * (p[0] - b[0]), (b[0] - a[0]) * (p[0] - b[0]) + (b[1] - a[1]) * (p[1] - b[1])); }, 0) / (2 * Math.PI);
+    where(race, -40, 0, once + 180, out); const second = out[0]; where(race, -40, 0, 0, out, Infinity);
+    check(race.laps === 3 && Math.abs(race.lap - once) < 0.1 && Math.abs(race.length - (3 * once - 5)) < 1 && race.road && Math.abs(Math.abs(turns) - 3) < 0.1 && one.laps === 1 && Math.abs(one.length - (once - 5)) < 1 && Math.abs(second - (once - 5 + 0.75 * once)) < 2 && out[1] < 0.1
+      && most.laps === 50 && most.path.length <= 2002 && Math.abs(most.length - (50 * once - 5)) < 0.01 * 50 * once && race.far.every((f, i) => !i || f > race.far[i - 1]),
+      `laps: on a ring of ${once.toFixed(0)} m a start with 3 laps has a lane of ${race.length.toFixed(0)} m that turns ${Math.abs(turns).toFixed(2)} times round, with laps ${race.laps} and a lap of ${race.lap?.toFixed(0)} m; a truck three quarters round on its second lap is found ${second.toFixed(0)} m along it; 50 laps are ${most.path.length} points and ${most.length.toFixed(0)} m`);
+
+    // Where the race cannot be laid the start is timed once, and it is named for the editor: on a road that is not closed, and without `follow`.
+    const open = (roads, start) => { const g = Object.create(t); g.roads = roads; g.zones = labZones({ ...t.lab, starts: [{ ...START, ...start }] }); const lanes = lanesOf(g); return [lanes[0], lapless(g, lanes).length, marksOf(lanes[0])]; };
+    const [snake, named, none] = open([road], { laps: 3 }), [bare, also] = open([ring(2)], { ...RACE, follow: false }), [whole, not] = open([ring(2)], RACE), [plain, nor] = open([road], {});
+    check(snake.laps === undefined && snake.lap === undefined && same(snake) && named === 1 && none === null && bare.laps === undefined && bare.path.length === 2 && also === 1 && whole.laps === 3 && not === 0 && nor === 0 && JSON.stringify(plain) === JSON.stringify(lane),
+      'laps: a start with laps on a road that is not closed has the lane it would have without them, and so has one that does not follow its road; both are named for the editor (lapless), and no other start is');
+
+    // The run. A truck that is put from place to place along the way, 1 m and 0.1 s at a time.
+    const marks = marksOf(race), v = { chassis: { px: RACE.x, pz: RACE.z }, speed: 5, roll: 0, pitch: 0, upsideDown: false }, zone = { name: 'Ring', ...RACE }, p = [0, 0, 0, 0];
+    const go = (run, from, to, said = []) => { for (let s = from; from < to ? s <= to : s >= to; s += from < to ? 1 : -1) { spot(race, s, p); v.chassis.px = p[0]; v.chassis.pz = p[1]; const o = run.update(v, 0.1); if (o) said.push(o); } return said; };
+    const run = new Run(zone, marks), labels = [], first = go(run, 0, race.length - 2 * once - 1); labels.push(run.label, run.laps.length); const mid = go(run, race.length - 2 * once, race.length - once - 1); labels.push(run.label); const end = go(run, race.length - once, race.length);
+    const sum = run.laps.reduce((a, b) => a + b, 0), backs = new Run(zone, marks), half = new Run(zone, marks), stands = new Run(zone, marks);
+    const backed = [...go(backs, 0, -8), ...go(backs, -8, 0)], turned = [...go(half, 0, once / 2), ...go(half, once / 2, -5)]; v.chassis.px = 0; v.chassis.pz = -40; const stood = Array.from({ length: 300 }, () => stands.update(v, 0.1)).filter(Boolean);
+    const shape = marks.length === 3 && marks.every((lap) => lap.length === 3 && lap.every((m) => Math.abs(m[2] - 15) < 1e-9 && Math.abs(Math.hypot(m[0], m[1]) - 40) < 0.1)) && Math.abs(marks[1][1][1] - 40) < 1 && Math.abs(marks[0][1][1] - 40) < 4;
+    check(shape && !first.length && !mid.length && end.join() === 'cleared' && run.laps.length === 3 && Math.abs(sum - run.time) < 1e-9 && Math.abs(run.laps[1] - once / 10) < 1 && labels[1] === 1 && /^Ring · Lap 2 of 3 · [\d.]+ s$/.test(labels[0]) && /Lap 3 of 3/.test(labels[2]) && run.of === 3
+      && /^Ring: lap 2 of 3 in 2\d\.\d s\.$/.test(run.lapSummary(2)) && /^Ring: 3 laps in [\d.]+ s, the best of them in [\d.]+ s\. Most roll/.test(run.summary('cleared'))
+      && !backed.length && !backs.laps.length && backs.state === 'running' && !turned.length && !half.laps.length && half.mark === 2 && !stood.length && !stands.laps.length,
+      `laps: a truck that goes round three times clears the run, with lap times of ${run.laps.map((l) => l.toFixed(1)).join(', ')} s that add up to its ${run.time.toFixed(1)} s, and the plate reads "${labels[0]}"; one that backs into the finish, one that turns round after half a lap and one that stands on the line clear nothing`);
+
+    // In the world: a truck put at such a start has the marks of its lane, and one at a start without laps has none, nor is asked for the lanes.
+    const g = Object.create(t); g.roads = [ring(2)]; g.zones = labZones({ ...t.lab, starts: [{ ...START, ...RACE }, { ...START }, { ...START, laps: 3 }] });
+    const world = new World(g), asked = () => world._lanes !== null; world.add(undefined, g.zones[1]); const quiet = !asked() && world.runs[0].marks === null && world.runs[0].of === 0; world.send({ type: 'start', car: 0, value: 0 }); world.update(0.02);
+    const armed = world.runs[0].of === 3 && JSON.stringify(world.runs[0].marks) === JSON.stringify(marks); world.send({ type: 'start', car: 0, value: 2 }); world.update(0.02);
+    check(quiet && armed && world.runs[0].marks === null && world.runs[0].zone === g.zones[2], 'laps: in the world a truck put at a start with laps has the marks of its lane; one at a start without laps has none, and the lanes are not worked out for it; and where no closed road leads round the start is timed once');
+
+    // The bench driver takes a race to its end: three laps of a ring of 25 m on a level pad, which is given the time for its whole length.
+    const { terrain: pad } = await buildLab(newLab('laps', 'Laps', { size: 96, cell: 0.5 })), small = Array.from({ length: 101 }, (_, i) => [25 * Math.sin(i * Math.PI / 50), -25 * Math.cos(i * Math.PI / 50)]);
+    pad.roads = [small]; pad.zones = labZones({ ...pad.lab, starts: [{ name: 'Ring', x: 4, z: -25, heading: Math.PI / 2, tip: '', goal: [-2, -25, 3], follow: true, laps: 3, side: 4, run: { mode: '4H', locks: false, throttle: 0.7, cap: 30 } }] });
+    const [oval] = lanesOf(pad), drove = driveStart(pad, pad.zones[0]); pad.zones = [{ ...pad.zones[0], laps: 1 }]; const alone = driveStart(pad, pad.zones[0]);
+    check(oval.laps === 3 && drove.cleared && drove.time > 2.5 * alone.time && drove.time < 3.1 * alone.time && alone.cleared, `laps: the bench drives a race of 3 laps and ${oval.length.toFixed(0)} m to its end in ${drove.time.toFixed(1)} s (${drove.cleared ? 'cleared' : `not cleared, ${drove.left.toFixed(0)} m from the finish`}); one lap of it alone takes ${alone.time.toFixed(1)} s`);
+  }
   // Where it is not plain which stretch of the road a start stands on, it is the one that is driven the way it faces: halfway between two legs, 4 m from each, and where a road crosses itself.
   const eight = Array.from({ length: 201 }, (_, i) => { const w = i * Math.PI / 100 + 0.7; return [40 * Math.sin(w), 30 * Math.sin(2 * w)]; }), on = [laneOn([road], { x: 0, z: 0 }), laneOn([road], { x: 0, z: 0, heading: Math.PI }), ...[1, -1].map((s) => laneOn([eight], { x: 0, z: 0, heading: Math.atan2(40 * s, 60), goal: [40, 0, 3] }))].map((l) => l.length);
   check([443, 310, 77, 231].every((l, i) => Math.abs(on[i] - l) < 2), `lanes: a start halfway between two legs is on the one that is driven the way it faces (${on.slice(0, 2).map((l) => l.toFixed(0)).join(' or ')} m to go), and so is one where a road crosses itself (${on.slice(2).map((l) => l.toFixed(0)).join(' or ')} m)`);
@@ -484,7 +527,7 @@ function slowly(t, p) {
   const n = stood.size, road = skew([0, 1]), gone = t.roads; t.roads = []; const lanes = marks.rebuild(), direct = skew([100 / Math.hypot(100, 5), 5 / Math.hypot(100, 5)]); t.roads = gone; marks.rebuild(); const again = skew([0, 1]);
   check(n === 3 && stood.size === 3 && road < 0.02 && direct < 0.02 && again < 0.02 && lanes.length === 1 && !lanes[0].road, `poles: the two of a finish stand across the road that leads to it, across the straight line once that road is gone, and across the road again when it is back (${[road, direct, again].map((s) => s.toFixed(3)).join(', ')}: 0 is square to the way)`);
   const editor = await fs.readFile(path.join(ROOT, 'src/editor/editor.js'), 'utf8'), body = (name) => new RegExp(`\\n  ${name}\\([^\\n]*\\) \\{\\n([\\s\\S]*?)\\n  \\}\\n`).exec(editor)?.[1] || '', silent = ['enter', '_finish', '_starts'].filter((f) => !body(f).includes('this._marks()'));
-  check(!silent.length && /roadless\(this\.terrain, this\.markers\.rebuild\(\)\)[\s\S]*hud\.toast\(/.test(body('_marks')), silent.length ? `editor: read as text, ${silent.join(', ')} in src/editor/editor.js no longer calls _marks, so the poles stay where they were, and nobody is told that a start has lost its road` : 'editor: read as text, after a stroke, an undo, a change to a start and when it is opened it stands the poles afresh, and tells the maker of a start that follows a road and has none to its finish');
+  check(!silent.length && /lanes = this\.markers\.rebuild\(\)[\s\S]*roadless\(this\.terrain, lanes\)[\s\S]*lapless\(this\.terrain, lanes\)[\s\S]*hud\.toast\([\s\S]*hud\.toast\(`\"\$\{lap\.name\}\" says/.test(body('_marks')), silent.length ? `editor: read as text, ${silent.join(', ')} in src/editor/editor.js no longer calls _marks, so the poles stay where they were, and nobody is told that a start has lost its road` : 'editor: read as text, after a stroke, an undo, a change to a start and when it is opened it stands the poles afresh, and tells the maker of a start that follows a road and has none to its finish, and of one that says laps and is timed once');
 }
 
 // A track somebody made by hand to cost as much as it can: ten starts that all follow one road, of as many points as a shared track may have. What comes of it goes to another thread on the game server.

@@ -591,6 +591,7 @@ async function boot() {
   // --- frame loop --------------------------------------------------------------------------
   const IDLE = [0, 0, 0, 0], padKey = (code) => act(code);
   let last = performance.now(), zoneT = 0, roofT = 0;
+  let lapsOf = null, lapsSeen = 0;   // the timed run that was looked at last, and how many of its laps were over then
   /** Is the eye high enough above the truck's floor for the body to hide what is under the bonnet and the floor? */
   const hidesBelly = (c, eye) => {
     const x = eye.x - c.px, y = eye.y - c.py, z = eye.z - c.pz;
@@ -618,6 +619,8 @@ async function boot() {
       world.events.length = 0;
       if (report && alone) report.step(ran, driving && (!game || report.drive !== null || fwd > 0 || back > 0));   // whom a game left alone drives on once they touch a pedal
       const c = vehicle.chassis, run = world.runs[me];
+      if (run !== lapsOf) { lapsOf = run; lapsSeen = 0; }   // a lap of a race is over: the page sees that by looking at the run, and the rules send nothing new
+      if (run && run.laps.length > lapsSeen) { lapsSeen = run.laps.length; if (lapsSeen < run.of) hud.toast(run.lapSummary(lapsSeen), 5); }
       roofT = vehicle.upsideDown ? roofT + dt : 0;
       if (roofT > 2.5) { hud.toast('The truck is on its side or roof. Press R to recover.', 3); roofT = -6; }
       if ((zoneT += dt) > (run ? 0.1 : 0.5)) {

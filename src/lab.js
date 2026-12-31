@@ -40,6 +40,7 @@ export function slug(name) {
 }
 
 const RUN_MODES = ['2H', '4H', '4L'];
+export const MAX_LAPS = 50;   // the most laps a start may say
 function checkStart(raw, i, half) {
   if (!raw || typeof raw !== 'object' || ![raw.x, raw.z].every(Number.isFinite)) fail(`Start ${i + 1} of the lab has no position. Give it numbers for "x" and "z", in metres from the middle of the pad.`);
   const lim = half - EDGE - 2, s = { name: clean(raw.name, 40) || `Start ${i + 1}`, x: clamp(raw.x, -lim, lim), z: clamp(raw.z, -lim, lim), heading: Number.isFinite(raw.heading) ? raw.heading : 0, tip: clean(raw.tip, 200) };
@@ -48,6 +49,8 @@ function checkStart(raw, i, half) {
   // How far the truck may stray from the way to that finish, metres, and whether the way is a road that leads there (lanes.js). A start without them has the straight line, as wide as the ground suggests.
   if (Number.isFinite(raw.side)) s.side = clamp(raw.side, 1, 10);
   if (raw.follow === true) s.follow = true;
+  // How many laps its timed run has, where it follows a closed road. Left out, the run is over at the finish, however the truck got there.
+  if (Number.isInteger(raw.laps) && raw.laps >= 1) s.laps = Math.min(raw.laps, MAX_LAPS);
   const r = raw.run;
   if (r && typeof r === 'object') {
     s.run = {};
@@ -151,7 +154,7 @@ export async function unpack(text, name = 'lab', header = undefined) {
 export function labZones(lab) {
   const half = lab.size / 2;
   const list = lab.starts.length ? lab.starts : [{ name: 'Start', x: 0, z: -Math.max(half - 20, half / 2), heading: 0, tip: '' }];
-  return list.map((s) => ({ name: s.name, x: s.x, z: s.z, heading: s.heading, at: [s.x, s.z, 0], tip: s.tip || '', goal: s.goal || null, side: s.side ?? null, follow: !!s.follow, run: s.run || null, expect: s.expect }));
+  return list.map((s) => ({ name: s.name, x: s.x, z: s.z, heading: s.heading, at: [s.x, s.z, 0], tip: s.tip || '', goal: s.goal || null, side: s.side ?? null, follow: !!s.follow, laps: s.laps || 0, run: s.run || null, expect: s.expect }));
 }
 
 /**
@@ -200,8 +203,20 @@ export function labFromText(text) {
 const DEG = 180 / Math.PI;
 
 export class Run {
-  /** @param zone one of terrain.zones, with a goal [x, z, radius] */
-  constructor(zone) { this.zone = zone; this.state = 'ready'; this.time = 0; this.roll = 0; this.pitch = 0; this.down = 0; this.recoveries = 0; }
+  /**
+   * @param zone one of terrain.zones, with a goal [x, z, radius]
+   * @param marks for a race over laps: what the truck has to pass on each lap before the finish counts, three marks [x, z, radius] in their order (marksOf in lanes.js). Left out, the run is
+   *   over as soon as the truck is at the finish.
+   */
+  constructor(zone, marks = null) {
+    this.zone = zone; this.state = 'ready'; this.time = 0; this.roll = 0; this.pitch = 0; this.down = 0; this.recoveries = 0;
+    this.marks = marks; this.mark = 0;   // how many marks of the lap it is on are passed
+    this.laps = [];                      // how long each lap took that is over, seconds
+  }
+
+  /** How many laps the run has, 0 for one that is not a race over laps; lap: which one the truck is on, from 1. */
+  get of() { return this.marks ? this.marks.length : 0; }
+  get lap() { return Math.min(this.laps.length + 1, this.of); }
 
   /** Advance by dt seconds. Returns 'cleared' or 'failed' once, when the run ends; otherwise null. */
   update(v, dt) {
@@ -217,17 +232,27 @@ export class Run {
     if (pitch > this.pitch) this.pitch = pitch;
     this.down = v.upsideDown ? this.down + dt : 0;
     if (this.down > 2) { this.state = 'done'; return 'failed'; }
-    if (!v.upsideDown && Math.hypot(c.px - g[0], c.pz - g[1]) < g[2]) { this.state = 'done'; return 'cleared'; }
+    if (this.marks) {   // a lap counts when the truck has gone round: backing into the finish, or standing on it, counts for nothing
+      const m = this.marks[this.laps.length][this.mark];
+      if (m) { if (Math.hypot(c.px - m[0], c.pz - m[1]) < m[2]) this.mark++; return null; }
+    }
+    if (!v.upsideDown && Math.hypot(c.px - g[0], c.pz - g[1]) < g[2]) {
+      if (this.marks) { this.laps.push(this.time - this.laps.reduce((sum, t) => sum + t, 0)); this.mark = 0; if (this.laps.length < this.marks.length) return null; }
+      this.state = 'done'; return 'cleared';
+    }
     return null;
   }
 
   /** For the name plate on the dash. */
-  get label() { return this.state === 'ready' ? this.zone.name : `${this.zone.name} · ${this.time.toFixed(1)} s`; }
+  get label() { return this.state === 'ready' ? this.zone.name : `${this.zone.name} · ${this.of > 1 ? `Lap ${this.lap} of ${this.of} · ` : ''}${this.time.toFixed(1)} s`; }
+
+  /** One sentence for the driver when a lap of a race is over that is not its last: its number, from 1. */
+  lapSummary(n) { return `${this.zone.name}: lap ${n} of ${this.of} in ${this.laps[n - 1].toFixed(1)} s.`; }
 
   /** One sentence for the driver when the run ends. */
   summary(outcome) {
-    const lean = `Most roll ${(this.roll * DEG).toFixed(0)}°, most pitch ${(this.pitch * DEG).toFixed(0)}°`;
-    if (outcome === 'cleared') return `${this.zone.name}: cleared in ${this.time.toFixed(1)} s${this.recoveries ? `, with ${this.recoveries} ${this.recoveries === 1 ? 'recovery' : 'recoveries'}` : ''}. ${lean}.`;
-    return `${this.zone.name}: not cleared, the truck went over after ${this.time.toFixed(1)} s. Press R to recover, or the start's number key to try again.`;
+    const lean = `Most roll ${(this.roll * DEG).toFixed(0)}°, most pitch ${(this.pitch * DEG).toFixed(0)}°`, race = this.of > 1;
+    if (outcome === 'cleared') return `${this.zone.name}: ${race ? `${this.of} laps` : 'cleared'} in ${this.time.toFixed(1)} s${race ? `, the best of them in ${Math.min(...this.laps).toFixed(1)} s` : ''}${this.recoveries ? `, with ${this.recoveries} ${this.recoveries === 1 ? 'recovery' : 'recoveries'}` : ''}. ${lean}.`;
+    return `${this.zone.name}: not cleared, the truck went over ${race ? `on lap ${this.lap} of ${this.of}, ` : ''}after ${this.time.toFixed(1)} s. Press R to recover, or the start's number key to try again.`;
   }
 }
