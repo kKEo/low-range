@@ -11,6 +11,9 @@ import { grainMaterial, picturesOf, logShadow, stoneOf, woodOf, dressing, dress,
 import { formOf } from '../lying.js';
 import { Habitat } from '../habitat.js';
 
+const FAR_LAYER = 1;      // what is only there to throw a shadow into the far shadow map, and is never seen itself
+const FAR_REACH = 120, FAR_STEP = 20;   // that map reaches so many metres round the truck, and is drawn again when it has gone so far from its middle
+
 export const SUN_DIR = new THREE.Vector3(0.52, 0.56, 0.64).normalize();
 const HORIZON = new THREE.Color(0xc9d9df);
 
@@ -63,6 +66,57 @@ function skyMaterial() {
   });
 }
 
+/**
+ * Let a second shadow map shade the sun beyond the first one. A light without brightness carries it, and three.js would only take that light's own shine away with it; so its light shader is
+ * changed here, before any material is compiled: where a scene has two such maps, the second one is the first light's too. Returns false where the text it looks for is another one.
+ */
+export function farShade(chunks = THREE.ShaderChunk) {
+  if (chunks.lights_fragment_begin.includes('farShade')) return true;
+  const two = 'defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF )', L = chunks.lights_fragment_begin, loop = L.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'), rest = L.slice(loop);
+  const body = /(for \( int i = 0; i < NUM_DIR_LIGHTS; i \+\+ \) \{)([\s\S]+?)(RE_Direct\([^;]+;)(\s+\}\s+#pragma unroll_loop_end)/, coord = 'varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];', sum = 'vDirectionalShadowCoord[ i ] = directionalShadowMatrix[ i ] * shadowWorldPosition;', F = chunks.shadowmap_pars_fragment, at = F.lastIndexOf('#endif');
+  if (loop < 0 || !body.test(rest) || at < 0 || !F.includes('uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];') || ![F, chunks.shadowmap_pars_vertex].every((c) => c.includes(coord)) || !chunks.shadowmap_vertex?.includes(sum)) return false;
+  chunks.lights_fragment_begin = L.slice(0, loop) + rest.replace(body, (_, head, all, light, end) => `${head}
+    #if !( ${two} ) || UNROLLED_LOOP_INDEX == 0${all}
+      #if ${two} && ! defined( NO_FAR_SHADE )
+        if ( receiveShadow ) directLight.color *= farShade();
+      #endif
+      ${light}
+    #endif${end}`);
+  // What is marked NO_FAR_SHADE has no use for the place in the second map, and leaves have so many corners that working it out for each would tell.
+  const less = `#ifdef NO_FAR_SHADE\n varying vec4 vDirectionalShadowCoord[ 1 ];\n #else\n ${coord}\n #endif`;
+  chunks.shadowmap_pars_vertex = chunks.shadowmap_pars_vertex.replace(coord, () => less);
+  chunks.shadowmap_vertex = chunks.shadowmap_vertex.replace(sum, () => `\n#if ! defined( NO_FAR_SHADE ) || UNROLLED_LOOP_INDEX == 0\n ${sum}\n #endif\n`);
+  chunks.shadowmap_pars_fragment = `${F.slice(0, at).replace(coord, () => less)}
+  #if NUM_DIR_LIGHT_SHADOWS == 2 && defined( SHADOWMAP_TYPE_PCF ) && ! defined( NO_FAR_SHADE )
+    float farShade() {
+      vec2 in1 = abs( vDirectionalShadowCoord[ 0 ].xy - 0.5 ), in2 = abs( vDirectionalShadowCoord[ 1 ].xy - 0.5 );
+      float there = smoothstep( 0.42, 0.5, max( in1.x, in1.y ) ) * ( 1.0 - smoothstep( 0.42, 0.5, max( in2.x, in2.y ) ) );
+      if ( there <= 0.0 ) return 1.0;
+      return mix( 1.0, texture( directionalShadowMap[ 1 ], vDirectionalShadowCoord[ 1 ].xyz + vec3( 0.0, 0.0, directionalLightShadows[ 1 ].shadowBias ) ), there );   // one look: they are far off, and soft as they are
+    }
+  #endif
+  #endif`;
+  return true;
+}
+
+/** The shadows of trees far off. Neither the trees nor the sun move, so their map is drawn again only now and then. light: the one that carries it. */
+export function farShadows(scene) {
+  const light = new THREE.DirectionalLight(0xffffff, 0), shadow = light.shadow, c = shadow.camera, can = farShade();
+  light.castShadow = true; light.visible = false; shadow.mapSize.set(2048, 2048); shadow.autoUpdate = false; shadow.bias = -0.001; shadow.normalBias = 0.3;
+  c.left = c.bottom = -FAR_REACH; c.right = c.top = FAR_REACH; c.near = 1; c.far = 700; c.layers.set(FAR_LAYER); scene.add(light, light.target);
+  if (!can) console.warn('Trees far off are drawn without shadows: the light shader of three.js is another one than farShade in src/render/world.js expects.');
+  let drawn = -1; const at = light.target.position;
+  return {
+    light,
+    set(on) { if (light.visible === (on && can)) return; light.visible = on && can; drawn = -1; if (!light.visible) { shadow.map?.depthTexture?.dispose(); shadow.map?.dispose(); shadow.map = null; } },
+    /** focus: where the truck is; trees: how often the trees have changed (buildTrees). */
+    update(focus, trees) {
+      if (!light.visible || (trees === drawn && Math.max(Math.abs(at.x - focus.x), Math.abs(at.z - focus.z)) <= FAR_STEP)) return;
+      drawn = trees; at.copy(focus); light.position.copy(focus).addScaledVector(SUN_DIR, 350); shadow.needsUpdate = true;
+    },
+  };
+}
+
 export function buildAtmosphere(scene, renderer) {
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), skyMaterial());
   sky.scale.setScalar(4000); sky.frustumCulled = false; sky.renderOrder = -10;
@@ -82,12 +136,17 @@ export function buildAtmosphere(scene, renderer) {
   const sc = sun.shadow.camera; sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26; sc.near = 1; sc.far = 260;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target);
+  const distant = farShadows(scene);
   scene.add(new THREE.HemisphereLight(0xcfe2f5, 0x5d5040, 0.35));
 
   let span = 26;
   return {
-    sky, sun,
-    update(camera, focus, time) {
+    sky, sun, far: distant.light,
+    /** With shadows of trees far off, or without. */
+    distant(on) { distant.set(on); },
+    /** trees: how often what stands on the ground has changed (buildTrees), for its shadows far off. */
+    update(camera, focus, time, trees = 0) {
+      distant.update(focus, trees);
       sky.position.copy(camera.position); sky.material.uniforms.uTime.value = time;
       sun.target.position.copy(focus); sun.position.copy(focus).addScaledVector(SUN_DIR, 120 * span / 26);
     },
@@ -139,10 +198,11 @@ function coniferShare(t) {
 
 /** Everything on the ground (terrain.trees), each kind drawn as props.js says: from a built-in shape, from a model, or, for what lies there, from its stamp. */
 export function buildTrees(scene, terrain) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 }); mat.defines.NO_FAR_SHADE = 1;   // a tree in the shade of another one far off does not show
   // Per kind, the pieces to draw at every one of them. A kind with a model has none until the model has loaded.
   const pieces = PROPS.map((k) => (k.shape ? [{ geo: SHAPES[k.shape](), mat: k.solid ? mat : living(mat.clone(), { bends: true }), at: null, tint: true }] : []));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  let changes = 0, thrown = null;   // thrown: what throws the shadows far off, by the shape of the tree
   let meshes = [], real = false, light = false, leaves = null, soft = null;   // soft: leaves that lie down under the truck
   const looks = new Map();   // the realistic shapes, made when they are first drawn: look -> { near, far, size }
   const farGeo = new Map();   // the simple shapes, made when they are first drawn
@@ -211,6 +271,15 @@ export function buildTrees(scene, terrain) {
       }
     });
     lookAround();
+    if (thrown) for (const old of thrown) { scene.remove(old); old.dispose(); }
+    thrown = []; changes++;
+    if (!light) PROPS.forEach((k, kind) => {
+      if (!FAR_SHAPES[k.shape]) return;
+      const list = terrain.trees.filter((t) => t.kind === kind); if (!list.length) return;
+      if (!farGeo.has(k.shape)) farGeo.set(k.shape, FAR_SHAPES[k.shape]());
+      const mesh = new THREE.InstancedMesh(farGeo.get(k.shape), mat, list.length); mesh.layers.set(FAR_LAYER); mesh.castShadow = true; mesh.frustumCulled = false;
+      list.forEach((t, i) => place(mesh, i, t, k, null, false)); scene.add(mesh); thrown.push(mesh);
+    });
   };
   const settled = (g, a, b) => { for (const [mesh, n] of [[g.near, a], [g.far, b]]) if (mesh) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; if (g.things) dressed(mesh); } };
   /** Where things come in two shapes (trees when realistic or with light graphics, rocks and logs always): the full one near the eye, the simpler one far off. */
@@ -243,7 +312,7 @@ export function buildTrees(scene, terrain) {
   refresh();
   /** Get ready for rocks and logs where there are none yet, or the first one laid in the editor would hold up the page. */
   const prepare = () => { picturesOf('stone'); setTimeout(() => picturesOf('wood'), 300); };   // not both at once: each takes a tenth of a second or more
-  return { refresh, update, setReal, setLight, prepare };
+  return { refresh, update, setReal, setLight, prepare, get changes() { return changes; } };
 }
 
 /** A striped pole with a pennant at every place the number keys jump to, and a pair of green ones at each finish. */
@@ -281,15 +350,19 @@ export class Particles {
     this.pos = new Float32Array(count * 3); this.vel = new Float32Array(count * 3);
     this.col = new Float32Array(count * 4); this.size = new Float32Array(count);
     this.life = new Float32Array(count); this.age = new Float32Array(count).fill(1e9);
+    this.floor = new Float32Array(count).fill(-1e4);   // the ground a cloud of dust stands on: it thins out towards that, and is not cut off by it
     this.grow = new Float32Array(count); this.grav = new Float32Array(count); this.alpha = new Float32Array(count);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4));
-    geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1)); geo.setAttribute('aFloor', new THREE.BufferAttribute(this.floor, 1));
     this.mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uScale: { value: 600 } },
-      vertexShader: 'attribute vec4 aCol; attribute float aSize; uniform float uScale; varying vec4 vCol; void main() { vCol = aCol; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / max(-mv.z, 0.3); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: `varying vec4 vCol; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = vCol.a * smoothstep(1.0, 0.25, d); if (a < 0.004) discard; gl_FragColor = vec4(vCol.rgb, a);
+      transparent: true, depthWrite: false, uniforms: { uScale: { value: 600 }, tShadow: { value: null }, uShadow: { value: new THREE.Matrix4() }, uShade: { value: 0 } },
+      vertexShader: `attribute vec4 aCol; attribute float aSize, aFloor; uniform float uScale, uShade; uniform mat4 uShadow; uniform highp sampler2DShadow tShadow; varying vec4 vCol; varying vec2 vOver;
+        void main() { vCol = aCol; vOver = vec2(position.y - aFloor, aSize);
+          if (uShade > 0.0) { vec3 s = (uShadow * vec4(position, 1.0)).xyz; vec2 off = abs(s.xy - 0.5); if (max(off.x, off.y) < 0.49 && s.z < 1.0) vCol.rgb *= mix(0.4, 1.0, texture(tShadow, vec3(s.xy, s.z - 0.002))); }   // in the shade it is dark
+          vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / max(-mv.z, 0.3); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec4 vCol; varying vec2 vOver; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = vCol.a * smoothstep(1.0, 0.25, d) * smoothstep(0.0, 0.3 * vOver.y, vOver.x + (0.5 - gl_PointCoord.y) * vOver.y); if (a < 0.004) discard; gl_FragColor = vec4(vCol.rgb, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -304,10 +377,11 @@ export class Particles {
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b;
-    this.alpha[i] = alpha; this.size[i] = size; this.life[i] = life; this.age[i] = 0; this.grow[i] = grow; this.grav[i] = grav;
+    this.alpha[i] = alpha; this.size[i] = size; this.life[i] = life; this.age[i] = 0; this.grow[i] = grow; this.grav[i] = grav; this.floor[i] = grav < 0 ? y - 0.12 : -1e4;
   }
 
-  update(dt, viewportHeight) {
+  /** sun: the light whose shadow map says where there is shade; without it all of it is in the sun. */
+  update(dt, viewportHeight, sun = null) {
     const { pos, vel, col, age, life, size, grow, grav, alpha } = this;
     for (let i = 0; i < this.n; i++) {
       if (age[i] >= life[i]) { if (col[i * 4 + 3] !== 0) { col[i * 4 + 3] = 0; size[i] = 0; } continue; }
@@ -320,7 +394,8 @@ export class Particles {
       col[i * 4 + 3] = alpha[i] * Math.min(1, t * 8) * (1 - t) * (1 - t);
     }
     const a = this.points.geometry.attributes;
-    a.position.needsUpdate = true; a.aCol.needsUpdate = true; a.aSize.needsUpdate = true;
-    this.mat.uniforms.uScale.value = viewportHeight * 0.9;
+    a.position.needsUpdate = true; a.aCol.needsUpdate = true; a.aSize.needsUpdate = true; a.aFloor.needsUpdate = true;
+    const u = this.mat.uniforms, map = sun && sun.shadow.map; u.uScale.value = viewportHeight * 0.9;
+    u.uShade.value = map ? 1 : 0; u.tShadow.value = map ? map.depthTexture : null; if (map) u.uShadow.value = sun.shadow.matrix;   // the matrix itself: three.js sets it just before the map is drawn
   }
 }

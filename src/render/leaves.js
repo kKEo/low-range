@@ -208,5 +208,7 @@ export function living(material, { reach = 0, bends = false, leaves = false } = 
 
 /** The material of the realistic plants. */
 export function leafMaterial(opts) {
-  return living(new THREE.MeshStandardMaterial({ map: leafTexture(), vertexColors: true, alphaTest: CUT, side: THREE.DoubleSide, roughness: 0.88, metalness: 0, envMapIntensity: 0.8 }), { ...opts, leaves: true });
+  const m = living(new THREE.MeshStandardMaterial({ map: leafTexture(), vertexColors: true, alphaTest: CUT, side: THREE.DoubleSide, roughness: 0.88, metalness: 0, envMapIntensity: 0.8 }), { ...opts, leaves: true });
+  m.defines.NO_FAR_SHADE = 1;   // see farShade in world.js: on leaves far off it would not show, and there are many of them
+  return m;
 }

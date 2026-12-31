@@ -14,6 +14,7 @@ import * as THREE from '../vendor/three.module.js';
 import { meshOf, placeOf } from '../src/render/lying.js';
 import { picturesOf, grainMaterial, logShadow, stoneOf, woodOf, SETS, STONES, WOODS, BEND } from '../src/render/grain.js';
 import { buildTrees } from '../src/render/world.js';
+import { KEPT } from './shader.mjs';
 import { ENV } from '../src/physics/config.js';
 import { World } from '../src/world.js';
 import { buildLab, newLab, labDef, labToText, labFromText } from '../src/lab.js';
@@ -217,9 +218,9 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
   check(!bad.length && least > 0.55 && least < 0.7 && off < 0.05, bad.length ? `logs: ${bad.slice(0, 3).join('; ')} have another shape than they say` : `logs: each is as thick as it says at its thickest and tapers to ${percent(least)} of that at the most; turned in the editor its bend and its thin end stay, to ${percent(off)}`);
 }
 
-// What rocks and logs are made of, drawn. The pictures go on without a seam, lean to no side as a whole, and no two are the same.
+// What the ground, rocks and logs are made of, drawn. The pictures go on without a seam, lean to no side as a whole, and no two are the same.
 {
-  for (const set of ['stone', 'wood']) {
+  for (const set of ['ground', 'stone', 'wood']) {
   const { data, size, layers } = picturesOf(set), LAYERS = SETS[set].layers, at = (l, x, y, c) => data[((l * size + y) * size + x) * 4 + c], bad = [], light = [];
   for (let l = 0; l < layers; l++) {
     let seam = 0, inside = 0; const lean = [0, 0], all = [];
@@ -231,12 +232,12 @@ const oneOfEach = (t) => LYING.map((kind, i) => { const p = PROPS[kind]; return 
     if (mean < 100 || mean > 150 || spread < 15) bad.push(`${LAYERS[l]} is ${mean.toFixed(0)} light with a spread of ${spread.toFixed(0)}`);
   }
   for (let a = 0; a < layers; a++) for (let b = 0; b < a; b++) if (light[a].reduce((s, v, i) => s + Math.abs(v - light[b][i]), 0) / light[a].length < 12) bad.push(`${LAYERS[a]} and ${LAYERS[b]} look the same`);
-  check(layers === 5 && !bad.length, bad.length ? `${set}: ${bad.join('; ')}. See PAINT in src/render/grain.js` : `${set}: ${LAYERS.join(', ')}: ${layers} pictures of ${size} points a side, without seams and each unlike the others`);
+  check(layers === LAYERS.length && layers >= 5 && !bad.length, bad.length ? `${set}: ${bad.join('; ')}. See PAINT in src/render/grain.js` : `${set}: ${LAYERS.join(', ')}: ${layers} pictures of ${size} points a side, without seams and each unlike the others`);
   }
 }
 // The material finds every place in three.js's own that it goes into, uses no word that the shader language keeps for itself (a rock would not be drawn, but still be there), moves no corner, and with light graphics looks into the texture once.
 {
-  const kept = /\b(patch|sample|buffer|shared|resource|common|partition|active|filter|input|output|superp|noise|half|fixed|namespace|using|cast|union|enum|typedef|template|this|goto|inline|noinline|public|static|extern|external|interface|long|short|double|unsigned|sizeof|class|coherent|volatile|restrict|readonly|writeonly|atomic_uint|subroutine|smooth|noperspective)\b/, bad = [], looks = {};
+  const kept = KEPT, bad = [], looks = {};
   for (const [set, log] of [['stone', false], ['wood', false], ['wood', true]]) for (const grown of [false, true]) for (const light of [false, true]) {
     const sh = { vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader, uniforms: {} }, asked = [], own = (of) => of.replace(/\/\/.*|#include <.*>/g, '');
     const watch = (text) => ({ replace(a, b) { if (!text.includes(a)) asked.push(a); return watch(text.replace(a, () => b)); }, toString: () => text });

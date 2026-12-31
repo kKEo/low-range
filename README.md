@@ -316,7 +316,7 @@ its own. A lab pad has plants and animals once twelve trees stand on it; test pa
 | --- | --- |
 | Automatic | Light on a phone or tablet, full elsewhere. If full takes more than 40 ms a frame for four seconds of driving, it goes on without sun shafts and motion blur, and if that is not enough, it goes down to light, each for that visit. |
 | Full | Up to 1.5 pixels per CSS pixel and a 2048 pixel shadow map |
-| Light | One pixel per CSS pixel, a 1024 pixel shadow map, less dust, coarser ground from nearer by, plain trees beyond 60 m as simpler shapes without shadows, no blur behind the instruments, and no engine or gearbox where the body hides them |
+| Light | One pixel per CSS pixel, a 1024 pixel shadow map, less dust, coarser ground from nearer by, plain trees beyond 60 m as simpler shapes without shadows, no blur behind the instruments, no engine or gearbox where the body hides them, a simpler look for ground and mud, no tree shadows beyond the near map, no tyre marks and no rings round wheels in water |
 
 At Base camp light draws about 0.35 million triangles a frame, against 1 million for full, and in a wood 0.2 against 1.3. Below 20 frames a second the simulation cannot keep up
 with the clock and runs slower than real time; the page then says so, and what may help. The levels are in `src/graphics.js`. None of it changes how a truck drives.
@@ -332,6 +332,20 @@ Both are laid over the finished picture by `src/render/lens.js`. With neither on
 so that colours, water and glass come out the same. **The shafts** look 40 m into the air in 8 steps, at half the resolution, and ask the sun's shadow map at each whether the sun gets there; that map
 reaches 26 m round the truck. **The blur** goes by the depth of the picture: where a point is, and where it was a frame ago, given the camera then, and for the four nearest trucks the body and each wheel then.
 The shutter is open for 12 ms whatever the frame rate, and no streak is longer than 2.5 % of the picture's width. Strength, steps and shutter are constants at the top of the file.
+The haze that the shafts show in drifts in patches some 9 m large. On average it is as thick as an even one.
+
+The rest has no switch. It is in the materials themselves, so it is there without the two effects as well:
+
+| What | How it is drawn | With light graphics |
+| --- | --- | --- |
+| Ground | Each surface has a picture of its own with a relief (`src/render/soil.js`, painted in `grain.js`). Mud is clods with silty water standing between them; like a puddle it does not show how deep it is. | One look into the pictures, and mud without depth |
+| Shade | Ruts, hollows and the ground under a truck get less light from the sky. Trees up to 120 m off throw shadows, from a second shadow map that is drawn again every 20 m or when a tree changes (`farShadows` in `world.js`). | No shadows far off |
+| Tyre marks | On grass, dirt, gravel, sand and mud (`src/render/tracks.js`). They fade in three minutes, and go where the ground is changed. | None |
+| Dirt | Mud and dust gather on a truck, and water takes them off up to where it reaches (`src/render/dirt.js`). Glass, lamps, cab and driver stay clean. | The same |
+| Dust and water | Dust is dark in the shade and thins out towards the ground. Water ripples, and rings run out from wheels in it (`src/render/pools.js`). | Ripples, no rings |
+
+Marks and dirt go by where the wheels are and how they turn, so other drivers' trucks have them too, and nothing more is sent for it. Each page reckons its own: whoever joins later sees a clean truck.
+What is close to the camera costs most: mud that fills half the picture takes about twice as long to draw as a dirt road.
 
 ## Vehicles
 
@@ -1065,7 +1079,8 @@ stock truck's model loaded by the three.js loader and moved by the rig, against 
 truck's way, that a bush leaves the driving alone, and that every shape is sound.
 `test/graphics.test.mjs` checks which graphics level is drawn when, what counts as slow, and which effects go with it; of motion blur that the truck stands still in the picture and the ground does not, that a rolling
 tyre goes with the ground where it touches it, and that the streaks are as long at any frame rate; and the water of pools as it is drawn: that
-its edge is where the ground meets its level, or the mud in a rut, near and far, that it is drawn anew when it changes, and that the camera stays over it.
+its edge is where the ground meets its level, or the mud in a rut, near and far, that it is drawn anew when it changes, and that the camera stays over it. It also checks the ground's relief and shade, the shadows far off, the haze, the dust and the rings, and that
+each change to a shader still finds its place in three.js. Tyre marks and dirt are in `test/vehicles.test.mjs`.
 `test/touch.test.mjs` checks the touch controls: how far a finger steers and presses, how keys, gamepad and fingers add up, and the
 buttons of game mods, down to a horn that another driver hears, and that none of the controls lies over another.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
@@ -1181,7 +1196,7 @@ tools/                  the build of the public site, dev server with its WebSoc
 test/                   the tests, and their list with the categories and the files each stands for (list)
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             sun shafts and motion blur (lens), terrain mesh and the water of pools (pools), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
+src/render/             sun shafts and motion blur (lens), terrain mesh, what the ground looks like (soil), the water of pools (pools), tyre marks (tracks), dirt on the trucks (dirt), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, what lies on the ground (lying: its meshes; grain: what it is made of), plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)

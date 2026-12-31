@@ -43,6 +43,6 @@ export class Effects {
     this.slide = slide; this.rough = rough < 0 ? 0 : rough > 1 ? 1 : rough;
   }
 
-  /** Move the particles on by dt seconds. */
-  update(dt, viewHeight) { this.fx.update(dt, viewHeight); }
+  /** Move the particles on by dt seconds. sun: the light that they are seen in. */
+  update(dt, viewHeight, sun) { this.fx.update(dt, viewHeight, sun); }
 }

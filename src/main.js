@@ -14,6 +14,10 @@ import { TerrainView } from './render/terrainMesh.js';
 import { buildAtmosphere, buildTrees, buildMarkers } from './render/world.js';
 import { Lens } from './render/lens.js';
 import { vehicleView } from './render/views.js';
+import { Coat } from './render/dirt.js';
+import { Tracks } from './render/tracks.js';
+import { Rings } from './render/pools.js';
+import { standOver } from './render/soil.js';
 import { Others } from './render/others.js';
 import { Together } from './net.js';
 import { groundHash, roomOf } from './together.js';
@@ -207,10 +211,10 @@ async function boot() {
 
   card.loading('Building the scene');
   const atmosphere = buildAtmosphere(scene, renderer);
-  const ground = new TerrainView(terrain, scene, renderer);
+  const ground = new TerrainView(terrain, scene);
   const trees = buildTrees(scene, terrain), markers = buildMarkers(scene, terrain);
   // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
-  const { view: truck, error: modelError } = await vehicleView(scene, vehicle);
+  const { view: truck, error: modelError } = await vehicleView(scene, vehicle), coat = new Coat(vehicle, truck);
   const effects = new Effects(scene);
   let graphicsPick = pickedGraphics(), tooSlow = false;   // tooSlow: automatic graphics went down to light on this visit
   const phone = window.matchMedia('(pointer: coarse)').matches;
@@ -218,18 +222,19 @@ async function boot() {
   const effectsOn = pickedEffects(window.matchMedia('(prefers-reduced-motion: reduce)').matches);   // sun shafts and motion blur, as switched on for this visit
   const lens = new Lens(renderer, atmosphere.sun, (e) => {
     console.warn('No effects:', e); hud.toast(`${NO_EFFECTS} Update the browser, or drive on without them.`, 8); card.effects({}, NO_EFFECTS);
-  });
+  }, atmosphere.far);
   /** Draw at the level `graphics`. Nature has its own say in it (see setGraphics). */
   const applyGraphics = () => {
     lens.set(effectsFor(graphics, effectsOn));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, graphics.ratio)); atmosphere.shadowSize(graphics.shadows);
-    ground.detail = graphics.ground; effects.share = graphics.dust; trees.setLight(graphics.light); truck.plain(graphics.light); truck.belly(true);
+    ground.detail = graphics.ground; ground.plain(graphics.light); atmosphere.distant(!graphics.light); effects.share = graphics.dust; trees.setLight(graphics.light); truck.plain(graphics.light); truck.belly(true);
     document.body.classList.toggle('light', graphics.light);
   };
   applyGraphics();
   // The undergrowth and the animals. They follow the ground and the trees when those are edited.
   const nature = new Nature(scene, terrain, trees, effects.fx, graphics.light), gaze = new THREE.Vector3();
-  ground.onChange = (rc) => nature.reground(rc);
+  const tracks = new Tracks(scene, terrain), rings = new Rings(); tracks.show(!graphics.light); rings.on = !graphics.light;
+  ground.onChange = (rc) => { nature.reground(rc); tracks.clear(rc); };
   const woods = { refresh() { trees.refresh(); nature.replant(); }, prepare() { trees.prepare(); } };
   const hud = new Hud(), sound = new Sound();
   const focus = new THREE.Vector3(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz);
@@ -371,7 +376,7 @@ async function boot() {
     const now = levelFor(graphicsPick, phone, tooSlow);
     if (now !== graphics) {
       graphics = now; warned = false; pace.reset();
-      applyGraphics(); nature.setLight(graphics.light); setNature(nature.level, nature.on);
+      applyGraphics(); tracks.show(!graphics.light); rings.on = !graphics.light; nature.setLight(graphics.light); setNature(nature.level, nature.on);
     }
     card.graphics(graphicsPick, graphicsPick === AUTO ? `Now ${graphics.name.toLowerCase()}. ${graphics.tip}` : graphics.tip);
     lens.set(effectsFor(graphics, effectsOn));
@@ -619,7 +624,7 @@ async function boot() {
         zoneT = 0;
         hud.zone(run ? `${lab.name} · ${run.label}` : terrain.placeName(c.px, c.pz));
       }
-      effects.emit(vehicle, dt); effects.update(dt, canvas.clientHeight);
+      effects.emit(vehicle, dt); effects.update(dt, canvas.clientHeight, atmosphere.sun);
       sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, effects.slide, effects.rough, vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);
     }
     mods.tell('frame', dt, now);
@@ -631,7 +636,8 @@ async function boot() {
     if (graphics.light) truck.belly(!hidesBelly(vehicle.chassis, camera.position));
     camera.getWorldDirection(gaze);
     nature.update(paused && !editor.active ? 0 : dt, now, camera.position, gaze, editor.active ? editor.focus || focus : camera.position, [vehicle, ...others.vehicles()]);
-    atmosphere.update(camera, focus, now);
+    const trucks = [vehicle, ...others.vehicles()];
+    atmosphere.update(camera, focus, now, trees.changes); coat.update(terrain, paused || editor.active ? 0 : dt); standOver(trucks, camera.position); if (!paused && !editor.active) tracks.lay(trucks, dt, camera.position); rings.update(terrain, trucks, paused ? 0 : dt, camera.position);
     // From the driver's seat the truck's own dials stand in for those on the page.
     const seated = driving && !editor.active && rig.inCab;
     document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);
@@ -641,7 +647,7 @@ async function boot() {
     if (!workshop.open) { lens.render(scene, camera, driving && !paused && !editor.active ? { dt, vehicles: [vehicle, ...others.vehicles()] } : null, rig.cut); rig.cut = false; }
   }
   // For the console and for tests. world.send({ type: 'transfer', value: '4L' }) is how to change the truck from there.
-  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, mods, predictor, card, lens, get run() { return world.runs[me]; } };
+  window.lowRange = { world, vehicle, terrain, jump, renderer, scene, camera, TRANSFER, editor, others, nature, ground, atmosphere, tracks, coat, mods, predictor, card, lens, get run() { return world.runs[me]; } };
   requestAnimationFrame(frame);
   if (route.has('edit')) openEditor();
   // One press: the main button of the card or of the garage asked for this load ("Load Climbs and drive"), so the driver goes straight to the wheel.

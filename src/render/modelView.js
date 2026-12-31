@@ -64,6 +64,10 @@ export class ModelView {
     if (this.driver) { this.driver.group.quaternion.copy(this.body.rest).invert(); this.body.node.add(this.driver.group); }
   }
 
+  /** See TruckView. */
+  pieces() { return { body: [this.body.node, ...this.axles.map((p) => p.node), this.suspension.root], wheels: this.wheels.map((p) => p.node) }; }
+  get bare() { const all = new Set(); if (this.driver) this.driver.group.traverse((o) => all.add(o)); return all; }
+
   /** Light up the dashboard, if the model has places for the dials. Returns whether it has. */
   dials() { this.instruments ||= new Instruments(this.v, (name) => this.body.node.getObjectByName(name)); return this.instruments.fitted; }
   /** Where the driver's eyes are, in chassis coordinates. */
