@@ -106,3 +106,51 @@ for (const { id: level } of CRAWLS) {
   }
   check(!bad.length, bad.length ? `crawl, ${level}: ${bad.join('; ')}. See CRAWLS and SPOTS in src/trail.js` : level === 'rough' ? `crawl, rough: the stock truck stays in one piece among rocks that nobody has to get over (${said.join(', ')})` : `crawl, ${level}: the stock truck gets to the finish, ${said.join(', ')}`);
 }
+
+// Circuit (#89), in every country, on every ground and on all three pads: a closed lap that walkTrail finds no fault in, as long as the form says, that meets itself without a step or a kink
+// and comes nowhere near itself, and whose start is a race over laps on a lane that is the lap that often.
+const CIRCUIT = kind('circuit');
+for (const size of Object.keys(CIRCUIT.pads).map(Number)) {
+  const bad = [], long = []; let n = 0, tight = Infinity, apart = Infinity, seam = 0, kink = 0, slope = 0;
+  for (const [i, { id: biome }] of CIRCUIT.biomes.entries()) for (const [j, { id: ground, mud }] of CIRCUIT.grounds.entries()) {
+    const recipe = { kind: 'circuit', size, seed: 500 + 7 * i + j, biome, ground, obstacles: 'many', laps: [3, 5, 10][(i + j) % 3] }, what = `${biome}, ${ground}`, made = await generateTrail(recipe), { terrain: t } = made, w = walkTrail(t), [P] = t.roads, far = along(P), round = far.at(-1), [lane] = lanesOf(t), [zone] = t.zones;
+    n++; long.push(made.length); tight = Math.min(tight, w.turn);
+    if (w.faults.length) bad.push(`${what}: ${w.faults.join('; ')}`);
+    if (P[0][0] !== P.at(-1)[0] || P[0][1] !== P.at(-1)[1] || t.roads.length !== 1 || made.forks) bad.push(`${what}: its road does not end where it begins, or it forks`);
+    const turn = (a, b, c) => { const d = Math.atan2(c[0] - b[0], c[1] - b[1]) - Math.atan2(b[0] - a[0], b[1] - a[1]); return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); }, o = new Float64Array(3), y = ([x, z]) => { t.bare(x, z, o); return o[0]; };
+    kink = Math.max(kink, turn(P.at(-2), P[0], P[1])); seam = Math.max(seam, Math.abs(made.heights[0][1] - made.heights.at(-1)[1])); slope = Math.max(slope, Math.abs(y(P[1]) - y(P.at(-2))) / Math.hypot(P[1][0] - P.at(-2)[0], P[1][1] - P.at(-2)[1]));
+    for (let a = 0; a < P.length; a += 3) for (let b = a + 3; b < P.length; b += 3) { const d = far[b] - far[a]; if (Math.min(d, round - d) > 80) apart = Math.min(apart, Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1])); }
+    if (Math.abs(made.length - round) > 0.01 || Math.abs(made.length / 1000 - CIRCUIT.pads[size]) > 0.15 * CIRCUIT.pads[size]) bad.push(`${what}: a lap is ${made.length.toFixed(0)} m long`);
+    if (made.laps !== recipe.laps || zone.laps !== recipe.laps || !zone.follow || lane.laps !== recipe.laps || Math.abs(lane.lap - round) > 0.5 || Math.abs(lane.length - (recipe.laps * round - 8)) > 2) bad.push(`${what}: its lane is ${lane.length.toFixed(0)} m, of ${lane.laps} laps of ${lane.lap?.toFixed(0)} m, where it should be ${recipe.laps} of ${round.toFixed(0)} m`);
+    if (Math.abs(Math.hypot(zone.x - P[0][0], zone.z - P[0][1]) - 8) > 0.2 || Math.hypot(zone.goal[0] - P[0][0], zone.goal[1] - P[0][1]) > 0.01) bad.push(`${what}: the start is not 8 m past the line, or the finish is not on it`);
+    if (!!mud !== t.mud.some((m) => m)) bad.push(`${what}: ${mud ? 'there is no mud' : 'there is mud'}`);
+    if (j === i) {
+      const again = await generateTrail(recipe), bare = await generateTrail({ ...recipe, obstacles: 'none' }), rough = await generateTrail({ ...recipe, obstacles: 'rough' }), other = await generateTrail({ ...recipe, laps: recipe.laps === 3 ? 10 : 3 }), heights = (m) => groundHash(Object.assign(Object.create(m.terrain), { trees: [] }));
+      if (groundHash(again.terrain) !== groundHash(t)) bad.push(`${what}: it came out otherwise the second time`);
+      if (JSON.stringify(bare.terrain.roads) !== JSON.stringify(rough.terrain.roads) || bare.tries !== rough.tries) bad.push(`${what}: its line hangs on the level of obstacles`);
+      if (groundHash(other.terrain) !== groundHash(t) || other.terrain.zones[0].laps === zone.laps || !rough.obstacles || bare.obstacles) bad.push(`${what}: the laps change more than the start`);
+    }
+    if (t.trees.length > 3500) bad.push(`${what}: ${t.trees.length} trees and things`);
+  }
+  check(!bad.length && tight >= 17 && tight < 26 && apart >= 26 && seam < 0.01 && slope < 0.03 && kink < 0.12, bad.length ? `circuit, ${size} m: ${bad.slice(0, 6).join('; ')}` : `circuit, ${size} m: ${n} of them have a lap of ${Math.min(...long).toFixed(0)} to ${Math.max(...long).toFixed(0)} m, turn with a radius of ${tight.toFixed(1)} m or more, come no nearer to themselves than ${apart.toFixed(0)} m, and meet themselves within ${(seam * 1000).toFixed(0)} mm of height, on ground that climbs ${percent(slope)} there at the most, and ${(kink * 180 / Math.PI).toFixed(1)}° of direction; the lane of each is its lap as often as was asked`);
+}
+
+// What cannot be asked of it, and what it says of itself.
+{
+  const said = []; for (const laps of [4, 0, 'many']) try { await generateTrail({ kind: 'circuit', size: 128, seed: 1, laps }); said.push('made'); } catch (e) { said.push(e.message); }
+  const { terrain: t } = await generateTrail({ kind: 'circuit', size: 128, seed: 1, laps: '5' }), plain = await generateTrail({ kind: 'circuit', size: 128, seed: 1 });
+  check(said.every((m) => /cannot be raced over .* laps\. Choose 3, 5 or 10\./.test(m)) && t.zones[0].laps === 5 && plain.laps === 3 && / a lap through .* A race over 5 laps\.$/.test(t.lab.tip) && /5 laps/.test(t.zones[0].tip) && t.lab.trail.laps === undefined,
+    `circuit, laps: other than 3, 5 or 10 are turned down with what can be chosen (${said[0]}), a form's text is taken, and 3 are the default; the map says "${t.lab.tip}"`);
+}
+
+// The stock truck with the bench driver: one lap on every ground, mud too, and a race of three laps to its end.
+{
+  const said = [], bad = [];
+  for (const [i, { id: ground }] of CIRCUIT.grounds.entries()) {
+    const { terrain: t } = await generateTrail({ kind: 'circuit', size: 128, seed: 90 + i, biome: CIRCUIT.biomes[i].id, ground }); t.zones = [{ ...t.zones[0], laps: 1 }];
+    const r = driveStart(t, t.zones[0], VEHICLE); said.push(`${ground} in ${r.time.toFixed(0)} s`);
+    if (!r.cleared) bad.push(`${ground}: ${r.over ? 'it went over' : r.strayed !== null ? `it left the lane at ${r.strayed.toFixed(0)} m` : `it stopped ${r.left.toFixed(0)} m short`}`);
+  }
+  const { terrain: t, length } = await generateTrail({ kind: 'circuit', size: 128, seed: 94, obstacles: 'some' }), race = driveStart(t, t.zones[0], VEHICLE);
+  check(!bad.length && race.cleared, bad.length ? `circuit, drives: ${bad.join('; ')}` : `circuit, drives: the stock truck drives a lap on each ground (${said.join(', ')}), and a race of 3 laps of ${length.toFixed(0)} m with some obstacles ${race.cleared ? `to its end in ${race.time.toFixed(0)} s` : `not to its end: ${race.left.toFixed(0)} m from the line after ${race.time.toFixed(0)} s`}`);
+}
