@@ -133,7 +133,7 @@ export class Online {
     else if (e.type === 'run') {
       this.count(`run ${e.outcome}`); const me = g.drivers.get(e.id), d = g.drives.get(e.id);
       if (d?.drive && this._may('did', d.from)) this.activity.note('run', { drive: d.drive, zone: e.zone, lane: e.lane, outcome: e.outcome, time: e.time, recoveries: e.recoveries, roll: Math.round(e.roll * DEG * 10) / 10, pitch: Math.round(e.pitch * DEG * 10) / 10, best: e.best });
-      if (me) this.ran({ game: g, driver: me, run: e });
+      if (me) { this.ran({ game: g, driver: me, run: e }); this.mods.run(me, { zone: e.zone, lane: e.lane, outcome: e.outcome, time: e.time, recoveries: e.recoveries }); }
     }
     else if (e.type === 'failed') { this.count('game failed'); this._event('game failed', { game: g.id, data: { text: e.why } }); this.end(g, 'failed'); }
   }

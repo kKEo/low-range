@@ -606,6 +606,17 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   for (const x of [one, two]) { x.r.say({ t: 'leave' }); await x.r.closed; }
 }
 
+// The server times every run itself, and a mod's part on the server is told of each as it was measured: the page has no say in it.
+{
+  const g = await newGame(url, { kind: 'lab', id: 'surfaces', mods: ['horn'] }), seen = [], r = join(g.code, { key: 'hornhornhorn', drive: () => [1, 0, 0, 0] }); r.commands.push({ type: 'start', value: 1 }, { type: 'lock', axle: 'rear', value: true });
+  await r.hear((m) => m.t === 'welcome'); await until(() => s.online.mods.rooms.get(`${g.code} horn`)?.drivers.size === 1);
+  s.online.mods.rooms.get(`${g.code} horn`).part.run = (driver, run) => { seen.push({ key: driver.key, ...run }); };
+  const run = await r.hear((m) => m.t === 'run', 30000); await until(() => seen.length > 0, 2000);
+  check(seen.length === 1 && seen[0].key === 'hornhornhorn' && seen[0].outcome === 'cleared' && run.outcome === 'cleared' && seen[0].time === run.time && seen[0].zone === 1 && seen[0].lane === 'Gravel, 100 m' && seen[0].recoveries === 0 && Object.keys(seen[0]).sort().join() === 'key,lane,outcome,recoveries,time,zone',
+    `mods: the server part of a mod is told of a run as the server timed it (${seen[0] ? `${seen[0].lane}, ${seen[0].outcome} in ${seen[0].time} s` : 'it was told nothing'})`);
+  r.say({ t: 'leave' }); await r.closed;
+}
+
 // Whoever runs the server says with MODS which game mods it offers. A second server each time, with a folder of its own.
 {
   const another = async (MODS) => {

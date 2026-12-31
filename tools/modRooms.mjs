@@ -1,7 +1,10 @@
 // The server's side of the game mods. A mod's server.js is loaded when the first driver who uses the mod joins
 // a track, and gets a room: the drivers on that track who have the mod on, and nobody else.
 //
-//   export default (room) => ({ join(driver), leave(driver), message(driver, m), close() })   (may be async)
+//   export default (room) => ({ join(driver), leave(driver), message(driver, m), run(driver, run), close() })   (may be async)
+//
+//   run(driver, run)      a timed run of that driver ended, as a server that drives the trucks measured it: { zone, lane, outcome, time, recoveries }, with the start's
+//                         place among the starts, its name, 'cleared' or 'failed', and seconds. The dev server drives nothing, and never calls it
 //
 //   room.name             'lab-steps', or 'world'
 //   room.drivers          a Set of { id, key, name, car, kit, pose }: `key` stays the same when a driver reloads the page,
@@ -108,6 +111,9 @@ export class ModRooms {
   }
 
   message(me, id, m) { const at = me.modded && me.modded.get(id); if (at && !at.dead && m && typeof m === 'object') this._call(at, 'message', me.driver, m); }
+
+  /** A timed run of this driver ended, as the server measured it: every mod the driver has on is told. */
+  run(me, run) { if (me.modded) for (const at of [...me.modded.values()]) if (!at.dead) this._call(at, 'run', me.driver, { ...run }); }
 
   close() { for (const at of [...this.rooms.values()]) this._close(at); }
 
