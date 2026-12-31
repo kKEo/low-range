@@ -194,7 +194,7 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
 | Kind | The track | Pad, and about how long |
 | --- | --- | --- |
 | `trail` | One long way that winds from one edge of the pad to the other, with hairpins, and with forks that join it again | 256, 384 and 512 m: 0.6, 1.6 and 3 km |
-| `crawl` | A Rock crawl: a short serpentine with hairpins of 10 m, twice as steep as a trail, full of rocks, and with boulders to steer between | 128 and 192 m: 0.25 and 0.6 km |
+| `crawl` | A Rock crawl: a short serpentine with hairpins of 10 m, twice as steep as a trail. It is a gully, with boulders along both sides and slabs of stone in the way | 128 and 192 m: 0.25 and 0.6 km |
 
 **New trail**, at the foot of the Track sheet, asks for a name and the kind of track. What else it asks follows the kind: the size, the country, what the trail is made of, how it climbs
 (Uphill, Downhill or Mixed), how much lies on it (Obstacles: None, Some, Many or Rough) and a seed, which **Roll the dice** changes. While you choose it shows the map from above, with a dot
@@ -259,16 +259,16 @@ await rebuildIndex(ROOT);"
 nothing climb that steeply, and the marsh is nearly level. It has no forks. It is up to 18° steep on dirt and 16° on gravel, and up to 23° and 21° in the
 rocky upland. Its levels are its own:
 
-| Obstacles | One spot every | Rocks on the line | Boulders beside it | The ride |
+| Obstacles | A slab every | Slabs, out of the ground | Slabs, across | The ride |
 | --- | --- | --- | --- | --- |
-| `none` | | | | The climb and the bends alone |
-| `some` | 12 to 25 m | 16 to 30 cm | 60 cm to 1 m | The stock truck gets through |
-| `many` | 7 to 14 m | 20 to 37 cm | 60 cm to 1.2 m | The stock truck gets through in low range, locked, at a crawl |
-| `rough` | 5 to 10 m | 60 to 90 cm | 80 cm to 1.2 m | Meant to be too hard. The rocks are higher than any truck clears, the Rock crawler kit too, and nobody promises that there is a way through |
+| `none` | | | | The bare road, without boulders too |
+| `some` | 2 to 4 m | 8 to 18 cm | 0.8 to 2.8 m | The stock truck gets through |
+| `many` | 1.1 to 2.1 m | 10 to 28 cm | 0.8 to 3.6 m | The stock truck gets through in low range, locked, at a crawl |
+| `rough` | 1.1 to 2 m | 18 to 42 cm | 1 to 3.8 m | Meant to be too hard: the stock truck hardly ever gets through, and with upgrades nobody promises it |
 
-The spots are gardens of rocks, ledges right across the way, rocks under one wheel track and then the other, gates of two boulders, and boulders on
-one side and the other in turn. A boulder leaves 1.3 m free from the middle of the line: whoever keeps to it does not touch one.
-The bench driver, which steers round nothing, got through all of 14 layouts with `many` at 128 m, and through 7 of 8 at 192 m. With `rough` it got through none.
+Boulders of 0.8 to 1.2 m stand side by side along both edges of the road and across its end behind the start, so that no way leads round the slabs. They
+leave 1.7 m free to either side of the middle. No slab lies within 14 m of the start and the finish.
+The bench driver, which picks no line, got the stock truck through `many` on 63 of 66 of them, and through `rough` on 1 of 36. With the Rock crawler kit it got through `rough` on 17 of 36.
 
 On a trail, what lies there goes by the country: logs, roots and stumps in the woods; single rocks, slabs, strewn stones and gates of two rocks in the
 upland; rocks and logs in the marsh. Some spots go right across, others leave a way round or between the wheels, and no two in a row are of

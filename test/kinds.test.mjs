@@ -37,33 +37,38 @@ for (const size of Object.keys(CRAWL.pads).map(Number)) {
   check(!bad.length && tight >= 8 && tight < 12 && bank < 1.75, bad.length ? `crawl, ${size} m: ${bad.slice(0, 6).join('; ')}` : `crawl, ${size} m: ${n} of them are ${Math.min(...long).toFixed(0)} to ${Math.max(...long).toFixed(0)} m long, up to ${degrees(Math.max(...steep))} steep, turn with a radius of ${tight.toFixed(1)} m or more, and the ground beside them is no steeper than ${degrees(bank)}`);
 }
 
-// What lies on it. The level changes neither the line nor the ground. What reaches under a truck that keeps to the line is as high as the level says, and boulders stand clear of it. Measured here on its own, and not taken from the walk.
+// What lies on it. The level changes neither the line nor the ground. In the road lie slabs of all sizes, as high as the level says; along both edges stand boulders so close together that no truck gets out between them, and none reaches into the way. Measured here on its own, and not taken from the walk.
 {
-  const HIGH = { some: [0, 0.31], many: [0, 0.38], rough: [0.6, 0.91] }, bad = [], spots = {}, told = {};
+  const HIGH = { some: [0.08, 0.18], many: [0.1, 0.28], rough: [0.18, 0.42] }, WIDE = 1.6, bad = [], slabs = {}, told = {}; let gate = 0, free = Infinity;   // WIDE: the stock truck from the outside of one tyre to that of the other is wider than this, metres
   for (const [i, { id: biome }] of CRAWL.biomes.entries()) {
     const recipe = { kind: 'crawl', size: 192, seed: 40 + i, biome, ground: CRAWL.grounds[i].id, profile: CRAWL.profiles[i].id }, bare = await generateTrail(recipe), [line] = bare.terrain.roads; if (onTrail(bare.terrain).length || 'obstacles' in bare.terrain.lab.trail) bad.push(`${biome}, none: something lies on it`);
     for (const level of ['some', 'many', 'rough']) {
-      const { terrain: t, obstacles } = await generateTrail({ ...recipe, obstacles: level }), what = `${biome}, ${level}`, on = onTrail(t).map((q) => [off(line, q.x, q.z) - q.r, q]), under = on.filter(([d]) => d < 1.3).map(([, q]) => q.h), beside = on.filter(([d]) => d >= 1.3).map(([, q]) => q.h), [least, most] = HIGH[level];
+      const { terrain: t, obstacles } = await generateTrail({ ...recipe, obstacles: level }), what = `${biome}, ${level}`, on = onTrail(t), slab = on.filter((q) => q.kind === PROP.FLAGSTONE), wall = on.filter((q) => q.kind === PROP.STONE), [least, most] = HIGH[level], high = slab.map((q) => q.h), broad = slab.map((q) => q.r);
       if (['heights', 'surf'].some((k) => Buffer.compare(Buffer.from(t[k].buffer), Buffer.from(bare.terrain[k].buffer))) || JSON.stringify(t.roads) !== JSON.stringify(bare.terrain.roads)) bad.push(`${what}: its ground or its line is not that of the bare one`);
-      if (Math.max(...under) > most || Math.max(...under) < 0.8 * most || Math.min(...under) < least - 0.07) bad.push(`${what}: what reaches under the truck is ${Math.min(...under).toFixed(2)} to ${Math.max(...under).toFixed(2)} m high`);
-      if (!(Math.max(...beside) > 0.9)) bad.push(`${what}: no boulder stands beside the line`);
-      if (on.some(([, q]) => q.h > 1.21)) bad.push(`${what}: a rock is higher than a boulder may be`);
-      for (const [, q] of on) for (const [x, z] of [[t.zones[0].x, t.zones[0].z], t.zones[0].goal]) if (Math.hypot(q.x - x, q.z - z) - q.r < 14) bad.push(`${what}: a rock lies by the start or the finish`);
+      if (Math.min(...high) < least - 1e-6 || Math.max(...high) > most + 1e-6 || Math.max(...high) < 0.9 * most) bad.push(`${what}: its slabs are ${Math.min(...high).toFixed(2)} to ${Math.max(...high).toFixed(2)} m high`);
+      if (slab.length !== obstacles || Math.max(...broad) < 2 * Math.min(...broad)) bad.push(`${what}: ${slab.length} slabs, all about as large`);
+      if (slab.some((q) => [[t.zones[0].x, t.zones[0].z], t.zones[0].goal].some(([x, z]) => Math.hypot(q.x - x, q.z - z) - q.r < 14))) bad.push(`${what}: a slab lies by the start or the finish`);
+      free = Math.min(free, ...wall.map((q) => off(line, q.x, q.z) - q.r)); if (wall.some((q) => q.h < 0.79 || q.h > 1.21)) bad.push(`${what}: a boulder is lower or higher than it should be`);
+      // From one boulder to the next along the same edge, all the way.
+      for (const side of [-1, 1]) {
+        const row = line.slice(1).flatMap(([x, z], k) => { const [ax, az] = line[k], l = Math.hypot(x - ax, z - az), nx = (z - az) / l * side, nz = (ax - x) / l * side; return [0, 0.25, 0.5, 0.75].map((u) => [ax + (x - ax) * u + nx * 2.6, az + (z - az) * u + nz * 2.6]); });
+        let open = 0; for (const [k, [x, z]] of row.entries()) { open = wall.some((q) => Math.hypot(q.x - x, q.z - z) < q.r) ? 0 : open + (k ? Math.hypot(x - row[k - 1][0], z - row[k - 1][1]) : 0); gate = Math.max(gate, open); }
+      }
       if (walkTrail(t).faults.length) bad.push(`${what}: ${walkTrail(t).faults.join('; ')}`);
-      (spots[level] ||= []).push(obstacles); told[level] = t.lab.tip;
+      (slabs[level] ||= []).push(obstacles); told[level] = t.lab.tip;
     }
   }
-  const sum = (l) => spots[l].reduce((a, b) => a + b);
-  check(!bad.length && sum('many') > 1.4 * sum('some') && sum('rough') > 1.2 * sum('many'), bad.length ? `crawl, rocks: ${[...new Set(bad)].slice(0, 6).join('; ')}` : `crawl, rocks: ${sum('some')}, ${sum('many')} and ${sum('rough')} spots on three of them from some to rough; under the truck they are as high as the level says, and the boulders stand 1.3 m from the line or more`);
-  check(/Nobody promises/.test(told.rough) && !/undefined|fork/.test(Object.values(told).join()), `crawl, rough: the map itself says what it is: "${told.rough}"`);
+  const sum = (l) => slabs[l].reduce((a, b) => a + b);
+  check(!bad.length && gate < WIDE && free >= 1.7 && sum('many') > 1.4 * sum('some') && sum('rough') >= sum('many'), bad.length ? `crawl, rocks: ${[...new Set(bad)].slice(0, 6).join('; ')}` : `crawl, rocks: ${sum('some')}, ${sum('many')} and ${sum('rough')} slabs on three of them from some to rough, as high as the level says; the boulders along the edges leave ${free.toFixed(2)} m free from the middle or more, and no gap between them is wider than ${gate.toFixed(1)} m`);
+  check(/nobody promises/.test(told.rough) && !/undefined|fork/.test(Object.values(told).join()), `crawl, rough: the map itself says what it is: "${told.rough}"`);
 }
 
-// The walk tells a boulder that stands beside the line from one that lies in the way, and a rock too high for its level.
+// The walk tells a boulder that stands at the edge from one that reaches into the way, and finds a slab too high for its level.
 {
   const { terrain: t } = await generateTrail({ kind: 'crawl', size: 128, seed: 9, obstacles: 'many' }), [line] = t.roads, i = line.length >> 1, [x, z] = line[i], dx = line[i + 1][0] - x, dz = line[i + 1][1] - z, l = Math.hypot(dx, dz), had = t.trees;
-  const lay = (o, r, h) => { t.trees = had.filter((q) => !PROPS[q.kind].lies); layThing(t, PROP.STONE, x + dz / l * o, z - dx / l * o, 0, r, h); settle(t); const said = walkTrail(t).faults.join('; '); t.trees = had; t.indexTrees(); return said; };
-  const clear = lay(2.4, 1, 1), close = lay(1.6, 1, 1), high = lay(0, 0.6, 0.5), fits = lay(0, 0.45, 0.36);
-  check(!clear && !fits && /100 cm out of the ground/.test(close) && /50 cm out of the ground/.test(high), `crawl, walk: a boulder beside the line may stand there, and one that reaches into the way is found (${close || 'it is not'}), and so is a rock too high for its level (${high || 'it is not'})`);
+  const lay = (what, o, r, h) => { t.trees = had.filter((q) => !PROPS[q.kind].lies); layThing(t, what, x + dz / l * o, z - dx / l * o, 0, r, h); settle(t); const said = walkTrail(t).faults.join('; '); t.trees = had; t.indexTrees(); return said; };
+  const clear = lay(PROP.STONE, 2.9, 1, 1), close = lay(PROP.STONE, 2.2, 1, 1), high = lay(PROP.FLAGSTONE, 0, 1, 0.5), fits = lay(PROP.FLAGSTONE, 0, 1, 0.25);
+  check(!clear && !fits && /100 cm out of the ground/.test(close) && /50 cm out of the ground/.test(high), `crawl, walk: a boulder at the edge may stand there, and one that reaches into the way is found (${close || 'it is not'}), and so is a slab too high for its level (${high || 'it is not'})`);
 }
 
 // Kept in a lab file it is the same ground, it says what it is, and its lane is its road.
