@@ -9,12 +9,13 @@ import { SURF, SURFACES, RUTS } from '../src/surfaces.js';
 import { mudHole, mudThin } from '../src/rutMud.js';
 import { PROP, PROPS } from '../src/props.js';
 import { World } from '../src/world.js';
+import { groundHash } from '../src/together.js';
 import { Terrain, simplex } from '../src/terrain.js';
 import { plantTrees, layThing, settle, carveRoads, ruts, fillRuts, digMudPit, brushRect, pruneRoads } from '../src/terrainEdit.js';
 import { digAt } from '../src/poolEdit.js';
 import { buildLab, labDef, labToText, labFromText } from '../src/lab.js';
 import { lanesOf, where, spot } from '../src/lanes.js';
-import { BIOMES, GROUNDS, PROFILES, OBSTACLES, along, onTrail, walkTrail, generateTrail, newTrailDef } from '../src/trail.js';
+import { KINDS, BIOMES, GROUNDS, PROFILES, OBSTACLES, levelOf, along, onTrail, walkTrail, generateTrail, newTrailDef } from '../src/trail.js';
 import { TerrainView } from '../src/render/terrainMesh.js';
 import { readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 
@@ -42,6 +43,48 @@ const first = await (async () => {
     return a;
   } finally { Math.random = random; Date.now = now; }
 })();
+
+// The trails that the generator made at f5b5e43, over every size, country, ground, climb and level of obstacles: whatever else it learns to lay, the same recipe gives the same trail.
+// Each is [size, seed, country, ground, climb, obstacles, the ground's fingerprint].
+{
+  const MARKS = [
+    [256, 9000, 'pine-forest', 'hardpack', 'uphill', 'none', '265b66fee6c7c3ac'],
+    [256, 9137, 'pine-forest', 'rutted', 'downhill', 'some', '2eda27751178830b'],
+    [256, 9274, 'pine-forest', 'muddy', 'mix', 'many', '9bd88748fec26f78'],
+    [256, 9411, 'pine-forest', 'gravel-road', 'uphill', 'rough', '5b5f0e5c3426351f'],
+    [384, 9548, 'mixed-woodland', 'hardpack', 'mix', 'some', '2d4a9be34daea74d'],
+    [256, 9685, 'mixed-woodland', 'rutted', 'uphill', 'many', '0c82f58870f4fa4f'],
+    [256, 9822, 'mixed-woodland', 'muddy', 'downhill', 'rough', 'c36ee64b238cf4b3'],
+    [256, 9959, 'mixed-woodland', 'gravel-road', 'mix', 'none', '034f77680a8b201a'],
+    [256, 10096, 'rocky-upland', 'hardpack', 'downhill', 'many', '190f48e7980fe520'],
+    [384, 10233, 'rocky-upland', 'rutted', 'mix', 'rough', '87163c0345054ba4'],
+    [256, 10370, 'rocky-upland', 'muddy', 'uphill', 'none', '4c684a3bc865412b'],
+    [256, 10507, 'rocky-upland', 'gravel-road', 'downhill', 'some', '71f40f70a2a111df'],
+    [256, 10644, 'marsh-meadow', 'hardpack', 'uphill', 'rough', 'd07c39012a952627'],
+    [256, 10781, 'marsh-meadow', 'rutted', 'downhill', 'none', '70e5c0069c8dff31'],
+    [384, 10918, 'marsh-meadow', 'muddy', 'mix', 'some', 'f53fcf1c85d5fe55'],
+    [256, 11055, 'marsh-meadow', 'gravel-road', 'uphill', 'many', 'ccb220322d436bad'],
+    [256, 11192, 'pine-forest', 'rutted', 'mix', 'some', 'e71a5ad83f9893d7'],
+    [512, 11329, 'pine-forest', 'muddy', 'uphill', 'many', '016cc761efb93941'],
+    [256, 11466, 'pine-forest', 'gravel-road', 'downhill', 'rough', 'c920160187b3cb89'],
+    [256, 11603, 'pine-forest', 'hardpack', 'mix', 'none', '93e9f99bd67eb110'],
+    [384, 11740, 'mixed-woodland', 'rutted', 'downhill', 'many', '0253318d646aa12d'],
+    [256, 11877, 'mixed-woodland', 'muddy', 'mix', 'rough', '9a159bdc3fe6e496'],
+    [512, 12014, 'mixed-woodland', 'gravel-road', 'uphill', 'none', 'aa33a2d3e0c53683'],
+    [256, 12151, 'mixed-woodland', 'hardpack', 'downhill', 'some', '758f7c917a9c7735'],
+    [256, 12288, 'rocky-upland', 'rutted', 'uphill', 'rough', '1a000fd062358bab'],
+    [384, 12425, 'rocky-upland', 'muddy', 'downhill', 'none', '4f0c00dc2cf3cd9f'],
+    [512, 12562, 'rocky-upland', 'gravel-road', 'mix', 'some', 'eaede535886f442b'],
+    [512, 12699, 'rocky-upland', 'hardpack', 'uphill', 'many', 'f7663cf9dcd0c68f'],
+    [512, 12836, 'marsh-meadow', 'rutted', 'mix', 'none', '552de98179be3c6e'],
+    [512, 12973, 'marsh-meadow', 'muddy', 'uphill', 'some', '5bdfcc8f4bfe7ca6'],
+  ], moved = [];
+  for (const [size, seed, biome, ground, profile, obstacles, mark] of MARKS) {
+    const now = await generateTrail({ size, seed, biome, ground, profile, obstacles }).then((m) => groundHash(m.terrain), (e) => e.message);
+    if (now !== mark) moved.push(`[${size}, ${seed}, '${biome}', '${ground}', '${profile}', '${obstacles}', '${now}'],`);
+  }
+  check(!moved.length, moved.length ? `trails as before: ${moved.length} of ${MARKS.length} came out otherwise. If trails were not meant to change, undo what did it in src/trail.js. If they were, put these into MARKS in test/trail.test.mjs:\n    ${moved.join('\n    ')}` : `trails as before: ${MARKS.length} recipes give the ground they always gave`);
+}
 
 // What a recipe promises, walked along the centre line of the trail and its forks.
 for (const size of [256, 512]) for (const { id: profile, way } of PROFILES) {
@@ -368,7 +411,16 @@ for (const [i, { id: biome }] of BIOMES.entries()) for (const ground of ['hardpa
 // A recipe that cannot be read is answered with what to do.
 {
   const said = [await saidAsync(() => generateTrail({ seed: 1, biome: 'moon' })), await saidAsync(() => generateTrail({ seed: 1.5 })), await saidAsync(() => generateTrail({ seed: 1, size: 100 }))];
+  const kind = await saidAsync(() => generateTrail({ seed: 1, kind: 'moon' })); check(kind === `There is no kind of track "moon". Choose one of these: ${KINDS.map((k) => k.id).join(', ')}.`, `recipe: a kind of track that is not there is answered with "${kind}"`);
   check(/Choose one of these: pine-forest/.test(said[0]) && /whole number from 0 to 4294967295/.test(said[1]) && /Choose 256, 384 or 512 m/.test(said[2]), `recipe: a wrong one is answered with "${said[0]}"`);
   const [text, number] = [await generateTrail({ seed: ' 12 ', size: '256' }), await generateTrail({ seed: 12, size: 256 })].map((m) => m.terrain), empty = await saidAsync(() => generateTrail({ seed: '' }));
   check(!unlike(text, number).length && text.lab.trail.seed === 12 && text.lab.size === 256 && /Type one of those/.test(empty), 'recipe: a size and a seed as a form has them, as text, are the numbers they say, and an empty seed is none');
+}
+
+// A map says what kind of track it is, but for a trail, whose file reads as it did before there were kinds. And whoever asks for the level of a map gets that of its kind, or nothing where this version does not know it.
+{
+  const recipe = { seed: 9137, obstacles: 'some' }, [plain, named] = [await generateTrail(recipe), await generateTrail({ ...recipe, kind: 'trail' })], file = labFromText(labToText(await newTrailDef({ ...recipe, kind: 'trail' })));
+  check(!unlike(plain.terrain, named.terrain).length && !('kind' in named.terrain.lab.trail) && !('kind' in file.trail), 'kinds: a trail asked for by its kind is the one that a recipe without a kind gives, and its file does not name it');
+  const some = OBSTACLES.find((o) => o.id === 'some'), strange = [undefined, null, {}, { obstacles: 'moon' }, { kind: 'moon', obstacles: 'some' }].filter((r) => levelOf(r) !== undefined);
+  check(levelOf(file.trail) === some && levelOf({ kind: 'trail', obstacles: 'some' }) === some && !strange.length, strange.length ? `kinds: ${JSON.stringify(strange)} should have no level of obstacles that is known` : 'kinds: the level of obstacles of a map is that of its kind, and there is none for a map of a kind that is not known');
 }

@@ -6,7 +6,7 @@
 //
 // A choice is what generateTrail takes, without a name: { size, seed, biome, ground, profile, obstacles }.
 
-import { BIOMES, GROUNDS, PROFILES, OBSTACLES, onTrail, generateTrail } from './trail.js';
+import { KINDS, PROFILES, onTrail, generateTrail } from './trail.js';
 import { PROPS } from './props.js';
 import { labDef, slug } from './lab.js';
 import { segments } from './startCard.js';
@@ -30,17 +30,16 @@ const SAY = {
   many: 'Something to climb over or steer round every few truck lengths. Slow down, and pick a line.',
   rough: 'Large rocks and logs, close together. Take low range and go at a crawl, or you will tip over.',
 };
-/** About how long the trail is on a pad of so many metres, in kilometres. test/trailForm.test.mjs measures it. */
-const KM = { 256: 0.6, 384: 1.6, 512: 3 };
+const [TRAIL] = KINDS;   // the one kind the form offers. How long it says a trail is on each pad, test/trailForm.test.mjs measures
 const offer = (rows) => rows.map(({ id, name }) => ({ value: id, name, tip: SAY[id] }));
 
 /** What the form asks besides the name and the seed, in its order: { key: what of a choice it is, items: [{ value, name, tip: a sentence on it }] }. `first` is picked unless the driver says otherwise, and without one the first item. */
 export const CHOICES = [
-  { key: 'size', items: Object.entries(KM).map(([m, km]) => ({ value: Number(m), name: `${m} m, ${km} km`, tip: `A square of ${m} by ${m} m, with about ${km} km of trail.` })) },
-  { key: 'biome', items: offer(BIOMES) },
-  { key: 'ground', items: offer(GROUNDS) },
-  { key: 'profile', items: offer(PROFILES) },
-  { key: 'obstacles', items: offer(OBSTACLES), first: 'many' },
+  { key: 'size', items: Object.entries(TRAIL.pads).map(([m, km]) => ({ value: Number(m), name: `${m} m, ${km} km`, tip: `A square of ${m} by ${m} m, with about ${km} km of trail.` })) },
+  { key: 'biome', items: offer(TRAIL.biomes) },
+  { key: 'ground', items: offer(TRAIL.grounds) },
+  { key: 'profile', items: offer(TRAIL.profiles) },
+  { key: 'obstacles', items: offer(TRAIL.levels), first: 'many' },
 ];
 
 /** A seed from the dice: six digits, which are soon typed on another device. Never `not`, the one that is there. random: as Math.random. */
