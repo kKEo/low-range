@@ -18,6 +18,7 @@
 
 import { OPTIONS, KITS, kitText, parseKit } from './upgrades.js';
 import { forPlayers } from './lab.js';
+import { kindOf } from './trail.js';
 
 const clone = (pick) => ({ ...pick, mods: [...pick.mods] });
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -33,8 +34,8 @@ export const first = (tip) => (/^.*?[.!?](?=\s|$)/.exec(tip || '') || [tip || ''
 /** A track by what a choice calls it. One that is not in `tracks` comes back without a name. */
 export const trackOf = (id, tracks = []) => tracks.find((t) => t.id === id) || (id ? { id, kind: id.startsWith('shared:') ? 'shared' : 'lab', name: '' } : WORLD);
 
-/** A track's name as the lists have it. A trail map says that it is one. */
-export const listName = (t) => (t.trail ? `Trail: ${t.name}` : t.name);
+/** A track's name as the lists have it. A trail map says what kind of track it is (trailMark in lab.js); one of a kind that this version does not know is a trail. */
+export const listName = (t) => (t.trail ? `${kindOf({ kind: t.trail })?.name ?? 'Trail'}: ${t.name}` : t.name);
 
 /**
  * The labs in the parts that the Track sheet lists them in. labs: as editor/labs.js lists them. tester: the page is served by "make dev". open: the id of the lab that is open.

@@ -192,20 +192,23 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
 **Trail maps.** `src/trail.js` grows a lab from a recipe: one trail that winds from one edge of the pad to the other, with
 hairpins and with forks that join it again, through country that fits it.
 
-**New trail**, at the foot of the Track sheet, asks for a name, the size, the country, what the trail is made of, how it climbs
+**New trail**, at the foot of the Track sheet, begins with the kind of track, and what else it asks follows that. Today there
+is one kind, the trail, and while there is one the form does not ask for it. Of a trail it asks for a name, the size, the country, what the trail is made of, how it climbs
 (Uphill, Downhill or Mixed), how much lies on it (Obstacles: None, Some, Many or Rough) and a seed, which **Roll the dice** changes. While you choose it shows the map from above, with a dot
 at the start and a square at the finish, a strip with the height of the trail, and its facts: "2.6 km, climbs 150 m, 4 forks, 104 obstacles".
 What lies on the trail stands on the map as bars, for logs, and dots.
 The same seed with the same choices always gives the same map, so a seed you like can be noted and typed again.
 **Create and edit** packs the map you see, which takes up to half a second, and opens it in the lab editor. From there it is
 a lab like any other: edit it by hand, save it, export it, and **Reset** brings back the ground it was made with. Under **Track** it
-stands as "Trail: " and its name: among the trail maps once it is saved in the project, and until then under "Kept in this browser".
+stands by its kind and its name, as "Trail: Pine forest": among the trail maps once it is saved in the project, and until then under "Kept in this browser".
 Cancel keeps nothing, until the button says "Saving the lab": then it is too late to cancel.
 
 The lab **Pine forest** is a trail map too, a starter lab: `make starter-labs` grows it from a fixed recipe when its file is
 missing. Written afresh after the generator has changed it is another trail: then run `make baseline` and `make gold`.
 
-The rules of the form are in `src/trailForm.js`. A map takes about 0.1, 0.2 and 0.4 s to make in the three sizes on a desktop
+The kinds of track are the rows of `KINDS` in `src/trail.js`: how each is laid, how steep and how tight it may be, and what it
+goes with. The form takes its choices from there, and its words from `SAY` in `src/trailForm.js`, where its rules are. What a
+driver picked stays when the kind changes, wherever the new kind goes with it. A map takes about 0.1, 0.2 and 0.4 s to make in the three sizes on a desktop
 computer, and the page is never held up for much longer than 0.1 s at a time.
 
 From the project's folder, this puts a trail map under **Track** without the page:
@@ -220,6 +223,7 @@ await rebuildIndex(ROOT);"
 
 | In the recipe | What it can be |
 | --- | --- |
+| `kind` | The kind of track: `trail`, which it is when left out |
 | `size` | 256, 384 or 512 m, for about 0.6, 1.6 and 3 km of trail |
 | `seed` | A whole number from 0 to 4294967295. Another one gives another map |
 | `biome` | The country the trail runs through, see below |
@@ -1058,7 +1062,7 @@ the lanes of Puddles and pools teach what their tips say, on the middle and besi
 sharply, leans or has a tree in the way, that every ground goes with every country and both look as the tables say, that mud
 lies only in ruts, pits and hollows, that the road shows in the snow, that a saved map stays as it is when the generator
 changes, and that the stock truck gets to the finish, through mud as well.
-`test/trailForm.test.mjs` checks the rules of the New trail form: its words, the seed, that only the newest choices are made and
+`test/trailForm.test.mjs` checks the rules of the New trail form: its words, that its choices follow the kind of track, the seed, that only the newest choices are made and
 shown, that the lab it keeps is the ground it showed, what it says when something is in the way, and that Reset brings the trail back.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
 the drawing fitted to a vehicle, and that every vehicle in `vehicles/` sits level and drives.

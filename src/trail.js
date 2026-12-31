@@ -79,16 +79,19 @@ export const OBSTACLES = [
  *   forks     whether other ways leave it and join it again
  *   biomes, grounds, profiles   which of those above it goes with
  *   levels    its levels of obstacles, the one without any first
+ *   first     what the New trail form begins with, by the choice, where that is not the first there is
  *   rise, lies   in place of what its country says there. Left out, the country has its say
  */
 export const KINDS = [
-  { id: 'trail', name: 'Trail', pads: { 256: 0.6, 384: 1.6, 512: 3 }, line: spine, turn: 17, steeper: 1, forks: true, biomes: BIOMES, grounds: GROUNDS, profiles: PROFILES, levels: OBSTACLES },
+  { id: 'trail', name: 'Trail', pads: { 256: 0.6, 384: 1.6, 512: 3 }, line: spine, turn: 17, steeper: 1, forks: true, biomes: BIOMES, grounds: GROUNDS, profiles: PROFILES, levels: OBSTACLES, first: { obstacles: 'many' } },
 ];
 const padsOf = (kind) => Object.keys(kind.pads).map(Number);
 /** How large the pad of a trail may be, metres. */
 export const TRAIL_SIZES = padsOf(KINDS[0]);
+/** The kind of track that a recipe is for. undefined for one that this version does not know. */
+export const kindOf = (recipe) => KINDS.find((k) => k.id === (recipe?.kind ?? 'trail'));
 /** The level of obstacles of a map, by its recipe: a row of its kind's levels. undefined where nothing lies, and for a recipe of a kind or a level that this version does not know. */
-export const levelOf = (recipe) => KINDS.find((k) => k.id === (recipe?.kind ?? 'trail'))?.levels.find((o) => o.id === recipe?.obstacles);
+export const levelOf = (recipe) => kindOf(recipe)?.levels.find((o) => o.id === recipe?.obstacles);
 
 const CELL = 0.5, LEVEL = 5, DRY = 1.5;   // LEVEL: the height of the lowest spot along the pad's edge; DRY: the least any hollow may have. Water stands at 0
 const EDGE = 27;                 // the centre line keeps this far from the pad's edge, metres: the road itself 24
