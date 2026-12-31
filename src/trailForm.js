@@ -4,16 +4,17 @@
 // test/trailForm.test.mjs calls it under Node. The class at the end is the form on the page: main.js makes it once the start card is up. The markup and the styles are in
 // index.html, the map is drawn as in the terrain editor (render/groundMap.js), and the maps come from trail.js.
 //
-// A choice is what generateTrail takes, without a name: { size, seed, biome, ground, profile, obstacles }.
+// A choice is what generateTrail takes, without a name: { kind, size, seed, biome, ground, profile, obstacles }.
 
-import { KINDS, PROFILES, onTrail, generateTrail } from './trail.js';
+import { KINDS, PROFILES, kindOf, onTrail, generateTrail } from './trail.js';
 import { PROPS } from './props.js';
 import { labDef, slug } from './lab.js';
 import { segments } from './startCard.js';
 import { drawGround, onMap, traceRoad } from './render/groundMap.js';
 
-/** What a player reads of each choice that trail.js has, by its id: what the country looks like, what the ground asks of the driver, where the trail goes. */
-const SAY = {
+/** What a player reads of each choice that trail.js has, by its id: what a kind of track is like, what the country looks like, what the ground asks of the driver, where the trail goes. Where a kind needs other words for one of them, they stand under both ids, as in 'trail rough'. */
+export const SAY = {
+  trail: 'One long way from one edge of the pad to the other, with hairpins, and with forks that join it again.',
   'pine-forest': 'Hills under tall conifers, on grass and earth.',
   'mixed-woodland': 'Rolling hills, dense with leafy trees, conifers and bushes.',
   'rocky-upland': 'Bare rock and gravel with ridges between the bends, and few trees. Without mud, the trail is steeper here.',
@@ -30,17 +31,21 @@ const SAY = {
   many: 'Something to climb over or steer round every few truck lengths. Slow down, and pick a line.',
   rough: 'Large rocks and logs, close together. Take low range and go at a crawl, or you will tip over.',
 };
-const [TRAIL] = KINDS;   // the one kind the form offers. How long it says a trail is on each pad, test/trailForm.test.mjs measures
-const offer = (rows) => rows.map(({ id, name }) => ({ value: id, name, tip: SAY[id] }));
+/** A kind of track inside a sentence. */
+const noun = (kind) => kind.name.toLowerCase();
 
-/** What the form asks besides the name and the seed, in its order: { key: what of a choice it is, items: [{ value, name, tip: a sentence on it }] }. `first` is picked unless the driver says otherwise, and without one the first item. */
-export const CHOICES = [
-  { key: 'size', items: Object.entries(TRAIL.pads).map(([m, km]) => ({ value: Number(m), name: `${m} m, ${km} km`, tip: `A square of ${m} by ${m} m, with about ${km} km of trail.` })) },
-  { key: 'biome', items: offer(TRAIL.biomes) },
-  { key: 'ground', items: offer(TRAIL.grounds) },
-  { key: 'profile', items: offer(TRAIL.profiles) },
-  { key: 'obstacles', items: offer(TRAIL.levels), first: 'many' },
-];
+/**
+ * What the form asks for a track of this kind (a row of KINDS), besides the name and the seed, in its order: { key: what of a choice it is, items: [{ value, name, tip: a sentence on it }], first: what is picked unless the driver says otherwise }.
+ * How long it says a track is on each pad, test/trailForm.test.mjs measures.
+ */
+export function choicesOf(kind) {
+  const offer = (rows) => rows.map(({ id, name }) => ({ value: id, name, tip: SAY[`${kind.id} ${id}`] ?? SAY[id] })), ask = (key, items) => ({ key, items, first: kind.first?.[key] ?? items[0].value });
+  return [
+    { ...ask('kind', offer(KINDS)), first: kind.id },
+    ask('size', Object.entries(kind.pads).map(([m, km]) => ({ value: Number(m), name: `${m} m, ${km} km`, tip: `A square of ${m} by ${m} m, with about ${km} km of ${noun(kind)}.` }))),
+    ask('biome', offer(kind.biomes)), ask('ground', offer(kind.grounds)), ask('profile', offer(kind.profiles)), ask('obstacles', offer(kind.levels)),
+  ];
+}
 
 /** A seed from the dice: six digits, which are soon typed on another device. Never `not`, the one that is there. random: as Math.random. */
 export function newSeed(random = Math.random, not = -1) { let s; do s = 100000 + Math.floor(random() * 900000); while (s === not); return s; }
@@ -51,16 +56,16 @@ export function readSeed(text) {
   return /^\d+$/.test(t) && seed <= 0xffffffff ? { seed } : { why: 'The seed is a whole number from 0 to 4294967295. Type one, or roll the dice.' };
 }
 
-/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks, 12 obstacles". An obstacle is all that lies at one spot. */
+/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks, 12 obstacles". An obstacle is all that lies at one spot. Of forks only a kind that has them speaks. */
 export function factsOf({ length, climb, forks, obstacles, terrain }) {
-  const { way } = PROFILES.find((p) => p.id === terrain.lab.trail.profile);
-  return `${(length / 1000).toFixed(1)} km, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}, ${forks} ${forks === 1 ? 'fork' : 'forks'}${obstacles ? `, ${obstacles} ${obstacles === 1 ? 'obstacle' : 'obstacles'}` : ''}`;
+  const recipe = terrain.lab.trail, { way } = PROFILES.find((p) => p.id === recipe.profile);
+  return `${(length / 1000).toFixed(1)} km, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}${kindOf(recipe).forks ? `, ${forks} ${forks === 1 ? 'fork' : 'forks'}` : ''}${obstacles ? `, ${obstacles} ${obstacles === 1 ? 'obstacle' : 'obstacles'}` : ''}`;
 }
 
 /** The preview in words, for whoever does not see it. */
 export function viewWords(made) {
   const { x, z, goal } = made.terrain.zones[0], edge = (a, b) => (Math.abs(b) >= Math.abs(a) ? (b > 0 ? 'top' : 'bottom') : a > 0 ? 'left' : 'right');   // as render/groundMap.js lays the map
-  return `Map of the trail from above, and how its height changes: ${factsOf(made)}. It starts at the ${edge(x, z)} and ends at the ${edge(goal[0], goal[1])}.`;
+  return `Map of the ${noun(kindOf(made.terrain.lab.trail))} from above, and how its height changes: ${factsOf(made)}. It starts at the ${edge(x, z)} and ends at the ${edge(goal[0], goal[1])}.`;
 }
 
 /**
@@ -73,7 +78,7 @@ export function profileLine(heights, w, h, pad) {
 }
 
 /** What to do when no map came of a choice. e: what was thrown. The generator gives up with a plain Error; anything else is most likely a device short of memory. */
-export const whyNot = (e, { seed, size }) => (e?.name === 'Error' ? `No trail fits these choices with the seed ${seed}. Roll the dice for another one.` : `The map of ${size} m could not be made on this device. Pick a smaller size, or roll the dice.`);
+export const whyNot = (e, choice) => (e?.name === 'Error' ? `No ${noun(kindOf(choice))} fits these choices with the seed ${choice.seed}. Roll the dice for another one.` : `The map of ${choice.size} m could not be made on this device. Pick a smaller size, or roll the dice.`);
 
 const LATE = Symbol('a newer choice');
 /**
@@ -148,28 +153,38 @@ const ends = (g, [ax, ay], [bx, by], r) => {
 export class TrailForm {
   /** card: the start card. page: free and keep as create takes them, and open(id): load a lab in the editor. */
   constructor(card, page) {
-    this.card = card; this.page = page; this.visit = 0; this.busy = false;
+    this.card = card; this.page = page; this.visit = 0; this.busy = false; this.chosen = {};   // chosen: what the driver picked, by the choice. What was not picked is up to the kind of track
     this.previews = new Previews({ make: generateTrail, show: (now) => this._show(now) });
-    for (const { key, items, first = items[0].value } of CHOICES) {
-      const tip = () => { $(`trail-${key}-tip`).textContent = items.find((i) => String(i.value) === this._picked(key)).tip; };
-      segments($(`trail-${key}`), `trail-${key}`, items.map((i) => [i.value, i.name, i.tip]), first, () => { tip(); this._ask(); }); tip();
-    }
+    this._offer(choicesOf(KINDS[0]));
     $('trail-seed').value = newSeed();
     $('trail-seed').addEventListener('input', () => this._ask(400));
     $('trail-dice').addEventListener('click', () => { $('trail-seed').value = newSeed(Math.random, readSeed($('trail-seed').value).seed); card.settle(); this._ask(); });
-    // On a touch screen the field for the name would bring up the keyboard, which covers the preview: there the sizes come first.
-    $('trail-new').addEventListener('click', () => { card.form('newtrail', window.matchMedia('(pointer: coarse)').matches ? $('trail-size').querySelector('input:checked') : $('trail-name'), $('trail-new')); this._ask(0); });
+    // On a touch screen the field for the name would bring up the keyboard, which covers the preview: there it is the first of the choices.
+    $('trail-new').addEventListener('click', () => { card.form('newtrail', window.matchMedia('(pointer: coarse)').matches ? $($('trail-kind-ask').hidden ? 'trail-size' : 'trail-kind').querySelector('input:checked') : $('trail-name'), $('trail-new')); this._ask(0); });
     $('trail-form').addEventListener('input', () => card.settle());   // what was wrong is being put right, and on a phone the note takes the room of the facts
     $('trail-cancel').addEventListener('click', () => card.form(''));
     card.onLeave = (sub) => { if (sub === 'newtrail') { this.visit++; this.previews.stop(); } };
     $('trail-form').addEventListener('submit', (e) => { e.preventDefault(); this._create(); });
   }
 
+  /** Put these choices into the form. What the driver picked stays where it is still among them. One with a single thing to pick is not shown. */
+  _offer(choices) {
+    for (const { key, items, first } of choices) {
+      const mine = items.some((i) => String(i.value) === this.chosen[key]) ? this.chosen[key] : first, tip = () => { $(`trail-${key}-tip`).textContent = items.find((i) => String(i.value) === this._picked(key)).tip; };
+      segments($(`trail-${key}`), `trail-${key}`, items.map((i) => [i.value, i.name, i.tip]), mine, (value) => {
+        this.chosen[key] = value; tip();
+        if (key === 'kind') this._offer(choicesOf(kindOf({ kind: value })).filter((c) => c.key !== 'kind'));   // the kinds themselves stay, and so does the keyboard on them
+        this._ask();
+      });
+      tip(); $(`trail-${key}-ask`).hidden = items.length < 2;
+    }
+  }
+
   _picked(key) { return $(`trail-${key}`).querySelector('input:checked').value; }
 
   /** The choices as they stand go to the preview. */
   _ask(wait) {
-    const { seed, why } = readSeed($('trail-seed').value), choice = { size: Number(this._picked('size')), seed, biome: this._picked('biome'), ground: this._picked('ground'), profile: this._picked('profile'), obstacles: this._picked('obstacles') };
+    const { seed, why } = readSeed($('trail-seed').value), choice = { kind: this._picked('kind'), size: Number(this._picked('size')), seed, biome: this._picked('biome'), ground: this._picked('ground'), profile: this._picked('profile'), obstacles: this._picked('obstacles') };
     $('trail-seed').setAttribute('aria-invalid', String(!!why));
     if (why) this.previews.refuse(choice, why); else this.previews.ask(choice, wait);
   }

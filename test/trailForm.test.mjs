@@ -1,11 +1,11 @@
 // Checks the rules behind the New trail form (src/trailForm.js): what it offers and in which words, the seed, that a map is made of the newest choices only,
 // that the same choices give the same map, and that the lab it keeps is the ground it showed.
 // Run: node test/trailForm.test.mjs
-import { BIOMES, GROUNDS, PROFILES, OBSTACLES, TRAIL_SIZES, generateTrail } from '../src/trail.js';
-import { CHOICES, newSeed, readSeed, factsOf, viewWords, profileLine, whyNot, Previews, create } from '../src/trailForm.js';
-import { StartCard } from '../src/startCard.js';
+import { KINDS, BIOMES, GROUNDS, PROFILES, OBSTACLES, generateTrail } from '../src/trail.js';
+import { SAY, choicesOf, newSeed, readSeed, factsOf, viewWords, profileLine, whyNot, Previews, create } from '../src/trailForm.js';
+import { StartCard, listName } from '../src/startCard.js';
 import { onMap, traceRoad } from '../src/render/groundMap.js';
-import { buildLab, labDef, labToText, labFromText } from '../src/lab.js';
+import { buildLab, labDef, labToText, labFromText, trailMark } from '../src/lab.js';
 import { groundHash } from '../src/together.js';
 import { notKept } from '../src/editor/store.js';
 
@@ -13,18 +13,27 @@ const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const PLAIN = { size: 256, seed: 7, biome: 'pine-forest', ground: 'hardpack', profile: 'uphill' };
 
-// What there is to pick is what the generator has, each with words of its own that name no internals.
-{
-  const offers = Object.fromEntries(CHOICES.map((c) => [c.key, c.items])), all = CHOICES.flatMap((c) => c.items), ids = (k) => offers[k].map((i) => i.value).join();
-  const same = ids('size') === TRAIL_SIZES.join() && ids('biome') === BIOMES.map((r) => r.id).join() && ids('ground') === GROUNDS.map((r) => r.id).join() && ids('profile') === PROFILES.map((r) => r.id).join() && ids('obstacles') === OBSTACLES.map((r) => r.id).join() && CHOICES.find((c) => c.key === 'obstacles').first === 'many';
-  const bare = all.filter((i) => !i.name || !/^[A-Z0-9].*\.$/.test(i.tip || '') || /undefined|biome|profile/i.test(`${i.name} ${i.tip}`)).map((i) => i.value);
-  check(same && !bare.length && new Set(all.map((i) => i.tip)).size === all.length, bare.length ? `choices: these have no words for a player: ${bare.join(', ')}. Give each a sentence in SAY in src/trailForm.js` : `choices: the form offers the sizes, countries, grounds, climbs and levels of obstacles that src/trail.js has, many of these to begin with, each of the ${all.length} with a sentence on it`);
+/** A kind of track for these tests alone, which src/trail.js grows like its own: short and straight, on other pads, without forks, in two of the countries, uphill only. What it does not offer the form has to take back. */
+const LANE = { ...KINDS[0], id: 'lane', name: 'Test lane', pads: { 128: 0.1, 256: 0.2 }, line: (half) => Array.from({ length: half - 26 }, (_, i) => [4 * Math.sin(i / 12), 2 * i - half + 27]), forks: false, biomes: BIOMES.slice(1, 3), profiles: PROFILES.slice(0, 1), first: { biome: 'rocky-upland' } };
+const LANE_SAYS = { lane: 'Short and straight, for the tests.', 'lane rough': 'Rough on a lane is something else.' };
+
+// What there is to pick for a kind of track is what the generator has for it, each with words of its own that name no internals.
+for (const kind of KINDS) {
+  const choices = choicesOf(kind), offers = Object.fromEntries(choices.map((c) => [c.key, c.items])), all = choices.flatMap((c) => c.items), ids = (k) => offers[k].map((i) => i.value).join(), of = (rows) => rows.map((r) => r.id).join();
+  const same = ids('kind') === of(KINDS) && ids('size') === Object.keys(kind.pads).join() && ids('biome') === of(kind.biomes) && ids('ground') === of(kind.grounds) && ids('profile') === of(kind.profiles) && ids('obstacles') === of(kind.levels);
+  const lost = choices.filter((c) => !c.items.some((i) => i.value === c.first)).map((c) => c.key), bare = all.filter((i) => !i.name || !/^[A-Z0-9].*\.$/.test(i.tip || '') || /undefined|biome|profile/i.test(`${i.name} ${i.tip}`)).map((i) => i.value);
+  check(same && !bare.length && !lost.length && choices[0].first === kind.id && new Set(all.map((i) => i.tip)).size === all.length, bare.length ? `choices, ${kind.id}: these have no words for a player: ${bare.join(', ')}. Give each a sentence in SAY in src/trailForm.js` : lost.length ? `choices, ${kind.id}: it begins with a ${lost.join(' and a ')} that it does not offer. See first in KINDS in src/trail.js` : `choices, ${kind.id}: the form offers the sizes, countries, grounds, climbs and levels of obstacles that src/trail.js has for it, each of the ${all.length} with a sentence on it`);
   const off = [];
-  for (const size of TRAIL_SIZES) {
-    const says = Number(/([\d.]+) km/.exec(offers.size.find((i) => i.value === size).name)?.[1]), got = []; for (const seed of [100000, 107919, 115838, 123757, 131676, 139595]) got.push((await generateTrail({ ...PLAIN, size, seed, profile: PROFILES[seed % 3].id })).length / 1000);
+  for (const { value: size, name } of offers.size) {
+    const says = Number(/([\d.]+) km/.exec(name)?.[1]), got = []; for (const seed of [100000, 107919, 115838, 123757, 131676, 139595]) got.push((await generateTrail({ kind: kind.id, size, seed, profile: kind.profiles[seed % kind.profiles.length].id })).length / 1000);
     const mean = got.reduce((s, x) => s + x) / got.length; if (!(Math.abs(mean - says) < 0.12 * says)) off.push(`${size} m says ${says} km and has ${mean.toFixed(2)}`);
   }
-  check(!off.length, off.length ? `choices: the sizes promise another length of trail than they give: ${off.join('; ')}` : `choices: each size says about how long its trails are: ${offers.size.map((i) => i.name).join('; ')}`);
+  check(!off.length, off.length ? `choices, ${kind.id}: the sizes promise another length than they give: ${off.join('; ')}` : `choices, ${kind.id}: each size says about how long its tracks are: ${offers.size.map((i) => i.name).join('; ')}`);
+}
+// The trail is offered as it was before there were kinds.
+{
+  const [, ...rest] = choicesOf(KINDS[0]), ids = (k) => rest.find((c) => c.key === k).items.map((i) => i.value).join();
+  check(KINDS[0].id === 'trail' && ids('size') === '256,384,512' && ids('biome') === BIOMES.map((r) => r.id).join() && ids('ground') === GROUNDS.map((r) => r.id).join() && ids('profile') === PROFILES.map((r) => r.id).join() && ids('obstacles') === OBSTACLES.map((r) => r.id).join() && rest.map((c) => c.first).join() === '256,pine-forest,hardpack,uphill,many', `choices: the form begins with a trail, and of a trail with ${rest.map((c) => c.first).join(', ')}`);
 }
 
 // The seed: a new one from the dice, and one that is typed.
@@ -157,7 +166,7 @@ const made = await generateTrail(PLAIN);
   change('trail-seed', 'x'); press(); await until(() => !form.busy); const twice = note(), facts = $('trail-facts').textContent;
   card.note('Something went wrong.', true); $('trail-dice').fire('click'); const rolled = note(); await ready();
   check(/name first/.test(unnamed) && !named && !rolled && !twice && /whole number/.test(facts), `form: a message goes once the driver changes what it was about, and a seed that cannot be is spoken of in one place${named ? `. Still there after a name was typed: "${named}"` : ''}${rolled ? `. Still there after the dice: "${rolled}"` : ''}${twice ? `. Said a second time: "${twice}"` : ''}`);
-  const picks = CHOICES.map((c) => $(`trail-${c.key}`).querySelector('input:checked').value).join(), seed = $('trail-seed').value; $('trail-dice').fire('click');
+  const CHOICES = choicesOf(KINDS[0]), picks = CHOICES.map((c) => $(`trail-${c.key}`).querySelector('input:checked').value).join(), seed = $('trail-seed').value; $('trail-dice').fire('click');
   check($('trail-seed').value !== seed && CHOICES.map((c) => $(`trail-${c.key}`).querySelector('input:checked').value).join() === picks && $('trail-name').value === 'Ridge run', 'form: the dice change the seed and nothing else'); await ready();
 
   // Left before the lab is written: nothing is kept, whichever way the form is left.
@@ -175,4 +184,30 @@ const made = await generateTrail(PLAIN);
   // The simulator stops while the lab is written: the card shows what to do, and no sheet lies over it.
   card.el = element(); card.fail('It stopped. Reload the page.');
   check(card.sheet === '' && !card.leaving && note() === 'It stopped. Reload the page.', `form: when the simulator stops while a lab is written, the form ${card.sheet ? 'stays over what the card says. See fail in src/startCard.js' : 'goes and the card says what to do'}`);
+}
+
+// The form with a second kind of track. The choices follow the kind; what the driver picked stays wherever it goes, and what they did not pick is the kind's own; the name and the seed stay; and a choice with one thing to pick is not shown.
+{
+  const $ = document.getElementById, { TrailForm } = await import('../src/trailForm.js'), shown = (key) => !$(`trail-${key}-ask`).hidden, value = (key) => $(`trail-${key}`).querySelector('input:checked').value, tip = (key) => $(`trail-${key}-tip`).textContent;
+  const pick = (key, to) => { const all = $(`trail-${key}`).all().filter((i) => i.type === 'radio'); for (const i of all) i.checked = i.value === to; all.find((i) => i.value === to).fire('change'); }, now = () => ['kind', 'size', 'biome', 'ground', 'profile', 'obstacles'].map(value).join();
+  const card = Object.assign(Object.create(StartCard.prototype), { sheet: 'track', sub: '', leaving: false, said: null, here: {}, box: $('box'), refresh() {}, _parts() {}, place() {}, _first: () => null }), kept = [], page = { free: async (id) => id, keep: async (def) => { kept.push(def); }, open: async () => {} };
+  const start = () => { const form = new TrailForm(card, page); card.sheet = 'track'; form._ask(0); return form; }, ready = async (form) => { await form.previews.settled(); return form.previews.now; };
+  const alone = start(), single = KINDS.length === 1; await ready(alone); check(shown('kind') === !single && ['size', 'biome', 'ground', 'profile', 'obstacles'].every(shown), `kinds: with ${KINDS.length} to pick from the form ${single ? 'does not ask' : 'asks'} for the kind of track, and asks for everything else`); alone.previews.stop();
+  KINDS.push(LANE); Object.assign(SAY, LANE_SAYS);
+  try {
+    const form = start(); $('trail-name').value = 'Ridge run'; $('trail-seed').value = '4711'; const first = now(), asks = shown('kind') && tip('kind') === SAY.trail;
+    pick('biome', 'marsh-meadow'); pick('ground', 'gravel-road'); pick('obstacles', 'rough'); const trail = now(), words = tip('obstacles');
+    pick('kind', 'lane'); const lane = now(), other = tip('obstacles'), hidden = !shown('profile'), stay = $('trail-name').value === 'Ridge run' && $('trail-seed').value === '4711';
+    // The trail that was being made when the kind changed never shows.
+    const seen = []; const { show } = form.previews; form.previews.show = (n) => { if (n.state === 'ready') seen.push(n.made.terrain.lab.trail.kind ?? 'trail'); show(n); };
+    const got = await ready(form), facts = $('trail-facts').textContent, view = $('trail-view').attributes['aria-label'];
+    check(asks && first === 'trail,256,pine-forest,hardpack,uphill,many' && trail === 'trail,256,marsh-meadow,gravel-road,uphill,rough' && lane === 'lane,128,rocky-upland,gravel-road,uphill,rough' && stay && hidden, `kinds: after another kind was picked the form stands at ${lane}, where it was ${trail}: the ground and the level that were picked stay, and so do the name and the seed; what does not go with the kind, and what nobody picked, is the kind's own; and the climb, of which there is one, is not asked`);
+    check(words === SAY.rough && other === LANE_SAYS['lane rough'], `kinds: a level may have a sentence of its own for a kind ("${other}")`);
+    check(seen.join() === 'lane' && got.made.terrain.lab.size === 128 && !/fork/.test(facts) && /^Map of the test lane /.test(view) && view.includes(facts), `kinds: the map that shows is of the new kind, and nothing is said of forks where there are none ("${facts}")`);
+    await create(form.previews, 'Short one', page); const [def] = kept, again = (await buildLab(labFromText(labToText(def)))).terrain;
+    check(def.trail.kind === 'lane' && again.lab.trail.kind === 'lane' && listName({ name: def.name, trail: trailMark(def) }) === 'Test lane: Short one', `kinds: the lab that is kept says its kind, and the Track sheet lists it as "${listName({ name: def.name, trail: trailMark(def) })}"`);
+    pick('kind', 'trail'); const back = now(); await ready(form); check(back === trail && shown('profile'), `kinds: back at the trail, everything the driver picked is there again (${back})`);
+    check(whyNot(new Error('x'), { kind: 'lane', seed: 5, size: 128 }).startsWith('No test lane fits') && whyNot(new Error('x'), { seed: 5, size: 256 }).startsWith('No trail fits'), 'kinds: when no track comes of a seed the form names the kind');
+    form.previews.stop();
+  } finally { KINDS.pop(); for (const k of Object.keys(LANE_SAYS)) delete SAY[k]; }
 }
