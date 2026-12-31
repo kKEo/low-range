@@ -199,7 +199,7 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
   lap. Without `"laps"` the run is over at the finish, however the truck got there. Where no closed road leads round, the
   start is timed once, and the lab editor says so. An older version of the simulator times one lap.
 
-**Trail maps.** `src/trail.js` grows a lab from a recipe, through country that fits it. There are five kinds of track:
+**Trail maps.** `src/trail.js` grows a lab from a recipe, through country that fits it. There are six kinds of track:
 
 | Kind | The track | Pad, and about how long |
 | --- | --- | --- |
@@ -208,6 +208,7 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
 | `circuit` | A Circuit: a closed lap that bulges in and out round the middle of the pad, raced over 3, 5 or 10 laps. No turn is tighter than 17 m, and no part of it comes within 26 m of another | 128, 192 and 256 m: a lap of 0.2, 0.35 and 0.5 km |
 | `eight` | A Figure of eight: a lap of two round loops, one smaller than the other as often as not, whose two straight runs cross at 75° or more. Raced over 3, 5 or 10 laps | 192 and 256 m: a lap of 0.43 and 0.65 km |
 | `hill` | A Hill climb: one leg straight up a hillside, or down it, with a few bends of 25 m or more and no hairpin. It is 2.2 times as steep as its ground lets a trail be, and steep all the way | 192 and 256 m: 0.14 and 0.2 km |
+| `trials` | A Trials course: several short sections side by side on one hillside, each a gully like a rock crawl with a start of its own. They go up and down by turns, and a path leads from each finish to the next start | 128, 192 and 256 m: 3, 4 and 6 sections, 0.21, 0.4 and 0.67 km in all |
 
 **New trail**, at the foot of the Track sheet, asks for a name and the kind of track. What else it asks follows the kind: the size, the country, what the trail is made of, how it climbs
 (Uphill, Downhill or Mixed), how much lies on it (Obstacles: None, Some, Many or Rough) and a seed, which **Roll the dice** changes. While you choose it shows the map from above, with a dot
@@ -239,12 +240,12 @@ await rebuildIndex(ROOT);"
 
 | In the recipe | What it can be |
 | --- | --- |
-| `kind` | The kind of track, `trail`, `crawl`, `circuit`, `eight` or `hill`. Left out it is a trail |
+| `kind` | The kind of track, `trail`, `crawl`, `circuit`, `eight`, `hill` or `trials`. Left out it is a trail |
 | `size` | How wide the pad is, metres: one of those its kind has |
 | `seed` | A whole number from 0 to 4294967295. Another one gives another map |
 | `biome` | The country the trail runs through, see below |
 | `ground` | What the trail is made of, see below |
-| `profile` | `uphill`, `downhill`, or `mix`: up and down by turns. A circuit and a figure of eight have `mix` alone, for they come back to where they began, and a hill climb goes up or down |
+| `profile` | `uphill`, `downhill`, or `mix`: up and down by turns. A circuit and a figure of eight have `mix` alone, for they come back to where they began, and so has a trials course, whose sections go up and down by turns; a hill climb goes up or down |
 | `obstacles` | What lies on the trail: `none`, `some`, `many` or `rough`, see below. Left out it is `none`; the form begins with Many |
 
 | Biome | The country |
@@ -299,6 +300,19 @@ pitches and rests between them: about 17° at the steepest on hardpack and rutte
 It gains 34 to 50 m on the smaller pad and 52 to 73 m on the larger. The form begins with Uphill and without obstacles, for it is a sprint, and its facts say how steep it is.
 Its start says to take low range and to lock both differentials, and the bench driver and the robots take it so: the stock truck gets up 140 m in about 30 s, and comes down
 in 30 to 55 s.
+
+**A trials course** has the countries, the grounds and the levels of obstacles of a rock crawl, and is as steep and as tight: every section is a gully between banks of boulders
+with slabs in the way. Its sections lie in strips of their own, 24 m or more from one another, on a hillside that is 0.6 times as steep as a section may be at its steepest,
+so each has pitches and gentler stretches between them, and no two have them at the same places. How far a section goes up or down, the seed says for each anew:
+so a section is 60 to 75 m long on the smallest pad, up to 150 on the middle one and up to 165 on the largest. Each sways from side to side as far as its strip is wide, with turns of 9.5 m or
+more. Where the truck starts and where it finishes a section is nearly level.
+
+Every section is a road with a start of its own, "Section 1" and on, in their order on the number keys, each with a finish and a lane 4 m wide to either side. The tip
+of a start says how long its section is, whether it goes up or down, and how steep it is. Whether the first goes up or down is up to the seed. The end of one section
+and the beginning of the next lie side by side at one height, and a level path leads round from the one to the other, so that the course can be driven through: it shows as
+a track without ruts, nothing stands or lies in it, and the gully of every section but the first is open behind its start. The path is not a road, and no lane follows it.
+`generateTrail` gives the `sections`, each with its length, its climb and its heights, and the `paths`. The form shows every section with its number on the map, and their
+heights one after the other.
 
 On a trail, what lies there goes by the country: logs, roots and stumps in the woods; single rocks, slabs, strewn stones and gates of two rocks in the
 upland; rocks and logs in the marsh. Some spots go right across, others leave a way round or between the wheels, and no two in a row are of
@@ -611,7 +625,7 @@ the same time for 90 seconds, as often as they like, and the best attempt counts
 by the result to beat or by what lies on it, gets as much more time, up to a quarter of an hour. That is not enough to crawl
 along a Rough trail on a 512 m pad: there the round goes to whoever gets furthest. Trucks close to yours are drawn
 see-through. The best three get 5, 3 and 2 points, everyone else who tried gets 1, and whoever is last picks the next
-lane. Reloading the page, to fit other upgrades for example, keeps your place and your points. To play without company,
+lane. On a trials course from the New trail form every section is a lane to pick. Reloading the page, to fit other upgrades for example, keeps your place and your points. To play without company,
 start a robot or two:
 
 ```sh
@@ -1076,7 +1090,7 @@ merge. GitHub runs all of them on every pull request.
 | `driving` | physics, commands, baseline | 2 min 25 s |
 | `truck` | vehicles, upgrades, suspension, powertrain, driver, models | 45 s |
 | `ground` | world, editor, props, nature, graphics | 45 s |
-| `labs` | labs, trail, kinds | 2 min 50 s |
+| `labs` | labs, trail, kinds, trials | 3 min 10 s |
 | `page` | trailForm, touch, startCard | 15 s |
 | `online` | together, online | 15 s |
 | `server` | server, activity, report, dashboard | 2 min 25 s |
@@ -1114,6 +1128,9 @@ changes, and that the stock truck gets to the finish, through mud as well.
 its level has, that the stock truck gets through a rock crawl at every level but Rough, which it only has to survive, that a circuit meets itself without a step or a kink
 and keeps clear of itself, that the stock truck drives a lap of one on every ground and a race of three laps to its end, that a figure of eight crosses itself once, level and in the open, and that a truck in the crossing is found on the pass it is driving, that a hill climb is steep all the way and not steeper
 than its kind allows, and that the stock truck gets up one and comes down it.
+`test/trials.test.mjs` checks the trials course: that it has as many sections as the form says, each with a start, a finish and a lane on its own road, as long as
+its tip says, that they keep apart and go up and down by turns, that a clear and level path leads from each finish to the next start, that the same recipe gives the same
+ground, and that the stock truck clears every section with nothing on it, with some and with many.
 `test/trailForm.test.mjs` checks the rules of the New trail form: its words, that its choices follow the kind of track, the seed, that only the newest choices are made and
 shown, that the lab it keeps is the ground it showed, what it says when something is in the way, and that Reset brings the trail back.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,

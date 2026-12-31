@@ -24,9 +24,11 @@ for (const kind of KINDS) {
   const lost = choices.filter((c) => !c.items.some((i) => i.value === c.first)).map((c) => c.key), bare = all.filter((i) => !i.name || !/^[A-Z0-9].*\.$/.test(i.tip || '') || /undefined|biome|profile/i.test(`${i.name} ${i.tip}`)).map((i) => i.value);
   check(same && !bare.length && !lost.length && choices[0].first === kind.id && new Set(all.map((i) => i.tip)).size === all.length, bare.length ? `choices, ${kind.id}: these have no words for a player: ${bare.join(', ')}. Give each a sentence in SAY in src/trailForm.js` : lost.length ? `choices, ${kind.id}: it begins with a ${lost.join(' and a ')} that it does not offer. See first in KINDS in src/trail.js` : `choices, ${kind.id}: the form offers the sizes, countries, grounds, climbs and levels of obstacles that src/trail.js has for it, each of the ${all.length} with a sentence on it`);
   const off = [];
-  for (const { value: size, name } of offers.size) {
-    const says = Number(/([\d.]+) km/.exec(name)?.[1]), got = []; for (const seed of [100000, 107919, 115838, 123757, 131676, 139595]) got.push((await generateTrail({ kind: kind.id, size, seed, profile: kind.profiles[seed % kind.profiles.length].id })).length / 1000);
+  for (const { value: size, name, tip } of offers.size) {
+    const says = Number(/([\d.]+) km/.exec(`${name} ${tip}`)?.[1]), parts = Number(/(\d+) sections/.exec(name)?.[1] ?? 0), got = [], many = new Set();   // a course says how many sections it has, and in its tip how long they are together
+    for (const seed of [100000, 107919, 115838, 123757, 131676, 139595]) { const made = await generateTrail({ kind: kind.id, size, seed, profile: kind.profiles[seed % kind.profiles.length].id }); got.push(made.length / 1000); many.add(made.sections?.length ?? 0); }
     const mean = got.reduce((s, x) => s + x) / got.length; if (!(Math.abs(mean - says) < 0.12 * says)) off.push(`${size} m says ${says} km and has ${mean.toFixed(2)}`);
+    if (many.size !== 1 || !many.has(parts)) off.push(`${size} m says ${parts} sections and has ${[...many].join(' or ')}`);
   }
   check(!off.length, off.length ? `choices, ${kind.id}: the sizes promise another length than they give: ${off.join('; ')}` : `choices, ${kind.id}: each size says about how long its tracks are: ${offers.size.map((i) => i.name).join('; ')}`);
 }
