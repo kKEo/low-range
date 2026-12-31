@@ -19,6 +19,7 @@ import gold from './gold.js';
 import { ROAD_PACES, roadSpeed } from './pace.js';
 import { Match, SECONDS, POINTS, needs, paceOn } from './match.js';
 import { PROPS } from '../../src/props.js';
+import { generateTrail } from '../../src/trail.js';
 import { hints, matchView, STYLE } from './matchView.js';
 import pagePart from './page.js';
 import robotPart from './robot.js';
@@ -455,6 +456,16 @@ const { terrain: winding } = await serpentine();
   const round = SECONDS.drive * needs({ length: lane.length }), [first] = drive(4, round), slid = drive(0.3, round), pace = (m) => m.along * lane.length / m.time * 3.6;
   check(first?.cleared, `robots: on a trail without run settings they come to the finish in a round of ${round.toFixed(0)} s, on the first try (${said(first)})${first?.cleared ? '' : '. A round has time for 12 km/h: a robot must not begin with a slower drive there (fits in mods/challenges/robot.js)'}`);
   check(slid.length === 2 && !slid[0].cleared && pace(slid[0]) > 15 && pace(slid[1]) < 13, `robots: one that slid off a trail takes it slowly on the next try (${slid.map((m) => `${pace(m).toFixed(0)} km/h on average, ${said(m)}`).join('; ')})`);
+}
+
+// Robots on a rock crawl from the form: nobody measured it, and in high range they would not get up it. So they take it as its start says, every time, and a round leaves time for that.
+{
+  const { terrain: g } = await generateTrail({ kind: 'crawl', size: 128, seed: 70, obstacles: 'many', biome: 'rocky-upland' }), [lane] = lanesOf(g), time = SECONDS.drive * needs({ length: lane.length, pace: paceOn(g.lab.trail) });
+  const world = new World(g), truck = world.add(), sent = [], modes = new Set(), bot = robotPart({ world, truck, terrain: g, name: 'Rosie', send: (m) => { if (m.do === 'attempt') sent.push(m); } }), view = (phase) => bot.message({ view: { phase, me: 1, round: 1, lane: 0 } });
+  view('count'); bot.drive(0.016); view('drive');
+  for (let s = 0; s < time + 12 && (s < time || sent.length < 1); s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); world.events.length = 0; if (sent.length) modes.add(`${truck.drive.transfer} ${truck.drive.lockF && truck.drive.lockR}`); }
+  check(paceOn({ kind: 'crawl', obstacles: 'many' }) < paceOn({ obstacles: 'many' }) && sent[0]?.cleared && sent[0].time < time, `robots: on a rock crawl of ${lane.length.toFixed(0)} m a round has ${time.toFixed(0)} s, for a crawl is slower than a trail with as much on it, and a robot clears it on the first try (${sent[0] ? `${sent[0].time.toFixed(0)} s` : 'it did not come to an end'})`);
+  const low = [...modes]; check(low.length === 1 && / true$/.test(low[0]), `robots: on the next try it stays in low range and locked, as the start says (${low.join('; ')})`);
 }
 
 // A whole match through a real server: two robots, each in a process of its own, against a driver who mostly watches.
