@@ -288,11 +288,12 @@ export function pathRect(t, pts, from = 0) {
  *                   where two legs of one run close by at different heights: there the ground between them falls off a step.
  *   opts.natural    where the heights are sampled: how much of the ground's own profile to keep at (x, z), 0 .. 1
  *   opts.surface    what the road is made of
+ *   opts.wide       how far to either side of its line it is level, metres
  * Both ends of a line come to the height of what is there, a line before it or else the ground, and where two lines
  * overlap the ground goes over from the one to the other.
  */
-export function carveRoads(t, lines, { profiles = null, natural = () => 0, surface = SURF.DIRT } = {}) {
-  const nv = t.nv, H = t.heights, S = t.surf, W = 2.6, R = 8, EASE = 30;       // EASE: over how many metres the end of a road comes to the height it has to meet
+export function carveRoads(t, lines, { profiles = null, natural = () => 0, surface = SURF.DIRT, wide = 2.6 } = {}) {
+  const nv = t.nv, H = t.heights, S = t.surf, W = wide, R = wide + 5.4, EASE = 30;       // EASE: over how many metres the end of a road comes to the height it has to meet
   const D = new Float32Array(nv * nv).fill(99), T = new Float32Array(nv * nv);   // how far each ground point is from the nearest road, and the road's height there
   const d1 = new Float32Array(nv * nv), t1 = new Float32Array(nv * nv);          // the same for one road alone
   const fade = profiles ? (d) => R - d : () => 1;   // how much a road has to say where another one runs too: less and less towards the rim of its reach, or there would be a step across the other where it begins. The open world has those steps, a few centimetres high, and keeps them: its ground may not change

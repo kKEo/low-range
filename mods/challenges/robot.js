@@ -19,7 +19,7 @@ export default (bot) => {
   };
 
   const set = () => {   // back to the start, with the truck set up for this attempt
-    const { best = null, pace = 25 } = measured[zone.name] || {}, p = tries === 0 && fits(best) ? 'own' : slid === view.lane ? 10 : best === null ? 25 : pace;
+    const { best = null, pace = 25 } = measured[zone.name] || {}, p = tries === 0 && fits(best) ? 'own' : slid === view.lane ? 10 : best !== null ? pace : zone.run && zone.follow ? 'own' : 25;   // a road that says how to take it, and nobody measured, such as a rock crawl from the form, is taken that way every time
     how = paceOf(zone, p); if (p !== 'own') how = { ...how, cap: zone.follow ? roadSpeed(Math.min(how.cap, Math.max(most, zone.run?.cap || 0)), Math.random()) : how.cap * (0.8 + Math.random() * 0.4) };   // flat out on a road the bends set the pace, the same for every robot: at 48 km/h and less the cap does
     how.seconds = secondsFor(world, zone, how); steer = driverFor(world, zone);
     tries++; t = 0; rest = 0;

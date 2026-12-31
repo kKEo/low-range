@@ -189,11 +189,14 @@ ground suggests: so narrow that nobody drives round the obstacle. A start may sa
   `"side"`, also when it comes back later. And where two legs of the road run closer together than twice `"side"`, a truck
   that crosses from one to the other may be called out or not, so give such a road a smaller `"side"`.
 
-**Trail maps.** `src/trail.js` grows a lab from a recipe: one trail that winds from one edge of the pad to the other, with
-hairpins and with forks that join it again, through country that fits it.
+**Trail maps.** `src/trail.js` grows a lab from a recipe, through country that fits it. There are two kinds of track:
 
-**New trail**, at the foot of the Track sheet, begins with the kind of track, and what else it asks follows that. Today there
-is one kind, the trail, and while there is one the form does not ask for it. Of a trail it asks for a name, the size, the country, what the trail is made of, how it climbs
+| Kind | The track | Pad, and about how long |
+| --- | --- | --- |
+| `trail` | One long way that winds from one edge of the pad to the other, with hairpins, and with forks that join it again | 256, 384 and 512 m: 0.6, 1.6 and 3 km |
+| `crawl` | A Rock crawl: a short serpentine with hairpins of 10 m, twice as steep as a trail. It is a gully between banks of boulders, with slabs of stone in the way | 128 and 192 m: 0.25 and 0.6 km |
+
+**New trail**, at the foot of the Track sheet, asks for a name and the kind of track. What else it asks follows the kind: the size, the country, what the trail is made of, how it climbs
 (Uphill, Downhill or Mixed), how much lies on it (Obstacles: None, Some, Many or Rough) and a seed, which **Roll the dice** changes. While you choose it shows the map from above, with a dot
 at the start and a square at the finish, a strip with the height of the trail, and its facts: "2.6 km, climbs 150 m, 4 forks, 104 obstacles".
 What lies on the trail stands on the map as bars, for logs, and dots.
@@ -223,8 +226,8 @@ await rebuildIndex(ROOT);"
 
 | In the recipe | What it can be |
 | --- | --- |
-| `kind` | The kind of track: `trail`, which it is when left out |
-| `size` | 256, 384 or 512 m, for about 0.6, 1.6 and 3 km of trail |
+| `kind` | The kind of track, `trail` or `crawl`. Left out it is a trail |
+| `size` | How wide the pad is, metres: one of those its kind has |
 | `seed` | A whole number from 0 to 4294967295. Another one gives another map |
 | `biome` | The country the trail runs through, see below |
 | `ground` | What the trail is made of, see below |
@@ -252,7 +255,22 @@ await rebuildIndex(ROOT);"
 | `many` | 18 to 45 m | 18 to 35 cm | 20 to 34 cm | Any truck gets over it at a walk, and at 20 km/h on most trails. Whoever wants to be quicker steers round |
 | `rough` | 14 to 32 m | 25 to 45 cm | 28 to 45 cm | At a crawl, in low range and locked. At 12 km/h one in sixteen goes over or off the trail, and more the faster it goes |
 
-What lies there goes by the country: logs, roots and stumps in the woods; single rocks, slabs, strewn stones and gates of two rocks in the
+**A rock crawl** goes through the pine forest, the mixed woodland and the rocky upland, on hardpack, rutted dirt or gravel: mud lets
+nothing climb that steeply, and the marsh is nearly level. It has no forks. It is up to 18° steep on dirt and 16° on gravel, and up to 23° and 21° in the
+rocky upland. Its levels are its own:
+
+| Obstacles | A slab every | Slabs, out of the ground | Slabs, across | The ride |
+| --- | --- | --- | --- | --- |
+| `none` | | | | The bare road, without boulders too |
+| `some` | 2 to 4 m | 8 to 18 cm | 0.8 to 2.8 m | The stock truck gets through |
+| `many` | 1.1 to 2.1 m | 10 to 28 cm | 0.8 to 3.6 m | The stock truck gets through in low range, locked, at a crawl |
+| `rough` | 1.1 to 2 m | 18 to 42 cm | 1 to 3.8 m | Meant to be too hard: the stock truck seldom gets through, and with upgrades nobody promises it |
+
+Banks of rock run along both edges of the road and across its end behind the start, so that no way leads round the slabs: boulders of 0.8 to 1.2 m so close
+together that no truck gets out between them, 2 to 6 m of rocks of every size behind them, and rubble at their foot. The boulders leave 1.7 m free to either side of the middle. No slab lies within 14 m of the start and the finish.
+The bench driver, which picks no line, took 24 different ones of 128 m: it got the stock truck through `many` on all of them, and through `rough` on 3. With the Rock crawler kit it got through `rough` on 14.
+
+On a trail, what lies there goes by the country: logs, roots and stumps in the woods; single rocks, slabs, strewn stones and gates of two rocks in the
 upland; rocks and logs in the marsh. Some spots go right across, others leave a way round or between the wheels, and no two in a row are of
 one sort. On a muddy trail they are further apart and lower. Nothing lies within 14 m of the start, the finish and the ends of a fork, and a few
 larger rocks and fallen logs lie off the trail. The level changes nothing about the line and the ground: the same seed is the same trail with more or
@@ -1028,7 +1046,7 @@ merge. GitHub runs all of them on every pull request.
 | `driving` | physics, commands, baseline | 2 min 25 s |
 | `truck` | vehicles, upgrades, suspension, powertrain, driver, models | 45 s |
 | `ground` | world, editor, props, nature, graphics | 45 s |
-| `labs` | labs, trail | 1 min 35 s |
+| `labs` | labs, trail, kinds | 2 min 50 s |
 | `page` | trailForm, touch, startCard | 15 s |
 | `online` | together, online | 15 s |
 | `server` | server, activity, report, dashboard | 2 min 25 s |
@@ -1062,6 +1080,8 @@ the lanes of Puddles and pools teach what their tips say, on the middle and besi
 sharply, leans or has a tree in the way, that every ground goes with every country and both look as the tables say, that mud
 lies only in ruts, pits and hollows, that the road shows in the snow, that a saved map stays as it is when the generator
 changes, and that the stock truck gets to the finish, through mud as well.
+`test/kinds.test.mjs` checks the other kinds of track: that each is as long, as steep and as tight as the form says, that what lies on it is what
+its level has, and that the stock truck gets through a rock crawl at every level but Rough, which it only has to survive.
 `test/trailForm.test.mjs` checks the rules of the New trail form: its words, that its choices follow the kind of track, the seed, that only the newest choices are made and
 shown, that the lab it keeps is the ground it showed, what it says when something is in the way, and that Reset brings the trail back.
 `test/vehicles.test.mjs` checks how a vehicle is built from its spec, the vehicle files and their messages,
