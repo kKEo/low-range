@@ -617,6 +617,39 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   r.say({ t: 'leave' }); await r.closed;
 }
 
+// A match of Challenges in an online game is refereed: the server has the mod's rules on every truck it drives. It holds the trucks through the countdown, and counts the attempts
+// that those rules ended, at its own time. Ann's page reports a lane that her truck never drove; Ben's floors it from the countdown on.
+{
+  const was = { ...SECONDS }; Object.assign(SECONDS, { count: 3, drive: 14, pick: 1, last: 1 });
+  const g = await newGame(url, { kind: 'lab', id: 'surfaces', mods: ['challenges'] }), start = (await readLab(ROOT, 'surfaces')).starts[0], say = (r, m) => r.say({ t: 'mod', mod: 'challenges', m }); let floored = false;
+  const a = join(g.code, { key: 'reportsalone', name: 'Ann', drive: () => [0, 0, 0, 1] }), b = join(g.code, { key: 'drivesthere1', name: 'Ben', drive: () => (floored ? [1, 0, 0, 0] : [0, 0, 0, 1]) });
+  const view = (r, phase) => r.hear((m) => m.t === 'mod' && m.m.view?.phase === phase && m.m.view.round === 1, 30000).then((m) => m.m.view, () => null), far = () => Math.hypot(b.state[0] - start.x, b.state[2] - start.z);
+  await Promise.all([a, b].map((r) => r.hear((m) => m.t === 'mod'))); say(a, { do: 'open', rounds: 3, lane: 0 }); await sleep(300); say(b, { do: 'join' }); await sleep(300); say(a, { do: 'begin' });
+  await view(b, 'count'); b.commands.push({ type: 'start', value: 0 }, { type: 'lock', axle: 'rear', value: true }); floored = true;   // to the start of the round's lane, as a page does, and then the pedal to the floor
+  await view(b, 'drive'); const held = far(); say(a, { do: 'attempt', round: 1, cleared: true, time: 1, eggs: 10, along: 1 });
+  const run = await b.hear((m) => m.t === 'run' && m.id === b.id, 20000).catch(() => null), table = (await view(a, 'pick'))?.table || [], [ann, ben] = ['Ann', 'Ben'].map((name) => table.find((p) => p.name === name));
+  await until(() => table.length && b.said.some((m) => m.t === 'mod' && m.m.note?.type === 'end'), 3000); const noted = b.said.find((m) => m.t === 'mod' && m.m.note?.type === 'end')?.m.note;
+  check(held < 0.3 && run?.outcome === 'cleared', `match: a page that sends full throttle through the countdown stays at the start on the server (${(held * 100).toFixed(0)} cm from it after ${SECONDS.count} s), and drives when the round begins`);
+  check(ann?.best === null && ann.points === 0 && ben?.best?.cleared === true && Math.abs(ben.best.time - run?.time) < 0.002 && ben.points === 5 && noted?.cleared === true && noted.round === 1 && noted.eggs === ben.best.eggs,
+    `match: a page that reports a cleared lane which the server did not see cleared gets no points (${ann?.points}), and one whose truck the server saw clear it gets them at the server's time (${ben?.points} points, ${ben?.best?.time?.toFixed(3)} s against a run of ${run?.time} s, ${ben?.best?.eggs} eggs left); its page is told what the server counted`);
+  Object.assign(SECONDS, was); a.close(); b.close();
+}
+
+// Rules that throw where the server has them end for that game alone: its pages are told, whoever joins it later too, and the other games go on.
+{
+  const at = printed.length, open = async (key) => { const made = await newGame(url, { kind: 'lab', id: 'steps', mods: ['challenges'] }), r = join(made.code, { key }); await r.hear((m) => m.t === 'mod'); return { g: s.online.get(made.code), r }; };
+  const one = await open('brokenrules1'), two = await open('soundrules02');
+  one.g.worker.thread.postMessage({ rule: one.g.code, id: one.r.id, mod: 'challenges', m: null });   // what no part of the mod sends: its rules throw on it
+  const off = await one.r.hear((m) => m.t === 'mod-off' && m.mod === 'challenges', 5000).catch(() => null), before = one.r.snapshots;
+  two.r.say({ t: 'mod', mod: 'challenges', m: { do: 'open', rounds: 3, lane: 0 } }); const lobby = await two.r.hear((m) => m.t === 'mod' && m.m.view?.phase === 'lobby', 5000).catch(() => null);
+  const late = join(one.g.code, { key: 'latecomer003' }), told = await late.hear((m) => m.t === 'mod-off' && m.mod === 'challenges', 5000).catch(() => null);
+  await until(() => one.r.snapshots > before + 5, 3000);   // snapshots keep coming: the game goes on
+  const said = printed.slice(at).flat().map((w) => (w instanceof Error ? `${w.message}\n${w.stack}` : String(w))).filter((t) => t.includes('The rules of the mod "challenges" failed on the server'));
+  check(off?.why === 'failed' && told?.why === 'failed' && !!lobby && !two.r.said.some((m) => m.t === 'mod-off') && one.r.snapshots > before + 5 && said.length === 1 && /To use it again, correct mods\/challenges\/rules\.js and start the server afresh\./.test(said[0]) && said[0].includes(one.g.id) && !said[0].includes(two.g.id) && !said[0].includes(one.g.code),
+    `mods: rules that throw in a worker end for their game alone. Its pages are told, and whoever joins it later; its trucks drive on; the other game has its match; and the server says which file to correct, and names the game as the record knows it (${(said[0] || 'it said nothing').split('\n')[0].replaceAll(one.g.id, '<id>')})`);
+  for (const r of [one.r, two.r, late]) { r.say({ t: 'leave' }); await r.closed; }
+}
+
 // Whoever runs the server says with MODS which game mods it offers. A second server each time, with a folder of its own.
 {
   const another = async (MODS) => {

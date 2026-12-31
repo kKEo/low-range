@@ -1,6 +1,7 @@
 // A match: several drivers, one lane a round, everyone at the same time. This is the referee. It knows no
 // network and no clock but the one it is given, so the tests can play a match in no time; server.js puts it
-// on the wire. The pages drive and report their attempts; the referee counts.
+// on the wire. The pages drive and report their attempts; the referee counts. Where the server drives the trucks, the mod's
+// rules are on each truck there, and the referee counts the attempts that those rules ended (`seen` in report).
 //
 //   lobby    someone opened a match; others join; the host begins
 //   count    everyone stands at the start of the round's lane
@@ -84,8 +85,11 @@ export class Match {
 
   _round(lane) { this.round++; this.lane = lane; this.driven.push(lane); this.picker = null; for (const p of this.players.values()) { p.best = null; p.tries = 0; p.gained = 0; } this._to('count'); }
 
-  /** An attempt, as a page reports it: { round, cleared, time, eggs, along }. Returns why it was not taken, or ''. */
-  report(key, m) {
+  /**
+   * An attempt, as a page reports it: { round, cleared, time, eggs, along }. seen: it is one that the rules ended on a truck the server drives, with its `lane`, and not a page's word:
+   * such a one needs no look at where the truck is. Returns why it was not taken, or ''.
+   */
+  report(key, m, seen = false) {
     const p = this.players.get(key);
     if (!p || m.round !== this.round) return 'round';
     // the last ones may come in a moment after the bell
@@ -93,7 +97,7 @@ export class Match {
     const since = (this.phase === 'drive' ? this.now() : this.bell + 1.5) - this.began, time = number(m.time, 0, since + 1), eggs = number(m.eggs, 0, EGGS), along = number(m.along, 0, 1);
     if (time === null || eggs === null || !Number.isInteger(eggs) || along === null) return 'numbers';
     const lane = this.lanes.find((l) => l.index === this.lane), cleared = m.cleared === true;
-    if (cleared && (time < lane.length / 70 || !this.at(key, lane))) return 'finish';   // no truck does 250 km/h from a standstill
+    if (seen ? m.lane !== this.lane : cleared && (time < lane.length / 70 || !this.at(key, lane))) return 'finish';   // no truck does 250 km/h from a standstill
     const a = { cleared, time, eggs, along: cleared ? 1 : Math.min(0.99, along), total: cleared ? total(time, eggs) : 0 };
     p.tries++; p.tried++;
     if (!p.best || better(a, p.best) < 0) p.best = a;

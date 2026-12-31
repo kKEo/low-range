@@ -645,8 +645,17 @@ make robot LAB=steps MODS=challenges NAME=Rosie
 A robot drives as the lab says at first, and then faster. On a road that would take too long that way it is faster from the
 first, and once it has slid off, slow. It steers round nothing, so on a trail with obstacles it goes only about as fast as they allow.
 
-A match stays on one lab. The server (`mods/challenges/match.js`) keeps the clock and the points, but each page reports
-its own attempts: only what cannot be true is refused. That will do among friends, and is no protection against cheats.
+A match stays on one lab. The server (`mods/challenges/match.js`) keeps the clock and the points. Who counts the attempts
+depends on the server:
+
+- **In an online game the server referees.** It drives every truck, and has the rules of Challenges on each. It holds the
+  trucks at the start while a round counts down, keeps each to the lane of the round, breaks the eggs and ends the attempts,
+  at its own time. What a page says of an attempt is not read. Your page shows its own count at once, since it drives your
+  truck a moment ahead of the server, and takes the server's where the two differ: an egg that only the server saw break
+  goes at once, and one that only your page saw break is back when the attempt ends.
+- **Not refereed there:** the medals, which a browser keeps for itself, and the robots, which play on the dev server alone.
+- **On the dev server every page reports its own attempts,** for each drives its own truck and there is nobody to referee:
+  only what cannot be true is refused. That will do among friends, and is no protection against cheats.
 
 Without the eggs, full throttle is the quickest way over 21 of the 23 lanes that have an obstacle; with them, over
 none. On the long trail of Pine forest the bench driver, which steers round nothing, does best at 32 km/h with three eggs left: steer round what lies there, and you beat it. Along a road the result to beat is
@@ -661,17 +670,22 @@ fails until it has.
 `mod.js`, which says what it is (`src/mods.js` lists the fields), and one or more of these parts:
 
 - `rules.js` runs with the simulation, under Node as well as in the page: `export default (world) => ({ step(dt),
-  event(e), command(cmd) })`. It can follow every truck and its timed run, and turn a driver's command down or put
-  another in its place (`World.use` in `src/world.js`).
+  event(e), command(cmd), message(m) })`. It can follow every truck and its timed run, and turn a driver's command down or put
+  another in its place (`World.use` in `src/world.js`). What it finds it notes with `world.note`, for the other parts. In an
+  online game the server has the rules too, on every truck it drives, and there they see what the server sees (see **Rules
+  on the game server** below).
 - `page.js` draws and listens: `export default (game) => ({ frame(dt, now), event(e), message(m), line(online), ground(),
-  stop() })`. `ground()` is called when the driver comes back from the editor, after the rules were told `'ground'`:
+  stop() })`. `event(e)` is told what happened to the driver's own truck, and what the mod's own rules noted of it. `ground()` is called when the driver comes back from the editor, after the rules were told `'ground'`:
   the ground and the starts (`game.zones`) may be other ones, so read again what was taken from them, and draw afresh
   what stands on the ground. `game` is put together in `pageGame` in `src/mods.js`, name by name,
   from what the page has for every mod (`mods.start` in `src/main.js`) and what is the mod's own (`src/modHost.js`).
 - `server.js` passes messages between the drivers who have the mod on: `export default (room) => ({ join(driver),
-  leave(driver), message(driver, m), close() })` (`tools/modRooms.mjs`).
-- `robot.js` is what the robot driver does with the mod: `export default (bot) => ({ message(m), drive(dt) })`
-  (`tools/robot.mjs`). `drive(dt)` returns true when it drove the truck for this frame.
+  leave(driver), message(driver, m), run(driver, run), event(driver, data), close() })` (`tools/modRooms.mjs`). The last
+  two are called on the game server alone, which drives the trucks: `run` when it has timed a run of that driver, with
+  `{ zone, lane, outcome, time, recoveries }`, and `event` with what the mod's rules noted of that driver's truck there.
+- `robot.js` is what the robot driver does with the mod: `export default (bot) => ({ message(m), drive(dt), event(e) })`
+  (`tools/robot.mjs`). `drive(dt)` returns true when it drove the truck for this frame, and `event(e)` is told what a page
+  part is told, of the robot's truck.
 
 Every function may be left out. A mod may bring its own tests in `test.mjs`; `make test` runs them. After adding or
 removing a folder by hand, `make mods` rebuilds the list; the dev server does it too when it starts.
@@ -692,6 +706,7 @@ The rules get the `world` (`src/world.js`), in the page as on the bench and in a
 | `lab` | The lab track that is driven on, with its `id` and `name`, or `null` in the open world |
 | `lanes` | The timed lanes as they are now, one for every start with a finish; none in the open world. Each is plain data, in metres: `index` (the start's place in `ground.zones`), `name`, `path` (the way as points `[x, z]` from the start to the finish: two for a straight lane, more for one that follows a road), `road` (whether it is a road), `far` (how far along the way each of those points is), `length`, `side` (how far the middle of the truck may stray from the way) and `reach` (how near to the finish the run ends). The lane of a race over laps has `laps` and `lap`, how many metres one of them is, and its way goes round that often (see Lanes) |
 | `time` | Seconds the world has run |
+| `note(id, data, car)` | Note something of truck `car` (0 when left out) for the mod's other parts, under the mod's `id`: that an egg broke, or how an attempt ended. The page part's `event(e)` gets it as `{ type: 'mod', mod, car, data }`, and on the game server the server part's `event(driver, data)`. `data` is plain data, and small: there it crosses from one thread to another |
 
 | `e.type` | When `event(e)` of the rules is told |
 | --- | --- |
@@ -706,7 +721,8 @@ Two functions of `src/lanes.js` go with the lanes, and a mod may import them. `w
 is made to be asked on every step. `spot(lane, s, out)` writes the place `s` metres along a lane, and which way it runs
 there.
 
-The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and only of the driver's own truck.
+The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and what the mod's own rules noted (`'mod'`,
+with `e.data`), and all of it only of the driver's own truck.
 
 | `game` | What it is |
 | --- | --- |
@@ -746,11 +762,13 @@ The server part gets a `room`: the drivers on one track who have the mod on.
 | `room` | What it is |
 | --- | --- |
 | `name` | The track: `'lab-steps'` or `'world'` on the dev server, the game's code on the game server |
+| `server` | `'dev'` on the dev server, where every page drives its own truck, and `'game'` on the game server, which drives them all and has the mod's rules on each. It says whose word counts |
 | `drivers` | A Set of `{ id, key, name, car, kit, pose }`. `key` stays the same when a driver reloads the page; `pose` is the newest one (`src/together.js`), or `null` |
 | `lab()` | Resolves to the lab as its file has it, or to `null` in the open world and for a lab that is only in a browser |
 | `lanes()` | Resolves to the timed lanes of that lab, the same as `world.lanes` of a page on it, or to an empty list. On the game server they come from where the ground is: to build it once more would hold up everybody's game |
 | `send(driver, m)` | A message to one driver's page part |
 | `tell(m, except)` | The same to all of them, or to all but one |
+| `rule(driver, m)` | Plain data for the mod's rules on that driver's truck, where the server drives it: their `message(m)` gets it between two steps. On the dev server it does nothing |
 | `note(what, data)` | Something for the game server's record of activity, for example that a match is over; the dashboard shows it among the events of the game. A list `table` in the data may name drivers by their `key`, and the record gets the drive of each in its place, so give no names. On the dev server it does nothing |
 | `every(ms, fn)` | A timer that ends with the room |
 
@@ -776,6 +794,18 @@ Three rules go with the tables:
    (`_mods` in `src/world.js`): the mods after it in the address are not asked about that command at all, and nobody is
    asked about the one that was put in its place. `world.log` and `world.said` are the world's own: the page shows the
    driver the second, and in an online game it tells the server what the first holds (`src/predict.js`).
+
+**Rules on the game server.** A game with mods has their rules on the world of every driver, in the worker that drives
+the game (`server/game.mjs`). Each of those worlds holds one truck, so to the rules it is truck 0. Three things follow:
+
+- **What the rules turn down is turned down for good.** A page predicts with the same rules, so the driver sees the same
+  at once. A page that leaves them out changes nothing on the server.
+- **A note costs little, and may not cost much.** It may be 2,000 characters as JSON, and one truck may bring 32 in one
+  tick of the game, 16 ms. Rules that note more, or something that is no plain data, are taken off the game.
+- **Rules that throw end for that game alone.** They come off every truck in it, the mod's server part ends for it, the
+  pages in it are told, and the terminal says which file to correct. The other games go on, and so do the trucks.
+
+A game without mods has no rules on its trucks, and pays nothing for this.
 
 A mod that throws an error is switched off, on the page or on the server, wherever it happened. The driver, or the
 terminal, is told what to do, and the game goes on. On the server that holds for what a part's functions throw, for the

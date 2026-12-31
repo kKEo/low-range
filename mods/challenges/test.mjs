@@ -15,6 +15,9 @@ import { Poles } from './poles.js';
 import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
 import { saidOf, stands } from './said.js';
 import serverPart from './server.js';
+import { Game } from '../../server/game.mjs';
+import { TICK } from '../../src/online.js';
+import { VEHICLE } from '../../src/physics/config.js';
 import gold from './gold.js';
 import { ROAD_PACES, roadSpeed } from './pace.js';
 import { Match, SECONDS, POINTS, ROUND, needs, paceOn } from './match.js';
@@ -32,6 +35,10 @@ import path from 'node:path';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 const drive = (fwd, steer = 0) => ({ type: 'drive', fwd, back: 0, steer, hand: 0, dt: 0.016 });
+/** What happened in a robot's world goes to its part, as tools/robot.mjs hands it on after every frame. */
+const hand = (world, bot) => { for (const e of world.events) bot.event(e); world.events.length = 0; };
+/** What the rules noted with the world, of every truck, since its events were last emptied. */
+const notes = (world) => world.events.filter((e) => e.type === 'mod' && e.mod === 'challenges').map((e) => e.data);
 const go = (world, seconds, fwd, steer = 0) => { for (let i = 0, n = Math.round(seconds * 1000); i < n; i++) { if (i % 16 === 0) world.send(drive(fwd, steer)); world.tick(); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ground = async (id) => (await buildLab(await readLab(ROOT, id))).terrain;
@@ -72,10 +79,10 @@ const steps = await ground('steps');
   const world = new World(steps); world.add(); const rules = world.use('challenges', new Rules(world));
   world.send({ type: 'transfer', value: '4H' }); go(world, 1, 0); const still = !rules.attempt(0).on;
   go(world, 1.6, 0.8); const under = rules.attempt(0).on && rules.attempt(0).time > 0;
-  world.send({ type: 'recover' }); const c = world.vehicles[0].chassis, z = steps.zones[0], back = Math.hypot(c.px - z.x, c.pz - z.z) < 0.01, a = rules.attempt(0), left = rules.news.filter((n) => n.type === 'end');
+  world.send({ type: 'recover' }); const c = world.vehicles[0].chassis, z = steps.zones[0], back = Math.hypot(c.px - z.x, c.pz - z.z) < 0.01, a = rules.attempt(0), left = notes(world).filter((n) => n.type === 'end');
   check(still && under && back && !a.on && a.eggs === EGGS && /ten fresh eggs/.test(world.said) && left.length === 1 && left[0].how === 'left' && left[0].along > 0 && left[0].along < 1, `again: R goes back to the start with ten fresh eggs, and the attempt that was left counts for the ${(left[0].along * 100).toFixed(0)} % it got`);
-  rules.news.length = 0; go(world, 2.2, 0.6, 1); go(world, 6, 0.4);
-  const out = rules.news.filter((n) => n.type === 'out').length, ends = rules.news.filter((n) => n.type === 'end');
+  world.events.length = 0; go(world, 2.2, 0.6, 1); go(world, 6, 0.4);
+  const out = notes(world).filter((n) => n.type === 'out').length, ends = notes(world).filter((n) => n.type === 'end');
   check(out === 1 && ends.length === 1 && ends[0].how === 'out' && !ends[0].cleared, 'sides: a truck that turns out of its lane is told once, and the attempt does not count');
   rules.only = 2; rules.held = true;
   world.send({ type: 'start', value: 0 }); const at = world.vehicles[0].chassis.px === steps.zones[2].x, why = world.said; go(world, 4, 1);
@@ -127,7 +134,7 @@ const steps = await ground('steps');
   for (let z = -1; z <= 18; z++) flatten(pad, zone.x + 3, z, 1.2, 1, pad.lab.level, 1);
   const narrow = laneSide(pad, zone), untold = world.lanes[3].side;
   world.groundChanged();
-  const told = world.lanes[3].side, a = rules.attempt(0), on = world.mods.length === 1, fresh = a !== first && a.lane === 3 && !a.on && a.eggs === EGGS && !rules.news.length;   // rules that throw are taken off, and would keep the old width
+  const told = world.lanes[3].side, a = rules.attempt(0), on = world.mods.length === 1, fresh = a !== first && a.lane === 3 && !a.on && a.eggs === EGGS && !notes(world).length;   // rules that throw are taken off, and would keep the old width
   const todo = !there || wide !== 3 || !(narrow < wide) ? '. The fourth start of the Steps lab is no longer a lane 3 m wide that grading beside its middle narrows: give this check such a lane'
     : untold !== wide ? '. Before it was told, the world gave another width than the one it began with: if it keeps no lanes any more, it need not be told, and this check can go'
       : !on || told !== narrow || !fresh || a.side !== narrow ? ". On 'ground' the world has to forget its lanes, and the rules the attempts, say nothing of it in `news`, and throw nothing (groundChanged in src/world.js, event in mods/challenges/rules.js)" : '';
@@ -141,7 +148,7 @@ const { terrain: winding } = await serpentine();
     const world = new World(winding); world.add(); const failed = [], rules = world.use('challenges', new Rules(world), (e) => failed.push(e.message)), a = rules.attempt(0); let back = 0, was = 0;
     world.send({ type: 'transfer', value: '4H' });
     driveAlong(world, line, { done: () => world.runs[0].state === 'done' || done(a), each() { back = Math.max(back, was - a.at); was = a.at; } });
-    return { back, failed, over: world.runs[0].state === 'done', said: rules.news.map((n) => (n.type === 'end' ? `${n.type} ${n.how}` : n.type)).filter((n) => n !== 'egg').join(), end: rules.news.find((n) => n.type === 'end') };
+    return { back, failed, over: world.runs[0].state === 'done', said: notes(world).map((n) => (n.type === 'end' ? `${n.type} ${n.how}` : n.type)).filter((n) => n !== 'egg').join(), end: notes(world).find((n) => n.type === 'end') };
   };
   const through = drive(road), across = drive([...road.slice(0, 51), ...road.slice(LEG + 50)], (a) => a.out), narrow = drive([...road.slice(0, 2 * LEG + 51), ...road.slice(3 * LEG + 50)]);
   check(!through.failed.length && through.over && through.said === 'end cleared' && through.end.along === 1 && through.end.time > 100 && through.back < 0.01, `a road: a truck that is driven along a serpentine of ${lengthOf(road).toFixed(0)} m by its points stays in the lane and clears it, in ${through.end?.time.toFixed(0)} s, and gets further all the way (it was told: ${through.said || 'nothing'}, with the truck ${(through.end?.along * 100).toFixed(0)} % along)`);
@@ -273,6 +280,48 @@ const { terrain: winding } = await serpentine();
   check(left.join() === `${2 * SECONDS.drive},${SECONDS.drive}`, `rounds: on the server a lane with a result to beat of 120 s gets ${left[0]} s, and one as short without a result ${left[1]} s`);
 }
 
+// Where the server drives the trucks, it has these rules on each, and the match speaks to them (room.rule). Here a game as the server runs it, with one truck.
+{
+  const news = [], g = new Game({ code: 'AAAAAA', terrain: steps, rules: [['challenges', (w) => new Rules(w)]], say() {}, sendBytes() {}, happened: (e) => news.push(e) });
+  g.join(1, { name: 'Ann', car: 'stock', kit: '', key: 'annsannsanns', cfg: VEHICLE });
+  let n = 1; const play = (seconds, fwd, commands = []) => { for (let i = 0; i < seconds / TICK; i++) { g.input(1, [[n++, fwd, 0, 0, 0, ...(i ? [] : [commands])]]); g.step(); } };
+  const c = g.drivers.get(1).vehicle.chassis, from = (i) => Math.hypot(c.px - steps.zones[i].x, c.pz - steps.zones[i].z), ends = () => news.splice(0).filter((e) => e.type === 'note' && e.data.type === 'end').map((e) => e.data);
+  // The countdown: the page asks for another lane than the round's and floors it.
+  g.rule(1, 'challenges', { round: 1, only: 1, held: true }); play(5, 1, [{ type: 'start', value: 3 }, { type: 'transfer', value: '4H' }]); const held = from(1);
+  g.rule(1, 'challenges', { round: 1, only: 1, held: false }); play(7, 0.5); const [first] = ends();
+  // The next round, and its bell while the truck is on the way.
+  g.rule(1, 'challenges', { round: 2, only: 0, held: false }); play(1.2, 0.4, [{ type: 'start', value: 0 }]); g.rule(1, 'challenges', { close: true, round: 0, only: null, held: false }); play(0.1, 0); const [bell] = ends();
+  // A truck that was on an attempt before the round began, and asks for no start: what it ends is of no round.
+  play(0.1, 0, [{ type: 'start', value: 2 }]); play(1, 0.4); g.rule(1, 'challenges', { round: 3, only: 2, held: false }); play(8, 0.5); const [stale] = ends();
+  check(held < 0.05 && first?.cleared && first.lane === 1 && first.round === 1 && bell?.how === 'bell' && bell.round === 2 && bell.lane === 0 && !bell.cleared && bell.along > 0 && bell.along < 1 && stale?.lane === 2 && stale.round === 0,
+    `server: with the rules on the truck that a server drives, a page that asks for another lane and floors it through the countdown stands ${(held * 100).toFixed(0)} cm from the start of the round's lane; its attempt then says the round it was driven in, the bell closes one at ${((bell?.along ?? 0) * 100).toFixed(0)} % of the way, and one begun before a round is of no round`);
+}
+
+// Whose word counts. On the game server (room.server 'game') the match counts the attempts that the rules ended there, and reads nothing a page reports. On the dev server the pages report.
+{
+  const lanes = lanesOf(steps), L = lanes[1], [fx, fz] = L.path.at(-1), clock = performance.now, out = {};
+  for (const server of ['game', 'dev']) {
+    const ticks = [], ruled = [], sent = [], views = {}, drivers = ['a', 'b'].map((key) => ({ key, name: key, pose: [0, fx, 0, fz] })), [a, b] = drivers; let now = 0; performance.now = () => now;
+    try {
+      const part = await serverPart({ server, drivers, lab: async () => ({ id: 'steps' }), lanes: async () => lanes, send: (d, m) => { if (m.view) views[d.key] = m.view; else sent.push([d.key, m]); }, rule: (d, m) => ruled.push(`${d.key} ${JSON.stringify(m)}`), every: (ms, fn) => ticks.push(fn), note() {} });
+      const to = (phase) => { for (let i = 0; i < 2000 && views.a?.phase !== phase; i++) { now += 200; for (const f of ticks) f(); } return ruled.splice(0).join(' | '); }, end = (more) => ({ type: 'end', how: 'cleared', lane: L.index, cleared: true, time: 7.25, eggs: 8, total: total(7.25, 8), along: 1, round: 1, ...more });
+      part.join(a); part.join(b); part.message(a, { do: 'open', rounds: 3, lane: L.index }); part.message(b, { do: 'join' }); const lobby = ruled.splice(0).join(' | '); part.message(a, { do: 'begin' });
+      const count = to('count'), drive = to('drive');
+      now += 10000;   // ten seconds into the round: no attempt can have taken longer than the round is old
+      part.message(a, { do: 'attempt', round: 1, cleared: true, time: 5, eggs: 10, along: 1 });   // a's page says so. Its truck stands at the finish, which is all that the dev server can look at
+      if (server === 'game') { part.event(b, end()); part.event(a, end({ lane: lanes[2].index })); part.event(a, end({ how: 'left', cleared: false, along: 0.01, total: 0 })); part.event(b, { type: 'egg', broken: 1, eggs: 9, g: 2 }); }
+      const bell = to('pick'), row = (key) => views.a.table.find((p) => p.name === key);
+      out[server] = { lobby, count, drive, bell, a: row('a'), b: row('b'), sent: sent.map(([key, m]) => `${key} ${m.note?.type}`).join() };
+    } finally { performance.now = clock; }
+  }
+  const { game, dev } = out, round = (held) => ['a', 'b'].map((key) => `${key} {"round":1,"only":${L.index},"held":${held}}`).join(' | ');
+  check(game.lobby === 'a {"round":0,"only":null,"held":false} | b {"round":0,"only":null,"held":false}' && game.count === round(true) && game.drive === round(false) && game.bell === ['a', 'b'].map((key) => `${key} {"close":true,"round":0,"only":null,"held":false}`).join(' | '),
+    `server: on the game server the match tells the rules on each truck the round, its lane and the hold at the start, releases them when the round is driven, and closes the attempts at the bell (${game.count})`);
+  check(game.a.best === null && game.a.points === 0 && game.a.tried === 0 && game.b.best?.cleared && game.b.best.time === 7.25 && game.b.best.eggs === 8 && game.b.points === POINTS[0] && game.sent === 'b end,a end,a end,b egg',
+    `server: there a page that reports a cleared lane which the server did not see cleared gets no points (${game.a.points}), and a truck that the server saw clear it gets them at the server's time (${game.b.points} points, ${game.b.best?.time} s with ${game.b.best?.eggs} eggs); an attempt on another lane, or one that hardly left the start, is no try; each page is told what the rules noted of its truck`);
+  check([dev.lobby, dev.count, dev.drive, dev.bell].join('') === '' && dev.a.best?.cleared && dev.a.best.time === 5 && dev.a.points === POINTS[0] && dev.b.best === null && dev.sent === '', `server: on the dev server, which drives nothing, the rules are told nothing and the match goes by what the pages report, as before (${dev.a.points} points for a reported ${dev.a.best?.time} s)`);
+}
+
 // The referee, with a clock of the test's own: a match from opening to podium.
 {
   let t = 0; const lanes = [0, 1, 2, 3].map((index) => ({ index, name: `Lane ${index}`, length: 20 })), m = new Match({ lanes, now: () => t, random: () => 0 });
@@ -339,7 +388,7 @@ const { terrain: winding } = await serpentine();
   const pass = (s) => { for (let i = 0; i < s * 5; i++) { t += 0.2; m.tick(); } }, to = (phase) => { for (let i = 0; i < 1000 && m.phase !== phase; i++) pass(0.2); }, out = {}, on = {}; let threw = null;
   try {
     const view = matchView(game, { el, rules, side: el('div'), lanes: [...pad.zones.keys()].filter((i) => pad.zones[i].goal) }), [big, board] = game.layer.kids;
-    const frame = () => { for (const n of rules.news.splice(0)) if (n.type === 'end' && view.racing) view.report(n); view.tick(); }, show = () => { view.take(m.view('a')); frame(); };   // as frame in page.js passes the ends on
+    const frame = () => { for (const n of notes(world)) if (n.type === 'end' && view.racing) view.report(n); world.events.length = 0; view.tick(); }, show = () => { view.take(m.view('a')); frame(); };   // as frame in page.js passes the ends on
     world.send({ type: 'start', value: 1 }); world.send({ type: 'transfer', value: '4H' }); show();
     m.open('a', 'Ann', 3, gone); m.join('b', 'Ben'); show(); m.begin('a'); const was = [c.px, c.pz];
     // The round on the lane the page does not have: the count, the driving, the bell.
@@ -424,6 +473,30 @@ const { terrain: winding } = await serpentine();
   check(follows, `poles: with light graphics the poles along the lane cast no shadow: those that stand when the graphics go down to light, those of another lane after that, and with full graphics again they do (their shadows in turn: ${got.join('; ')})${follows ? '' : '. See show in mods/challenges/page.js, which has to ask game.light each time'}`);
 }
 
+// Whose count the page shows. Everywhere but in a game on the game server it is the page's own, of the truck it drives. There the server has the rules on the truck it drives, and tells the page
+// what they note: the page shows its own count at once and the server's where the two differ, and of how an attempt ended it says one word, the server's.
+{
+  const node = () => ({ children: [], hidden: false, classList: { toggle() {} }, append() {}, replaceChildren() {}, setAttribute() {}, querySelector: () => null }); globalThis.document = { createElement: node };
+  const on = (server, online) => {
+    const world = new World(steps), toasts = [], kept = {}; world.add();
+    const rules = world.use('challenges', new Rules(world)), part = pagePart({ THREE, scene: new THREE.Group(), rules, terrain: steps, zones: steps.zones, lanes: world.lanes, lab: steps.lab, car: 0, server, driving: true, light: false, layer: node(), card: node(),
+      net: { online, send: () => true }, store: { get: (name, otherwise) => kept[name] ?? otherwise, set: (name, value) => { kept[name] = value; } }, key() {}, listen() {}, toast: (text) => toasts.push(text), lockEditor() {}, fadeOthers() {}, play() {} });
+    const frame = () => { for (const e of world.events.splice(0)) part.event(e); part.frame(0.016); };
+    world.send({ type: 'start', value: 0 }); world.send({ type: 'transfer', value: '4H' });
+    for (let i = 0; i < 1500 && !rules.attempt(0).on; i++) { if (i % 16 === 0) world.send(drive(0.4)); world.tick(); }   // under way on the first lane, with ten eggs
+    const a = rules.attempt(0), egg = (eggs) => { part.message({ note: { type: 'egg', broken: 1, eggs, g: 3 } }); return a.eggs; }, fewer = egg(7), more = egg(9);
+    for (let i = 0; i < 20000 && !a.ended; i++) { if (i % 16 === 0) { world.send(drive(0.4)); frame(); } world.tick(); } frame();
+    const own = toasts.splice(0), mine = { time: a.time, eggs: a.eggs }, theirs = { type: 'end', how: 'cleared', lane: 0, cleared: true, time: a.time + 0.25, eggs: 6, total: total(a.time + 0.25, 6), along: 1, round: 0 };
+    part.message({ note: theirs });
+    return { fewer, more, own, said: toasts.splice(0), mine, shown: { time: a.time, eggs: a.eggs }, theirs, medal: Object.values(kept.medals || {})[0]?.total };
+  };
+  const game = on('game', true), dev = on('dev', true), lost = on('game', false), words = (x, end) => x.length === 1 && x[0].includes(inWords(end));
+  check(game.fewer === 7 && game.more === 7 && !game.own.length && words(game.said, game.theirs) && game.shown.eggs === 6 && game.shown.time === game.theirs.time && game.medal === game.theirs.total,
+    `page: in a game on the game server it takes the server's count where its own differs: an egg that only the server saw break is gone at once (${game.fewer} left), and of the end it says what the server counted, and keeps the medal by it (${game.said[0] || `it said ${game.own.length ? 'its own' : 'nothing'}`})`);
+  check([dev, lost].every((x) => x.fewer === 10 && words(x.own, { cleared: true, ...x.mine, total: total(x.mine.time, x.mine.eggs) }) && !x.said.length && x.shown.eggs === x.mine.eggs && x.medal === total(x.mine.time, x.mine.eggs)),
+    `page: on the dev server, and in a game whose line is down, the page counts by itself as before, and a note from a server changes nothing (${dev.own[0] || 'it said nothing'})`);
+}
+
 // Robots on the starter trail, without a server: each drives in a world of its own, as in tools/robot.mjs, so none is in another's way. They get round in the time of a round, within the lane, first with care and then at the measured pace.
 {
   const t = await ground('pine-forest'), { best } = gold['pine-forest'].lanes['Trail head'], [lane] = lanesOf(t), m = new Match({ lanes: [{ ...lane, best, pace: paceOn(t.lab.trail) }], now: () => 0 }); m.lane = lane.index; const time = SECONDS.drive * m._needs();
@@ -432,7 +505,7 @@ const { terrain: winding } = await serpentine();
     let n = 0; Math.random = () => (i ? 0.95 - 0.1 * (n++ % 4) : 0.05 + 0.1 * (n++ % 4));
     const world = new World(t), truck = world.add(), sent = [], bot = robotPart({ world, truck, terrain: t, name, send: (m) => { if (m.do === 'attempt') sent.push(m); } });
     const view = (phase) => bot.message({ view: { phase, me: 1, round: 1, lane: lane.index } }); view('count'); bot.drive(0.016); view('drive');
-    for (let s = 0; s < time; s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); world.events.length = 0; }
+    for (let s = 0; s < time; s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); hand(world, bot); }
     Math.random = chance; return { name, sent };
   });
   // The trail as it is, with logs, roots and rocks on it, and the same one without them: there nothing may cost an egg.
@@ -450,7 +523,7 @@ const { terrain: winding } = await serpentine();
     const g = Object.create(t); g.lab = { ...t.lab, id: 'my-trail' }; g.zones = [{ ...t.zones[0], run: null, side }];
     const world = new World(g), truck = world.add(), sent = [], bot = robotPart({ world, truck, terrain: g, name: 'Rosie', send: (m) => { if (m.do === 'attempt') sent.push(m); } });
     const view = (phase) => bot.message({ view: { phase, me: 1, round: 1, lane: 0 } }); view('count'); bot.drive(0.016); view('drive');
-    for (let s = 0; s < time && sent.length < 2; s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); world.events.length = 0; }
+    for (let s = 0; s < time && sent.length < 2; s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); hand(world, bot); }
     view('pick'); return sent;
   };
   const round = SECONDS.drive * needs({ length: lane.length }), [first] = drive(4, round), slid = drive(0.3, round), pace = (m) => m.along * lane.length / m.time * 3.6;
@@ -501,7 +574,7 @@ const { terrain: winding } = await serpentine();
   const { terrain: g } = await generateTrail({ kind: 'crawl', size: 128, seed: 70, obstacles: 'many', biome: 'rocky-upland' }), [lane] = lanesOf(g), time = SECONDS.drive * needs({ length: lane.length, pace: paceOn(g.lab.trail) });
   const world = new World(g), truck = world.add(), sent = [], modes = new Set(), bot = robotPart({ world, truck, terrain: g, name: 'Rosie', send: (m) => { if (m.do === 'attempt') sent.push(m); } }), view = (phase) => bot.message({ view: { phase, me: 1, round: 1, lane: 0 } });
   view('count'); bot.drive(0.016); view('drive');
-  for (let s = 0; s < time + 12 && (s < time || sent.length < 1); s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); world.events.length = 0; if (sent.length) modes.add(`${truck.drive.transfer} ${truck.drive.lockF && truck.drive.lockR}`); }
+  for (let s = 0; s < time + 12 && (s < time || sent.length < 1); s += 0.016) { bot.drive(0.016); for (let k = 0; k < 16; k++) world.tick(); hand(world, bot); if (sent.length) modes.add(`${truck.drive.transfer} ${truck.drive.lockF && truck.drive.lockR}`); }
   check(paceOn({ kind: 'crawl', obstacles: 'many' }) < paceOn({ obstacles: 'many' }) && sent[0]?.cleared && sent[0].time < time, `robots: on a rock crawl of ${lane.length.toFixed(0)} m a round has ${time.toFixed(0)} s, for a crawl is slower than a trail with as much on it, and a robot clears it on the first try (${sent[0] ? `${sent[0].time.toFixed(0)} s` : 'it did not come to an end'})`);
   const low = [...modes]; check(low.length === 1 && / true$/.test(low[0]), `robots: on the next try it stays in low range and locked, as the start says (${low.join('; ')})`);
 }
