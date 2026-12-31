@@ -425,7 +425,7 @@ const { terrain: winding } = await serpentine();
 
 // Robots on the starter trail, without a server: each drives in a world of its own, as in tools/robot.mjs, so none is in another's way. They get round in the time of a round, within the lane, first with care and then at the measured pace.
 {
-  const t = await ground('pine-forest'), { best } = gold['pine-forest'].lanes['Trail head'], [lane] = lanesOf(t), m = new Match({ lanes: [{ ...lane, best, pace: paceOn(t.lab.trail.obstacles) }], now: () => 0 }); m.lane = lane.index; const time = SECONDS.drive * m._needs();
+  const t = await ground('pine-forest'), { best } = gold['pine-forest'].lanes['Trail head'], [lane] = lanesOf(t), m = new Match({ lanes: [{ ...lane, best, pace: paceOn(t.lab.trail) }], now: () => 0 }); m.lane = lane.index; const time = SECONDS.drive * m._needs();
   // Each has its own luck here, one low and one high: left to chance they now and then draw the same whole speed, and the checks below would fail once in a while.
   const chance = Math.random, play = (t) => ['Rosie', 'Rob'].map((name, i) => {
     let n = 0; Math.random = () => (i ? 0.95 - 0.1 * (n++ % 4) : 0.05 + 0.1 * (n++ % 4));
@@ -442,7 +442,7 @@ const { terrain: winding } = await serpentine();
   { const odd = []; for (const about of [10, 12, 20, 25, 35, 40]) for (let i = 0; i <= 200; i++) { const v = roadSpeed(about, i / 200); if (!ROAD_PACES.includes(v)) odd.push(`${v} km/h`); } check(!odd.length, odd.length ? `robots: along a road they drive at speeds the result to beat was not measured at (${[...new Set(odd)].slice(0, 4).join(', ')}), and may beat it by chance. See roadSpeed and ROAD_PACES in mods/challenges/pace.js` : 'robots: along a road they drive only at speeds the result to beat was measured at'); }
   check(all.every((m) => total(m.time, m.eggs) > best - 0.5) && done[0].sent[1].time !== done[1].sent[1].time, `robots: none has a better result than the one to beat, ${best} s, and they do not all drive the same`);
   // A round on a trail where large things lie leaves time to crawl: 6 km/h on rough, where one without any has time for 12.
-  { const long = (obstacles) => SECONDS.drive * needs({ length: 650, pace: paceOn(obstacles) }), [none, some, many, rough] = [undefined, 'some', 'many', 'rough'].map(long); check(none === 195 && some === none && many > none && Math.abs(rough - 390) < 1, `rounds: on a trail of 650 m a round has ${none.toFixed(0)} s where nothing lies, ${some.toFixed(0)}, ${many.toFixed(0)} and ${rough.toFixed(0)} s from some obstacles to rough`); }
+  { const long = (obstacles) => SECONDS.drive * needs({ length: 650, pace: paceOn({ obstacles }) }), [none, some, many, rough] = [undefined, 'some', 'many', 'rough'].map(long); check(none === 195 && some === none && many > none && Math.abs(rough - 390) < 1, `rounds: on a trail of 650 m a round has ${none.toFixed(0)} s where nothing lies, ${some.toFixed(0)}, ${many.toFixed(0)} and ${rough.toFixed(0)} s from some obstacles to rough`); }
 
   // The same trail as the form makes them: without run settings, which is 8 km/h, too slow for the round, and without a result to beat. And with a lane so narrow that the robot slides out of it, as it does in deep mud.
   const drive = (side, time) => {

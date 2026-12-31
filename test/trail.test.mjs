@@ -15,7 +15,7 @@ import { plantTrees, layThing, settle, carveRoads, ruts, fillRuts, digMudPit, br
 import { digAt } from '../src/poolEdit.js';
 import { buildLab, labDef, labToText, labFromText } from '../src/lab.js';
 import { lanesOf, where, spot } from '../src/lanes.js';
-import { BIOMES, GROUNDS, PROFILES, OBSTACLES, along, onTrail, walkTrail, generateTrail, newTrailDef } from '../src/trail.js';
+import { KINDS, BIOMES, GROUNDS, PROFILES, OBSTACLES, levelOf, along, onTrail, walkTrail, generateTrail, newTrailDef } from '../src/trail.js';
 import { TerrainView } from '../src/render/terrainMesh.js';
 import { readLab, writeLab, rebuildIndex } from '../tools/labs.mjs';
 
@@ -411,7 +411,16 @@ for (const [i, { id: biome }] of BIOMES.entries()) for (const ground of ['hardpa
 // A recipe that cannot be read is answered with what to do.
 {
   const said = [await saidAsync(() => generateTrail({ seed: 1, biome: 'moon' })), await saidAsync(() => generateTrail({ seed: 1.5 })), await saidAsync(() => generateTrail({ seed: 1, size: 100 }))];
+  const kind = await saidAsync(() => generateTrail({ seed: 1, kind: 'moon' })); check(kind === `There is no kind of track "moon". Choose one of these: ${KINDS.map((k) => k.id).join(', ')}.`, `recipe: a kind of track that is not there is answered with "${kind}"`);
   check(/Choose one of these: pine-forest/.test(said[0]) && /whole number from 0 to 4294967295/.test(said[1]) && /Choose 256, 384 or 512 m/.test(said[2]), `recipe: a wrong one is answered with "${said[0]}"`);
   const [text, number] = [await generateTrail({ seed: ' 12 ', size: '256' }), await generateTrail({ seed: 12, size: 256 })].map((m) => m.terrain), empty = await saidAsync(() => generateTrail({ seed: '' }));
   check(!unlike(text, number).length && text.lab.trail.seed === 12 && text.lab.size === 256 && /Type one of those/.test(empty), 'recipe: a size and a seed as a form has them, as text, are the numbers they say, and an empty seed is none');
+}
+
+// A map says what kind of track it is, but for a trail, whose file reads as it did before there were kinds. And whoever asks for the level of a map gets that of its kind, or nothing where this version does not know it.
+{
+  const recipe = { seed: 9137, obstacles: 'some' }, [plain, named] = [await generateTrail(recipe), await generateTrail({ ...recipe, kind: 'trail' })], file = labFromText(labToText(await newTrailDef({ ...recipe, kind: 'trail' })));
+  check(!unlike(plain.terrain, named.terrain).length && !('kind' in named.terrain.lab.trail) && !('kind' in file.trail), 'kinds: a trail asked for by its kind is the one that a recipe without a kind gives, and its file does not name it');
+  const some = OBSTACLES.find((o) => o.id === 'some'), strange = [undefined, null, {}, { obstacles: 'moon' }, { kind: 'moon', obstacles: 'some' }].filter((r) => levelOf(r) !== undefined);
+  check(levelOf(file.trail) === some && levelOf({ kind: 'trail', obstacles: 'some' }) === some && !strange.length, strange.length ? `kinds: ${JSON.stringify(strange)} should have no level of obstacles that is known` : 'kinds: the level of obstacles of a map is that of its kind, and there is none for a map of a kind that is not known');
 }
