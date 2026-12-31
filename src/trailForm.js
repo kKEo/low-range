@@ -17,6 +17,9 @@ export const SAY = {
   trail: 'One long way from one edge of the pad to the other, with hairpins, and with forks that join it again.',
   crawl: 'Short, steep and tight: a gully between banks of boulders, with slabs of stone in the way. Low range, and slowly.',
   circuit: 'A closed lap that bulges in and out round the middle of the pad, raced over laps. The poles are the line, and every lap is timed.',
+  hill: 'One short run straight up a hillside, or down it, steep all the way and without a hairpin. A sprint against the clock, in low range.',
+  'hill uphill': 'From the foot of the hillside to its top.',
+  'hill downhill': 'From the top of the hillside to its foot. Brake early: it is as steep going down.',
   'pine-forest': 'Hills under tall conifers, on grass and earth.',
   'mixed-woodland': 'Rolling hills, dense with leafy trees, conifers and bushes.',
   'rocky-upland': 'Bare rock and gravel with ridges between the bends, and few trees. Without mud, the trail is steeper here.',
@@ -66,11 +69,11 @@ export function readSeed(text) {
   return /^\d+$/.test(t) && seed <= 0xffffffff ? { seed } : { why: 'The seed is a whole number from 0 to 4294967295. Type one, or roll the dice.' };
 }
 
-/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks, 12 obstacles". An obstacle is all that lies at one spot. Of forks only a kind that has them speaks. One that is raced over laps: "0.35 km a lap, 3 laps, 12 obstacles". */
-export function factsOf({ length, climb, forks, obstacles, terrain, laps }) {
+/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks, 12 obstacles". An obstacle is all that lies at one spot. Of forks only a kind that has them speaks, and one that is steep all the way says how steep: "0.14 km, climbs 39 m, as steep as 17°". One that is raced over laps: "0.35 km a lap, 3 laps, 12 obstacles". */
+export function factsOf({ length, climb, forks, obstacles, terrain, laps, walk }) {
   const recipe = terrain.lab.trail, { way } = PROFILES.find((p) => p.id === recipe.profile), things = obstacles ? `, ${obstacles} ${obstacles === 1 ? 'obstacle' : 'obstacles'}` : '';
   if (laps) return `${inKm(length)} a lap, ${laps} laps${things}`;
-  return `${inKm(length)}, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}${kindOf(recipe).forks ? `, ${forks} ${forks === 1 ? 'fork' : 'forks'}` : ''}${things}`;
+  return `${inKm(length)}, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}${kindOf(recipe).forks ? `, ${forks} ${forks === 1 ? 'fork' : 'forks'}` : ''}${kindOf(recipe).even ? `, as steep as ${(Math.atan(walk.grade) * 180 / Math.PI).toFixed(0)}°` : ''}${things}`;
 }
 
 /** The preview in words, for whoever does not see it. */

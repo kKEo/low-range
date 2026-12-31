@@ -154,3 +154,36 @@ for (const size of Object.keys(CIRCUIT.pads).map(Number)) {
   const { terrain: t, length } = await generateTrail({ kind: 'circuit', size: 128, seed: 94, obstacles: 'some' }), race = driveStart(t, t.zones[0], VEHICLE);
   check(!bad.length && race.cleared, bad.length ? `circuit, drives: ${bad.join('; ')}` : `circuit, drives: the stock truck drives a lap on each ground (${said.join(', ')}), and a race of 3 laps of ${length.toFixed(0)} m with some obstacles ${race.cleared ? `to its end in ${race.time.toFixed(0)} s` : `not to its end: ${race.left.toFixed(0)} m from the line after ${race.time.toFixed(0)} s`}`);
 }
+
+// Hill climb (#90), in every country and on every ground of the kind, on both pads, up and down: one leg without a hairpin, as long as the form says, that climbs or drops all the way
+// and is nearly as steep as the kind allows, and not steeper.
+const HILL = kind('hill');
+for (const size of Object.keys(HILL.pads).map(Number)) {
+  const bad = [], steep = [], long = [], high = []; let n = 0, tight = Infinity, least = Infinity;
+  for (const [i, { id: biome, steeper }] of HILL.biomes.entries()) for (const [j, { id: ground }] of HILL.grounds.entries()) for (const { id: profile, way } of HILL.profiles) {
+    const recipe = { kind: 'hill', size, seed: 700 + 7 * i + j, biome, ground, profile, obstacles: ['none', 'some', 'many', 'rough'][(i + j) % 4] }, what = `${biome}, ${ground}, ${profile}`, made = await generateTrail(recipe), { terrain: t } = made, w = walkTrail(t), cap = 2.2 * steeper * Math.tan(STEEP[ground] * Math.PI / 180);
+    n++; steep.push(w.grade); long.push(made.length); high.push(made.climb); tight = Math.min(tight, w.turn);
+    if (w.faults.length) bad.push(`${what}: ${w.faults.join('; ')}`);
+    if (w.grade > cap || w.grade < 0.75 * Math.min(cap, 0.4)) bad.push(`${what}: it climbs ${degrees(w.grade)} at the steepest, of ${degrees(cap)}`);
+    if (Math.abs(made.length / 1000 - HILL.pads[size]) > 0.1 * HILL.pads[size]) bad.push(`${what}: it is ${made.length.toFixed(0)} m long`);
+    // All the way: over every 20 m of it, but for the 12 m at either end where it is level, it gains at least a third of what it gains on average.
+    const H = made.heights, mean = made.climb / made.length; for (let a = 0, b = 0; a < H.length; a++) { while (b < H.length - 1 && H[b][0] < H[a][0] + 20) b++; if (H[a][0] >= 12 && H[b][0] <= made.length - 12 && H[b][0] - H[a][0] >= 20) least = Math.min(least, way * (H[b][1] - H[a][1]) / (H[b][0] - H[a][0]) / mean); }
+    if (made.forks || t.roads.length !== 1 || made.laps) bad.push(`${what}: it forks, or has laps`);
+    if (t.mudPits.length || t.mud.some((m) => m)) bad.push(`${what}: there is mud`);
+    if (j === i && way > 0 && groundHash((await generateTrail(recipe)).terrain) !== groundHash(t)) bad.push(`${what}: it came out otherwise the second time`);
+    if (j === i && way > 0 && JSON.stringify((await generateTrail({ ...recipe, obstacles: 'none' })).terrain.roads) !== JSON.stringify((await generateTrail({ ...recipe, obstacles: 'rough' })).terrain.roads)) bad.push(`${what}: its line hangs on the level of obstacles`);
+    const { run, tip } = t.zones[0]; if (run?.mode !== '4L' || !run.locks || !/low range/.test(tip)) bad.push(`${what}: its start does not say to take low range`);
+  }
+  check(!bad.length && tight >= 25 && least > 0.33, bad.length ? `hill, ${size} m: ${bad.slice(0, 6).join('; ')}` : `hill, ${size} m: ${n} of them, up and down, are ${Math.min(...long).toFixed(0)} to ${Math.max(...long).toFixed(0)} m long, climb or drop ${Math.min(...high).toFixed(0)} to ${Math.max(...high).toFixed(0)} m, ${degrees(Math.min(...steep))} to ${degrees(Math.max(...steep))} at the steepest, and no 20 m of one gain less than ${(least * 100).toFixed(0)} % of its average; no turn is tighter than ${tight.toFixed(1)} m`);
+}
+
+// The stock truck with the bench driver, as the start says: to the top, and down without going over or off.
+{
+  const said = [], bad = [];
+  for (const [i, { id: biome }] of HILL.biomes.entries()) for (const { id: profile } of HILL.profiles) {
+    const made = await generateTrail({ kind: 'hill', size: 192, seed: 80 + i, biome, ground: HILL.grounds[i].id, profile }), r = driveStart(made.terrain, made.terrain.zones[0], VEHICLE);
+    said.push(`${biome} ${profile} ${degrees(made.walk.grade)} in ${r.time.toFixed(0)} s`);
+    if (!r.cleared) bad.push(`${biome}, ${profile}: ${r.over ? 'it went over' : r.strayed !== null ? `it left the lane at ${r.strayed.toFixed(0)} m` : `it stopped ${r.left.toFixed(0)} m short`}`);
+  }
+  check(!bad.length, bad.length ? `hill, drives: ${bad.join('; ')}` : `hill, drives: the stock truck gets up and comes down (${said.join(', ')})`);
+}

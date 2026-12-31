@@ -97,6 +97,7 @@ const WIDE = { apart: [58, 20], radius: [20, 4], sway: [5, 4], wave: 95, ease: 6
  *   rise      in place of what its country says there. Left out, the country has its say
  *   tip       what the tip of its start says besides
  *   run       how the bench driver and the robots take it, as in a lab file. Left out, as any start
+ *   even      it is steep all the way: its climb is spread evenly, where a trail has pitches and rests between them (climbs)
  *   laps      for a track that is closed, and raced over laps: how many of them the form offers, the first to begin with. Its line ends where it begins, see loop
  */
 export const KINDS = [
@@ -104,6 +105,8 @@ export const KINDS = [
   { id: 'crawl', name: 'Rock crawl', pads: { 128: 0.25, 192: 0.6 }, line: (half, rand, noise) => spine(half, rand, noise, TIGHT), turn: 8, steeper: 2, short: 0.3, forks: false, biomes: BIOMES.filter((b) => b.id !== 'marsh-meadow'), grounds: GROUNDS.filter((g) => !g.mud), profiles: PROFILES, levels: CRAWLS,
     first: { biome: 'rocky-upland', obstacles: 'many' }, rise: [0.36, 6], gully: true, tip: ' Take low range, lock both differentials, and go at a crawl.', run: { mode: '4L', locks: true, throttle: 0.8, cap: 7 } },
   { id: 'circuit', name: 'Circuit', pads: { 128: 0.2, 192: 0.35, 256: 0.5 }, line: (half, rand) => loop(half, rand, 17), turn: 17, steeper: 1, forks: false, biomes: BIOMES, grounds: GROUNDS, profiles: PROFILES.filter((p) => p.way === 0), levels: OBSTACLES, first: { obstacles: 'some' }, laps: [3, 5, 10] },
+  { id: 'hill', name: 'Hill climb', pads: { 192: 0.14, 256: 0.2 }, line: (half, rand) => leg(half, rand, 25), turn: 25, steeper: 2.2, short: 0.3, even: true, forks: false, biomes: BIOMES.filter((b) => b.id !== 'marsh-meadow'), grounds: GROUNDS.filter((g) => !g.mud),
+    profiles: PROFILES.filter((p) => p.way), levels: OBSTACLES, rise: [0.36, 6], tip: ' Take low range and lock both differentials: it is steep all the way.', run: { mode: '4L', locks: true, throttle: 0.9, cap: 12 } },
 ];
 const padsOf = (kind) => Object.keys(kind.pads).map(Number);
 /** How large the pad of a trail may be, metres. */
@@ -221,6 +224,18 @@ function loop(half, rand, turn) {
   }
 }
 
+/**
+ * The centre line of a hill climb: one leg from the foot of the pad to its top, that sways to one side and the other, as far as its turns leave room for: none is tighter than `turn`.
+ * It is straight where it begins and where it ends.
+ */
+function leg(half, rand, turn) {
+  const lim = half - EDGE, long = 2 * lim, waves = [[long * (0.55 + 0.25 * rand()), 1, rand() * 2 * Math.PI], [long * (0.3 + 0.15 * rand()), 0.35, rand() * 2 * Math.PI]], lean = (rand() - 0.5) * 0.3 * lim;
+  for (let wide = 0.16 * long; ; wide -= 0.01 * long) {
+    const n = Math.ceil(long / STEP), P = even(Array.from({ length: n + 1 }, (_, i) => { const s = long * i / n, ends = smooth(0, 30, s) * smooth(0, 30, long - s); return [lean * (2 * s / long - 1) + Math.max(0, wide) * ends * waves.reduce((sum, [l, w, at]) => sum + w * Math.sin(2 * Math.PI * s / l + at), 0), s - lim]; }));
+    if (wide <= 0 || tightest(P) >= turn + 3) return P;
+  }
+}
+
 /** The radius of the tightest turn of a line of points, metres: that of the circle through every three spots 5 m apart. */
 function tightest(P) {
   const far = along(P); let least = Infinity;
@@ -281,11 +296,11 @@ function clear(line, h, Q, k, from = Infinity, to = 0) {
 
 // --- the profile --------------------------------------------------------------------------------------
 
-/** The height of the trail at each of its points, from 0 at its lowest end (for one that goes up and down: about 0 on the whole), metres. short: how long its pitches are, 1 for those of a trail. */
-function climbs(far, way, steepest, [slope, high], up, noise, short = 1) {
+/** The height of the trail at each of its points, from 0 at its lowest end (for one that goes up and down: about 0 on the whole), metres. short: how long its pitches are, 1 for those of a trail. level: whether its climb is spread evenly. */
+function climbs(far, way, steepest, [slope, high], up, noise, short = 1, level = false) {
   const total = far[far.length - 1], ends = (s) => smooth(0, 30 * short, s) * smooth(0, 30 * short, total - s);
   if (way !== 0) {   // level where it starts and ends, and in between as uneven as the climb leaves room for: on a long trail steep pitches with gentle stretches between them, and on one with short pitches more so, or its climb would be spread too thin to be steep anywhere
-    for (let uneven = short < 1 ? 4 : 2; ; uneven -= 0.1) {
+    for (let uneven = level ? 0 : short < 1 ? 4 : 2; ; uneven -= 0.1) {   // `level`: as even as can be, steep all the way
       const rate = far.map((s) => (0.15 + 0.85 * ends(s)) * Math.exp(uneven * noise(s / (140 * short), 3.7))), sum = [0];
       for (let i = 1; i < far.length; i++) sum.push(sum[i - 1] + (rate[i] + rate[i - 1]) / 2 * (far[i] - far[i - 1]));
       const all = sum[sum.length - 1], most = EASY * steepest * all / Math.max(...rate), climb = Math.min(CLIMB, slope * up, most);
@@ -581,7 +596,7 @@ async function grow(size, recipe, { kind, biome, ground, profile, level, laps },
   const up = (x, z) => [z, x, -z, -x][turn];
 
   // 2. How high it is all along, and its forks. The hill under it is as high as the trail climbs, and flattens out before its foot and past its top.
-  const way = climbs(far, profile.way, steepest, kind.rise ?? biome.rise, 2 * lim, rise, kind.short), climb = profile.way * (Math.max(...way) - Math.min(...way));
+  const way = climbs(far, profile.way, steepest, kind.rise ?? biome.rise, 2 * lim, rise, kind.short, kind.even), climb = profile.way * (Math.max(...way) - Math.min(...way));
   const ways = kind.forks ? forks(line, way, lim, kind.turn, split) : [];
   if (kind.forks && !ways.length) return null;
   const soft = (q) => (q < -40 ? 0 : q > 40 ? q : (q + 40) * (q + 40) / 160), hill = (v) => (climb < 0 ? -climb : 0) + climb * (soft(v + lim) - soft(v - lim)) / (2 * lim);
