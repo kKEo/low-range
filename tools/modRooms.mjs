@@ -1,23 +1,27 @@
 // The server's side of the game mods. A mod's server.js is loaded when the first driver who uses the mod joins
 // a track, and gets a room: the drivers on that track who have the mod on, and nobody else.
 //
-//   export default (room) => ({ join(driver), leave(driver), message(driver, m), run(driver, run), close() })   (may be async)
+//   export default (room) => ({ join(driver), leave(driver), message(driver, m), run(driver, run), event(driver, data), close() })   (may be async)
 //
 //   run(driver, run)      a timed run of that driver ended, as a server that drives the trucks measured it: { zone, lane, outcome, time, recoveries }, with the start's
 //                         place among the starts, its name, 'cleared' or 'failed', and seconds. The dev server drives nothing, and never calls it
+//   event(driver, data)   what the mod's rules noted of that driver's truck (world.note), where a server drives the trucks and so has the rules on them. Never on the dev server
 //
 //   room.name             'lab-steps', or 'world'
+//   room.server           'dev' on the dev server, where every page drives its own truck, and 'game' on the game server, which drives them all and has the mod's rules on each
 //   room.drivers          a Set of { id, key, name, car, kit, pose }: `key` stays the same when a driver reloads the page,
 //                         `pose` is the newest one (see together.js), or null
 //   room.lab()            the lab as its file has it, or null in the open world and for a lab that is only in a browser (a promise)
 //   room.lanes()          the timed lanes of that lab, as plain data (src/lanes.js); none where room.lab() is null (a promise)
 //   room.send(driver, m)  to one driver;   room.tell(m, except)   to all of them, or all but one
+//   room.rule(driver, m)  to the mod's rules on that driver's world, as their message(m), where the server drives the trucks: plain data. It does nothing on the dev server
 //   room.every(ms, fn)    a timer that ends with the room
 //   room.note(what, data) something for the server's record of activity, where it keeps one. A list `table` in the data may name
 //                         drivers by their `key`; the record gets the drive of each in its place. No names: they are known from the drive
 //
 // The room outlives its last driver for a minute, so that a reloaded page finds everything as it was. A part
-// that throws is switched off for its track until the server is started again, and its drivers are told. That
+// that throws is switched off for its track until the server is started again, and its drivers are told. On a
+// server that drives the trucks the mod's rules come off that track with it, and the part ends when they fail. That
 // holds for what its functions throw, for the timers of room.every, and for the promises they return. An error
 // that nobody caught, as from a timer of the part's own or a promise it did not return, comes to guard() below:
 // when its lines name the folder of a mod this server has loaded, that mod is switched off on all its tracks.
@@ -67,9 +71,11 @@ export class ModRooms {
    * lanesOf(room name): resolves to its timed lanes; left out, the lab's ground is built here to work them out, which is too much for a server that has games to keep going.
    * called(room name): the words for a room in what the server says; left out, its name. For a server whose rooms go by a name that is not to be printed: on the
    * game server it is the game's code, which lets people in.
+   * server: what room.server says. toRules(room name, mod id, me, m): what a part has for its rules on a driver's world, and dropped(room name, mod id): a part has stopped, and its rules are
+   * to come off that track. Both are for a server that drives the trucks, and are left out by one that does not.
    */
-  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null, lanesOf = null, note = () => {}, called = (name) => name }) {
-    this.note = note; this.called = called;
+  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null, lanesOf = null, note = () => {}, called = (name) => name, server = 'dev', toRules = () => {}, dropped = () => {} }) {
+    this.note = note; this.called = called; this.server = server; this.toRules = toRules; this.dropped = dropped;
     this.labOf = labOf || ((name) => (name.startsWith('lab-') ? readLab(root, name.slice(4)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }) : Promise.resolve(null)));
     this.lanesOf = lanesOf || (async (name) => { const def = await this.labOf(name); return def ? lanesOn((await buildLab(def)).terrain) : []; });
     this.root = root; this.allowed = allowed && new Set(allowed); this.linger = linger; this.most = most; this.say = say;
@@ -115,6 +121,22 @@ export class ModRooms {
   /** A timed run of this driver ended, as the server measured it: every mod the driver has on is told. */
   run(me, run) { if (me.modded) for (const at of [...me.modded.values()]) if (!at.dead) this._call(at, 'run', me.driver, { ...run }); }
 
+  /** What the rules of mod `id` noted of this driver's truck, on a server that drives the trucks. */
+  event(me, id, data) { const at = me.modded && me.modded.get(id); if (at && !at.dead) this._call(at, 'event', me.driver, data); }
+
+  /**
+   * The rules of a mod failed where the server drives the trucks, and were taken off one track. The mod's part ends for that track too, and every page on it is told
+   * (`all`), also where the mod has no part on the server; so is whoever comes later. error: what the rules threw, with its `stack`.
+   */
+  rulesFailed(name, id, error, all) {
+    const key = `${name} ${id}`; let at = this.rooms.get(key);
+    if (at?.dead) return;
+    const told = new Set(at ? [...at.drivers].map((d) => d.me) : []);
+    if (at) this._end(at); else this.rooms.set(key, at = { key, id, name, ground: 'online', drivers: new Set(), timers: [], part: null, dead: true, closed: true, opening: false, closing: null, ready: Promise.resolve() });
+    for (const me of all) if (!told.has(me)) this._off(me, id, 'failed');
+    this.say(`The rules of the mod "${id}" failed on the server, and the mod is switched off for ${this._name(at)}. The simulator carries on without it. To use it again, correct mods/${id}/rules.js and start the server afresh.\n  ${lines(error)}`);
+  }
+
   close() { for (const at of [...this.rooms.values()]) this._close(at); }
 
   /** A room without drivers closes after a while. */
@@ -142,10 +164,11 @@ export class ModRooms {
     this.loaded.add(id);   // before it runs: what it sets going while it is loaded is its own as well
     const make = (await load(path.join(this.root, 'mods', id, 'server.js'))).default;
     at.part = await make({
-      name, drivers: at.drivers,
+      name, server: this.server, drivers: at.drivers,
       lab: () => this.labOf(name), lanes: () => this.lanesOf(name),
       send: (driver, m) => { if (!at.dead && at.drivers.has(driver)) driver.me.conn.send(JSON.stringify({ t: 'mod', mod: id, m })); },
       tell: (m, except) => { if (at.dead) return; const text = JSON.stringify({ t: 'mod', mod: id, m }); for (const d of at.drivers) if (d !== except) d.me.conn.send(text); },
+      rule: (driver, m) => { if (!at.dead && at.drivers.has(driver)) this.toRules(name, id, driver.me, m); },
       note: (what, data) => { try { this.note(name, id, String(what), data); } catch { /* the mod can do nothing about it */ } },
       every: (ms, fn) => { if (at.closed) return; const t = setInterval(() => this._try(at, fn), ms); t.unref?.(); at.timers.push(t); },
     }) || {};
@@ -167,9 +190,10 @@ export class ModRooms {
     this.say(`The mod "${at.id}" failed on the server and is switched off for ${this._name(at)}. The simulator carries on without it. To use it again, correct mods/${at.id}/server.js and start the server afresh.\n  ${lines(e)}`);
   }
 
-  /** Switch a room off: its timers stop and its drivers are told. It stays, switched off. */
+  /** Switch a room off: its timers stop and its drivers are told. It stays, switched off. The mod's rules come off the track where the server has them. */
   _end(at) {
     at.dead = true; for (const t of at.timers) clearInterval(t);
+    try { this.dropped(at.name, at.id); } catch { /* the room is off all the same */ }
     for (const d of at.drivers) { this._off(d.me, at.id, 'failed'); }
     at.drivers.clear();
   }

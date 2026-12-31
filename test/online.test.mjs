@@ -15,7 +15,7 @@ import { gzipSync } from 'node:zlib';
 import { TICK, TICK_STEPS, checkHello, checkInput, packTruck, packSnapshot, readSnapshot, unroll } from '../src/online.js';
 import { poseSize, checkPose, Ghost } from '../src/together.js';
 import { Predictor, displace } from '../src/predict.js';
-import { Game, LINGER, IDLE } from '../server/game.mjs';
+import { Game, LINGER, IDLE, NOTE, NOTES } from '../server/game.mjs';
 import { Tally } from '../src/tally.js';
 import { Rules } from '../mods/challenges/rules.js';
 import { EGGS } from '../mods/challenges/score.js';
@@ -180,6 +180,36 @@ const surfaces = (await buildLab(await readLab(ROOT, 'surfaces'))).terrain;
   const quiet = new Game({ code: 'AAAAAA', terrain: surfaces, record: false, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); news.length = 0; quiet.join(1, who(1)); quiet.step(); quiet.tell(); const none = news.length;
   const odd = new Game({ code: 'AAAAAA', terrain: surfaces, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); odd.join(1, who(1)); odd.drivers.get(1).tally.step = () => { throw new Error('broken'); }; odd.step(); odd.step(); odd.tell();
   check(none === 0 && news.length === 1 && news[0].type === 'trouble' && news[0].stack.includes('Error: broken') && odd.tick === 2 && odd.size === 1, 'a game: with nothing to be recorded nothing is told, and a tally that breaks does not end the game, but is told of once');
+}
+
+// A game with mods has their rules on every driver's world, where they see what the server sees. They look on: the trucks drive to the same state with them.
+{
+  const steps = (await buildLab(await readLab(ROOT, 'steps'))).terrain, who = (n) => ({ name: `D${n}`, car: 'stock', kit: '', key: `key${n}aaaaaa`, cfg: VEHICLE });
+  const game = (rules) => { const news = [], g = new Game({ code: 'AAAAAA', terrain: steps, rules, say() {}, sendBytes() {}, happened: (e) => news.push(e) }); g.join(1, who(1)); g.join(2, who(2)); return { g, news }; };
+  const play = (g, from, ticks, axes = () => [1, 0, 0, 0]) => { for (let n = from; n < from + ticks; n++) { for (const id of g.drivers.keys()) g.input(id, [[n, ...axes(id), ...(n === 1 ? [[{ type: 'start', value: id === 1 ? 3 : 0 }, { type: 'transfer', value: '4H' }]] : [])]]); g.step(); } };
+  const state = (g) => [...g.drivers.values()].map((d) => [...d.vehicle.getState()].join()).join(';'), of = (news, type) => news.filter((e) => e.type === type);
+  let steps1 = 0; const heard = [], watch = () => ({ step() { steps1++; }, message(m) { heard.push(m); if (m === 'throw') throw new Error('the rules broke'); } });
+  const bare = game([]), ruled = game([['challenges', (w) => new Rules(w)], ['watch', watch]]);
+  play(bare.g, 1, 600); play(ruled.g, 1, 600);
+  const notes = of(ruled.news, 'note'), mine = notes.filter((e) => e.id === 1), end = mine.find((e) => e.data.type === 'end'), eggs = mine.slice(0, mine.indexOf(end)).filter((e) => e.data.type === 'egg');   // the first attempt: after the finish the truck goes on to the edge of the pad, and is put back at the first start
+  check(state(bare.g) === state(ruled.g) && steps1 === 2 * 600 * TICK_STEPS && bare.g.drivers.get(1).world.mods.length === 0 && !of(bare.news, 'note').length && notes.every((e) => e.mod === 'challenges') && eggs.length > 0 && end?.data.cleared === true && end.data.lane === 3 && end.data.eggs === eggs.at(-1).data.eggs && end.data.eggs <= 3,
+    `rules: with the rules of its mods on every truck, a game drives two trucks to the same state to the last bit in ${600 * TICK_STEPS / 1000} s, and tells what they noted of each (flat out over the 50 cm step: ${eggs.length} knocks, ${end?.data.eggs} eggs left at the finish); a game without mods has no rules on its trucks and tells nothing more`);
+
+  // What a mod's part on the main thread has for its rules reaches those of one driver. Rules that throw come off the whole game, once, and the trucks drive on as without.
+  ruled.g.rule(2, 'watch', { hello: 2 }); ruled.g.rule(9, 'watch', 'nobody'); ruled.g.rule(2, 'none', 'no such mod'); const reached = JSON.stringify(heard) === '[{"hello":2}]';
+  ruled.news.length = 0; ruled.g.rule(1, 'watch', 'throw'); const was = steps1; play(bare.g, 601, 120); play(ruled.g, 601, 120); ruled.g.join(3, who(3));
+  const failed = of(ruled.news, 'rules failed'), left = [...ruled.g.drivers.values()].map((d) => d.world.mods.map((m) => m.id).join()).join(';');
+  check(reached && failed.length === 1 && failed[0].mod === 'watch' && failed[0].why === 'the rules broke' && failed[0].stack.includes('online.test.mjs') && steps1 === was && left === 'challenges;challenges;challenges' && state(bare.g) === [...ruled.g.drivers.values()].slice(0, 2).map((d) => [...d.vehicle.getState()].join()).join(';'),
+    `rules: a message reaches the rules of one mod on one driver's world; rules that throw are taken off every truck of the game and off whoever joins later, which is told once (${failed[0]?.why}), and the other mod and the trucks go on`);
+  ruled.g.dropRules('challenges'); const off = [...ruled.g.drivers.values()].every((d) => !d.world.mods.length) && !ruled.g.rules.length;
+
+  // What the rules note crosses to another thread, so it has to be plain data, and not much of it.
+  const noting = (what) => { const { g, news } = game([['noisy', (w) => ({ step() { what(w); } })], ['quiet', () => ({ step() {} })]]); g.step(); g.step(); return { why: of(news, 'rules failed').map((e) => `${e.mod}: ${e.why}`).join(), notes: of(news, 'note'), left: g.drivers.get(1).world.mods.map((m) => m.id).join() }; };
+  const ring = {}; ring.ring = ring; let once = 0;
+  const fine = noting((w) => { if (w.step === 3) w.note('noisy', { n: 1, list: [1, 'a', null], fn() {} }); }), many = noting((w) => { for (let i = 0; i < 3; i++) w.note('noisy', i); }), long = noting((w) => { if (!once++) w.note('noisy', 'x'.repeat(NOTE)); }), round = noting((w) => { if (w.step === 3) w.note('noisy', ring); });
+  check(off && fine.why === '' && fine.notes.length === 2 && JSON.stringify(fine.notes[0]) === '{"type":"note","id":1,"mod":"noisy","data":{"n":1,"list":[1,"a",null]}}' && fine.left === 'noisy,quiet'
+    && [many, long, round].every((x) => x.left === 'quiet' && x.why.startsWith('noisy: They noted') && x.why.split('noisy:').length === 2) && many.why.includes(`more than ${NOTES} things`) && many.notes.length === NOTES && long.why.includes(`${NOTE + 2} characters`) && round.why.includes('no plain data'),
+    `rules: what they note is passed on as plain data. Rules that note more than ${NOTES} things of a truck in a tick, more than ${NOTE} characters at once, or something that is no plain data are taken off the game, and it is told why (${[many, long, round].map((x) => x.why.slice(7)).join(' | ')})`);
 }
 
 /**

@@ -1,10 +1,14 @@
 // A core's share of the games. The main thread has the connections; it passes on what the pages send, and sends on
 // what comes back from here. Everything that happened in one round goes over in one message.
 //
-//   in    { open, track, shared, contact, drivers, mods, record }    track: a lab's def, or null for the open world; shared: whether a player shares it; mods: whether it has game mods, which are to know the lanes and where everyone is
+//   in    { open, track, shared, contact, drivers, mods, record }    track: a lab's def, or null for the open world; shared: whether a player shares it; mods: the ids of its game mods, whose rules go on every
+//                                                                    truck's world here, and which are to know the lanes and where everyone is
 //         { join, id, hello }, { lose, id, line }, { leave, id }, { input, id, l }, { contact, on }, { close }   each names its game by its code
+//         { rule, id, mod, m }    something for the rules of that mod on that driver's world;   { unrule, mod }    its rules come off the game
 //   out   { ready }, { out: [[code, id, text or bytes], ...], happened: [{ code, type, ... }] }, { load: { games, drivers, busy, late, lost } }
-// What happened: lanes (once, before anybody is in), joined, refused, left, run, tally, poses, trouble, failed, and closed, the answer to { close }, after which nothing more comes of a game.
+// What happened: lanes (once, before anybody is in), joined, refused, left, run, tally, poses, note (what the rules of a mod noted of a truck), rules failed (those of one mod, which are
+// taken off that game), trouble, failed, and closed, the answer to { close }, after which nothing more comes of a game.
+import path from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { Game } from './game.mjs';
 import { Vehicles } from './vehicles.mjs';
@@ -13,6 +17,7 @@ import { buildLab, SHARED_HEADER } from '../src/lab.js';
 import { lanesOf } from '../src/lanes.js';
 import { TICK } from '../src/online.js';
 import { packPose } from '../src/together.js';
+import { readMod, load } from '../tools/mods.mjs';
 
 const games = new Map(), vehicles = new Vehicles(workerData.root);
 let out = [], happened = [];
@@ -23,19 +28,29 @@ await world.generate();
 
 const flush = () => { if (!out.length && !happened.length) return; parentPort.postMessage({ out, happened }, out.flatMap((m) => (typeof m[2] === 'string' ? [] : [m[2].buffer]))); out = []; happened = []; };
 
+/** The rules of a game's mods: [[id, make], ...], of those that have some. Rules that cannot be loaded are told of as failed, and the game is made without them. */
+async function rulesOf(code, ids) {
+  const rules = [];
+  for (const id of ids) {
+    try { if ((await readMod(workerData.root, id)).parts.includes('rules')) rules.push([id, (await load(path.join(workerData.root, 'mods', id, 'rules.js'))).default]); }
+    catch (e) { happened.push({ code, type: 'rules failed', mod: id, why: String(e?.message ?? e), stack: String(e?.stack ?? e) }); }
+  }
+  return rules;
+}
+
 async function open(m) {
-  const code = m.open, slot = { game: null, waiting: [], poses: m.mods, sent: 0 };
+  const code = m.open, slot = { game: null, waiting: [], poses: m.mods.length > 0, sent: 0 };
   games.set(code, slot);
   try {
-    const terrain = m.track ? (await buildLab(m.track, m.shared ? SHARED_HEADER : undefined)).terrain : world;
+    const terrain = m.track ? (await buildLab(m.track, m.shared ? SHARED_HEADER : undefined)).terrain : world, rules = await rulesOf(code, m.mods);
     if (games.get(code) !== slot) return;
     slot.game = new Game({
-      code, terrain, contact: m.contact, drivers: m.drivers, record: m.record,
+      code, terrain, contact: m.contact, drivers: m.drivers, record: m.record, rules,
       say: (id, message) => out.push([code, id, JSON.stringify(message)]),
       sendBytes: (id, bytes) => out.push([code, id, bytes]),
       happened: (e) => happened.push({ code, ...e }),
     });
-    if (m.mods) happened.push({ code, type: 'lanes', lanes: lanesOf(terrain) });   // here, where the ground is: to build it once more on the main thread would hold up every connection
+    if (m.mods.length) happened.push({ code, type: 'lanes', lanes: lanesOf(terrain) });   // here, where the ground is: to build it once more on the main thread would hold up every connection
     for (const w of slot.waiting) await take(slot, w);
     slot.waiting = null;
   } catch (e) { failed(code, e); }
@@ -54,11 +69,13 @@ async function take(slot, m) {
   else if (m.lose) game.lose(m.id, m.line);
   else if (m.leave) game.leave(m.id);
   else if (m.contact) game.setContact(m.on);
+  else if (m.rule) game.rule(m.id, m.mod, m.m);
+  else if (m.unrule) game.dropRules(m.mod);
 }
 
 parentPort.on('message', (m) => {
   if (m.open) { open(m).then(flush); return; }
-  const code = m.join || m.input || m.lose || m.leave || m.contact || m.close, slot = games.get(code);
+  const code = m.join || m.input || m.lose || m.leave || m.contact || m.rule || m.unrule || m.close, slot = games.get(code);
   if (m.close) { slot?.game?.tell(true); games.delete(code); happened.push({ code, type: 'closed' }); flush(); return; }
   if (!slot) { if (m.join) { happened.push({ code, type: 'refused', id: m.id, why: 'gone' }); flush(); } return; }
   if (slot.waiting) { if (slot.waiting.length < 1000) slot.waiting.push(m); return; }
