@@ -467,6 +467,15 @@ const { terrain: winding } = await serpentine();
     `laps: a round on a race of 5 laps and ${race.length.toFixed(0)} m gets ${(SECONDS.drive * needs(race)).toFixed(0)} s, the time of its whole length, where one lap gets ${(SECONDS.drive * needs(once)).toFixed(0)} s; a truck a quarter round on its fourth lap is ${out[0].toFixed(0)} m along its lane`);
 }
 
+// A circuit from the form (#89): the poles stand round the lap wherever the truck is in its race, and a round has the time for all of its laps.
+{
+  const { terrain: g, length } = await generateTrail({ kind: 'circuit', size: 128, seed: 12, laps: 5 }), [lane] = lanesOf(g), [road] = g.roads, stand = new Map(), poles = new Poles((slot, x, z) => { if (x === undefined) stand.delete(slot); else stand.set(slot, [x, z]); });
+  const off = ([x, z]) => Math.min(...road.map(([a, b]) => Math.hypot(a - x, b - z))), seen = [];
+  for (const at of [0, lane.length / 2, lane.length - 20]) { poles.stand(lane, at); const d = [...stand.values()].map(off); seen.push([stand.size, Math.min(...d), Math.max(...d)]); }
+  check(lane.laps === 5 && Math.abs(lane.length - (5 * length - 8)) < 2 && seen.every(([n, least, most]) => n >= 60 && least > lane.side + 0.5 && most < lane.side + 1.6) && Math.abs(needs({ ...lane, pace: paceOn(g.lab.trail) }) - lane.length / ROUND.metres) < 1e-9,
+    `circuit: on a race of 5 laps of ${length.toFixed(0)} m, ${seen.map((q) => q[0]).join(', ')} poles stand at its start, half way and near its end, all ${seen[0][1].toFixed(1)} to ${Math.max(...seen.map((q) => q[2])).toFixed(1)} m from the middle of the road; a round has ${(SECONDS.drive * needs(lane)).toFixed(0)} s, the time for all of it`);
+}
+
 // Robots on a rock crawl from the form: nobody measured it, and in high range they would not get up it. So they take it as its start says, every time, and a round leaves time for that.
 {
   const { terrain: g } = await generateTrail({ kind: 'crawl', size: 128, seed: 70, obstacles: 'many', biome: 'rocky-upland' }), [lane] = lanesOf(g), time = SECONDS.drive * needs({ length: lane.length, pace: paceOn(g.lab.trail) });

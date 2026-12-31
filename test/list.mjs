@@ -33,7 +33,7 @@ export const TESTS = [
   test('editor', 'ground', 11, 'the brushes, undo, the saved record'),
   test('labs', 'labs', 14, 'lab files, ruts and pools on a pad, lanes, the dev server'),
   test('trail', 'labs', 82, 'the trail maps, driven to the finish'),
-  test('kinds', 'labs', 75, 'the other kinds of track, driven to the finish'),
+  test('kinds', 'labs', 95, 'the other kinds of track, driven to the finish'),
   test('trailForm', 'page', 12, 'the New trail form'),
   test('props', 'ground', 2, 'trees, posts, rocks and logs'),
   test('nature', 'ground', 3, 'undergrowth and animals'),

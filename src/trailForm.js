@@ -4,7 +4,7 @@
 // test/trailForm.test.mjs calls it under Node. The class at the end is the form on the page: main.js makes it once the start card is up. The markup and the styles are in
 // index.html, the map is drawn as in the terrain editor (render/groundMap.js), and the maps come from trail.js.
 //
-// A choice is what generateTrail takes, without a name: { kind, size, seed, biome, ground, profile, obstacles }.
+// A choice is what generateTrail takes, without a name: { kind, size, seed, biome, ground, profile, obstacles }, and for a kind that is raced over laps { laps } as well.
 
 import { KINDS, PROFILES, kindOf, inKm, onTrail, generateTrail } from './trail.js';
 import { PROPS } from './props.js';
@@ -16,6 +16,7 @@ import { drawGround, onMap, traceRoad } from './render/groundMap.js';
 export const SAY = {
   trail: 'One long way from one edge of the pad to the other, with hairpins, and with forks that join it again.',
   crawl: 'Short, steep and tight: a gully between banks of boulders, with slabs of stone in the way. Low range, and slowly.',
+  circuit: 'A closed lap that bulges in and out round the middle of the pad, raced over laps. The poles are the line, and every lap is timed.',
   'pine-forest': 'Hills under tall conifers, on grass and earth.',
   'mixed-woodland': 'Rolling hills, dense with leafy trees, conifers and bushes.',
   'rocky-upland': 'Bare rock and gravel with ridges between the bends, and few trees. Without mud, the trail is steeper here.',
@@ -31,6 +32,10 @@ export const SAY = {
   some: 'A rock, a log or roots now and then, as on the trails of the open world.',
   many: 'Something to climb over or steer round every few truck lengths. Slow down, and pick a line.',
   rough: 'Large rocks and logs, close together. Take low range and go at a crawl, or you will tip over.',
+  'laps 0': 'One run, from the start to the finish.',
+  'laps 3': 'Three laps: a sprint.',
+  'laps 5': 'Five laps: time enough to find the line.',
+  'laps 10': 'Ten laps: a long race, which one mistake does not decide.',
   'crawl none': 'The bare road, without rocks or slabs. The climb and the bends are enough to do.',
   'crawl some': 'Low slabs, up to 18 cm, with room between them. A good way to begin.',
   'crawl many': 'Slab after slab, small and large, up to 28 cm. In low range, locked and at a crawl, the truck gets through as it comes.',
@@ -41,14 +46,14 @@ const noun = (kind) => kind.name.toLowerCase();
 
 /**
  * What the form asks for a track of this kind (a row of KINDS), besides the name and the seed, in its order: { key: what of a choice it is, items: [{ value, name, tip: a sentence on it }], first: what is picked unless the driver says otherwise }.
- * How long it says a track is on each pad, test/trailForm.test.mjs measures.
+ * How long it says a track is on each pad, test/trailForm.test.mjs measures. A kind that is not raced over laps has one thing to pick there, 0, which the form does not show.
  */
 export function choicesOf(kind) {
   const offer = (rows) => rows.map(({ id, name }) => ({ value: id, name, tip: SAY[`${kind.id} ${id}`] ?? SAY[id] })), ask = (key, items) => ({ key, items, first: kind.first?.[key] ?? items[0].value });
   return [
     { ...ask('kind', offer(KINDS)), first: kind.id },
-    ask('size', Object.entries(kind.pads).map(([m, km]) => ({ value: Number(m), name: `${m} m, ${km} km`, tip: `A square of ${m} by ${m} m, with about ${km} km of ${noun(kind)}.` }))),
-    ask('biome', offer(kind.biomes)), ask('ground', offer(kind.grounds)), ask('profile', offer(kind.profiles)), ask('obstacles', offer(kind.levels)),
+    ask('size', Object.entries(kind.pads).map(([m, km]) => ({ value: Number(m), name: `${m} m, ${km} km`, tip: `A square of ${m} by ${m} m, with ${kind.laps ? `a lap of about ${km} km` : `about ${km} km of ${noun(kind)}`}.` }))),
+    ask('biome', offer(kind.biomes)), ask('ground', offer(kind.grounds)), ask('profile', offer(kind.profiles)), ask('laps', (kind.laps ?? [0]).map((n) => ({ value: n, name: String(n), tip: SAY[`laps ${n}`] ?? `A race over ${n} laps.` }))), ask('obstacles', offer(kind.levels)),
   ];
 }
 
@@ -61,16 +66,17 @@ export function readSeed(text) {
   return /^\d+$/.test(t) && seed <= 0xffffffff ? { seed } : { why: 'The seed is a whole number from 0 to 4294967295. Type one, or roll the dice.' };
 }
 
-/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks, 12 obstacles". An obstacle is all that lies at one spot. Of forks only a kind that has them speaks. */
-export function factsOf({ length, climb, forks, obstacles, terrain }) {
-  const recipe = terrain.lab.trail, { way } = PROFILES.find((p) => p.id === recipe.profile);
-  return `${inKm(length)}, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}${kindOf(recipe).forks ? `, ${forks} ${forks === 1 ? 'fork' : 'forks'}` : ''}${obstacles ? `, ${obstacles} ${obstacles === 1 ? 'obstacle' : 'obstacles'}` : ''}`;
+/** The facts of a map that generateTrail made, in one line: "2.6 km, climbs 150 m, 4 forks, 12 obstacles". An obstacle is all that lies at one spot. Of forks only a kind that has them speaks. One that is raced over laps: "0.35 km a lap, 3 laps, 12 obstacles". */
+export function factsOf({ length, climb, forks, obstacles, terrain, laps }) {
+  const recipe = terrain.lab.trail, { way } = PROFILES.find((p) => p.id === recipe.profile), things = obstacles ? `, ${obstacles} ${obstacles === 1 ? 'obstacle' : 'obstacles'}` : '';
+  if (laps) return `${inKm(length)} a lap, ${laps} laps${things}`;
+  return `${inKm(length)}, ${way < 0 ? 'drops' : 'climbs'} ${climb.toFixed(0)} m${way ? '' : ' in all'}${kindOf(recipe).forks ? `, ${forks} ${forks === 1 ? 'fork' : 'forks'}` : ''}${things}`;
 }
 
 /** The preview in words, for whoever does not see it. */
 export function viewWords(made) {
   const { x, z, goal } = made.terrain.zones[0], edge = (a, b) => (Math.abs(b) >= Math.abs(a) ? (b > 0 ? 'top' : 'bottom') : a > 0 ? 'left' : 'right');   // as render/groundMap.js lays the map
-  return `Map of the ${noun(kindOf(made.terrain.lab.trail))} from above, and how its height changes: ${factsOf(made)}. It starts at the ${edge(x, z)} and ends at the ${edge(goal[0], goal[1])}.`;
+  return `Map of the ${noun(kindOf(made.terrain.lab.trail))} from above, and how its height changes: ${factsOf(made)}. ${made.laps ? `Its line, where every lap starts and ends, is at the ${edge(goal[0], goal[1])}` : `It starts at the ${edge(x, z)} and ends at the ${edge(goal[0], goal[1])}`}.`;
 }
 
 /**
@@ -148,10 +154,10 @@ export async function create(previews, name, { free, keep, still = () => true, s
 
 const $ = (id) => document.getElementById(id);
 const AMBER = '#ffb320', BONE = '#ece5d0', GREEN = '#6fd16a', SOOT = '#14140f';
-/** The two ends of the trail, on the map and on its profile: a dot where it starts, a square where it finishes. */
-const ends = (g, [ax, ay], [bx, by], r) => {
+/** The two ends of the trail, on the map and on its profile: a dot where it starts, a square where it finishes. A lap has one mark, the square of its line: without the first of the two places, none is drawn there. */
+const ends = (g, a, [bx, by], r) => {
   g.lineWidth = r / 2.5; g.strokeStyle = SOOT;
-  g.fillStyle = BONE; g.beginPath(); g.arc(ax, ay, r, 0, 6.3); g.stroke(); g.fill();
+  if (a) { g.fillStyle = BONE; g.beginPath(); g.arc(a[0], a[1], r, 0, 6.3); g.stroke(); g.fill(); }
   g.fillStyle = GREEN; g.beginPath(); g.rect(bx - r, by - r, 2 * r, 2 * r); g.stroke(); g.fill();
 };
 
@@ -189,7 +195,7 @@ export class TrailForm {
 
   /** The choices as they stand go to the preview. */
   _ask(wait) {
-    const { seed, why } = readSeed($('trail-seed').value), choice = { kind: this._picked('kind'), size: Number(this._picked('size')), seed, biome: this._picked('biome'), ground: this._picked('ground'), profile: this._picked('profile'), obstacles: this._picked('obstacles') };
+    const { seed, why } = readSeed($('trail-seed').value), choice = { kind: this._picked('kind'), size: Number(this._picked('size')), seed, biome: this._picked('biome'), ground: this._picked('ground'), profile: this._picked('profile'), obstacles: this._picked('obstacles'), ...(Number(this._picked('laps')) && { laps: Number(this._picked('laps')) }) };
     $('trail-seed').setAttribute('aria-invalid', String(!!why));
     if (why) this.previews.refuse(choice, why); else this.previews.ask(choice, wait);
   }
@@ -205,7 +211,7 @@ export class TrailForm {
   }
 
   /** The map from above, with the woods as dots, the forks as thin lines, the trail as a thick one, what lies on them, and its two ends. */
-  _map({ terrain: t }) {
+  _map({ terrain: t, laps }) {
     const c = $('trail-map'), g = c.getContext('2d'), at = onMap(t, c.width), [X, Y] = at, { x, z, goal } = t.zones[0];
     drawGround(c, t);
     g.fillStyle = 'rgba(16, 34, 14, 0.75)'; for (const o of t.trees) if (!PROPS[o.kind].lies) g.fillRect(X(o.x) - 1.5, Y(o.z) - 1.5, 3, 3);
@@ -213,7 +219,7 @@ export class TrailForm {
     t.roads.forEach((P, i) => { g.strokeStyle = SOOT; g.lineWidth = i ? 5 : 8; traceRoad(g, P, at); });
     t.roads.slice().reverse().forEach((P, i, all) => { const trail = i === all.length - 1; g.strokeStyle = trail ? AMBER : BONE; g.lineWidth = trail ? 4.5 : 2.5; traceRoad(g, P, at); });
     this._things(g, t, at);
-    ends(g, [X(x), Y(z)], [X(goal[0]), Y(goal[1])], 9);
+    ends(g, laps ? null : [X(x), Y(z)], [X(goal[0]), Y(goal[1])], 9);
   }
 
   /** What lies on the trail and its forks, dark on the light line: a log as a bar across it, anything else as a dot. Larger than life, or none of it would show on a large pad. Not what lies in the woods. */
@@ -226,13 +232,13 @@ export class TrailForm {
     }
   }
 
-  /** How high the trail is from its start to its finish. */
-  _profile({ heights }) {
+  /** How high the trail is from its start to its finish; of a track with laps one lap, from the line to the line. */
+  _profile({ heights, laps }) {
     const c = $('trail-height'), g = c.getContext('2d'), w = c.width, h = c.height = Math.round(w * c.clientHeight / c.clientWidth) || 112, { points } = profileLine(heights, w, h, 14), last = points[points.length - 1];
     g.lineJoin = 'round'; g.lineWidth = 4.5; g.strokeStyle = AMBER; g.fillStyle = 'rgba(255, 179, 32, 0.22)';
     const line = () => { g.beginPath(); points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); };
     line(); g.lineTo(last[0], h); g.lineTo(points[0][0], h); g.fill(); line(); g.stroke();
-    ends(g, points[0], last, 9);
+    ends(g, laps ? null : points[0], last, 9); if (laps) ends(g, null, points[0], 9);
   }
 
   async _create() {

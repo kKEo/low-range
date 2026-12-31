@@ -33,7 +33,7 @@ for (const kind of KINDS) {
 // The trail is offered as it was before there were kinds.
 {
   const [, ...rest] = choicesOf(KINDS[0]), ids = (k) => rest.find((c) => c.key === k).items.map((i) => i.value).join();
-  check(KINDS[0].id === 'trail' && ids('size') === '256,384,512' && ids('biome') === BIOMES.map((r) => r.id).join() && ids('ground') === GROUNDS.map((r) => r.id).join() && ids('profile') === PROFILES.map((r) => r.id).join() && ids('obstacles') === OBSTACLES.map((r) => r.id).join() && rest.map((c) => c.first).join() === '256,pine-forest,hardpack,uphill,many', `choices: the form begins with a trail, and of a trail with ${rest.map((c) => c.first).join(', ')}`);
+  check(KINDS[0].id === 'trail' && ids('size') === '256,384,512' && ids('biome') === BIOMES.map((r) => r.id).join() && ids('ground') === GROUNDS.map((r) => r.id).join() && ids('profile') === PROFILES.map((r) => r.id).join() && ids('obstacles') === OBSTACLES.map((r) => r.id).join() && ids('laps') === '0' && rest.map((c) => c.first).join() === '256,pine-forest,hardpack,uphill,0,many', `choices: the form begins with a trail, and of a trail with ${rest.map((c) => c.first).join(', ')}`);
 }
 
 // The seed: a new one from the dice, and one that is typed.
