@@ -71,14 +71,14 @@ export const OBSTACLES = [
   { id: 'rough', name: 'Rough', apart: [14, 18], log: [0.25, 0.2], rock: [0.28, 0.17], strewn: [0.1, 0.28], stump: [0.25, 0.2], roots: [0.14, 0.12], pace: 12, say: 'Large things lie on it, close together: take it at a crawl.' },
 ];
 /**
- * The same for a rock crawl, which is a gully: boulders side by side along both its edges, so that no way leads round, and slabs of stone in the road to climb over. apart: from the middle of one slab to that of the next, metres.
+ * The same for a rock crawl, which is a gully: banks of boulders and smaller rocks along both its edges, so that no way leads round, and slabs of stone in the road to climb over. apart: from the middle of one slab to that of the next, metres.
  * rock: how high a slab comes out of the ground. broad: how far a slab reaches from its middle. boulder: how high the walls are. On `many` the stock truck gets through in low range, locked, at a crawl; on `rough` nobody is promised to.
  */
 export const CRAWLS = [
   { id: 'none', name: 'None' },
-  { id: 'some', name: 'Some', apart: [2, 2], rock: [0.08, 0.1], broad: [0.4, 1], boulder: [0.8, 0.4], pace: 12, say: 'Low slabs lie in it, between two rows of boulders.' },
-  { id: 'many', name: 'Many', apart: [1.1, 1], rock: [0.1, 0.18], broad: [0.4, 1.4], boulder: [0.9, 0.3], pace: 8, say: 'The way is slab after slab, small ones and large ones, between two rows of boulders: low range, both differentials locked, at a crawl.' },
-  { id: 'rough', name: 'Rough', apart: [1.1, 0.9], rock: [0.18, 0.24], broad: [0.5, 1.4], boulder: [0.9, 0.3], pace: 6, say: 'The way is slab upon slab, up to 42 cm high, between two rows of boulders. The stock truck hardly ever gets through, and with upgrades nobody promises it.' },
+  { id: 'some', name: 'Some', apart: [2, 2], rock: [0.08, 0.1], broad: [0.4, 1], boulder: [0.8, 0.4], pace: 12, say: 'Low slabs lie in it, between two banks of boulders.' },
+  { id: 'many', name: 'Many', apart: [1.1, 1], rock: [0.1, 0.18], broad: [0.4, 1.4], boulder: [0.9, 0.3], pace: 8, say: 'The way is slab after slab, small ones and large ones, between two banks of boulders: low range, both differentials locked, at a crawl.' },
+  { id: 'rough', name: 'Rough', apart: [1.1, 0.9], rock: [0.18, 0.24], broad: [0.5, 1.4], boulder: [0.9, 0.3], pace: 6, say: 'The way is slab upon slab, up to 42 cm high, between two banks of boulders. The stock truck seldom gets through, and with upgrades nobody promises it.' },
 ];
 /** How the legs of a serpentine lie: about how far apart they are, the radius of the hairpins, how far the line sways to a side, each as [least, how much more at most]; over how many metres it sways, and how long a leg is straight at either end. All in metres. */
 const WIDE = { apart: [58, 20], radius: [20, 4], sway: [5, 4], wave: 95, ease: 60 }, TIGHT = { apart: [30, 9], radius: [9.5, 1.5], sway: [1.6, 1.2], wave: 38, ease: 18 };
@@ -93,7 +93,7 @@ const WIDE = { apart: [58, 20], radius: [20, 4], sway: [5, 4], wave: 95, ease: 6
  *   biomes, grounds, profiles   which of those above it goes with
  *   levels    its levels of obstacles, the one without any first
  *   first     what the New trail form begins with, by the choice, where that is not the first there is
- *   gully     boulders along both its edges and slabs in between, in place of the spots of its country, see gully
+ *   gully     banks of rock along both its edges and slabs in between, in place of the spots of its country, see gully
  *   rise      in place of what its country says there. Left out, the country has its say
  *   tip       what the tip of its start says besides
  *   run       how the bench driver and the robots take it, as in a lab file. Left out, as any start
@@ -120,6 +120,7 @@ const APART = 26;                // how near a fork may come to another part of 
 const HEAD = 8;                  // the start is this far along the trail, and the finish as far from its end, metres
 const TRIES = 8;                 // how often a trail that does not pass walkTrail is made anew, each time from other streams of the same seed
 const BESIDE = 1.7;               // the boulders along a rock crawl leave this much free from the middle, metres: the stock truck is 0.95 m wide to either side, and in a hairpin its rear wheels cut in by 0.4
+const BANK = 0.4;                // along the bank behind those boulders another rock is tried this often on average, metres; on a road of more than 250 m less often, or there would be no room left for the woods (TREES)
 const LEDGE = 4;                  // the road of a rock crawl is level for this far to either side of its middle, metres, so that the boulders stand on it and not on the bank
 const CLEAR = 14;                // nothing lies on the trail this near to where the truck starts and finishes, nor where a fork leaves or joins, metres
 const TREES = 3500;              // the most trees, bushes and things on a map: a shared track may have 4000, and whoever edits it wants some to plant
@@ -381,15 +382,25 @@ const SPOTS = {
 };
 
 /**
- * What lies on a rock crawl: a row of boulders along either edge of the road P, side by side and across the end behind the start, and slabs of all sizes in the road between them.
- * Returns how many slabs there are.
+ * What lies on a rock crawl. Along either edge of the road P, and across its end behind the start, boulders so near to each other that no truck gets out between them, some further forward and some further back; behind them a bank of rocks of every size,
+ * more small ones than large ones and some of them broad and flat, that is wide in one place and narrow in the next; and rubble at their foot. And in the road slabs of all sizes. free: where nothing may lie in it.
+ * Returns how many slabs there are, and all of it.
  */
 function gully(P, { apart, rock, broad, boulder }, rand, free) {
   const far = along(P), total = far[far.length - 1], things = [], of = ([least, more], part = rand()) => least + part * more; let slabs = 0;
   const at = (s, o) => { let i = far.findIndex((f) => f >= s); i = i < 0 ? P.length - 1 : Math.max(1, i); const [ax, az] = P[i - 1], l = far[i] - far[i - 1], ux = (P[i][0] - ax) / l, uz = (P[i][1] - az) / l, d = s - far[i - 1]; return [ax + ux * d + uz * o, az + uz * d - ux * o]; };
-  const wall = () => { const h = of(boulder); return [h * (1 + 0.3 * rand()), h]; };
-  for (const e of [-1, 1]) for (let s = 0, [r, h] = wall(); s < total;) { things.push(lying(PROP.STONE, ...at(s, e * (BESIDE + 0.05 + 0.25 * rand() + r)), rand() * 40, r, h)); const next = wall(); s += 0.8 * (r + next[0]); [r, h] = next; }
-  for (const o of [-1.9, 0, 1.9]) { const [r, h] = wall(); things.push(lying(PROP.STONE, ...at(-BESIDE - 0.1 - r, o), rand() * 40, r, h)); }
+  const stone = ([x, z], r, h) => things.push(lying(PROP.STONE, x, z, rand() * 40, r, h)), wall = () => { const h = of(boulder); return [h * (1 + 0.45 * rand() ** 2), h]; };
+  for (const e of [-1, 1]) {   // whatever would reach into the road where it bends is left out: the walk would find it, and the map would be grown again with another line
+    for (let s = 0, [r, h] = wall(); s < total;) { const q = at(s, e * (BESIDE + 0.05 + 0.9 * rand() ** 1.6 + r)); if (off(P, ...q) - r > BESIDE + 0.01) stone(q, r, h); const next = wall(); s += 0.68 * (r + next[0]); [r, h] = next; }
+    const [a, b] = [rand() * 6.3, rand() * 6.3], deep = (s) => 3.6 + 2.2 * Math.sin(s / 6 + a) * Math.sin(s / 15 + b) + 0.6 * rand();   // how wide the bank is there, metres
+    for (let s = 0; s < total; s += BANK * Math.max(1, total / 250) * (0.4 + 1.2 * rand())) {
+      const flat = rand() < 0.2, r = flat ? 0.8 + 1.1 * rand() : 0.25 + 1.25 * rand() ** 1.7, h = r * (flat ? 0.4 : 0.55 + 0.4 * rand()), q = at(s, e * (BESIDE + 1.2 + deep(s) * rand() + 0.4 * r));
+      if (off(P, ...q) - r > BESIDE + 0.5 && !things.some((o) => Math.hypot(o.x - q[0], o.z - q[1]) < 0.55 * Math.max(o.r, r))) things.push(lying(flat ? PROP.FLAGSTONE : PROP.STONE, ...q, rand() * 40, r, h));   // not one inside the other, and none in the road, also not in the next bend
+    }
+    for (let s = 0; s < total; s += 1 + 3 * rand()) { const r = 0.12 + 0.2 * rand(), q = at(s, e * (BESIDE - 0.25 + 0.5 * rand() + r)); if (!free.some(([x, z]) => Math.hypot(x - q[0], z - q[1]) < CLEAR + r)) stone(q, r, Math.min(r * 0.8, rock[0] + rock[1])); }
+  }
+  for (const o of [-1.9, 0, 1.9]) { const [r, h] = wall(); stone(at(-BESIDE - 0.1 - 0.5 * rand() - r, o), r, h); }
+  for (let k = 0; k < 9; k++) { const r = 0.25 + 0.7 * rand() ** 2; stone(at(-BESIDE - 2.4 - 1.6 * rand() - r, (rand() - 0.5) * 7), r, r * (0.6 + 0.35 * rand())); }
   for (let s = CLEAR; s < total - CLEAR; s += of(apart)) {
     const h = of(rock), r = Math.max(of(broad, rand() ** 1.5), h / PROPS[PROP.FLAGSTONE].ratio), [x, z] = at(s, (rand() - 0.5) * 2 * 1.4);   // more small ones than large ones
     if (free.some(([a, b]) => Math.hypot(a - x, b - z) < CLEAR + r)) continue;
@@ -459,7 +470,7 @@ export function walkTrail(terrain) {
   const free = kept(terrain);
   for (const q of laid) {
     if (!level.apart) { out.tree = Math.min(out.tree, ...terrain.roads.map((P) => off(P, q.x, q.z) - q.r)); continue; }
-    if (level.boulder && q.kind === PROP.STONE && q.h <= level.boulder[0] + level.boulder[1] + 1e-6 && Math.min(...terrain.roads.map((P) => off(P, q.x, q.z))) - q.r >= BESIDE) continue;   // one of the boulders along its edge
+    if (level.boulder && q.h <= level.boulder[0] + level.boulder[1] + 1e-6 && Math.min(...terrain.roads.map((P) => off(P, q.x, q.z))) - q.r >= BESIDE) continue;   // one of the rocks along its edge
     const most = level[tall[q.kind]]; out.high = Math.max(out.high, q.h); if (!most || q.h > Math.max(most[0] + most[1], level.strewn && (q.kind === PROP.STONE || q.kind === PROP.ROCK) ? level.strewn[0] + level.strewn[1] : 0) + 1e-6) large.push(q);
     for (const [x, z] of free) out.clear = Math.min(out.clear, gap(q, x, z));
   }

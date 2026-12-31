@@ -15,7 +15,7 @@ import { drawGround, onMap, traceRoad } from './render/groundMap.js';
 /** What a player reads of each choice that trail.js has, by its id: what a kind of track is like, what the country looks like, what the ground asks of the driver, where the trail goes. Where a kind needs other words for one of them, they stand under both ids, as in 'trail rough'. */
 export const SAY = {
   trail: 'One long way from one edge of the pad to the other, with hairpins, and with forks that join it again.',
-  crawl: 'Short, steep and tight: a gully with boulders along both sides, and slabs of stone in the way. Low range, and slowly.',
+  crawl: 'Short, steep and tight: a gully between banks of boulders, with slabs of stone in the way. Low range, and slowly.',
   'pine-forest': 'Hills under tall conifers, on grass and earth.',
   'mixed-woodland': 'Rolling hills, dense with leafy trees, conifers and bushes.',
   'rocky-upland': 'Bare rock and gravel with ridges between the bends, and few trees. Without mud, the trail is steeper here.',
@@ -31,7 +31,7 @@ export const SAY = {
   some: 'A rock, a log or roots now and then, as on the trails of the open world.',
   many: 'Something to climb over or steer round every few truck lengths. Slow down, and pick a line.',
   rough: 'Large rocks and logs, close together. Take low range and go at a crawl, or you will tip over.',
-  'crawl none': 'The bare road, without boulders or slabs. The climb and the bends are enough to do.',
+  'crawl none': 'The bare road, without rocks or slabs. The climb and the bends are enough to do.',
   'crawl some': 'Low slabs, up to 18 cm, with room between them. A good way to begin.',
   'crawl many': 'Slab after slab, small and large, up to 28 cm. In low range, locked and at a crawl, the truck gets through as it comes.',
   'crawl rough': 'Slabs upon slabs, up to 42 cm. Too much for most trucks. Fit the Rock crawler upgrades and pick your line: nobody promises that you get through.',
