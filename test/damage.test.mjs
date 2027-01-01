@@ -6,6 +6,7 @@ import { analyticGround } from '../src/physics/ground.js';
 import { TruckContacts } from '../src/physics/contact.js';
 import { PARTS, PLACES, WHEEL, SPRING, STEERING, ENGINE, BODY } from '../src/physics/damage.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
+import { tuned, BUILT_IN, TABLE } from '../src/tuning.js';
 import { SURF } from '../src/surfaces.js';
 import { buildLab } from '../src/lab.js';
 import { driveStart } from '../tools/bench.mjs';
@@ -16,8 +17,8 @@ const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if
 const DT = ENV.substep, pc = (x) => `${Math.round(x * 100)} %`, all = (v) => PARTS.map((_, i) => v.damage.wear(i));
 const flat = (surf = SURF.DIRT) => analyticGround(() => 0, surf), ledge = (h) => analyticGround((x, z) => (z < 6 ? 0 : z < 6.05 ? (z - 6) / 0.05 * h : h), SURF.ASPHALT);
 const withTree = (x, z) => { const g = flat(), L = [{ x, z, y: 0, r: 0.17, h: 7, solid: 0.5 }]; g.propsNear = () => L; return g; };
-const fresh = (ground, { speed = 0, up = 0, on = true } = {}) => {
-  const v = new Vehicle(ground); v.damage.on = on; v.reset(0, 0, 0);
+const fresh = (ground, { speed = 0, up = 0, on = true, tuning = {} } = {}) => {
+  const v = new Vehicle(ground, VEHICLE, { ...ENV, tuning: tuned(tuning).numbers }); v.damage.on = on; v.reset(0, 0, 0);
   for (const b of [v.chassis, ...v.axles.map((a) => a.body)]) { b.vz = speed; b.py += up; } for (const w of v.wheels) w.omega = speed / VEHICLE.tire.radius;
   return v;
 };
@@ -31,11 +32,28 @@ const broken = (v, ...parts) => { for (const p of parts) v.damage.state[p] = 1; 
     ['a drop of 1 m', drive(fresh(flat(), { up: 1 }), 2.5), 0, 0], ['of 2 m', drive(fresh(flat(), { up: 2 }), 2.5), 0.1, 0.3], ['of 3 m', drive(fresh(flat(), { up: 3 }), 2.5), 0.35, 0.65], ['of 5 m', drive(fresh(flat(), { up: 5 }), 2.5), 0.75, 1],
     ['a 20 cm step at 36 km/h', drive(fresh(ledge(0.2), { speed: 10 }), 2.5), 0, 0], ['a 30 cm step at 54 km/h', drive(fresh(ledge(0.3), { speed: 15 }), 2.5), 0.15, 0.45], ['a 50 cm step at 54 km/h', drive(fresh(ledge(0.5), { speed: 15 }), 2.5), 1, 1],
   ]) { const w = wheel(v); rows.push(`${name} ${pc(w)}`); if (w < lo || w > hi) wrong.push(`${name} should wear a wheel by ${pc(lo)} to ${pc(hi)}`); }
-  check(!wrong.length, `hits: a wheel is worn by ${rows.join(', ')}${wrong.map((w) => `. ${w}: see "tough" in src/physics/config.js`).join('')}`);
+  check(!wrong.length, `hits: a wheel is worn by ${rows.join(', ')}${wrong.map((w) => `. ${w}: see src/tuning.js`).join('')}`);
   const tree = (speed) => drive(fresh(withTree(0.3, 6), { speed }), 1.5), slow = tree(4), fast = tree(15), brush = drive(fresh(withTree(1.0, 6), { speed: 8 }), 2), dents = (v) => Array.from({ length: PLACES }, (_, i) => v.damage.dent(i));
   const nose = dents(slow).slice(0, 3).reduce((a, b) => a + b), rest = dents(slow).slice(3).reduce((a, b) => a + b);
   check(slow.damage.wear(ENGINE) > 0.05 && slow.damage.wear(ENGINE) < 0.3 && fast.damage.stopped && nose > 0.03 && rest === 0 && brush.damage.wear(STEERING) > 0.2 && brush.damage.pull > 0,
     `hits: nose first into a tree at 14 km/h wears the engine by ${pc(slow.damage.wear(ENGINE))} and the body by ${pc(slow.damage.wear(BODY))}, with a dent of ${(nose * 100).toFixed(0)} cm in the nose and none elsewhere; at 54 km/h the engine stops; a tree that the left front wheel runs into bends the steering to the left, by ${(brush.damage.pull * 180 / Math.PI).toFixed(1)}°`);
+}
+
+// How tough the parts are is the world's to say (src/tuning.js), and each world has numbers of its own.
+{
+  const fall = (tuning, up = 2) => drive(fresh(flat(), { up, tuning }), 2.5), wheel = (v) => Math.max(...[0, 1, 2, 3].map((i) => v.damage.wear(WHEEL + i))), step = (tuning) => drive(fresh(ledge(0.3), { speed: 15, tuning }), 2.5), tree = (tuning) => drive(fresh(withTree(0.3, 6), { speed: 4, tuning }), 1.5);
+  const once = wheel(fall({})), half = wheel(fall({ 'damage.wheel.takes': 2 * BUILT_IN['damage.wheel.takes'] })), none = wheel(fall({ 'damage.wheel.from': 5e5 })), again = wheel(fall({}));
+  check(once > 0.1 && Math.abs(half - once / 2) < 1e-9 && none === 0 && again === once, `tuning: a drop of 2 m wears a wheel by ${pc(once)}, by ${pc(half)} when it takes twice as much to break it, and by ${pc(none)} when only higher loads count; a world with the built-in numbers does not notice`);
+  const [s1, s2, t1, t2] = [step({}), step({ 'damage.trees': 0.5 }), tree({}), tree({ 'damage.trees': 0.5 })];
+  check(all(s1).join() === all(s2).join() && wheel(s1) > 0 && t2.damage.wear(BODY) < t1.damage.wear(BODY) * 0.5 && t2.damage.wear(ENGINE) < t1.damage.wear(ENGINE) * 0.5 && Math.abs(t1.chassis.pz - t2.chassis.pz) < 1e-9, `tuning: with half of a tree's push counted, a tree wears the body by ${pc(t2.damage.wear(BODY))} in place of ${pc(t1.damage.wear(BODY))} and stops the truck at the same place, and a step wears what it did`);
+  const long = broken(fresh(flat(), { tuning: { 'damage.repair.most': 11 } }), WHEEL), short = broken(fresh(flat(), { tuning: { 'damage.repair.least': 0, 'damage.repair.most': 0 } }), WHEEL); for (const v of [long, short]) v.recover();
+  check(long.damage.wait === 11 && short.damage.wait === 0 && short.damage.worst === 0, 'tuning: the repair takes the time that is set, or none');
+  const w = new World(flat(), { ...ENV, tuning: tuned({ 'damage.trees': 0.3 }).numbers }); check(w.add(VEHICLE, { x: 0, z: 0, heading: 0 }).damage.trees === 0.3 && new World(flat()).add(VEHICLE, { x: 0, z: 0, heading: 0 }).damage.trees === 1, 'tuning: a world hands its numbers to the trucks in it');
+}
+{
+  const t = tuned({ 'damage.trees': 0.6, 'damage.whel.takes': 5, 'damage.body.from': '9', 'damage.body.takes': NaN, constructor: 1, 'damage.engine.from': 1e9 }), turned = tuned({ 'damage.repair.least': 8 }), odd = [null, [], 'x', 5].map((g) => tuned(g));
+  check(t.numbers['damage.trees'] === 0.6 && Object.keys(BUILT_IN).every((k) => k === 'damage.trees' || t.numbers[k] === BUILT_IN[k]) && Object.keys(t.numbers).length === TABLE.length && t.faults.length === 5 && /whel.*Correct the name/.test(t.faults[0]) && /from 1000 to/.test(t.faults[1]) && turned.numbers['damage.repair.least'] === 1 && /or less/.test(turned.faults[0]) && odd.every((o) => o.faults.length === 1 && JSON.stringify(o.numbers) === JSON.stringify(BUILT_IN)) && !tuned().faults.length,
+    `tuning: what makes no sense is left out with a word on what to do, and the rest counts (${t.faults[1]})`);
 }
 
 // Trucks that hit each other are both dented, each where it was hit.
@@ -58,7 +76,7 @@ const broken = (v, ...parts) => { for (const p of parts) v.damage.state[p] = 1; 
       n++; if (ends[1][1] > 0) wrong.push(`${id}, ${zone.name}: worn by ${pc(ends[1][1])}`); else if (ends[0][0] !== ends[1][0]) wrong.push(`${id}, ${zone.name}: drives otherwise with damage on`);
     }
   }
-  check(!wrong.length, wrong.length ? `bench: ${wrong.join('; ')}. The labs, driven as they say, must do no damage: see "tough" in src/physics/config.js` : `bench: on ${n} of its hardest starts nothing is worn, and the truck drives the same to the last bit with damage on`);
+  check(!wrong.length, wrong.length ? `bench: ${wrong.join('; ')}. The labs, driven as they say, must do no damage: see src/tuning.js` : `bench: on ${n} of its hardest starts nothing is worn, and the truck drives the same to the last bit with damage on`);
   const off = fresh(ledge(0.5), { speed: 15, on: false }), plain = new Vehicle(flat());
   check(drive(off, 2).damage.worst === 0 && off.damage.broken === 0 && off.stateSize === plain.stateSize && fresh(flat()).stateSize > plain.stateSize, 'switched off, the same step that costs two wheels does nothing, and the state of the truck is as long as it was without damage');
 }

@@ -111,6 +111,34 @@ worst part was; in a timed run it counts as a recovery. Going to a start repairs
 To be without, switch **Damage** off under **Set-up** on the start card. The choice is kept in the browser, and medals and best times
 are the same with and without. Online games have no damage yet, and with `make dev` other drivers do not see yours.
 
+### How tough the trucks are
+
+The numbers behind this can be changed on the server the page comes from, without changing the code. They are in `tuning.json`
+in the server's data folder; here that is `.data/tuning.json`, for `make dev` and `make online` alike. It names only what is to be
+other than built in:
+
+```json
+{ "damage.wheel.takes": 6400, "damage.trees": 0.6 }
+```
+
+| Name | Built in | What it does |
+| --- | --- | --- |
+| `damage.<part>.from` | `wheel` 65000, `spring` 115000, `steering` 35000, `engine` 45000, `body` 32000 N | Only what a load has above this counts. Higher: small hits do nothing |
+| `damage.<part>.takes` | `wheel` 3200, `spring` 1200, `steering` 2000, `engine` 18000, `body` 22000 N s | How much of that breaks the part. Twice as high: half the damage |
+| `damage.trees` | 1 | The share of a tree's push that counts as damage. The crash itself stays the same |
+| `damage.repair.least`, `damage.repair.most` | 1 s, 5 s | How long a scratch takes to repair, and a broken part |
+
+```sh
+make admin DO="tuning"                            # all of them, and which are changed
+make admin DO="tuning set damage.wheel.takes 6400"
+make admin DO="tuning reset damage.wheel.takes"   # without a name: all of them
+```
+
+Then load the page again: a change counts for pages loaded after it. The dev server has it at once, the game server within half a
+minute and without a start. Whoever is driving keeps the numbers they have. A mistake in the file stops nothing. A wrong name or a value
+out of range is left out, and of a file that is not valid JSON nothing is taken. `tuning` says what to put right, and so do the start
+card with `make dev` and the log of the game server. A page on GitHub Pages has no server behind it, and drives with the numbers as built in.
+
 ## Lab tracks
 
 A lab is a level pad, 64 to 512 m across, with one obstacle or a short track on it, or a trail map. With `make dev`, pick
@@ -1115,8 +1143,9 @@ A part may have `after(dt)`, run once the bodies have moved, and a `state` array
 
 **Damage** (`src/physics/damage.js`) is the first part of the step, and off unless `world.damage` is set to `true`. Eleven
 parts of a truck then wear, each from 0 to 1, by the share of a load above a limit, for as long as that lasts. The limits are in
-the spec, under `tough`; driving the labs as their starts say stays below them. At 1 a part is broken, and the world tells it
-as an event (`'broke'`):
+`src/tuning.js` and come with the world (`new World(ground, { ...ENV, tuning })`), which keeps them for as long as it lasts; what a
+server may change of them is under Damage, above. Driving the labs as their starts say stays below the built-in ones. At 1 a part is
+broken, and the world tells it as an event (`'broke'`):
 
 | Part | What wears it | What it does |
 | --- | --- | --- |
@@ -1126,7 +1155,7 @@ as an event (`'broke'`):
 | Engine | The nose against anything | It loses power from half on. Broken, it stops |
 | Body | The body against anything, but for what its frame bears from below | It has dents, at twelve places |
 
-`recover` repairs everything, and holds the truck for 1 to 5 seconds, by how worn its worst part was. A start, or being put
+`recover` repairs everything, and holds the truck for 1 to 5 seconds (unless set otherwise), by how worn its worst part was. A start, or being put
 somewhere, gives a whole truck at once. What is worn is part of `vehicle.getState()` while damage is on.
 What the page makes of it is under Damage, above.
 
@@ -1205,7 +1234,7 @@ What each file checks:
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
 to the step, and the two tyre models against each other. `test/damage.test.mjs` checks what hits wear a truck and by how much, that the
-labs do not, what each broken part does, and the repair. `test/loose.test.mjs` checks what is seen of it: that a wheel which came off rolls and comes to rest, how worn and
+labs do not, what each broken part does, the repair, and that the numbers of `src/tuning.js` do what they say. `test/loose.test.mjs` checks what is seen of it: that a wheel which came off rolls and comes to rest, how worn and
 lost parts are drawn, and what the dash says. `test/world.test.mjs` generates the real world, drives every obstacle,
 follows both trails from end to end, there and back, and checks the puddles and pools on them: that they are the same every time, hold water, stand where they may, and that the stock truck gets through each pool and round it.
 `test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
@@ -1346,7 +1375,7 @@ models/                 glTF models (.glb): the stock truck and the post
 landing/                a page that presents the project, with screenshots (http://127.0.0.1:8377/landing/ while the server runs)
 server/                 the game server: server (its door), config (its settings), api, online (games and connections), worker and
                         game (the driving), check (is a track fit for others?), store (accounts and tracks, in SQLite), signin,
-                        limits (how much one address may ask), files (what is handed out), pages (terms and privacy), admin (the
+                        limits (how much one address may ask), tuning (tuning.json), files (what is handed out), pages (terms and privacy), admin (the
                         operator's tool), load (robots that measure it); for the record of activity: activity (the main thread's
                         side), activityStore (the file, in a thread of its own), visit (reads what pages tell), meters (measures
                         the server), errors (what goes wrong), dashboard (who may in, and the questions)
@@ -1364,6 +1393,7 @@ src/physics/            body, vehicle (bodies, state, the order of the step), co
 src/render/             sun shafts and motion blur (lens), terrain mesh, what the ground looks like (soil), the water of pools (pools), tyre marks (tracks), dirt on the trucks (dirt), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, what lies on the ground (lying: its meshes; grain: what it is made of), plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
+src/tuning.js           the numbers a server may change: how tough the trucks are (server/tuning.mjs reads the file)
 src/damagePanel.js      damage on the page: the switch, the indicator and its words
 src/loose.js            the wheels that came off: where they roll (no drawing, runs under Node)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)

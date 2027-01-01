@@ -8,6 +8,7 @@ import { readConfig } from './config.mjs';
 import { Store, SWITCHES } from './store.mjs';
 import { ActivityStore } from './activityStore.mjs';
 import { ROOM } from './api.mjs';
+import { tuningCommand, FILE as TUNING } from './tuning.mjs';
 import { clean } from '../src/online.js';
 
 const HELP = `Tracks
@@ -31,6 +32,9 @@ Server
   switch                     how the switches stand
   switch <name> <on|off>     games, uploads or contact
   notice [text]              a line for everyone on the start card; nothing takes it away
+  tuning                     the numbers that can be changed, as how much damage a hit does, and which ones are
+  tuning set <name> <number> change one. It counts for pages loaded from half a minute later on
+  tuning reset [name]        have one as built in again, or all of them
   numbers [days]             games, drivers and tracks a day
   backup <file>              a copy of the whole file, safe while the server runs`;
 
@@ -81,8 +85,8 @@ async function erase(store, id, { file, days, patience = PATIENCE }) {
   ].filter(Boolean).join('\n');
 }
 
-/** One command. Returns the text to print. record: { file, days }, the record of activity; only "erase" needs it. */
-export async function admin(store, [what, ...rest], record = {}) {
+/** One command. Returns the text to print. record: { file, days }, the record of activity; only "erase" needs it. tuning: where tuning.json is; only "tuning" needs it, and nothing else. */
+export async function admin(store, [what, ...rest], record = {}, tuning = '') {
   const wrong = (text) => { throw new Wrong(text); };
   const track = (id = rest[0] || '') => store.track(String(id).toUpperCase()) || wrong(`There is no track "${id}".`);
   const reason = () => clean(rest.slice(1).join(' '), 300) || wrong('Give a reason: the track\'s maker sees it.');
@@ -131,6 +135,7 @@ export async function admin(store, [what, ...rest], record = {}) {
       store.set(rest[0], rest[1]); return `${rest[0]} ${rest[1]}. It takes effect within half a minute.`;
     }
     case 'notice': store.set('notice', clean(rest.join(' '), 200)); return rest.length ? 'The notice is up.' : 'The notice is gone.';
+    case 'tuning': return tuningCommand(tuning, rest);
     case 'numbers': {
       const days = Math.max(1, Math.min(400, Number(rest[0]) || 7)), out = new Map();
       for (const r of store.list('SELECT * FROM numbers WHERE day >= ? ORDER BY day, what', new Date(store.now() - days * 86400e3).toISOString().slice(0, 10))) out.set(r.day, [...(out.get(r.day) || []), `${r.what} ${r.n}`]);
@@ -144,7 +149,8 @@ export async function admin(store, [what, ...rest], record = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const args = process.argv.slice(2);
-    if (!args.length) console.log(HELP); else {
+    if (!args.length) console.log(HELP); else if (args[0] === 'tuning') console.log(await admin(null, args, {}, path.join(readConfig().data, TUNING)));   // also where no server has run yet
+    else {
       const { data, activityDays: days } = readConfig(), file = path.join(data, 'low-range.db');
       if (!await fs.stat(file).catch(() => null)) throw new Wrong(`There is no server file at ${file}. Set DATA_DIR to the server's data folder.`);
       const store = new Store(file);

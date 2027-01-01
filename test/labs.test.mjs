@@ -27,6 +27,7 @@ import { driveStart } from '../tools/bench.mjs';
 import { createServer } from '../tools/serve.mjs';
 import { LIMITS, checkTrack } from '../server/check.mjs';
 import { kindOf } from '../src/trail.js';
+import { BUILT_IN } from '../src/tuning.js';
 import { serpentine, lengthOf, ROAD, FORK, START } from './serpentine.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
@@ -579,6 +580,10 @@ try {
   try {
     const page = await ask('GET', '/'), mod = await ask('GET', '/labs/first.js'), list = await ask('GET', '/api/labs');
     check(page.code === 200 && /html/.test(page.type) && mod.code === 200 && /javascript/.test(mod.type) && list.json.writable === true && list.json.labs.length === 3, 'server: serves the page and the lab modules, and lists the labs');
+    // How tough the trucks are, from .data/tuning.json, read afresh for each page.
+    const numbers = async (text) => { await fs.mkdir(path.join(tmp, '.data'), { recursive: true }); await fs.writeFile(path.join(tmp, '.data', 'tuning.json'), text); return (await ask('GET', '/api/labs')).json.tuning; };
+    const plain = list.json.tuning, set = await numbers('{ "damage.trees": 0.6 }'), slip = await numbers('{ "damage.trees": 0.7, "damage.tree": 1 }'), torn = await numbers('{ "damage.trees": 0.6, }'), hidden = await ask('GET', '/.data/tuning.json');
+    check(JSON.stringify(plain) === JSON.stringify({ numbers: BUILT_IN, faults: [] }) && set.numbers['damage.trees'] === 0.6 && !set.faults.length && slip.numbers['damage.trees'] === 0.7 && slip.faults.length === 1 && torn.numbers['damage.trees'] === 1 && /missing comma/.test(torn.faults[0]) && hidden.code === 404, `server: hands out how tough the trucks are as .data/tuning.json has it, and what is wrong there (${slip.faults[0]})`);
     const fresh = newLab('made-here', 'Made here', { size: 96, cell: 0.5 }), saved = await put('made-here', fresh);
     const onDisk = await readLab(tmp, 'made-here');
     check(saved.code === 200 && saved.json.ok && saved.json.labs.some((l) => l.id === 'made-here') && onDisk.size === 96, `server: a saved lab lands in ${saved.json.file} and in the list`);

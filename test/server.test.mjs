@@ -29,6 +29,8 @@ import { settle, encode, decode } from '../src/terrainEdit.js';
 import { newPour, fillAlong } from '../src/poolEdit.js';
 import { fingerprint } from '../server/activity.mjs';
 import { ActivityStore } from '../server/activityStore.mjs';
+import { tuningCommand } from '../server/tuning.mjs';
+import { BUILT_IN } from '../src/tuning.js';
 import { SECONDS } from '../mods/challenges/match.js';
 import { serpentine } from './serpentine.mjs';
 
@@ -288,6 +290,20 @@ const signIn = async (who, browser, change = (u) => u) => {
   await admin(s.store, ['switch', 'games', 'off']); const off = await bob.ask('POST', '/api/games', { kind: 'lab', id: 'steps' }); await admin(s.store, ['switch', 'games', 'on']);
   const copy = path.join(data, 'copy.db'); await admin(s.store, ['backup', copy]); const c = new Store(copy), there = !!c.track(id); c.close();
   check(off.code === 503 && there && /games/.test(await admin(s.store, ['numbers'])) && /no track/.test(await why(() => admin(s.store, ['show', 'nope']))), 'operator: new games can be switched off, the numbers read, and the file copied while the server runs');
+  // How tough the trucks are, from tuning.json in the data folder, which the server looks at while it runs.
+  {
+    const file = path.join(data, 'tuning.json'), tune = (...args) => admin(s.store, ['tuning', ...args], {}, file), numbers = async () => { await s.tuning.look(); return (await bob.ask('GET', '/api/online')).body.tuning; }, at = printed.length, said = () => printed.slice(at).flat().map(String);
+    const plain = await numbers(), word = await tune('set', 'damage.trees', '0.6'), one = await numbers(), shown = await tune(), two = (await tune('set', 'damage.wheel.takes', '6400'), await numbers()), kept = JSON.parse(await fs.readFile(file, 'utf8'));
+    check(JSON.stringify(plain) === JSON.stringify(BUILT_IN) && /0\.6, and was 1\./.test(word) && one['damage.trees'] === 0.6 && two['damage.trees'] === 0.6 && two['damage.wheel.takes'] === 6400 && Object.keys(kept).length === 2 && shown.split('\n').filter((l) => l.startsWith('* damage')).length === 1 && Object.keys(BUILT_IN).every((n) => shown.includes(n)) && !said().length,
+      'tuning: what is set reaches the pages loaded after it, while the server runs, and "tuning" shows all there is and what is changed');
+    const no = await Promise.all([['set'], ['set', 'damage.tree', '1'], ['set', 'damage.trees'], ['set', 'damage.trees', '0,5'], ['set', 'damage.trees', '-1'], ['set', 'damage.repair.least', '9'], ['reset', 'nope'], ['more']].map((args) => why(() => tune(...args)))), same = JSON.stringify(await numbers()) === JSON.stringify(two);
+    check(no.every(Boolean) && /The names are/.test(no[1]) && /without a unit/.test(no[3]) && /from 0 to 10.*Nothing was changed/.test(no[4]) && /or less.*Nothing was changed/.test(no[5]) && same, `tuning: what makes no sense is refused with what to say instead (${no[4]})`);
+    await fs.writeFile(file, '{ "damage.trees": 0.7, "damage.tree": 1 }'); const slip = await numbers(); await s.tuning.look(); const told = said().length; await fs.writeFile(file, '{ "damage.trees": 0.8, }'); const torn = await numbers(), stuck = await why(() => tune('set', 'damage.trees', '1')), look = await tune(), well = (await bob.ask('GET', '/healthz')).code;
+    check(slip['damage.trees'] === 0.7 && slip['damage.wheel.takes'] === BUILT_IN['damage.wheel.takes'] && told === 1 && /damage\.tree".*Correct the name/.test(said()[0]) && torn['damage.trees'] === 0.7 && said().length === 2 && /missing comma/.test(said()[1]) && /put right first/.test(stuck) && /WRONG IN THE FILE/.test(look) && well === 200,
+      'tuning: a mistake in the file is said once, with what to do, and the server goes on: a wrong name is left out, and of a file that is torn nothing is taken');
+    const back = await tune('reset'), old = await fs.readFile(`${file}.old`, 'utf8'), end = await numbers(), twice = await tune('reset'), nowhere = path.join(data, 'not', 'yet', 'tuning.json'); await tuningCommand(nowhere, ['set', 'damage.trees', '2']); await tuningCommand(nowhere, ['set', 'damage.repair.most', '9']); await tuningCommand(nowhere, ['reset', 'damage.trees']);
+    check(/\.old/.test(back) && /0\.8/.test(old) && JSON.stringify(end) === JSON.stringify(BUILT_IN) && /already/.test(twice) && await fs.readFile(nowhere, 'utf8') === '{\n  "damage.repair.most": 9\n}\n', 'tuning: reset takes one back, or all of them and keeps what was set beside it; a folder that is not there yet is made');
+  }
   await ann.ask('DELETE', '/api/account');
   check(s.store.track(id) === null && s.store.get('SELECT count(*) AS n FROM identities').n === 0 && (await ann.ask('GET', '/api/tracks')).body.tracks.length === 0, 'account: deleting it takes its tracks and sign-ins with it at once');
   const raw = async (file) => (await Promise.all(['', '-wal'].map((x) => fs.readFile(file + x).catch(() => Buffer.alloc(0))))).map((b) => b.toString('latin1')).join(''), here = await raw(path.join(data, 'low-range.db'));

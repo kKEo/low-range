@@ -34,7 +34,7 @@ const DRIVE_STATE = ['transfer', 'gear', 'shiftT', 'cooldown', 'lockup', 'idleI'
 const NO_SHIFT = -99;   // stands for "no gear change under way" (drive.pending is null)
 
 export class Vehicle {
-  /** terrain: the ground to drive on (see ground.js). env: the world's gravity and air (ENV in config.js). */
+  /** terrain: the ground to drive on (see ground.js). env: the world's gravity, air and tuning (ENV in config.js). */
   constructor(terrain, cfg = VEHICLE, env = ENV) {
     this.terrain = checkGround(terrain); this.cfg = cfg; this.env = env;
     const ch = cfg.chassis;

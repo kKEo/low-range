@@ -16,7 +16,7 @@ const ALONE = { [STEERING]: 'The steering is broken: the left front wheel goes i
 export function brokenWords(damage) {
   const on = PARTS.map((_, i) => i).filter((i) => damage.broken >> i & 1);
   if (!on.length) return '';
-  const help = `Press R to repair ${on.length > 1 ? 'them' : 'it'}, about ${seconds(damage.repair)}.`;
+  const help = `Press R to repair ${on.length > 1 ? 'them' : 'it'}${damage.repair > 0 ? `, about ${seconds(damage.repair)}` : ''}.`;
   if (on.length === 1) { const i = on[0]; return `${ALONE[i] || (i < SPRING ? `The ${PARTS[i].name} is off.` : `The ${PARTS[i].name} is broken, so that corner sags.`)} ${help}`; }
   const some = (from, to, many) => { const L = on.filter((i) => i >= from && i < to); return L.length > 1 ? [`${L.length} ${many}`] : L.map((i) => PARTS[i].name); };
   return `Broken: ${list([...some(WHEEL, SPRING, 'wheels'), ...some(SPRING, STEERING, 'springs'), ...on.filter((i) => i >= STEERING).map((i) => PARTS[i].name)])}. ${help}`;

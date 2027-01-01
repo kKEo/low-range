@@ -4,6 +4,7 @@
 // Frame: +X left, +Y up, +Z forward. Chassis coordinates are relative to the sprung-mass centre of gravity.
 
 import { buildVehicle } from './build.js';
+import { BUILT_IN } from '../tuning.js';
 
 // The ground itself (surfaces, ruts, water and mud) is described in ../surfaces.js.
 
@@ -12,6 +13,7 @@ export const ENV = {
   gravity: 9.81,
   airDensity: 1.2,   // kg/m³
   substep: 1 / 1000, // the fixed step of the simulation, seconds
+  tuning: BUILT_IN,  // what a server may change: how much damage a hit does (../tuning.js)
 };
 
 export const STOCK = {
@@ -143,14 +145,6 @@ export const STOCK = {
   // the share `back` of its push, less the faster it goes, and nothing from `free` m/s on.
   trees: { k: 6.0e5, c: 1.5e4, mu: 0.4, most: 5.0e5, back: 0.3, free: 1 },
   wheelTrees: { k: 1.2e6, c: 1.5e4, mu: 0.3, most: 2.5e5, back: 0.3, free: 1 },
-  // What its parts stand before they wear (damage.js): a load counts above `from`, N, and `takes`, N s, of that break the part.
-  tough: {
-    wheel: { from: 6.5e4, takes: 3200 },       // the ground or a tree against a wheel
-    spring: { from: 1.15e5, takes: 1200 },      // the spring on its bump stop, or the tyre in its arch
-    steering: { from: 3.5e4, takes: 2000 },    // a front wheel pushed across or back
-    engine: { from: 4.5e4, takes: 18000 },      // the nose against anything
-    body: { from: 3.2e4, takes: 22000 },       // the body against anything, but for what its frame bears from below
-  },
   arch: { k: 3.0e6, c: 2.0e4, back: 0.15 },                     // a tyre against its wheel arch. back: the share of its push it gives on the way out
 };
 

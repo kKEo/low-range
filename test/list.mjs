@@ -65,6 +65,7 @@ export const TESTS = [
 export const RULES = [
   // How the truck drives
   { files: 'src/physics/contact.js src/predict.js', run: 'online.test.mjs', why: 'trucks that meet, and driving ahead of the server: only online games have that' },
+  { files: 'src/tuning.js', run: 'damage server.test.mjs labs.test.mjs startCard', only: true, why: 'how much damage a hit does, and the file that says so. The others drive without damage' },
   { files: 'src/physics/', run: 'driving truck world labs.test.mjs props online.test.mjs', only: true, why: 'how the truck drives: the tests that drive it and look at how it goes. The others need a truck, whichever way it drives' },
   { files: 'src/vehicles.js src/upgrades.js vehicles/', run: 'truck commands startCard baseline', why: 'the vehicles: how they are built, drawn, picked and driven' },
   { files: 'src/model.js models/ tools/models.mjs tools/make-model.mjs', run: 'models vehicles props', why: 'model files, of the truck and of the post' },
@@ -103,6 +104,7 @@ export const RULES = [
   { files: 'mods/', run: 'mods touch startCard server.test.mjs online.test.mjs', why: 'the game mods, their list and their buttons, and their rules, which the game server has on every truck' },
   { files: 'server/dashboard/ server/dashboard.mjs', run: 'dashboard', why: 'the dashboard' },
   { files: 'server/game.mjs server/worker.mjs server/online.mjs', run: 'server online.test.mjs mods', why: 'the games on the server, and the rules of the mods on their trucks' },
+  { files: 'server/tuning.mjs', run: 'server.test.mjs labs.test.mjs', why: 'the file with the numbers, which the game server and the dev server read' },
   { files: 'server/check.mjs', run: 'server.test.mjs labs.test.mjs props report', why: 'whether a track is fit for others' },
   { files: 'server/', run: 'server', why: 'the game server' },
   { files: 'manifest.webmanifest icons/', run: 'dashboard', why: 'the game server does not start without them' },

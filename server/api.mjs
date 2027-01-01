@@ -104,10 +104,10 @@ export class Api {
     return no(404, 'The server has nothing at this address.');
   }
 
-  /** activity: what the page needs to know about the record: how many days it is kept, and whether this browser is recognised when it comes back. null when there is none. */
+  /** tuning: the numbers a page drives alone with (src/tuning.js). activity: what the page needs to know about the record: how many days it is kept, and whether this browser is recognised when it comes back. null when there is none. */
   _online(ask) {
     const { config, activity } = this, { who, me, guest, gpc, cookie } = ask, useless = cookie && (gpc || !activity.on);
-    return { cookies: useless && this.limits.take('follow', who) ? this._unfollow(ask) : undefined, body: { activity: activity.on ? { days: config.activityDays, follow: guest !== '', gpc } : null, online: true, draining: this.online.draining, games: this._switch('games') === 'on', uploads: this._switch('uploads') === 'on', contact: this.online.contact, notice: this._switch('notice'), invite: config.invites.length > 0, mods: this.mods, signIn: this.signIn.offered, reasons: WHY, me: me ? { name: me.name, signedIn: me.signedIn } : null } };
+    return { cookies: useless && this.limits.take('follow', who) ? this._unfollow(ask) : undefined, body: { activity: activity.on ? { days: config.activityDays, follow: guest !== '', gpc } : null, online: true, draining: this.online.draining, games: this._switch('games') === 'on', uploads: this._switch('uploads') === 'on', contact: this.online.contact, tuning: this.tuning.numbers, notice: this._switch('notice'), invite: config.invites.length > 0, mods: this.mods, signIn: this.signIn.offered, reasons: WHY, me: me ? { name: me.name, signedIn: me.signedIn } : null } };
   }
 
   /** What was done in this tab before signing in is theirs too, and goes with the account. */

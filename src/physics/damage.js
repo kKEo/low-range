@@ -2,7 +2,7 @@
 //
 // Eleven parts wear, each from 0 (whole) to 1 (broken): the four wheels, the four springs, the steering, the engine and the
 // body. Only the part of a load above a limit counts, for as long as it lasts, and it adds up until the truck is repaired:
-// wear = (load - from) * seconds / takes, with the numbers of `tough` in the vehicle's spec. Driving as the labs are driven stays below the limits.
+// wear = (load - from) * seconds / takes, with the numbers of ../tuning.js as the world has them (env.tuning). Driving as the labs are driven stays below the limits.
 //
 // It is a part of the step like any other (see components.js), and the first one: it sets what the others go by, which is
 // a factor of exactly 1 while a thing is whole. The others say what they feel as they work (load, hit, torn). What it carries is in `state`,
@@ -32,12 +32,15 @@ const PULL = 0.07;                  // radians by which the wheels are off when 
 const DENT = 0.5, DEEPEST = 0.25;   // metres of dent for all the wear a body takes, and the deepest at one place
 const FADES = 0.5;                  // from this much wear on the engine loses power, and
 const LEAST = 0.4;                  // this share of its torque is left when it is about to stop
-const REPAIR = [1, 5];              // seconds: what a scratch takes, and what a broken part takes
 const SCRATCH = 0.02;               // less wear than this takes no time
 
 export class Damage {
   constructor(v) {
-    this.v = v; this.dt = v.env.substep; this.tough = v.cfg.tough;
+    const T = v.env.tuning, of = (what) => Float64Array.from(KINDS, (k) => T[`damage.${k}.${what}`]);
+    this.v = v; this.dt = v.env.substep;
+    this.from = of('from'); this.takes = of('takes');   // by part: newtons from which a load counts, and the newton seconds above that which break it
+    this.trees = T['damage.trees'];   // the share of a tree's push that counts
+    this.least = T['damage.repair.least']; this.most = T['damage.repair.most'];   // seconds: what a scratch takes, and what a broken part takes
     this._state = new Float64Array(SIZE); this._on = false;
     this.hits = new Float64Array(PLACES); this.struck = false;   // newtons on each place of the body in this step
     this.broken = 0;                // the parts that are broken, as bits by their place in PARTS
@@ -68,7 +71,7 @@ export class Damage {
   get wait() { return this._state[WAIT]; }
   set wait(s) { if (this._on) this._state[WAIT] = s; }
   /** How long it takes to repair what is worn now. */
-  get repair() { const w = this.worst; return w < SCRATCH ? 0 : REPAIR[0] + (REPAIR[1] - REPAIR[0]) * w; }
+  get repair() { const w = this.worst; return w < SCRATCH ? 0 : this.least + (this.most - this.least) * w; }
 
   /** Work out what the wear means for the rest of the truck. After anything else than a step has changed it. */
   refresh() {
@@ -94,8 +97,8 @@ export class Damage {
   /** A load of F newtons on part i during this step. */
   load(i, F) {
     if (!this._on) return;
-    const t = this.tough[KINDS[i]], S = this._state;
-    if (F > t.from) S[i] = Math.min(1, S[i] + (F - t.from) * this.dt / t.takes);
+    const from = this.from[i], S = this._state;
+    if (F > from) S[i] = Math.min(1, S[i] + (F - from) * this.dt / this.takes[i]);
   }
 
   /** A front wheel is pushed across or back with F newtons. side: 1 for the left one, -1 for the right one. The wheels then point to the side that was hit. */
@@ -116,12 +119,12 @@ export class Damage {
 
   after() {
     if (!this.struck) return;
-    const S = this._state, H = this.hits, t = this.tough.body; let nose = 0;
+    const S = this._state, H = this.hits, from = this.from[BODY], takes = this.takes[BODY]; let nose = 0;
     for (let i = 0; i < PLACES; i++) {
       const F = H[i]; H[i] = 0;
       if (i < NOSE) nose += F;
-      if (F <= t.from) continue;
-      const worn = (F - t.from) * this.dt / t.takes;
+      if (F <= from) continue;
+      const worn = (F - from) * this.dt / takes;
       S[BODY] = Math.min(1, S[BODY] + worn); S[DENTS + i] = Math.min(DEEPEST, S[DENTS + i] + worn * DENT);
     }
     this.struck = false; this.load(ENGINE, nose);

@@ -14,6 +14,7 @@ import { Drive } from './drive.mjs';
 import { ModRooms, guard } from './modRooms.mjs';
 import { rebuildIndex as rebuildMods } from './mods.mjs';
 import { parseMods } from '../src/mods.js';
+import { readTuning, FILE as TUNING } from '../server/tuning.mjs';
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon' };
 const MAX_BODY = 32e6;
@@ -45,7 +46,10 @@ export function createServer({ root = ROOT, host = '127.0.0.1', mods = null } = 
   const allowed = new Set([...LOCAL, host.toLowerCase()]);
 
   async function api(req, res, rest) {
-    if (rest === '' && req.method === 'GET') return json(res, 200, { writable: true, ...(await rebuildIndex(root)) });
+    if (rest === '' && req.method === 'GET') {
+      const { numbers, faults } = await readTuning(path.join(root, '.data', TUNING));   // afresh each time: a page that is loaded again has what was changed
+      return json(res, 200, { writable: true, tuning: { numbers, faults }, ...(await rebuildIndex(root)) });
+    }
     const id = rest.slice(1);
     if (req.method !== 'PUT' || !/^\/[a-z0-9][a-z0-9-]{0,39}$/.test(rest)) return json(res, 404, { error: 'The dev server has nothing at this address. Labs are saved with PUT /api/labs/<id>.' });
     // Only this server's own pages may write: another site open in the browser must not be able to.

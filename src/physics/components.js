@@ -448,9 +448,10 @@ export class Trunks {
     this.v.scrape += Math.abs(vn) * N * 2e-4;
     const D = this.v.damage;
     if (!D.on) return;
-    if (w) { D.load(WHEEL + w.i, N); if (w.steers) D.knock(w.side, N); return; }
+    const felt = N * D.trees;
+    if (w) { D.load(WHEEL + w.i, felt); if (w.steers) D.knock(w.side, felt); return; }
     const dx = x - b.px, dy = y - b.py, dz = z - b.pz;
-    D.hit(b.r00 * dx + b.r10 * dy + b.r20 * dz, b.r01 * dx + b.r11 * dy + b.r21 * dz, b.r02 * dx + b.r12 * dy + b.r22 * dz, N);
+    D.hit(b.r00 * dx + b.r10 * dy + b.r20 * dz, b.r01 * dx + b.r11 * dy + b.r21 * dz, b.r02 * dx + b.r12 * dy + b.r22 * dz, felt);
   }
 
   points() {
