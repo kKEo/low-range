@@ -11,6 +11,7 @@ import { bodyParts, GLASS, HINGE } from './body.js';
 import { cabParts, cabMovers, dialSpots, driverEye } from './cab.js';
 import { Movers } from './movers.js';
 import { standWheel } from './wheels.js';
+import { Wreck, shellOf } from './dents.js';
 import { Instruments } from './instruments.js';
 import { Driver } from './driver.js';
 
@@ -102,6 +103,8 @@ export class TruckView {
     const rubber = material(LOOK.rubber);
     const spare = shade(new THREE.Mesh(wheelGeo, rubber));
     spare.rotation.y = Math.PI / 2; spare.position.set(SPARE[0], SPARE[1], zOf(SPARE[2])); this.body.add(spare);
+    // The driver and what moves in the cab keep their shape. The lining of the cab does not, or it would show through a dented door.
+    this.wreck = new Wreck(vehicle, shellOf(this.body, new THREE.Quaternion(), (o) => o === this.driver.group || (o.name !== 'bonnet' && this.nodes.has(o.name))), this.movers, () => [this.glass]);
     scene.add(this.body);
 
     const iron = material(LOOK.iron);
@@ -137,7 +140,7 @@ export class TruckView {
     this.body.position.set(c.px, c.py, c.pz); this.body.quaternion.set(c.qx, c.qy, c.qz, c.qw);
     v.axles.forEach((ax, i) => { const b = ax.body, m = this.axles[i]; m.position.set(b.px, b.py, b.pz); m.quaternion.set(b.qx, b.qy, b.qz, b.qw); });
     v.wheels.forEach((w, i) => { const m = this.wheels[i]; standWheel(m, v, i, this.loose); if (w.side < 0) m.quaternion.multiply(this.flip); });
-    this.suspension.update(); this.movers.update(); this.driver.update();
+    this.suspension.update(); this.movers.update(); this.wreck.update(); this.driver.update();
     if (this.instruments) this.instruments.update();
     this.tailMat.emissiveIntensity = braking ? BRAKING : LOOK.tail.emissiveIntensity;
   }

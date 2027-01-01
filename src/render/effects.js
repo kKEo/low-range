@@ -1,16 +1,17 @@
-// What the wheels throw up: dust, spray and clods, by the surface or the fluid each wheel is in.
+// What the wheels throw up: dust, spray and clods, by the surface or the fluid each wheel is in; and the steam and the smoke of a broken engine.
 
 import { SURFACES, FLUIDS } from '../surfaces.js';
 import { Particles } from './world.js';
 
 const MUD_SPRAY = [0.24, 0.17, 0.11];   // the colour of thin mud in the air
-const rnd = (a) => (Math.random() - 0.5) * a;
+const rnd = (a) => (Math.random() - 0.5) * a, _A = new Float64Array(3);
 
 export class Effects {
   constructor(scene) {
     this.fx = new Particles(scene);
     this.share = 1;         // how much of it all is thrown up: less with light graphics
     this.acc = new Map();   // per vehicle: the share of a particle each wheel has saved up
+    this.puff = new Map();  // per vehicle: the share of a puff from under the bonnet
     this.slide = 0;         // after emit: how much the tyres of that vehicle slide, summed over its wheels
     this.rough = 0;         // and how rough the ground under them is, 0 .. 1 (both are for the sound)
   }
@@ -41,6 +42,20 @@ export class Effects {
       }
     }
     this.slide = slide; this.rough = rough < 0 ? 0 : rough > 1 ? 1 : rough;
+  }
+
+  /** What comes out under the bonnet of a vehicle in dt seconds: steam once its engine has lost power, the more the less it has left, and dark smoke when it has stopped. */
+  steam(vehicle, dt) {
+    const { power, stopped, places } = vehicle.damage;
+    if (power === 1 && !stopped) { this.puff.delete(vehicle); return; }
+    const c = vehicle.chassis, [, , front] = places[1]; let due = (this.puff.get(vehicle) || 0) + (stopped ? 22 : 8 + 34 * (1 - power)) * this.share * dt;
+    for (; due >= 1; due--) {
+      c.toWorld(rnd(0.9), 0.26 + rnd(0.1), front - 0.15 - Math.random() * 0.45, _A);
+      const vx = c.vx * 0.55 + rnd(0.5), vz = c.vz * 0.55 + rnd(0.5), up = 0.7 + Math.random() * 0.6, g = stopped ? 0.035 + Math.random() * 0.03 : 0.75 + Math.random() * 0.15;
+      if (stopped) this.fx.emit(_A[0], _A[1], _A[2], vx, up, vz, g, g, g, 0.62, 0.34, 3 + Math.random() * 1.5, 0.75, -1.7);
+      else this.fx.emit(_A[0], _A[1], _A[2], vx, up, vz, g, g, g, 0.42, 0.26, 1.6 + Math.random() * 0.9, 0.9, -1.6);
+    }
+    this.puff.set(vehicle, due);
   }
 
   /** Move the particles on by dt seconds. sun: the light that they are seen in. */

@@ -656,7 +656,7 @@ async function boot() {
         zoneT = 0;
         hud.zone(run ? `${lab.name} · ${run.label}` : terrain.placeName(c.px, c.pz));
       }
-      effects.emit(vehicle, dt); effects.update(dt, canvas.clientHeight, atmosphere.sun);
+      effects.emit(vehicle, dt); effects.steam(vehicle, dt); effects.update(dt, canvas.clientHeight, atmosphere.sun);
       sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, effects.slide, effects.rough, vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);
     }
     mods.tell('frame', dt, now);
@@ -672,7 +672,7 @@ async function boot() {
     atmosphere.update(camera, focus, now, trees.changes); coat.update(terrain, paused || editor.active ? 0 : dt); standOver(trucks, camera.position); if (!paused && !editor.active) tracks.lay(trucks, dt, camera.position); rings.update(terrain, trucks, paused ? 0 : dt, camera.position);
     // From the driver's seat the truck's own dials stand in for those on the page.
     const seated = driving && !editor.active && rig.inCab;
-    document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);
+    document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated); truck.wreck.onBonnet(driving && !editor.active && rig.onBonnet);
     showTouch();
     hud.update(vehicle, dt); harm.update(vehicle.damage, world.damage && driving && !editor.active);
     lens.among(terrain.trees, focus.x, focus.z, dt);

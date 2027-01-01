@@ -44,6 +44,7 @@ export class CameraRig {
 
   /** Looking out from the driver's seat? */
   get inCab() { return this.mode === SEAT; }
+  get onBonnet() { return this.mode === BONNET; }
 
   /** The truck was put down somewhere else: look from behind it at once, without swinging over. */
   behind(heading) { this.heading = heading; this.yaw = 0; this.ready = false; this.cut = true; }

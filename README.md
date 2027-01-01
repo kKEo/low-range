@@ -101,8 +101,8 @@ broken. On a touch screen the indicator is smaller, and there only once somethin
 | Wheel | Landing hard, a step or a rock taken too fast, a tree. From half on it wobbles | It comes off and rolls away. The truck limps on with that axle's differential locked (`F`, `G`) |
 | Spring | The suspension hitting its stops | That corner sags |
 | Steering | A front wheel hit from the front or the side. The truck then pulls to that side | The tie rod is gone, and the left front wheel goes its own way |
-| Engine | The nose against something. From half on it loses power | It stops |
-| Body | Whatever hits it, but for the ground under its frame | It is wrecked, and still drives |
+| Engine | The nose against something. From half on it loses power, and steams | It stops, and smokes |
+| Body | Whatever hits it, but for the ground under its frame. It gets a dent where it was hit | It is wrecked: the bonnet springs up and the windows are gone. It still drives |
 
 Driving the labs as their starts say does no damage to the stock truck. A drop of 2 m costs a wheel about a fifth, and a 50 cm step
 at 54 km/h costs it the whole wheel. `R` repairs everything, and the truck stands for 1 to 5 seconds meanwhile, by how worn its
@@ -1157,7 +1157,8 @@ broken, and the world tells it as an event (`'broke'`):
 
 `recover` repairs everything, and holds the truck for 1 to 5 seconds (unless set otherwise), by how worn its worst part was. A start, or being put
 somewhere, gives a whole truck at once. What is worn is part of `vehicle.getState()` while damage is on.
-What the page makes of it is under Damage, above.
+What the page makes of it is under Damage, above. The dents are drawn by `src/render/dents.js`: with the first one the truck gets a copy of its
+shapes with enough corners to bend, and after a repair it has the old ones back. What the truck touches is the same with and without.
 
 **The tyre model is a part of its own** (`src/physics/tyres.js`), named by `tire.model` in the spec. The step
 finds the contact and the model turns slip into grip, so two models can be driven over the same bench.
@@ -1235,7 +1236,7 @@ What each file checks:
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
 to the step, and the two tyre models against each other. `test/damage.test.mjs` checks what hits wear a truck and by how much, that the
 labs do not, what each broken part does, the repair, and that the numbers of `src/tuning.js` do what they say. `test/loose.test.mjs` checks what is seen of it: that a wheel which came off rolls and comes to rest, how worn and
-lost parts are drawn, and what the dash says. `test/world.test.mjs` generates the real world, drives every obstacle,
+lost parts are drawn, that a dent pushes in what is near it and no more and a repair takes it out again, and what the dash says. `test/world.test.mjs` generates the real world, drives every obstacle,
 follows both trails from end to end, there and back, and checks the puddles and pools on them: that they are the same every time, hold water, stand where they may, and that the stock truck gets through each pool and round it.
 `test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
@@ -1390,7 +1391,7 @@ tools/                  the build of the public site, dev server with its WebSoc
 test/                   the tests, and their list with the categories and the files each stands for (list)
 src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), damage (what wears and breaks), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
-src/render/             sun shafts and motion blur (lens), terrain mesh, what the ground looks like (soil), the water of pools (pools), tyre marks (tracks), dirt on the trucks (dirt), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
+src/render/             sun shafts and motion blur (lens), terrain mesh, what the ground looks like (soil), the water of pools (pools), tyre marks (tracks), dirt on the trucks (dirt), their dents (dents), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, what lies on the ground (lying: its meshes; grain: what it is made of), plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
 src/tuning.js           the numbers a server may change: how tough the trucks are (server/tuning.mjs reads the file)
