@@ -10,6 +10,7 @@ import { powertrainGroups, powertrainMovers, bodyStretch } from './powertrain.js
 import { bodyParts, GLASS, HINGE } from './body.js';
 import { cabParts, cabMovers, dialSpots, driverEye } from './cab.js';
 import { Movers } from './movers.js';
+import { standWheel } from './wheels.js';
 import { Instruments } from './instruments.js';
 import { Driver } from './driver.js';
 
@@ -31,7 +32,6 @@ const LAMPS = { head: [0.63, -0.63], tail: [0.74, -0.74] };
 const headLamp = (sx, zOf) => cylZ(0.095, 0.095, 0.05, sx, 0.08, zOf(2.135), 18), tailLamp = (sx, zOf) => box(0.13, 0.22, 0.03, sx, 0.10, zOf(-2.16));
 const SPARE = [0, 0.26, -2.30];   // the spare wheel on the back door
 const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
-const _a = new Float64Array(3), _q = new THREE.Quaternion();
 
 /** A wheel about its centre, its face to +X: an open steel rim with vent holes, and a tyre of the vehicle's size on it. */
 function wheelGeometry(cfg) {
@@ -78,7 +78,7 @@ const shade = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
 
 export class TruckView {
   constructor(scene, vehicle) {
-    this.v = vehicle;
+    this.v = vehicle; this.loose = null;   // loose: where its wheels are that came off (LooseWheels.list in loose.js), if anyone keeps them
     const cfg = vehicle.cfg, zOf = bodyStretch(cfg), g = bodyParts(cfg, zOf), own = fittings(cfg, g.bonnet, zOf);
     this.body = new THREE.Group();
     this.body.add(shade(new THREE.Mesh(g.paint, material(LOOK.paint))));
@@ -136,13 +136,7 @@ export class TruckView {
     const v = this.v, c = v.chassis;
     this.body.position.set(c.px, c.py, c.pz); this.body.quaternion.set(c.qx, c.qy, c.qz, c.qw);
     v.axles.forEach((ax, i) => { const b = ax.body, m = this.axles[i]; m.position.set(b.px, b.py, b.pz); m.quaternion.set(b.qx, b.qy, b.qz, b.qw); });
-    v.wheels.forEach((w, i) => {
-      const b = v.axles[w.axle].body, m = this.wheels[i];
-      b.toWorld(w.lx, 0, 0, _a); m.position.set(_a[0], _a[1], _a[2]);
-      m.quaternion.set(b.qx, b.qy, b.qz, b.qw);
-      m.quaternion.multiply(_q.setFromAxisAngle(Y, w.steer)).multiply(_q.setFromAxisAngle(X, w.angle));
-      if (w.side < 0) m.quaternion.multiply(this.flip);
-    });
+    v.wheels.forEach((w, i) => { const m = this.wheels[i]; standWheel(m, v, i, this.loose); if (w.side < 0) m.quaternion.multiply(this.flip); });
     this.suspension.update(); this.movers.update(); this.driver.update();
     if (this.instruments) this.instruments.update();
     this.tailMat.emissiveIntensity = braking ? BRAKING : LOOK.tail.emissiveIntensity;

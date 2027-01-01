@@ -62,6 +62,8 @@ export class Damage {
   dent(i) { return this._state[DENTS + i]; }
   /** How worn the most worn part is. */
   get worst() { let w = 0; for (let i = 0; i < N; i++) if (this._state[i] > w) w = this._state[i]; return w; }
+  /** How worn all of them are together. */
+  get sum() { let w = 0; for (let i = 0; i < N; i++) w += this._state[i]; return w; }
   /** Seconds until the truck may drive on after a repair. */
   get wait() { return this._state[WAIT]; }
   set wait(s) { if (this._on) this._state[WAIT] = s; }

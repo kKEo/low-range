@@ -177,7 +177,7 @@ export class Motion {
       boxOf(v, U.uLow.value[t], U.uHigh.value[t]);
       for (let w = 0; w < WHEELS; w++) {
         const i = t * WHEELS + w, wheel = v.wheels[w];
-        if (!wheel) { U.uHub.value[i].set(0, 0, 0, 0); U.uAxle.value[i].set(0, 0, 0, 0); continue; }
+        if (!wheel || wheel.off) { U.uHub.value[i].set(0, 0, 0, 0); U.uAxle.value[i].set(0, 0, 0, 0); continue; }
         const most = TURN / share, turn = Math.max(-most, Math.min(most, n.angles[w] - moved.angles[w])), hub = n.hubs[w], { radius, width } = v.cfg.tire;
         U.uWas.value[1 + TRUCKS + i].multiplyMatrices(was.view, moved.hubs[w]).multiply(_m.makeRotationX(-turn)).multiply(_m.copy(hub).invert()).multiply(here);
         _p.setFromMatrixPosition(hub).sub(eye); _v.setFromMatrixColumn(hub, 0);

@@ -37,5 +37,11 @@ export function controls(html, w, h, count = 0) {
   return out;
 }
 
+/** The indicator of damage as it stands on a touch screen of w x h (#damage in index.html). */
+export function damageBox(html, w, h) {
+  const s = rule(always(html.slice(html.indexOf('<style>'), html.indexOf('</style>'))), 'body.touching #damage'), left = px(s.left, w), bottom = h - px(s.bottom, h);
+  return { name: 'the indicator of damage', left, top: bottom - px(s.height, h), right: left + px(s.width, w), bottom };
+}
+
 /** Which of these boxes lie over each other, in words; [] for none. */
 export const clashes = (as, bs = as) => as.flatMap((a, i) => (bs === as ? as.slice(i + 1) : bs).filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map((b) => `${a.name} over ${b.name}`));

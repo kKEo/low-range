@@ -53,6 +53,8 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .dash { left: 16px; right: 16px; bottom: calc(16px + var(--safe-b)); display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 16px; }
 #attitude { width: 230px; height: 128px; justify-self: start; }
 #driveline { width: 230px; height: 176px; justify-self: end; }
+/* The indicator of damage: over the gauge of roll and pitch, and in its place where that is not shown, as from the driver's seat. */
+#damage { left: calc(16px + var(--safe-l)); bottom: calc(160px + var(--safe-b)); width: 104px; height: 156px; }
 .cluster { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 18px 8px; }
 #tach { width: 340px; height: 44px; }
 .readout { display: flex; align-items: flex-end; gap: 14px; }
@@ -331,6 +333,7 @@ body.light :is(.panel, #toast, #card, #sheet) { -webkit-backdrop-filter: none; b
 body.editing .dash, body.editing .keys { display: none; }
 /* In the driver's seat the truck's own dashboard has these. */
 body.in-cab .dash { display: none; }
+body.in-cab #damage { bottom: calc(16px + var(--safe-b)); }
 body.editing #view, body.editing #view:active { cursor: crosshair; }
 #editor { position: fixed; inset: 0; pointer-events: none; }
 #editor > * { position: absolute; pointer-events: auto; }
@@ -392,7 +395,9 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
   .dash { grid-template-columns: 1fr; justify-items: center; }
   #speed { font-size: 68px; }
   #tach { width: 250px; }
+  #damage { bottom: calc(16px + var(--safe-b)); width: 84px; height: 126px; }
 }
+@media (max-width: 520px) { #damage { bottom: calc(160px + var(--safe-b)); } }   /* beside the dash there is no room */
 /* A window too narrow for a sheet beside the card: the sheet lies over the card. */
 @media (max-width: 880px) and (min-height: 501px) {
   #sheet { left: calc(24px + var(--safe-l)) !important; top: 24px !important; width: min(440px, calc(100% - 48px)); background: var(--soot); border-left: 4px solid var(--amber); }
@@ -442,6 +447,9 @@ body.touching #mode { font-size: 14px; }
 body.touching .sub { max-width: 142px; min-height: 15px; gap: 6px; font-size: 10px; flex-wrap: wrap; justify-content: center; }
 body.touching #flags { flex-wrap: wrap; justify-content: center; }
 body.touching #flags span { padding: 1px 4px 0; font-size: 9px; letter-spacing: 0.06em; }
+/* The indicator of damage stands beside the joystick, and only once something is worn. */
+body.touching #damage { left: calc(176px + var(--safe-l)); bottom: calc(14px + var(--safe-b)); width: 52px; height: 78px; }
+body.touching #damage:not(.hurt) { display: none; }
 /* Messages go between the dash and the buttons. */
 body.touching.at-wheel #toast { top: calc(30px + var(--safe-t)); left: calc(182px + var(--safe-l)); right: calc(302px + var(--safe-r)); transform: none; width: fit-content; max-width: 460px; margin: 0 auto; padding: 6px 12px; font-size: 15px; }
 #touch { position: fixed; inset: 0; pointer-events: none; }
@@ -561,6 +569,7 @@ body.touching #sheet .opt input { margin: 0; }
 <div class="hud keys panel"><span><b>H</b>help</span><span><b>C</b>camera</span><span><b>R</b>recover</span><span><b>L</b><span id="key-edit">edit terrain</span></span><span><b>1–0</b><span id="key-jump">obstacles</span></span></div>
 <div class="hud" id="toast" role="status" aria-live="polite"></div>
 
+<canvas id="damage" class="hud panel" role="img" aria-label="Damage: none" hidden></canvas>
 <div class="hud dash">
   <canvas id="attitude" class="panel" aria-label="Roll and pitch gauges"></canvas>
   <div class="cluster panel">
@@ -751,6 +760,7 @@ body.touching #sheet .opt input { margin: 0; }
       <div class="pane" id="pane-setup" hidden>
         <div class="sec"><fieldset><legend>Graphics</legend><div class="seg" id="graphics-pick"></div><p class="hint" id="graphics-note"></p></fieldset><div id="effects-row"><p class="hint" id="effects-note"></p></div></div>
         <div class="sec"><fieldset><legend>Nature</legend><div class="seg" id="nature-pick"></div><p class="hint" id="nature-note"></p></fieldset><div id="animals-row"></div></div>
+        <div class="sec" id="damage-row"><p class="hint" id="damage-note"></p></div>
         <div class="sec" id="full-sec"><p class="hint" id="full-note" hidden>For full screen on an iPhone, use Share, then Add to Home Screen, and open the game from there.</p></div>
         <div class="sec" id="server-sec" hidden>
           <div class="btns" id="follow-state" hidden><p class="say" id="follow-text" tabindex="-1"></p><button id="follow-change" type="button" class="btn" aria-describedby="follow-text"></button></div>
@@ -766,7 +776,7 @@ body.touching #sheet .opt input { margin: 0; }
           <dt>Air down</dt><dd>Air the tyres down, or back up</dd>
           <dt>View</dt><dd>Next camera. Drag the picture to look round, pinch to zoom.</dd>
           <dt>Next</dt><dd id="help-next">Go to the next obstacle</dd>
-          <dt>Recover</dt><dd>Back on your wheels</dd>
+          <dt>Recover</dt><dd>Back on your wheels, and repaired</dd>
           <dt>Menu</dt><dd>Back to this card</dd>
         </dl>
         <dl class="controls for-keys">
@@ -780,7 +790,7 @@ body.touching #sheet .opt input { margin: 0; }
           <dt>M, then E Q</dt><dd>Manual gearbox, shift up and down</dd>
           <dt>1 … 9, 0</dt><dd id="help-jump">Jump to an obstacle</dd>
           <dt>C</dt><dd>Camera: from behind, the driver's seat, the bonnet, the axles, above. Drag to look round, scroll to zoom.</dd>
-          <dt>R</dt><dd>Recover: back on your wheels</dd>
+          <dt>R</dt><dd>Recover: back on your wheels, and repaired</dd>
           <dt>L</dt><dd>Terrain editor: reshape the land, then drive it</dd>
           <dt>V</dt><dd>Nature: from trees only to realistic</dd>
           <dt>X</dt><dd>Full screen</dd>

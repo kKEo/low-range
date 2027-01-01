@@ -45,6 +45,8 @@ import { pageKey } from './online.js';
 import { OnlineCard, askOnline, loadOnline, tell } from './onlineCard.js';
 import { StartCard, addressOf } from './startCard.js';
 import { TrailForm } from './trailForm.js';
+import { DamagePanel, pickedDamage, keepDamage, brokenWords, mendWords } from './damagePanel.js';
+import { LooseWheels } from './loose.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -176,6 +178,7 @@ async function boot() {
   // dash and the sound follow that one, and every key becomes a command to it.
   const world = new World(terrain), start = terrain.zones[0];
   const vehicle = world.add(car.cfg), me = vehicle.id;
+  world.damage = !game && pickedDamage();   // the game server knows of no damage, and drives the truck the same as this page
   // In an online game the server drives the truck as well, and has the last word (see predict.js).
   const predictor = game ? new Predictor(world, (m) => line && line.say(m)) : null;
   // Whoever drives alone is seen by nobody but this page, so it tells the server's record of the drive. In a game the server sees
@@ -213,8 +216,10 @@ async function boot() {
   const atmosphere = buildAtmosphere(scene, renderer);
   const ground = new TerrainView(terrain, scene);
   const trees = buildTrees(scene, terrain), markers = buildMarkers(scene, terrain);
+  const loose = new LooseWheels(vehicle);
   // A vehicle that names a model is drawn from it; if the model will not load, from the built-in shapes, with a word why.
   const { view: truck, error: modelError } = await vehicleView(scene, vehicle), coat = new Coat(vehicle, truck);
+  truck.loose = loose.list;
   const effects = new Effects(scene);
   let graphicsPick = pickedGraphics(), tooSlow = false;   // tooSlow: automatic graphics went down to light on this visit
   const phone = window.matchMedia('(pointer: coarse)').matches;
@@ -234,9 +239,9 @@ async function boot() {
   // The undergrowth and the animals. They follow the ground and the trees when those are edited.
   const nature = new Nature(scene, terrain, trees, effects.fx, graphics.light), gaze = new THREE.Vector3();
   const tracks = new Tracks(scene, terrain), rings = new Rings(); tracks.show(!graphics.light); rings.on = !graphics.light;
-  ground.onChange = (rc) => { nature.reground(rc); tracks.clear(rc); };
+  ground.onChange = (rc) => { nature.reground(rc); tracks.clear(rc); loose.wake(); };
   const woods = { refresh() { trees.refresh(); nature.replant(); }, prepare() { trees.prepare(); } };
-  const hud = new Hud(), sound = new Sound();
+  const hud = new Hud(), sound = new Sound(), harm = new DamagePanel($('damage'));
   const focus = new THREE.Vector3(vehicle.chassis.px, vehicle.chassis.py, vehicle.chassis.pz);
   for (let i = 0; i < 40; i++) {   // build the ground in view before the first frame
     if (ground.update(focus, 40) === 0) break;
@@ -358,6 +363,7 @@ async function boot() {
     setNature: (level, animals) => setNature(level, animals),
     setGraphics: (id) => { graphicsPick = id; tooSlow = false; keepGraphics(graphicsPick); setGraphics(); },
     setEffect: (id, on) => { effectsOn[id] = on; keepEffect(id, on); pace.reset(); setGraphics(); },
+    setDamage: (on) => { keepDamage(on); setDamage(on); },
     setFull: (on) => fillScreen(on),
     /** The driver typed another name: keep it, and tell the others on the dev server. In an online game they see it from the next visit on. */
     rename: (text) => { driver = text.replace(/\s+/g, ' ').trim().slice(0, 24) || driver; try { localStorage.setItem('low-range-driver', driver); } catch { /* no storage */ } rejoin(); return driver; },
@@ -368,6 +374,10 @@ async function boot() {
   // --- nature: how much of it is drawn, in Set-up on the start card and on the V key ------------
   const setNature = (level, animals) => { nature.set(level, animals); card.nature(nature.level, nature.on); };
   setNature(nature.level, nature.on);
+
+  // --- damage: on or off, in Set-up on the start card ---
+  const setDamage = (on) => { if (!game) world.damage = on; card.damage(world.damage, game ? 'Trucks take no damage in online games yet.' : ''); };
+  setDamage(world.damage);
 
   // --- graphics: full or light, and the effects, in Set-up on the start card. Automatic is light on a phone, and wherever full is too slow even without effects -----
   const pace = new Pace();
@@ -529,7 +539,7 @@ async function boot() {
     KeyB() { if (send({ type: 'air', value: !vehicle.aired }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} cannot air its tyres down on the move.`); return; } hud.toast(vehicle.aired ? `Tyres aired down to ${fit.airDown.low} bar: longer footprint, more grip on sand, mud and rock.` : `Tyres back at ${fit.airDown.road} bar road pressure.`); },
     KeyK() { if (send({ type: 'abs', value: !vehicle.abs }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} has no ABS: its wheels can lock.`); return; } hud.toast(vehicle.abs ? 'ABS on (it switches itself off in low range).' : 'ABS off: the wheels can lock.'); },
     KeyC() { hud.toast(`Camera: ${rig.next()}`, 1.5); },
-    KeyR() { send({ type: 'recover' }); hud.toast('Recovered: back on your wheels.', 2); },
+    KeyR() { send({ type: 'recover' }); const { wait } = vehicle.damage; hud.toast(mendWords(wait), Math.max(2, wait)); },
     KeyN() { hud.toast(sound.toggle() ? 'Sound off.' : 'Sound on.', 1.5); },
     KeyV() { setNature((nature.level + 1) % NATURE.length, nature.on); hud.toast(`Nature: ${NATURE[nature.level].name}. ${NATURE[nature.level].tip}`, 3); },
     KeyP() { if (line) { hud.toast('An online game does not stop: the others drive on.'); return; } paused = !paused; hud.toast(paused ? 'Paused. Press P to carry on.' : 'Running.', paused ? 1e6 : 1.5); },
@@ -591,6 +601,8 @@ async function boot() {
   // --- frame loop --------------------------------------------------------------------------
   const IDLE = [0, 0, 0, 0], padKey = (code) => act(code);
   let last = performance.now(), zoneT = 0, roofT = 0;
+  let runSaid = '', runT = 0;   // what was said of the last timed run, and for how many seconds that is still news
+  let worn = 0, mending = 0;   // how worn the truck was after the last frame, all its parts together, and how long its repair still took
   let lapsOf = null, lapsSeen = 0;   // the timed run that was looked at last, and how many of its laps were over then
   /** Is the eye high enough above the truck's floor for the body to hide what is under the bonnet and the floor? */
   const hidesBelly = (c, eye) => {
@@ -609,15 +621,26 @@ async function boot() {
       let ran = Math.min(took / 1000, 0.25);   // seconds by which the world moves on
       if (predictor) predictor.frame(ran, [fwd, back, steer, hand]);
       else { send({ type: 'drive', fwd, back, steer, hand, dt }); ran = world.update(dt) * world.dt; }
+      let broke = false;
       for (const e of world.events) {   // what the rules did to this page's truck
         if (e.car !== me) continue;
         if (e.type === 'mod') { mods.noted(e); continue; }   // what the rules of a mod noted is for its page part alone
-        if (e.type === 'run') { if (!predictor || !predictor.live) hud.toast(e.run.summary(e.outcome), 10); }   // in a game the server's clock counts
+        if (e.type === 'run') { if (!predictor || !predictor.live) { runSaid = e.run.summary(e.outcome); runT = 4; hud.toast(runSaid, 10); } }   // in a game the server's clock counts
         else if (e.type === 'edge') { at = 0; rig.behind(e.zone.heading); hud.toast(lab ? 'That was the edge of the lab pad. Back at the first start.' : 'That was the edge of the map. Back at base camp.', 4); }
+        else if (e.type === 'broke') broke = true;
         if (report && alone) report.event(e);
         mods.tell('event', e);
       }
       world.events.length = 0;
+      runT = Math.max(0, runT - dt);
+      if (broke) { hud.toast(`${runT > 0 ? `${runSaid} ` : ''}${brokenWords(vehicle.damage)}`, 7); sound.snap(); }   // what breaks right after the finish does not take the time off the dash
+      if (world.damage) {
+        const D = vehicle.damage, was = worn; worn = D.sum;
+        if (worn > was + 0.01 && !broke) sound.hit((worn - was) * 3);
+        if (mending > 0 && !D.wait && mending <= ran + 0.01) hud.toast('Repaired. Drive on.', 2);   // a start ends the wait as well, and has its own to say
+        mending = D.wait;
+      }
+      loose.update(ran);
       if (report && alone) report.step(ran, driving && (!game || report.drive !== null || fwd > 0 || back > 0));   // whom a game left alone drives on once they touch a pedal
       const c = vehicle.chassis, run = world.runs[me];
       if (run !== lapsOf) { lapsOf = run; lapsSeen = 0; }   // a lap of a race is over: the page sees that by looking at the run, and the rules send nothing new
@@ -646,7 +669,7 @@ async function boot() {
     const seated = driving && !editor.active && rig.inCab;
     document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated);
     showTouch();
-    hud.update(vehicle, dt);
+    hud.update(vehicle, dt); harm.update(vehicle.damage, world.damage && driving && !editor.active);
     lens.among(terrain.trees, focus.x, focus.z, dt);
     if (!workshop.open) { lens.render(scene, camera, driving && !paused && !editor.active ? { dt, vehicles: [vehicle, ...others.vehicles()] } : null, rig.cut); rig.cut = false; }
   }

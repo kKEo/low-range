@@ -15,6 +15,7 @@ import * as THREE from '../../vendor/three.module.js';
 import { merged } from './world.js';
 import { FRAME, IRON, STEEL, CHROME, SWIVEL, RUBBER, ALLOY, UP, box, cylX, cylZ, cylY, plateYZ, plateXY, bar, bent, dusty } from './shapes.js';
 import { OUTPUT, outputs } from './powertrain.js';
+import { STEERING } from '../physics/damage.js';
 
 const STOCK_FIT = { lift: 0, springs: 'stock', dampers: 'stock', bars: 'on', tyres: '32', spacers: 0, gears: '410', brackets: false, stops: 0 };
 export const fitOf = (cfg) => ({ ...STOCK_FIT, ...cfg.fit });
@@ -356,6 +357,7 @@ export class Suspension {
   _steering(along) {
     const { L, R, a, reach, tie, drag, pitman } = this.steer, c = this.v.chassis;
     this._onKnuckle(L, TIE(1), tie.from); this._onKnuckle(R, TIE(-1), tie.to);
+    tie.meshes[0].visible = !(this.v.damage.broken >> STEERING & 1);   // broken, it is gone
     this._lay(tie.meshes[0], tie.from, tie.to, along, tie.from.distanceTo(tie.to) / tie.L0);
     this._onKnuckle(R, DRAG, drag.from);
     // The pitman arm swings to where the drag link, which keeps its length, puts it.

@@ -3,7 +3,7 @@
 // Run: node test/touch.test.mjs
 import fs from 'node:fs/promises';
 import { steerFor, pedalFor, Touch } from '../src/touch.js';
-import { controls as placed, clashes } from './layout.mjs';
+import { controls as placed, damageBox, clashes } from './layout.mjs';
 
 const check = (ok, text) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${text}`); if (!ok) process.exitCode = 1; };
 
@@ -127,10 +127,10 @@ Object.assign(console, aloud);
   // Where the controls stand, by the styles in index.html: phones held sideways, one with the bars of its browser on the screen, and a tablet, each with none and with all four buttons of mods.
   const html = await text('index.html'), wrong = []; let small = null;
   for (const [w, h] of [[640, 360], [568, 320], [667, 331], [568, 232], [844, 390], [1024, 768]]) for (const n of [0, 4]) try {
-    const all = placed(html, w, h, n); wrong.push(...clashes(all).map((t) => `${t} at ${w} x ${h} with ${n} buttons of mods`));
+    const all = placed(html, w, h, n); wrong.push(...clashes([...all, damageBox(html, w, h)]).map((t) => `${t} at ${w} x ${h} with ${n} buttons of mods`));
     for (const b of all) if (!(b.bottom - b.top >= 44 && b.right - b.left >= 44)) small ??= `${b.name} is ${Math.round(b.right - b.left)} x ${Math.round(b.bottom - b.top)} px at ${w} x ${h} with ${n} buttons of mods`;
   } catch (e) { wrong.push(e.message); break; }
-  check(!wrong.length && !small, wrong.length || small ? `controls: no button, pedal or stick may lie over another, and each is 44 px or more both ways. What is wrong: ${[...new Set([...wrong, small])].filter(Boolean).slice(0, 4).join('; ')}. See the styles of #touch in index.html` : 'controls: on six screens from 568 x 232 up, with no button of mods and with four, nothing lies over the stick, the pedals, the handbrake or another button, and each is 44 px or more both ways');
+  check(!wrong.length && !small, wrong.length || small ? `controls: no button, pedal or stick may lie over another or under the indicator of damage, and each is 44 px or more both ways. What is wrong: ${[...new Set([...wrong, small])].filter(Boolean).slice(0, 4).join('; ')}. See the styles of #touch in index.html` : 'controls: on six screens from 568 x 232 up, with no button of mods and with four, nothing lies over the stick, the pedals, the handbrake or another button, and each is 44 px or more both ways');
 }
 {
   // src/main.js needs a page, so it is read as text. A mod's page part asks for its button as soon as it is started, so the controls have to be there by then.

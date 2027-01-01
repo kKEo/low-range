@@ -61,7 +61,7 @@ export function standOver(vehicles, eye) {
   near.forEach((v, t) => {
     const c = v.chassis; UNDER.uToTruck.value[t].compose(_p.set(c.px, c.py, c.pz), _q.set(c.qx, c.qy, c.qz, c.qw), _one).invert();
     boxOf(v, UNDER.uBoxLow.value[t], UNDER.uBoxHigh.value[t]);
-    for (let w = 0; w < TYRES; w++) { const wheel = v.wheels[w], u = UNDER.uTyre.value[t * TYRES + w]; if (!wheel) { u.set(0, 1e6, 0, 0); continue; } v.axles[wheel.axle].body.toWorld(wheel.lx, 0, 0, _at); u.set(_at[0], _at[1], _at[2], v.cfg.tire.radius); }
+    for (let w = 0; w < TYRES; w++) { const wheel = v.wheels[w], u = UNDER.uTyre.value[t * TYRES + w]; if (!wheel || wheel.off) { u.set(0, 1e6, 0, 0); continue; } v.axles[wheel.axle].body.toWorld(wheel.lx, 0, 0, _at); u.set(_at[0], _at[1], _at[2], v.cfg.tire.radius); }
   });
 }
 

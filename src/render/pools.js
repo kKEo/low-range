@@ -79,7 +79,7 @@ export class Rings {
       let W = this.waits.get(v); if (!W) this.waits.set(v, W = v.wheels.map((_, i) => ({ left: i * SOON / 4, angle: 0, x: NaN, z: NaN })));
       v.wheels.forEach((w, i) => {
         const q = W[i]; v.axles[w.axle].body.toWorld(w.lx, 0, 0, _hub); const R = v.cfg.tire.radius, moves = Math.hypot(_hub[0] - q.x, _hub[2] - q.z) + 0.6 * Math.abs(w.angle - q.angle) * R; q.angle = w.angle; q.x = _hub[0]; q.z = _hub[2];
-        if ((q.left -= dt) > 0 || !(moves < 3) || t.fluidAt(_hub[0], _hub[2], _g) !== FLUID.WATER || _g[0] < _hub[1] - R || _g[0] > _hub[1] + R + 0.4) return;
+        if ((q.left -= dt) > 0 || w.off || !(moves < 3) || t.fluidAt(_hub[0], _hub[2], _g) !== FLUID.WATER || _g[0] < _hub[1] - R || _g[0] > _hub[1] + R + 0.4) return;
         const strong = Math.min(1, moves / dt / 2.5); if (strong < 0.08) return;
         q.left = SOON; MOVES.uRings.value[this.next].set(_hub[0], _hub[2], this.now, strong); this.next = (this.next + 1) % RINGS;
       });
