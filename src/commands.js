@@ -13,7 +13,7 @@
 //   (a vehicle takes these four only as far as it is fitted for them: see "features" in its spec)
 //   { type: 'gearbox', value: 'manual' | 'auto' }
 //   { type: 'shift', value: 1 | -1 }                manual gearbox: one gear up or down, through R, N, 1 ..
-//   { type: 'recover' }                             back on its wheels, where it is
+//   { type: 'recover' }                             back on its wheels, where it is, and repaired
 //
 // Commands set a value; they never toggle. Sent twice, or late, a command still means the same.
 // The world adds two of its own, which also touch its rules: 'start' and 'place' (see world.js).
@@ -64,7 +64,7 @@ export function applyCommand(v, cmd) {
       if (cmd.value === 1) { if (d.gear === -1 && v.speed < -1) return REFUSED.ROLLING_BACK; d.select(d.gear + 1); return null; }
       if (cmd.value === -1) { if (d.gear === 0 && v.speed > 1) return REFUSED.ROLLING; d.select(d.gear - 1); return null; }
       return REFUSED.UNKNOWN;
-    case 'recover': v.reset(v.chassis.px, v.chassis.pz, v.heading); return null;
+    case 'recover': v.recover(); return null;
     default: return REFUSED.UNKNOWN;
   }
 }

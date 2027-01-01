@@ -41,7 +41,7 @@ export const API = {
     'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'lanes', 'driving', 'driver', 'light'],
   room: ['name', 'server', 'drivers', 'lab', 'lanes', 'send', 'tell', 'rule', 'note', 'every'],
   bot: ['world', 'truck', 'terrain', 'name', 'send'],
-  events: ['run', 'edge', 'start', 'moved', 'ground'],
+  events: ['run', 'edge', 'broke', 'start', 'moved', 'ground'],
 };
 
 /**

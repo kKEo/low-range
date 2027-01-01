@@ -47,6 +47,7 @@ export class Vehicle {
         const st = mk(s * a.springX, a.y + a.springBy + a.springLen, a.z, s * a.springX, a.springBy, 0, a.k, 0);
         st.free = a.springLen + a.load / a.k; st.bump = a.springLen - a.bumpTravel; st.max = a.springLen + a.droopTravel;
         st.cBump = a.cBump; st.cReb = a.cReb; st.len = a.springLen;
+        st.give = 1; st.damps = 1;   // the share of its stiffness and damping that is left (damage.js)
         return st;
       });
       return {
@@ -65,7 +66,7 @@ export class Vehicle {
         const w = {
           i: this.wheels.length, axle: ai, side, lx: side * cfg.track / 2,
           steers: !!cfg.axles[ai].steer, brakeMax: ai === 0 ? bk.front : bk.rear, handMax: ai === last ? bk.hand : 0,
-          omega: 0, angle: 0, steer: 0, tq: 0,
+          omega: 0, angle: 0, steer: 0, tq: 0, off: false,   // off: it has come off (damage.js)
           dx: 0, dy: 0, psi: 0,                 // tread deflection state and its saturation
           N: 0, Fx: 0, Fy: 0, defl: 0, vLong: 0, slip: 0, slide: 0, surf: 1, rut: 0, contact: false,
           fluid: 0, sub: 0, level: 0, mud: 0, thin: -1,   // what it stands in, the share of it under, and the level of that; in a muddy rut how deep that is and how thin
@@ -102,7 +103,7 @@ export class Vehicle {
     return part;
   }
 
-  /** Put the truck on the ground at (x, z), nose towards heading (radians, 0 = +Z). */
+  /** Put the truck on the ground at (x, z), nose towards heading (radians, 0 = +Z), with every part whole. */
   reset(x, z, heading) {
     const T = this.terrain, c = this.chassis, cfg = this.cfg;
     T.probe(x, z, _G);
@@ -125,14 +126,23 @@ export class Vehicle {
     }
     for (const w of this.wheels) { w.omega = 0; w.dx = 0; w.dy = 0; w.psi = 0; w.absK = 1; w.tq = 0; }
     for (const part of this.parts) if (part.state) part.state.fill(0);
+    this.damage.refresh();
     this.hullB.fill(0);
     this.drive.reset();
     this.throttle = 0; this.brake = 0; this.steer = 0; this.steerIn = 0; this.handbrake = 0;
   }
 
+  /** Back on its wheels where it is, and whole again. What was worn takes its time: for that long the truck stands (applyDriver). */
+  recover() {
+    const D = this.damage, wait = Math.max(D.wait, D.repair);   // asked for twice, it does not go faster
+    this.reset(this.chassis.px, this.chassis.pz, this.heading);
+    D.wait = wait;
+  }
+
   /** Driver inputs, once per frame (the 'drive' command). fwd / back are the two pedals of a keyboard or pad (0..1). */
   applyDriver(fwd, back, steer, handbrake, dt) {
     const d = this.drive, v = this.speed;
+    if (this.damage.wait > 0) { fwd = 0; back = 0; handbrake = 1; }   // it is being repaired
     let thr = fwd, brk = back;
     if (!d.manual) {
       // Automatic: holding "back" at a standstill selects reverse, holding "forward" selects drive.
@@ -191,6 +201,7 @@ export class Vehicle {
     this._state(s, true);
     this.chassis.updateR();
     for (const ax of this.axles) ax.body.updateR();
+    this.damage.refresh();
   }
 
   _state(s, put) {

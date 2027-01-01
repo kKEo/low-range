@@ -712,6 +712,7 @@ The rules get the `world` (`src/world.js`), in the page as on the bench and in a
 | --- | --- |
 | `'run'` | A timed run ended: `e.car`, `e.outcome` (`'cleared'` or `'failed'`) and `e.run` |
 | `'edge'` | A truck went off the map and was put back at the first start: `e.car`, `e.zone` |
+| `'broke'` | A part of a truck broke: `e.car`, and `e.part` with its `id` (`'wheel-fl'`, `'engine'`) and its `name`. Only where damage is on |
 | `'start'` | A truck was put at a start: `e.car`, `e.zone` |
 | `'moved'` | A truck was put somewhere without being driven there, as by the server's correction in an online game: `e.car`. Its speed may jump with it |
 | `'ground'` | The ground, the water on it or its starts were changed under the trucks, as in the editor: what the rules worked out from the ground is out of date |
@@ -721,7 +722,7 @@ Two functions of `src/lanes.js` go with the lanes, and a mod may import them. `w
 is made to be asked on every step. `spot(lane, s, out)` writes the place `s` metres along a lane, and which way it runs
 there.
 
-The page part gets `game`. Its `event(e)` is told `'run'` and `'edge'` only, and what the mod's own rules noted (`'mod'`,
+The page part gets `game`. Its `event(e)` is told `'run'`, `'edge'` and `'broke'` only, and what the mod's own rules noted (`'mod'`,
 with `e.data`), and all of it only of the driver's own truck.
 
 | `game` | What it is |
@@ -1075,7 +1076,7 @@ All tuning values of the stock truck are in its spec in `src/physics/config.js`,
 change some of them (see Vehicles above).
 
 **The step is a list of parts** (`src/physics/components.js`). Each part adds its forces to the bodies, then
-the vehicle moves the bodies on: steering, each axle with its links and springs, the tyres, the body's
+the vehicle moves the bodies on: damage, steering, each axle with its links and springs, the tyres, the body's
 contacts, tree trunks, air, wading, the brakes, the driveline. Which wheels steer, which carry the handbrake
 and how the brake force is split come from the vehicle's config. A winch, a trailer hitch or another kind of
 suspension is a new part, not an edit to the step:
@@ -1090,6 +1091,24 @@ vehicle.addPart(new Drag(vehicle));
 
 A part may have `after(dt)`, run once the bodies have moved, and a `state` array that travels with
 `vehicle.getState()`. Parts run a thousand times a second, so they must not make objects or arrays.
+
+**Damage** (`src/physics/damage.js`) is the first part of the step, and off unless `world.damage` is set to `true`. Eleven
+parts of a truck then wear, each from 0 to 1, by the share of a load above a limit, for as long as that lasts. The limits are in
+the spec, under `tough`; driving the labs as their starts say stays below them. At 1 a part is broken, and the world tells it
+as an event (`'broke'`):
+
+| Part | What wears it | What it does |
+| --- | --- | --- |
+| Wheel, four | The ground or a tree against it | Broken, it comes off. Its hub drags over the ground, and an open differential spins it |
+| Spring, four | Its bump stop hit flat, or its tyre in the arch | Broken, a third of it is left, and hardly any damping: that corner sags. An axle torn off its links breaks both of its springs |
+| Steering | A front wheel pushed across or back | It pulls to the side that was hit. Broken, the left front wheel goes where it rolls |
+| Engine | The nose against anything | It loses power from half on. Broken, it stops |
+| Body | The body against anything, but for what its frame bears from below | It has dents, at twelve places |
+
+`recover` repairs everything, and holds the truck for 1 to 5 seconds, by how worn its worst part was. A start, or being put
+somewhere, gives a whole truck at once. What is worn is part of `vehicle.getState()` while damage is on.
+So far only the physics knows of it: nothing on the page switches it on or shows it. To try it, type `lowRange.world.damage = true`
+in the browser console.
 
 **The tyre model is a part of its own** (`src/physics/tyres.js`), named by `tire.model` in the spec. The step
 finds the contact and the model turns slip into grip, so two models can be driven over the same bench.
@@ -1138,7 +1157,7 @@ merge. GitHub runs all of them on every pull request.
 
 | Category | Tests | About |
 |---|---|---|
-| `driving` | physics, commands, baseline | 2 min 25 s |
+| `driving` | physics, damage, commands, baseline | 2 min 45 s |
 | `truck` | vehicles, upgrades, suspension, powertrain, driver, models | 45 s |
 | `ground` | world, editor, props, nature, graphics | 45 s |
 | `labs` | labs, trail, kinds, trials | 3 min 10 s |
@@ -1165,7 +1184,8 @@ What each file checks:
 
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
-to the step, and the two tyre models against each other. `test/world.test.mjs` generates the real world, drives every obstacle,
+to the step, and the two tyre models against each other. `test/damage.test.mjs` checks what hits wear a truck and by how much, that the
+labs do not, what each broken part does, and the repair. `test/world.test.mjs` generates the real world, drives every obstacle,
 follows both trails from end to end, there and back, and checks the puddles and pools on them: that they are the same every time, hold water, stand where they may, and that the stock truck gets through each pool and round it.
 `test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
@@ -1318,7 +1338,7 @@ Dockerfile              the game server's container image
 tools/                  the build of the public site, dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
                         folder upkeep, the starter labs, the models, the bench, the baseline, and the runner of the tests (test), which picks those that a change concerns
 test/                   the tests, and their list with the categories and the files each stands for (list)
-src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), tyres (tyre models),
+src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), damage (what wears and breaks), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             sun shafts and motion blur (lens), terrain mesh, what the ground looks like (soil), the water of pools (pools), tyre marks (tracks), dirt on the trucks (dirt), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
