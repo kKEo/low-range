@@ -12,6 +12,7 @@
 //     id: 'horn', name: 'Horn', tip: 'U sounds the horn.',
 //     parts: ['page', 'server'],     // which of the files below it has
 //     needs: 'server',               // leave this out when the mod is of use without the dev server
+//     keeps: 'results',              // it keeps results of players on the game server, so whoever is signed in there is asked; leave it out otherwise
 //   };
 //
 //   rules.js    runs with the simulation: export default (world) => ({ step(dt), command(cmd), event(e), message(m) })
@@ -40,7 +41,7 @@ export const API = {
   world: ['vehicles', 'runs', 'ground', 'lab', 'lanes', 'time', 'note'],
   game: ['world', 'vehicle', 'terrain', 'lab', 'car', 'send', 'toast', 'behind', 'drive', 'others', 'play', 'line', 'release', 'server',
     'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'lanes', 'driving', 'driver', 'light'],
-  room: ['name', 'server', 'drivers', 'lab', 'lanes', 'send', 'tell', 'rule', 'note', 'every'],
+  room: ['name', 'server', 'drivers', 'lab', 'lanes', 'send', 'tell', 'rule', 'note', 'store', 'every'],
   bot: ['world', 'truck', 'terrain', 'name', 'send'],
   track: ['terrain', 'over'],
   events: ['run', 'edge', 'broke', 'start', 'moved', 'ground'],
@@ -72,8 +73,10 @@ export function checkMod(raw, folder) {
   if (raw.id !== folder) fail(`mods/${folder}/mod.js says its id is "${raw.id}". Rename the folder to mods/${raw.id}, or change the id to "${folder}".`);
   if (!Array.isArray(raw.parts) || !raw.parts.length || raw.parts.some((p) => !PARTS.includes(p))) fail(`mods/${folder}/mod.js needs a list "parts" with the files the mod has: ${PARTS.join(', ')}.`);
   if (raw.needs !== undefined && raw.needs !== 'server') fail(`mods/${folder}/mod.js: "needs" can only be 'server'. Leave it out for a mod that is of use without the dev server.`);
+  if (raw.keeps !== undefined && raw.keeps !== 'results') fail(`mods/${folder}/mod.js: "keeps" can only be 'results'. Leave it out for a mod that keeps nothing of players on the game server.`);
   const def = { id: raw.id, name: clean(raw.name, 40) || raw.id, tip: clean(raw.tip, 200), parts: PARTS.filter((p) => raw.parts.includes(p)) };
   if (raw.needs) def.needs = raw.needs;
+  if (raw.keeps) def.keeps = raw.keeps;
   return def;
 }
 

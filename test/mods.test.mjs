@@ -61,7 +61,7 @@ const namesIn = (code, opener) => {
 // The description of a mod, and the text that names some.
 {
   const raw = { format: 'low-range-mod', version: 1, id: 'x', name: ' X\t1 ', tip: 'T', parts: ['page', 'rules'] }, bad = (o, f = 'x') => said(() => checkMod({ ...raw, ...o }, f));
-  const all = [bad({ format: 'y' }), bad({ version: 2 }), bad({ id: 'X!' }), bad({}, 'z'), bad({ parts: [] }), bad({ parts: ['engine'] }), bad({ needs: 'luck' })];
+  const all = [bad({ format: 'y' }), bad({ version: 2 }), bad({ id: 'X!' }), bad({}, 'z'), bad({ parts: [] }), bad({ parts: ['engine'] }), bad({ needs: 'luck' }), bad({ keeps: 'all' })];
   check(checkMod(raw, 'x').name === 'X 1' && checkMod(raw, 'x').parts.join() === 'rules,page' && all.every((t) => t.length > 40), `description: a sound one passes, ${all.length} faulty ones are refused in words, such as "${all[3]}"`);
   check(parseMods('horn, challenges,horn,../x,').join() === 'horn,challenges' && parseMods(null).length === 0, 'names: a list is read once each, and what is not a name is left out');
 }
@@ -334,7 +334,7 @@ try {
   check(checkJoin({ room: 'world', ground: H, mods: ['a', '../b', 7, { toString: 1 }], key: 'NO' }).mods.join() === 'a' && checkJoin({ room: 'world', ground: H }).mods.length === 0, 'join: names that are no mods are dropped');
 
   // API: what a mod's server part is handed as `room`, through a real server: a mod of the test notes the names when it is made.
-  await put('names', ['server'], 'export default async (room) => { globalThis.roomNames = Object.keys(room); (globalThis.roomLanes ??= {})[room.name] = await room.lanes?.(); return {}; };');
+  await put('names', ['server'], 'export default async (room) => { globalThis.roomNames = Object.keys(room); globalThis.roomStore = [room.store.set("a", 1), room.store.get("a"), room.store.all("a"), room.store.drop("a")]; (globalThis.roomLanes ??= {})[room.name] = await room.lanes?.(); return {}; };');
   const { def, terrain: winding } = await serpentine(); await writeLab(tmp, def);
   const last = await open(), rooms = [`lab-${def.id}`, 'lab-names', 'world'];
   try { const a = await page(last.port); for (const room of rooms) { a.say(on(room, 'Ann', ['names'])); await a.got('welcome'); for (let w = 0; w < 2000 && !(globalThis.roomLanes && room in globalThis.roomLanes); w += 5) await sleep(5); } } finally { await shut(last); }
@@ -342,6 +342,7 @@ try {
     const got = globalThis.roomNames, d = got ? differs(got, API.room, 'API.room') : '';
     check(!!got && !d, !got ? 'API: the server part of a mod of this test was not made when a driver with the mod on joined, so what it is handed could not be read. See the checks of the server above for what else fails.'
       : d ? `API: what _open in tools/modRooms.mjs hands a server part is not what API.room lists: ${d}. ${TODO}` : `API: what a server part is handed as \`room\`, on a real server, has exactly the ${API.room.length} names of API.room in src/mods.js`);
+    check(JSON.stringify(globalThis.roomStore) === '[false,null,[],false]', `server: on the dev server room.store keeps nothing and says so (${JSON.stringify(globalThis.roomStore)})`);
     const [lab, draft, world] = rooms.map((r) => globalThis.roomLanes?.[r]), same = lab && JSON.stringify(lab) === JSON.stringify(lanesOf(winding));
     check(same && lab[0].path.length > 700 && draft?.length === 0 && world?.length === 0, same ? `server: room.lanes() gives the timed lanes of the lab as its file has it, the same as a page works out (${lab.length} lane of ${lab[0].length.toFixed(0)} m), and none for a lab that is only in a browser and for the open world`
       : 'server: room.lanes() does not give the lanes that src/lanes.js works out for the lab as its file has it. See lanesOf in tools/modRooms.mjs');

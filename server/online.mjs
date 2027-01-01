@@ -34,14 +34,16 @@ export class Online {
    * config: from config.mjs. mods: ids of the game mods a game may have. ran({ game, driver, run }): a timed run ended.
    * may(game): false for a game that has to end, for example since its track was taken down or is private again. activity: where it is all put on record. meters: how it goes, see meters.mjs.
    * tuning(): the numbers a new game is played with (src/tuning.js).
+   * store: where mods keep things, and by which name they know a player (store.mjs); left out, they keep nothing.
    * limits: how much of it one address may have there (limits.mjs, 'come' and 'did'); left out, there is no limit.
    */
-  constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY, meters = NO_METERS, limits = null, tuning = () => undefined }) {
-    Object.assign(this, { config, root, count, ran, may, say, activity, meters, limits, tuning, offered: mods });
+  constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY, meters = NO_METERS, limits = null, tuning = () => undefined, store = null }) {
+    Object.assign(this, { config, root, count, ran, may, say, activity, meters, limits, tuning, store, offered: mods });
     this.games = new Map(); this.lines = new Set(); this.nextId = 1; this.draining = false; this.closed = false;
     this.contact = true;
     this.ending = new Map(); this.ended = null;   // games that are over, but whose worker has yet to say how the drives in them ended
     this.mods = new ModRooms({ root, allowed: mods, say, labOf: async (name) => this.games.get(name)?.def ?? null, lanesOf: async (name) => this.games.get(name)?.lanes ?? [], note: (name, mod, what, data) => this._noted(name, what, data), called: (code) => this._called(code),
+      keeps: (code, mod) => { const g = this.games.get(code); return g && this.store ? this.store.keeps(mod, `${g.track.kind}:${g.track.id}`) : null; },
       server: 'game', toRules: (code, mod, me, m) => this._toRules(code, mod, me, m), dropped: (code, mod) => { const g = this.games.get(code); if (g?.worker.up) g.worker.thread.postMessage({ unrule: code, mod }); } });
     this.workers = [];
     this.ready = Promise.all(Array.from({ length: config.workers }, (_, i) => this._hire(i)));
@@ -260,7 +262,7 @@ export class Online {
     let same = 0;
     for (const l of this.lines) if (l.from === from) same++;
     if (same >= 24 || this.lines.size >= this.config.workers * this.config.driversPerWorker * 2) { this._did(from, 'refused', { account: who, guest, data: { why: 'busy' } }); this.meters.count('lines refused'); conn.send(JSON.stringify({ t: 'refused', why: 'busy' })); conn.close(1013, 'busy'); return; }
-    const me = { conn, from, account, who, guest, ours, known: true, visit: '', wanted: '', line: 0, leaving: false, id: 0, game: null, name: '', car: '', kit: '', key: '', pose: null, modded: null, driver: null, gone: false, second: 0, sent: 0, read: conn.socket.bytesRead, written: conn.socket.bytesWritten };   // the connection may have brought files before
+    const me = { conn, from, account, modName: this.store ? this.store.modName(account) : '', who, guest, ours, known: true, visit: '', wanted: '', line: 0, leaving: false, id: 0, game: null, name: '', car: '', kit: '', key: '', pose: null, modded: null, driver: null, gone: false, second: 0, sent: 0, read: conn.socket.bytesRead, written: conn.socket.bytesWritten };   // the connection may have brought files before
     this.lines.add(me);
     const waiting = setTimeout(() => { if (!me.game && !me.gone) this._hangUp(me, 1008, 'no hello'); }, HELLO); waiting.unref();
     conn.on('message', (text) => {
@@ -309,6 +311,9 @@ export class Online {
   }
 
   get(code) { return (CODE.test(code) && this.games.get(code)) || null; }
+
+  /** A player answered whether mods may keep their results, or has no account any more: it holds from now on, in the games they are in too. */
+  named(account) { for (const me of this.lines) if (me.account === account) me.modName = this.store.modName(account); }
 
   /** End the games that may not go on, for example since a track was deleted. Whoever is in another game notices nothing: a player can bring this about as often as they like. */
   endBarred() { for (const g of [...this.games.values()]) if (!this.may(g)) this.end(g, 'taken down'); }

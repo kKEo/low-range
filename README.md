@@ -708,6 +708,10 @@ depends on the server:
   at its own time. What a page says of an attempt is not read. Your page shows its own count at once, since it drives your
   truck a moment ahead of the server, and takes the server's where the two differ: an egg that only the server saw break
   goes at once, and one that only your page saw break is back when the attempt ends.
+- **The best results stand in a table,** for each lane of a track and over all online games on it. It is in the mod's section of the Game mods sheet while you are in a game, with the
+  first five and your own place; 50 are kept. Only attempts that the server counted go in, and only of players who are signed in and said yes when the start card asked them. The answer
+  can be changed under **Set-up**, and a no takes your results out. Damage, vehicle and upgrades make no difference to the table. A track that is changed begins with an empty one. Driving
+  alone outside a game does not count: make a game for *Only me* to get in. `make admin DO="results <track>"` lists them, and `DO="strike <number>"` takes a player out for good.
 - **Not refereed there:** the medals, which a browser keeps for itself, and the robots, which play on the dev server alone.
 - **On the dev server every page reports its own attempts,** for each drives its own truck and there is nobody to referee:
   only what cannot be true is refused. That will do among friends, and is no protection against cheats.
@@ -823,13 +827,14 @@ The server part gets a `room`: the drivers on one track who have the mod on.
 | --- | --- |
 | `name` | The track: `'lab-steps'` or `'world'` on the dev server, the game's code on the game server |
 | `server` | `'dev'` on the dev server, where every page drives its own truck, and `'game'` on the game server, which drives them all and has the mod's rules on each. It says whose word counts |
-| `drivers` | A Set of `{ id, key, name, car, kit, pose }`. `key` stays the same when a driver reloads the page; `pose` is the newest one (`src/together.js`), or `null` |
+| `drivers` | A Set of `{ id, key, name, car, kit, pose, account }`. `account` is a name for a player that is the same each time they come and says nothing else about them. Only whoever is signed in on the game server and agreed to have results kept and shown has one; for everybody else, and on the dev server, it is `''`. `key` stays the same when a driver reloads the page; `pose` is the newest one (`src/together.js`), or `null` |
 | `lab()` | Resolves to the lab as its file has it, or to `null` in the open world and for a lab that is only in a browser |
 | `lanes()` | Resolves to the timed lanes of that lab, the same as `world.lanes` of a page on it, or to an empty list. On the game server they come from where the ground is: to build it once more would hold up everybody's game |
 | `send(driver, m)` | A message to one driver's page part |
 | `tell(m, except)` | The same to all of them, or to all but one |
 | `rule(driver, m)` | Plain data for the mod's rules on that driver's truck, where the server drives it: their `message(m)` gets it between two steps. On the dev server it does nothing |
 | `note(what, data)` | Something for the game server's record of activity, for example that a match is over; the dashboard shows it among the events of the game. A list `table` in the data may name drivers by their `key`, and the record gets the drive of each in its place, so give no names. On the dev server it does nothing |
+| `store` | What the mod keeps on this track on the game server, over all games on it (see **What a mod keeps on the server** below). On the dev server it keeps nothing |
 | `every(ms, fn)` | A timer that ends with the room |
 
 The robot part gets a `bot`:
@@ -859,6 +864,19 @@ result to beat for gold on each lane. It takes from a few seconds to some minute
 after another. After 300 seconds of computing `over()` says so. What a maker writes into the file for such a mod is dropped. Each version of a
 track is measured once, and again when a file changes that decides how the trucks drive (`DRIVING` in `server/measure.mjs`) or one of the mod's.
 Tracks that were in the library before are measured too. When it fails, the track is there without it, and the server's log says why.
+
+**What a mod keeps on the server.** `room.store` keeps plain data by the mod, the track and a `key`, in `low-range.db`. With a `driver` it is that player's, and without one
+the track's as a whole:
+
+- `store.get(key, driver)` returns it, or `null`.
+- `store.set(key, value, driver)` keeps it, and returns false when it did not.
+- `store.all(key)` lists what the players have under that key, as `{ account, value }`.
+- `store.drop(key, account)` takes one of those away, or the track's own without `account`.
+
+A value may have 1,000 characters as JSON, a key 80; there is room for 500 entries under one key, and 5,000 of one mod on one track (`KEEP` in `server/store.mjs`). Nothing is kept of a
+player whose `account` is `''`. A player who takes their yes back, or deletes the account, takes along what every mod kept of them, and a track that is deleted takes what was kept on it. When
+the database does not answer, the calls return what they return for nothing, and the mod goes on. A mod that
+keeps something of players says `keeps: 'results'` in `mod.js`, or nobody is asked for a yes. What is kept of players and who can see it has to be on the privacy page (`server/pages.mjs`).
 
 Three rules go with the tables:
 
@@ -1317,7 +1335,7 @@ runs it, a page that drives ahead of it over a slow line, that page and server a
 Challenges, and that a truck near the page's own rides the ground where it is drawn, over rocks, ruts, a log and a ledge, down
 a hill, against a bank and through the air.
 `test/server.test.mjs` checks the game server through its door: files, games and which mods it offers them, damage in a game and who is told of it, players' tracks from saving to the library,
-how large they may be, what is measured of them for the mods, signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
+how large they may be, what is measured of them for the mods, what mods keep of players who agreed, signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
 `test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one
 file, and that whatever happens to it the server goes on.
 `test/report.test.mjs` checks what the page tells the server about itself and about driving alone, that nothing is told twice or
@@ -1374,7 +1392,7 @@ src/net.js              the page's line to the dev server
 src/online.js           online games: the messages between page and game server, the ticks, the snapshots (runs under Node)
 src/predict.js          drives this page's truck ahead of the game server and corrects it, and lets the trucks near it ride the ground where they are expected (no drawing, runs under Node)
 src/gameLine.js         the page's line to the game server
-src/onlineCard.js       the game server's parts of the start card: the games in the Company sheet, players' tracks and one's own in the tabs of the Track sheet, and the question whether the server may recognise the browser, at the card's foot and in Set-up
+src/onlineCard.js       the game server's parts of the start card: the games in the Company sheet, players' tracks and one's own in the tabs of the Track sheet, and the questions whether the server may recognise the browser and show one's best results, at the card's foot and in Set-up
 src/tally.js            what one truck did, for the record of activity: sums, events, the way it drove (runs under Node)
 src/report.js           what the page tells the game server's record: how it runs, and driving alone (loaded only where there is one)
 src/mods.js             game mods: what a mod's description holds (runs under Node)

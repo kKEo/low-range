@@ -13,7 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { start, whereToLook } from '../server/server.mjs';
 import { readConfig, ROOT } from '../server/config.mjs';
-import { Store } from '../server/store.mjs';
+import { Store, KEEP } from '../server/store.mjs';
 import { Limits, Room, place } from '../server/limits.mjs';
 import { Checker, LIMITS, checkTrack } from '../server/check.mjs';
 import { Measurer } from '../server/measure.mjs';
@@ -181,6 +181,35 @@ const join = (game, more = {}) => { const r = new Robot(url, { game, ...more });
   check(![...x.said, ...y.said].some((m) => m.t === 'damage') && x.state.length === a.state.length - 26 && x.snapshots > 20, 'damage: a game without it says nothing of it, and its snapshots are as they were');
   for (const r of [a, b, c, x, y]) r.close();
   for (const { code } of [g, plain]) s.online.end(s.online.games.get(code), 'empty');   // or the checks below find the server full
+}
+
+// What mods keep of players: only with their yes, which they can take back. Here it is the best results in Challenges, over all games on a track.
+{
+  const eve = new Browser(), { token, account } = s.store.guest(''), flat = () => [1, 0, 0, 0], rows = () => s.store.list('SELECT * FROM modkeeps'); eve.jar.set('lr_session', token);
+  const nobody = (await bob.ask('POST', '/api/results', { show: true })).code, guest = (await eve.ask('POST', '/api/results', { show: true })).code; s.store.signIn('google', 'eve', 'Eve', account); const asked = (await eve.ask('GET', '/api/online')).body.me, odd = (await eve.ask('POST', '/api/results', { show: 'yes' })).code;
+  const open = async () => (await newGame(url, { kind: 'lab', id: 'surfaces', drivers: 2, mods: ['challenges'] })).code, code = await open(), told = (r, test) => r.said.filter((m) => m.t === 'mod' && m.mod === 'challenges' && test(m.m)).map((m) => m.m);
+  const e = join(code, { name: 'Eve', headers: { Cookie: eve.cookie }, drive: flat }), b = join(code, { name: 'Bob', drive: () => [0, 0, 0, 1] }); await Promise.all([e, b].map((r) => until(() => told(r, (m) => m.tables).length)));
+  const go = async (r, lane = 0) => { const n = told(r, (m) => m.note?.type === 'end').length; r.commands.push({ type: 'start', value: lane }); await until(() => told(r, (m) => m.note?.type === 'end').length > n, 25000); return told(r, (m) => m.note?.type === 'end').at(-1).note; };
+  const one = await go(e), before = rows().length, yes = await eve.ask('POST', '/api/results', { show: true }), two = await go(e); await sleep(100); const [row] = rows(), seen = told(b, (m) => m.tables).at(-1).tables, mine = told(e, (m) => m.tables).at(-1).tables;
+  check(nobody === 403 && guest === 403 && asked.results === '' && odd === 400 && one.cleared && before === 0 && yes.body.results === 'yes' && two.cleared && rows().length === 1 && row.account === account.id && row.track === 'lab:surfaces' && Object.keys(JSON.parse(row.value)).sort().join() === 'eggs,mark,name,total' && told(e, (m) => m.place).at(-1).place === 1
+    && seen.lanes[0].top[0].name === 'Eve' && seen.lanes[0].own === 0 && !seen.in && mine.in && mine.lanes[0].own === 1 && !JSON.stringify(b.said).includes(s.store.modName(account.id)),
+    `results: of a player who was not signed in, or not asked yet, nothing is kept. After a yes the next attempt counts (${two.total.toFixed(1)} s), the others in the game see the name and the result, and nobody is told the account`);
+  // Another game on the same track has the same table. Then the yes is taken back, while the player is in both.
+  const other = await open(), c = join(other, { name: 'Cy' }); await until(() => told(c, (m) => m.tables).length); const there = told(c, (m) => m.tables)[0].tables.lanes[0]?.top[0].name, list = await admin(s.store, ['results', 'surfaces']);
+  const no = await eve.ask('POST', '/api/results', { show: false }), gone = rows().length, three = await go(e), after = rows().length;
+  check(there === 'Eve' && /best\/0 {2}Eve {2}\d/.test(list) && no.body.results === 'no' && gone === 0 && three.cleared && after === 0 && !(await fs.readFile(path.join(data, 'low-range.db'))).toString('latin1').includes('"name":"Eve"'), 'results: another game on the track shows the same table; a yes that is taken back deletes them at once, and nothing more is kept');
+  // The operator takes a player out, and the player cannot get back in. The limits, a track that is deleted, an account that is, and a database that does not answer.
+  await eve.ask('POST', '/api/results', { show: true }); await go(e); const number = String(rows()[0].id), struck = await admin(s.store, ['strike', number]), back = await eve.ask('POST', '/api/results', { show: true }), none = await why(() => admin(s.store, ['strike', number])); s.online.named(account.id);
+  const state = (await eve.ask('GET', '/api/online')).body.me.results; check(/"Eve" is out/.test(struck) && rows().length === 0 && back.code === 403 && /Write to them/.test(back.body.error) && /no such result/.test(none) && state === 'barred', 'results: the operator can take a player out of all tables, who cannot come back by another yes and is told where to write');
+  for (const r of [e, b, c]) r.close(); for (const x of [code, other]) s.online.end(s.online.get(x), 'over');
+  const st = s.store, [p, q] = ['p', 'q'].map((n) => { const a = st.guest('').account; st.signIn('google', n, '', a); st.show(a.id, 'yes'); return a.id; }), t = st.saveTrack(p, 'P', { name: 'K', tip: '' }, {}), k = st.keeps('m', `shared:${t.id}`), lk = st.keeps('m', 'lab:x');
+  const fits = [k.set('a', { n: 1 }, q), k.set('a', { n: 2 }, q), k.set('a', { n: 3 }), k.set('a', 'x'.repeat(1000), p), k.set('', 1, p), k.set('k'.repeat(81), 1, p), k.set('a', undefined, p), k.set('a', 1, 999999), lk.set('a', 7, p)], got = [k.get('a', q)?.n, k.get('a')?.n, k.get('a', p), k.all('a').length, st.keeps('other', `shared:${t.id}`).all('a').length], name = k.all('a')[0].account, same = name === st.modName(q) && name.length === 20 && !st.keeps('m', 'y').drop('a', name);
+  st.deleteTrack(t.id); const left = rows().map((r) => r.track).join(); st.forget(p); const end = rows().length; for (let i = 0; i < KEEP.entries; i++) st.run("INSERT INTO modkeeps (mod, track, key, account, value, changed) VALUES ('m', 'lab:full', 'a', ?, '1', 0)", q); const full = st.keeps('m', 'lab:full').set('a', 1, null); st.forget(q);
+  check(fits.join() === 'true,true,true,false,false,false,false,false,true' && got.join() === '2,3,,1,0' && same && left === 'lab:x' && end === 0 && full === false && rows().length === 0, 'results: what is kept is by mod, track, key and player, within its limits; a track that is deleted and an account that is take theirs along');
+  const rooms = s.online.mods, had = rooms.keeps, at = printed.length; rooms.keeps = () => { throw new Error('disk'); }; let lost; try { lost = rooms._store({ id: 'x', name: 'y' }); } finally { rooms.keeps = had; }
+  const broken = { get: () => { throw new Error('disk'); } }; rooms.keeps = () => broken; const answer = rooms._store({ id: 'x', name: 'y' }).get('a'); rooms.keeps = had; const said = printed.slice(at).flat().join(' ');
+  check(answer === null && !!lost && /could not reach what it keeps.*The game goes on.*disk is not full/s.test(said), 'results: when the database does not answer, the mod goes on without, and the log says what to look at');
+  await eve.ask('DELETE', '/api/account'); s.online.limits.seen.clear();   // or the games below are too many for ten minutes
 }
 
 // Tracks.
@@ -545,7 +574,7 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   const was = SECONDS.count; SECONDS.count = 0.1;
   const { def } = await serpentine(), here = lanesOf((await buildLab(def)).terrain), track = { kind: 'lab', id: def.id, name: def.name }, g = s.online.open({ track, def, drivers: 2, contact: true, listed: false, mods: ['challenges'] }), a = join(g.code, { key: 'windingroad1' }), b = join(g.code, { key: 'windingroad2' }), say = (r, m) => r.say({ t: 'mod', mod: 'challenges', m });
   await Promise.all([a, b].map((r) => r.hear((m) => m.t === 'mod'))); const given = await s.online.mods.lanesOf(g.code); say(a, { do: 'open', rounds: 3, lane: 0 }); await sleep(300); say(b, { do: 'join' }); await sleep(300); say(a, { do: 'begin' });
-  const { left } = (await a.hear((m) => m.t === 'mod' && m.m.view.phase === 'drive')).m.view, none = s.online.open({ track, def, drivers: 2, contact: true, listed: false, mods: [] }), c = join(none.code); await c.hear((m) => m.t === 'welcome');
+  const { left } = (await a.hear((m) => m.t === 'mod' && m.m.view?.phase === 'drive')).m.view, none = s.online.open({ track, def, drivers: 2, contact: true, listed: false, mods: [] }), c = join(none.code); await c.hear((m) => m.t === 'welcome');
   check(JSON.stringify(given) === JSON.stringify(here) && given[0].path.length > 700 && left > 200 && left < 400 && (await s.online.mods.lanesOf(none.code)).length === 0, `lanes: the server part of a mod gets them from the worker, the same as a page works out (${given.length} lane, ${given[0]?.length.toFixed(0)} m along its road); a round of a match on it lasts ${left?.toFixed(0)} s; for a game without mods none are worked out`);
   SECONDS.count = was; for (const r of [a, b, c]) r.close();
 }

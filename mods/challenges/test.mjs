@@ -10,6 +10,7 @@ import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { serpentine, driveAlong, lengthOf } from '../../test/serpentine.mjs';
 import measure from './track.js';
+import { Tables, KEPT, line } from './tables.js';
 import { EGGS, total, better, medal, toBeat, inWords } from './score.js';
 import { Rules } from './rules.js';
 import { Poles } from './poles.js';
@@ -203,6 +204,16 @@ const { terrain: winding } = await serpentine();
   check(!told.length, told.length ? `poles: on a lane far too long for its numbers ${told.join('; ')}. See stand in mods/challenges/poles.js` : 'poles: on a lane so long that adding 1 to its length changes nothing, no more are moved at a time than there are');
 }
 
+// The tables of best results: one result of each player on a lane, the best one; the worst go when it is full; nothing of whoever has no account.
+{
+  const kept = new Map(), at = (key, d) => `${key} ${d}`, store = { get: (key, d) => kept.get(at(key, d.account)) ?? null, set: (key, value, d) => { kept.set(at(key, d.account), value); return true; }, all: (key) => [...kept].filter(([k]) => k.startsWith(`${key} `)).map(([k, value]) => ({ account: k.split(' ')[1], value })), drop: (key, account) => kept.delete(at(key, account)) };
+  const lanes = [{ index: 0 }, { index: 3 }], t = new Tables({ store, lanes, mark: 'm' }), who = (n) => ({ account: n, name: `N${n}` }), run = (lane, sum, more) => ({ lane, cleared: true, total: sum, eggs: 9, ...more });
+  const places = [t.offer(who('a'), run(0, 50)), t.offer(who('b'), run(0, 40.04)), t.offer(who('a'), run(0, 60)), t.offer(who('a'), run(0, 30)), t.offer(who(''), run(0, 1)), t.offer(who('c'), run(0, 2, { cleared: false })), t.offer(who('c'), run(1, 2)), t.offer(who('c'), run(3, 2))], v = t.view(who('b'));
+  check(places.join() === '1,1,0,1,0,0,0,1' && JSON.stringify(v) === '{"in":true,"lanes":[{"lane":0,"top":[{"name":"Na","total":30,"eggs":9},{"name":"Nb","total":40,"eggs":9}],"own":2,"of":2},{"lane":3,"top":[{"name":"Nc","total":2,"eggs":9}],"own":0,"of":1}]}' && !t.view(who('')).in, 'tables: of each player a lane has the best result alone; who has no account, did not get through or drove no lane is not in it; a page is told names and places and no account');
+  for (let i = 0; i < 60; i++) t.offer(who(`x${i}`), run(0, 100 + i)); const late = t.offer(who('z'), run(0, 500)), last = t.offer(who('y'), run(0, 99)), n = store.all('best/0').length, other = new Tables({ store, lanes, mark: 'changed' }), before = other.view(who('a')).lanes.length, first = other.offer(who('a'), run(0, 70));
+  check(late === 0 && last === 3 && n === KEPT && !kept.has('best/0 x49') && before === 0 && first === 1 && store.all('best/0').length === 1 && line({ total: 9.96, eggs: 10 }) === '10.0 s' && line({ total: 20, eggs: 8 }) === '20.0 s, 2 broken', `tables: a lane keeps the best ${KEPT}; on a track that was changed the table is empty, and the first result there clears the old ones away`);
+}
+
 // The track part, which the game server runs on a track that players publish: it finds what "make gold" found, and keeps to its time.
 {
   const t = await ground('steps'), { drove, ...kept } = gold.steps, full = measure({ terrain: t, over: () => false }); let n = 0;
@@ -312,7 +323,7 @@ const { terrain: winding } = await serpentine();
   for (const server of ['game', 'dev']) {
     const ticks = [], ruled = [], sent = [], views = {}, drivers = ['a', 'b'].map((key) => ({ key, name: key, pose: [0, fx, 0, fz] })), [a, b] = drivers; let now = 0; performance.now = () => now;
     try {
-      const part = await serverPart({ server, drivers, lab: async () => ({ id: 'steps' }), lanes: async () => lanes, send: (d, m) => { if (m.view) views[d.key] = m.view; else sent.push([d.key, m]); }, rule: (d, m) => ruled.push(`${d.key} ${JSON.stringify(m)}`), every: (ms, fn) => ticks.push(fn), note() {} });
+      const part = await serverPart({ server, drivers, store: { get: () => null, set: () => false, all: () => [], drop: () => false }, lab: async () => ({ id: 'steps' }), lanes: async () => lanes, send: (d, m) => { if (m.view) views[d.key] = m.view; else if (!m.tables) sent.push([d.key, m]); }, rule: (d, m) => ruled.push(`${d.key} ${JSON.stringify(m)}`), every: (ms, fn) => ticks.push(fn), note() {} });
       const to = (phase) => { for (let i = 0; i < 2000 && views.a?.phase !== phase; i++) { now += 200; for (const f of ticks) f(); } return ruled.splice(0).join(' | '); }, end = (more) => ({ type: 'end', how: 'cleared', lane: L.index, cleared: true, time: 7.25, eggs: 8, total: total(7.25, 8), along: 1, round: 1, ...more });
       part.join(a); part.join(b); part.message(a, { do: 'open', rounds: 3, lane: L.index }); part.message(b, { do: 'join' }); const lobby = ruled.splice(0).join(' | '); part.message(a, { do: 'begin' });
       const count = to('count'), drive = to('drive');

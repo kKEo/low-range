@@ -79,8 +79,10 @@ export class OnlineCard {
     if (page.game) this._inGame(); else this._outside();
     for (const [id, yes] of [['ask-yes', true], ['ask-no', false]]) $(id).addEventListener('click', () => this._answer(yes));
     $('ask-why').addEventListener('click', () => { const on = $('ask-more').hidden; $('ask-more').hidden = !on; $('ask-why').setAttribute('aria-expanded', String(on)); this.card.place(); });
-    $('ask-privacy').href = './privacy';
+    $('ask-privacy').href = $('tell-privacy').href = './privacy';
     $('follow-change').addEventListener('click', () => this._answer(!this.info.activity.follow, true));
+    for (const [id, yes] of [['tell-yes', true], ['tell-no', false]]) $(id).addEventListener('click', () => this._show(yes));
+    $('tell-change').addEventListener('click', () => this._show(this.info.me?.results !== 'yes', true));
     this._follow();
   }
 
@@ -98,6 +100,7 @@ export class OnlineCard {
    * for the server knows them by that already, and a no would not change it; and whose browser says no to every site (Global Privacy Control).
    */
   _follow() {
+    this._shown();
     const { activity, me } = this.info, box = $('ask'), line = $('follow-state');
     box.hidden = line.hidden = true;
     if (!activity) return;
@@ -108,6 +111,28 @@ export class OnlineCard {
       : never ? 'Your browser asks sites not to track you, so this server does not recognise it when you come back.' : 'This server does not recognise this browser when you come back.';
     $('follow-change').textContent = yes ? 'Stop recognising it' : 'Allow it'; $('follow-change').hidden = !yes && (!!me || never);
     line.hidden = false;
+  }
+
+  /**
+   * May game mods keep the results of whoever is signed in, and show them to others? Asked once, at the card's foot, where a game mod does that; Set-up says how it stands. The server keeps
+   * the answer with the account, and nothing without a yes (Store.show in server/store.mjs).
+   */
+  _shown() {
+    const { me, mods } = this.info, on = !!me?.signedIn && mods.some((m) => m.keeps === 'results'), now = me?.results || '';
+    $('tell').hidden = !on || now !== ''; $('tell-state').hidden = !on;
+    $('tell-text').textContent = now === 'yes' ? 'Your best results in online games are shown to others, with your driver name.' : now === 'barred' ? 'Whoever runs this server took your results out of the tables. The Terms say where to write if that is a mistake.' : 'Your results are not shown in the tables of best results.';
+    $('tell-change').textContent = now === 'yes' ? 'Take them out' : 'Show them'; $('tell-change').hidden = now === 'barred';
+  }
+
+  /** That question was answered, at the card's foot or in Set-up (there). */
+  _show(yes, there = false) {
+    const buttons = ['tell-yes', 'tell-no', 'tell-change'].map($), was = this.info.me?.results;
+    for (const b of buttons) b.disabled = true;
+    return this._try(async () => {
+      const { results } = await ask('POST', 'results', { show: yes });
+      if (this.info.me) this.info.me.results = results;
+      this._shown(); this.say(yes ? 'Thank you. Your best results in online games count for the tables from now on.' : was === 'yes' ? 'Your results are deleted from the tables.' : 'Your results will not be shown.');
+    }).finally(() => { for (const b of buttons) b.disabled = false; (there ? $('tell-change') : $('tell').hidden ? this.card.go : $(yes ? 'tell-yes' : 'tell-no')).focus(); });
   }
 
   /** refused: for as long as this page is open, in case the browser stores nothing. */
