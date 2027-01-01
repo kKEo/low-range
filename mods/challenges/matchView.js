@@ -1,5 +1,6 @@
 // A match in the page: opening and joining one, the countdown, the table while driving, the points, and the end.
-// The referee is on the server (match.js); this shows what it says and reports this truck's attempts.
+// The referee is on the server (match.js); this shows what it says and reports this truck's attempts. In a game on the game server nothing is
+// reported: the server drives the truck with the mod's rules on it, and counts the attempts they end.
 import { inWords } from './score.js';
 import { ROUNDS } from './match.js';
 
@@ -108,18 +109,18 @@ export function matchView(game, { el, rules, side, lanes }) {
   // A page with neither server can never have a line, so there the key has no label: a button that cannot do anything would only take the place of another.
   game.key('KeyJ', () => { const n = next(); if (n) n[1](); else if (game.net.online) game.toast(wait(), view ? 4 : 7); else game.toast(hint.key, game.server === 'game' ? 6 : 4); }, game.server ? { label: 'Match' } : {});
 
-  const release = () => { rules.only = null; rules.held = false; round = 0; out = false; game.fadeOthers(0); };
+  const release = () => { rules.only = null; rules.held = false; rules.round = 0; round = 0; out = false; game.fadeOthers(0); };
   /**
    * Stand at the start of the round's lane, with fresh eggs. Where the page has no timed start in that place, the round is sat out: the truck stays, and the rules are left
    * as outside a match, for with `only` on a lane that is not there R and the number keys would do nothing until the bell. `round` is set all the same, so that the driver is told once.
    */
   const line = () => {
     if (!game.zones[view.lane]?.goal) { release(); round = view.round; out = true; game.toast(sitOut(game.server), 14); return; }
-    round = view.round; out = false; rules.only = view.lane; rules.held = true;
-    game.send({ type: 'start', value: view.lane }); rules.news.length = 0;
+    round = view.round; out = false; rules.only = view.lane; rules.held = true; rules.round = round;   // the attempt the truck was on is of no round, or of the last one: the start ends it, and it is not reported
+    game.send({ type: 'start', value: view.lane });
     game.behind(); game.drive(); game.fadeOthers(5);
   };
-  const report = (n) => { if (round && !out && (n.cleared || n.along > 0.02)) game.net.send({ do: 'attempt', round, cleared: n.cleared, time: n.time, eggs: n.eggs, along: n.along }); };
+  const report = (n) => { if (game.server !== 'game' && round && !out && n.round === round && (n.cleared || n.along > 0.02)) game.net.send({ do: 'attempt', round, cleared: n.cleared, time: n.time, eggs: n.eggs, along: n.along }); };
 
   function take(v) {
     const was = view; view = v; got = clock();
@@ -130,9 +131,8 @@ export function matchView(game, { el, rules, side, lanes }) {
       if (v.phase === 'drive' && rules.held) { rules.held = false; going = clock(); }
     } else if (v.phase === 'pick' && round) {
       if (!out) {   // a round that is sat out has no attempt: what the truck is on is its own, and goes on
-        rules.close(me);   // the bell: what this attempt got counts
-        for (const n of rules.news) if (n.type === 'end' && n.car === me) report(n);
-        rules.news.length = 0;
+        const end = rules.close(me);   // the bell: what this attempt got counts
+        if (end) report(end);
       }
       release();
     }

@@ -32,7 +32,7 @@ world.send({ type: 'transfer', value: cfg.features.transfer.includes('4H') ? '4H
 
 const ws = new WebSocket(`ws://${host}:${port}/api/drive`);
 let joined = false;
-const mods = new Map();   // mod id -> what its robot part does: { message(m), drive(dt) }
+const mods = new Map();   // mod id -> what its robot part does: { message(m), drive(dt), event(e) }
 for (const [id, make] of makes) if (make) mods.set(id, make(robotBot({ world, truck, terrain, name, send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'mod', mod: id, m })); } })));
 ws.addEventListener('open', () => ws.send(JSON.stringify({ t: 'join', room: roomOf(terrain.lab), ground: groundHash(terrain), name, car: cfg.id, kit, mods: modIds, key: `robot${process.pid}x${Date.now().toString(36)}` })));
 ws.addEventListener('message', (e) => {
@@ -52,6 +52,7 @@ const loop = setInterval(() => {
   let busy = false; for (const m of mods.values()) busy = (m.drive && m.drive(dt)) || busy;
   if (!busy) world.send({ type: 'drive', fwd: truck.kmh > 14 ? 0 : 0.35, back: 0, steer: 0.55, hand: 0, dt });
   for (let left = dt; left > 0; left -= 0.05) world.update(Math.min(left, 0.05));   // a late timer is caught up, so the robot keeps real time
+  for (const e of world.events) for (const [id, m] of mods) if (m.event && (e.type !== 'mod' || e.mod === id)) m.event(e);   // as a page part is told: runs, edges, and what its own rules noted
   world.events.length = 0;
   if (joined && now - sent >= 1000 / POSES_PER_SECOND - 4) { sent = now; ws.send(JSON.stringify({ t: 'pose', p: packPose(truck, now / 1000) })); }
 }, 16);

@@ -40,7 +40,8 @@ export class Online {
     this.games = new Map(); this.lines = new Set(); this.nextId = 1; this.draining = false; this.closed = false;
     this.contact = true;
     this.ending = new Map(); this.ended = null;   // games that are over, but whose worker has yet to say how the drives in them ended
-    this.mods = new ModRooms({ root, allowed: mods, say, labOf: async (name) => this.games.get(name)?.def ?? null, lanesOf: async (name) => this.games.get(name)?.lanes ?? [], note: (name, mod, what, data) => this._noted(name, what, data), called: (code) => this._called(code) });
+    this.mods = new ModRooms({ root, allowed: mods, say, labOf: async (name) => this.games.get(name)?.def ?? null, lanesOf: async (name) => this.games.get(name)?.lanes ?? [], note: (name, mod, what, data) => this._noted(name, what, data), called: (code) => this._called(code),
+      server: 'game', toRules: (code, mod, me, m) => this._toRules(code, mod, me, m), dropped: (code, mod) => { const g = this.games.get(code); if (g?.worker.up) g.worker.thread.postMessage({ unrule: code, mod }); } });
     this.workers = [];
     this.ready = Promise.all(Array.from({ length: config.workers }, (_, i) => this._hire(i)));
     this.sweeper = setInterval(() => this.sweep(), 20000); this.sweeper.unref();
@@ -129,11 +130,13 @@ export class Online {
       if (d?.drive) { this._event('left', { drive: d.drive, data: { why: e.why } }); this.activity.note('driveover', { drive: d.drive, why: e.why }); }
     }
     else if (e.type === 'lanes') g.lanes = e.lanes;
+    else if (e.type === 'note') { const me = g.drivers.get(e.id); if (me) this.mods.event(me, e.mod, e.data); }
+    else if (e.type === 'rules failed') this.mods.rulesFailed(g.code, e.mod, e, [...g.drivers.values()]);
     else if (e.type === 'poses') { for (const [id, p] of e.list) { const me = g.drivers.get(id); if (me) me.pose = p; } }
     else if (e.type === 'run') {
       this.count(`run ${e.outcome}`); const me = g.drivers.get(e.id), d = g.drives.get(e.id);
       if (d?.drive && this._may('did', d.from)) this.activity.note('run', { drive: d.drive, zone: e.zone, lane: e.lane, outcome: e.outcome, time: e.time, recoveries: e.recoveries, roll: Math.round(e.roll * DEG * 10) / 10, pitch: Math.round(e.pitch * DEG * 10) / 10, best: e.best });
-      if (me) this.ran({ game: g, driver: me, run: e });
+      if (me) { this.ran({ game: g, driver: me, run: e }); this.mods.run(me, { zone: e.zone, lane: e.lane, outcome: e.outcome, time: e.time, recoveries: e.recoveries }); }
     }
     else if (e.type === 'failed') { this.count('game failed'); this._event('game failed', { game: g.id, data: { text: e.why } }); this.end(g, 'failed'); }
   }
@@ -177,6 +180,9 @@ export class Online {
    */
   _called(code) { const g = this.games.get(code); return !g ? 'a game that is over by now' : this.activity.on ? `the game ${g.id} (on the dashboard: #games?id=${g.id})` : `the game ${g.id}`; }
 
+  /** A mod's part has something for its rules on one driver's world, which is in the worker (room.rule in modRooms.mjs). */
+  _toRules(code, mod, me, m) { const g = this.games.get(code); if (g && me.id && g.drivers.get(me.id) === me) g.worker.thread.postMessage({ rule: code, id: me.id, mod, m }); }
+
   /** The worker has told all there was of a game. */
   _over(g) { this.ending.delete(g.code); if (!this.ending.size) this.ended?.(); }
 
@@ -215,7 +221,7 @@ export class Online {
       id: newId(), drives: new Map(), keys: new Map(), most: 0, noted: 0,   // for the record: its name there, the drives by driver, each with the address it comes from ('' for one that is not on record), and by the key of the tab with the account
     };
     this.games.set(code, g);
-    worker.thread.postMessage({ open: code, track: def, shared: track.kind === 'shared', contact: g.contact, drivers: g.limit, mods: g.mods.length > 0, record: this.activity.on });
+    worker.thread.postMessage({ open: code, track: def, shared: track.kind === 'shared', contact: g.contact, drivers: g.limit, mods: g.mods, record: this.activity.on });
     this.activity.note('game', { id: g.id, code, kind: track.kind, track: track.id, version: track.version, name: track.name, places: g.limit, contact: g.contact, listed: g.listed, mods: g.mods, visit: maker.visit, account: maker.account, guest: maker.guest });
     this.count('games');
     return g;

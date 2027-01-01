@@ -11,15 +11,19 @@ const MOST_WAITING = 90;      // ticks of input kept for a truck
 const LATE = 0.25;            // seconds the game may lag behind the clock before it lets time go
 export const LINGER = 30;     // seconds a truck stays when its page is gone
 export const IDLE = 15 * 60;  // seconds without touching anything after which a driver is sent home
+export const NOTE = 2000;     // characters that something the rules of a mod note may have, as JSON, and
+export const NOTES = 32;      // how many things they may note of one truck in a tick. Over either, the rules are taken off the game
 
 export class Game {
   /**
    * happened(e), for whoever keeps count: { type: 'run', id, ..., lane, car, kit }, { type: 'left', id, why }, and, unless record is
    * false, what a driver did since the last time (see tally.js): { type: 'tally', id, totals, route, events }.
    * { type: 'trouble', why, stack }: something went wrong that does not end the game.
+   * rules: [[id, make], ...], the rules of the game's mods (rules.js of each), which are put on every driver's world: there they see what the server sees.
+   * What they note of a truck is told as { type: 'note', id, mod, data }, and rules that fail and are taken off the game as { type: 'rules failed', mod, why, stack }.
    */
-  constructor({ code, terrain, contact = true, drivers = 8, record = true, say, sendBytes, happened = () => {} }) {
-    Object.assign(this, { code, terrain, limit: drivers, record, say, sendBytes, happened });
+  constructor({ code, terrain, contact = true, drivers = 8, record = true, rules = [], say, sendBytes, happened = () => {} }) {
+    Object.assign(this, { code, terrain, limit: drivers, record, rules: [...rules], say, sendBytes, happened });
     this.contacts = new TruckContacts(); this.contacts.on = contact;
     this.drivers = new Map();      // id -> what is kept of a driver
     this.tick = 0; this.clock = null; this.lost = 0;
@@ -48,7 +52,8 @@ export class Game {
     }
     if (this.size >= this.limit) return null;
     const world = new World(this.terrain), vehicle = world.add(cfg);
-    const d = { id, line: id, name, car, kit, key, world, vehicle, tally: this._tally(vehicle), entry: this.contacts.add(vehicle.chassis, cfg, vehicle), waiting: new Map(), next: 1, axes: NEUTRAL, missed: 0, gone: 0, idle: 0, state: new Float64Array(vehicle.stateSize) };
+    for (const [mod, make] of this.rules) this._use(world, mod, make);
+    const d = { id, line: id, name, car, kit, key, world, vehicle, tally: this._tally(vehicle), entry: this.contacts.add(vehicle.chassis, cfg, vehicle), waiting: new Map(), next: 1, axes: NEUTRAL, missed: 0, gone: 0, idle: 0, noted: 0, state: new Float64Array(vehicle.stateSize) };
     this._others(id, { t: 'peer', id, name, car, kit });
     this.drivers.set(id, d);
     this._welcome(d);
@@ -83,6 +88,34 @@ export class Game {
   _look(d, what, a, b) {
     if (!d.tally) return null;
     try { return d.tally[what](a, b); } catch (e) { d.tally = null; this.happened({ type: 'trouble', why: 'What a driver does is not recorded any further. The game goes on.', stack: String(e?.stack ?? e) }); return null; }
+  }
+
+  // --- the rules of the game's mods. A driver's world has that driver's truck alone, so to the rules it is truck 0.
+
+  _use(world, id, make) { try { world.use(id, make(world), (e) => this._broke(id, e)); } catch (e) { this._broke(id, e); } }
+
+  /** The rules of a mod threw, or noted what cannot be passed on: they are taken off this game, once, and whoever keeps count is told. The trucks drive on. */
+  _broke(id, e) {
+    if (!this.rules.some(([mod]) => mod === id)) return;
+    this.dropRules(id);
+    this.happened({ type: 'rules failed', mod: id, why: String(e?.message ?? e), stack: String(e?.stack ?? e) });
+  }
+
+  /** Take the rules of a mod off every truck, and give them to nobody who comes later: as when they failed, or when the mod's part on the main thread has stopped. */
+  dropRules(id) { this.rules = this.rules.filter(([mod]) => mod !== id); for (const d of this.drivers.values()) d.world.drop(id); }
+
+  /** Something for the rules of one mod on one driver's world, from the mod's part on the main thread (room.rule in tools/modRooms.mjs). */
+  rule(id, mod, m) { this.drivers.get(id)?.world.tell(mod, m); }
+
+  /**
+   * What the rules of a mod noted of a truck goes to whoever keeps count, as plain data. Something that is none, or too much of it, ends those rules for this
+   * game: it could not cross to the main thread, or would hold that up for every game.
+   */
+  _note(d, e) {
+    if (!this.rules.some(([mod]) => mod === e.mod)) return;   // of rules that came off the game in this very tick
+    let text; try { text = JSON.stringify(e.data); } catch { /* it holds itself, or the like */ }
+    const why = text === undefined ? 'They noted something that is no plain data.' : text.length > NOTE ? `They noted ${text.length} characters at once, and ${NOTE} are the most.` : ++d.noted > NOTES ? `They noted more than ${NOTES} things of one truck in one tick of the game.` : '';
+    if (why) this._broke(e.mod, new Error(why)); else this.happened({ type: 'note', id: d.id, mod: e.mod, data: JSON.parse(text) });
   }
 
   /** Inputs from a page: a list as it came over the wire. */
@@ -129,6 +162,7 @@ export class Game {
     for (let i = 0; i < TICK_STEPS; i++) { this.contacts.solve(); for (const d of all) d.world.tick(); }
     this.tick++;
     for (const d of all) {
+      d.noted = 0;
       for (const e of d.world.events) this._event(d, e);
       d.world.events.length = 0;
       this._look(d, 'step', TICK, !d.gone);   // a truck that waits for its page is not being driven
@@ -140,6 +174,7 @@ export class Game {
 
   _event(d, e) {
     if (e.type === 'edge') { this._look(d, 'event', e); this.say(0, { t: 'edge', id: d.id }); return; }
+    if (e.type === 'mod') { this._note(d, e); return; }
     const zone = this.terrain.zones.indexOf(e.run.zone), round = (x) => Math.round(x * 1000) / 1000, key = `${d.key} ${zone}`, had = this.results.get(key);
     const run = { id: d.id, name: d.name, zone, outcome: e.outcome, time: round(e.run.time), roll: round(e.run.roll), pitch: round(e.run.pitch), recoveries: e.run.recoveries };
     run.best = e.outcome === 'cleared' && (!had || run.time < had.time);

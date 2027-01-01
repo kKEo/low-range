@@ -1,4 +1,6 @@
 // The server's part: one match a track. It keeps the referee's clock going and tells every page what to show.
+// On the dev server the pages report their attempts. The game server drives the trucks and has the rules of this mod on each: there the match holds
+// a truck at the start and names the lane of a round through those rules, and counts the attempts that they ended. What a page reports there is not read.
 import { Match, paceOn } from './match.js';
 import gold from './gold.js';
 
@@ -7,6 +9,7 @@ export default async (room) => {
   const lab = await room.lab(), id = lab?.id, pace = paceOn(lab?.trail), lanes = (await room.lanes()).map((l) => ({ ...l, best: gold[id]?.lanes?.[l.name]?.best, pace }));
   if (!lanes.length) return {};
   const find = (key) => { for (const d of room.drivers) if (d.key === key) return d; return null; };
+  const refereed = room.server === 'game';
   let due = false;
   const show = (driver) => room.send(driver, { view: match.view(driver.key) });
   const match = new Match({
@@ -22,11 +25,27 @@ export default async (room) => {
     if (was === 'lobby' && phase === 'count') room.note('match begun', { rounds: match.rounds, lane: match.lane, players: match.players.size });
     else if (phase === 'podium') room.note('match over', { rounds: match.rounds, table: [...match.players.values()].sort((a, b) => b.points - a.points).map((p) => ({ key: p.key, points: p.points, tried: p.tried, whole: p.whole, robot: p.robot })) });
   };
-  const flush = () => { if (!due) return; note(); due = false; for (const d of room.drivers) show(d); };
+  // What the rules on each driver's truck were told last: the round, its lane and the hold at the start. They are told before the page is, so that the start
+  // which the page then asks for falls into the round. A truck that leaves a round, at the bell or when its driver leaves the match, has its attempt closed first.
+  const told = new Map();
+  const rule = (driver) => {
+    if (!refereed) return;
+    const racing = match.players.has(driver.key) && (match.phase === 'count' || match.phase === 'drive'), was = told.get(driver);
+    const now = racing ? { round: match.round, only: match.lane, held: match.phase === 'count' } : { round: 0, only: null, held: false };
+    if (was && was.round === now.round && was.only === now.only && was.held === now.held) return;
+    told.set(driver, now);
+    room.rule(driver, was?.round && !now.round ? { close: true, ...now } : now);
+  };
+  const flush = () => { if (!due) return; note(); due = false; for (const d of room.drivers) { rule(d); show(d); } };
   room.every(200, () => { match.tick(); flush(); });
   return {
-    join(driver) { if (match.players.has(driver.key)) match.join(driver.key, driver.name, match.players.get(driver.key).robot); show(driver); flush(); },
-    leave(driver) { match.leave(driver.key); flush(); },
+    join(driver) { if (match.players.has(driver.key)) match.join(driver.key, driver.name, match.players.get(driver.key).robot); rule(driver); show(driver); flush(); },
+    leave(driver) { told.delete(driver); match.leave(driver.key); flush(); },
+    /**
+     * What the rules noted of this driver's truck, on the server that drives it. The end of an attempt counts, unless the truck hardly left the start. The page is
+     * told all of it: it shows the server's count where its own differs.
+     */
+    event(driver, n) { if (n.type === 'end' && (n.cleared || n.along > 0.02)) match.report(driver.key, n, true); room.send(driver, { note: n }); flush(); },
     message(driver, m) {
       const { key, name } = driver;
       if (m.do === 'open') match.open(key, name, m.rounds, m.lane);
@@ -34,7 +53,7 @@ export default async (room) => {
       else if (m.do === 'quit') match.leave(key, true);
       else if (m.do === 'begin') match.begin(key);
       else if (m.do === 'pick') match.pick(key, m.lane);
-      else if (m.do === 'attempt') match.report(key, m);
+      else if (m.do === 'attempt' && !refereed) match.report(key, m);
       flush();
     },
   };

@@ -85,6 +85,9 @@ export class Mods {
   /** Call a function of every page part that has it. */
   tell(hook, ...args) { for (const mod of [...this.on]) this._call(mod, hook, ...args); }
 
+  /** The rules of a mod noted something of the driver's own truck (world.note): its own page part is told, and no other. */
+  noted(e) { const mod = this.on.find((o) => o.id === e.mod); if (mod) this._call(mod, 'event', e); }
+
   /** The ground, the water on it or its starts were changed under the trucks, as in the editor. The rules are told first, through the world, so that a page part that asks them gets what holds now. */
   ground() { if (this.world) this.world.groundChanged(); this.tell('ground'); }
 

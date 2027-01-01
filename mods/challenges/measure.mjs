@@ -31,12 +31,12 @@ export function attempt(terrain, zone, pace) {
   world.send({ type: 'air', value: how.aired });
   for (let i = 0, n = secondsFor(world, zone, how) / DT; i < n; i++) {
     if (i % 16 === 0) world.send({ ...drive(v, how, i * DT), dt: 0.016 });
-    world.tick(); world.events.length = 0;
-    const end = rules.news.find((e) => e.type === 'end');
-    if (end) return end;
+    world.tick();
+    const end = world.events.find((e) => e.type === 'mod' && e.data.type === 'end');
+    world.events.length = 0;
+    if (end) return end.data;
   }
-  rules.close(0);
-  return rules.news.find((e) => e.type === 'end') || { cleared: false, how: 'stuck', along: 0 };
+  return rules.close(0) || { cleared: false, how: 'stuck', along: 0 };
 }
 
 /**

@@ -14,10 +14,10 @@
 //     needs: 'server',               // leave this out when the mod is of use without the dev server
 //   };
 //
-//   rules.js    runs with the simulation: export default (world) => ({ step(dt), command(cmd), event(e) })
+//   rules.js    runs with the simulation: export default (world) => ({ step(dt), command(cmd), event(e), message(m) })
 //   page.js     panels, keys and drawing: export default (game) => ({ frame(dt, now), event(e), ... })
-//   server.js   messages between drivers: export default (room) => ({ join(driver), message(driver, m), ... })
-//   robot.js    what the robot driver of tools/robot.mjs does with it
+//   server.js   messages between drivers: export default (room) => ({ join(driver), message(driver, m), run(driver, run), event(driver, data), ... })
+//   robot.js    what the robot driver of tools/robot.mjs does with it: export default (bot) => ({ message(m), drive(dt), event(e) })
 //
 // Every part and every function in it may be left out. README.md, "Game mods", describes them all.
 
@@ -36,10 +36,10 @@ export const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
  * or taken away in one of them alone fails it. Whatever else a part can reach through these is the simulator's own, and may change.
  */
 export const API = {
-  world: ['vehicles', 'runs', 'ground', 'lab', 'lanes', 'time'],
+  world: ['vehicles', 'runs', 'ground', 'lab', 'lanes', 'time', 'note'],
   game: ['world', 'vehicle', 'terrain', 'lab', 'car', 'send', 'toast', 'behind', 'drive', 'others', 'play', 'line', 'release', 'server',
     'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'lanes', 'driving', 'driver', 'light'],
-  room: ['name', 'drivers', 'lab', 'lanes', 'send', 'tell', 'note', 'every'],
+  room: ['name', 'server', 'drivers', 'lab', 'lanes', 'send', 'tell', 'rule', 'note', 'every'],
   bot: ['world', 'truck', 'terrain', 'name', 'send'],
   events: ['run', 'edge', 'start', 'moved', 'ground'],
 };

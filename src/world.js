@@ -24,8 +24,9 @@ export class World {
     this.runs = [];       // per vehicle: the timed run it is on (lab.js), or null
     this.queue = [];      // commands waiting for their step, soonest first
     this.log = null;      // set to [] to record every command as it takes effect
-    // What happened, for whoever shows it: { type: 'run', car, outcome, run }, { type: 'edge', car, zone }.
-    // The page empties the list every frame. Without a listener it stays short: one entry per run or edge.
+    // What happened, for whoever shows it: { type: 'run', car, outcome, run }, { type: 'edge', car, zone }, and what the rules of a mod
+    // noted of a truck (see note): { type: 'mod', mod, car, data }. The page empties the list every frame. Without a listener it stays
+    // short: one entry per run or edge, and what the mods note.
     this.events = [];
     this.mods = [];       // the rules of the game mods that are on: { id, rules, failed }, in the order they were added
     this.said = '';       // what a mod had to say about the last command it refused or replaced
@@ -41,9 +42,25 @@ export class World {
    *                  when the ground, the water on it or its starts were changed under the trucks (see groundChanged)
    *   command(cmd)   before a command is carried out. Return nothing to let it pass, { refuse: 'why' } to turn it
    *                  down, or { instead: cmd, say: 'why' } to carry out another one in its place
+   *   message(m)     something for these rules from outside the simulation, between two steps (see tell): on a server that
+   *                  drives the trucks, what the mod's part there has for the rules of one driver (room.rule)
    * Rules that throw are taken off, and failed(error) is told. The world carries on without them.
    */
   use(id, rules, failed = () => {}) { this.mods.push({ id, rules, failed }); return rules; }
+
+  /**
+   * For the rules of mod `id`: note something of truck `car` for whoever shows or counts it, as that an egg broke. It goes among `events`
+   * as { type: 'mod', mod: id, car, data }: the page hands it to that mod's page part, and a server that drives the trucks to its part there.
+   * `data` is plain data, and small: on a server it crosses from one thread to another, and may go on to a page.
+   */
+  note(id, data, car = 0) { this.events.push({ type: 'mod', mod: id, car, data }); }
+
+  /** Say something to the rules of one mod, from outside the simulation: their message(m). Rules that throw there are taken off like any others. */
+  tell(id, m) {
+    const mod = this.mods.find((x) => x.id === id);
+    if (!mod || !mod.rules.message) return;
+    try { mod.rules.message(m); } catch (e) { this.drop(id); mod.failed(e); }
+  }
 
   /** Take the rules of a mod off again. */
   drop(id) { this.mods = this.mods.filter((m) => m.id !== id); }

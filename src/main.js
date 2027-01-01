@@ -611,6 +611,7 @@ async function boot() {
       else { send({ type: 'drive', fwd, back, steer, hand, dt }); ran = world.update(dt) * world.dt; }
       for (const e of world.events) {   // what the rules did to this page's truck
         if (e.car !== me) continue;
+        if (e.type === 'mod') { mods.noted(e); continue; }   // what the rules of a mod noted is for its page part alone
         if (e.type === 'run') { if (!predictor || !predictor.live) hud.toast(e.run.summary(e.outcome), 10); }   // in a game the server's clock counts
         else if (e.type === 'edge') { at = 0; rig.behind(e.zone.heading); hud.toast(lab ? 'That was the edge of the lab pad. Back at the first start.' : 'That was the edge of the map. Back at base camp.', 4); }
         if (report && alone) report.event(e);
