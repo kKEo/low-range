@@ -59,7 +59,7 @@ const uses = usage(files, read), pick = (changes) => choose(changes.split(', ').
     ['a helper of the tests', 'changed test/layout.mjs', 'touch modsOwn', 'baseline physics'],
     ['a test', 'changed test/editor.test.mjs', 'editor', 'baseline world'],
     ['a new test that is not in the list', 'new test/fresh.test.mjs', 'tests', 'baseline'],
-    ['a deleted file that others still load', 'deleted src/upgrades.js', 'baseline server.test.mjs labs.test.mjs', 'props nature'],
+    ['a deleted file that others still load', 'deleted src/upgrades.js', 'baseline server.test.mjs labs.test.mjs', 'nature graphics'],
     ['a picture and the infrastructure', 'changed landing/shots/hero.jpg, changed infra/main.tf', '', ALL.join(' ')],
     ['a file that nothing knows', 'changed somewhere/new.js', ALL.join(' '), ''],
     ['two files at once', 'changed src/startCard.js, changed server/api.mjs', 'startCard server.test.mjs', 'baseline'],
