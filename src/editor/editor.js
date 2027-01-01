@@ -9,6 +9,7 @@ import { HEAP } from '../lying.js';
 import * as E from '../terrainEdit.js';
 import * as W from '../poolEdit.js';
 import { History } from './history.js';
+import { Fingers, inFingers } from './fingers.js';
 import { saveEdits, clearEdits, toFile, toJsonText, fromFile, saveDraft, clearDraft, loadFirst } from './store.js';
 import { askServer, saveToProject } from './labs.js';
 import { forPlayers, labDef, labZones, labToText, labFromText, unpack, MAX_STARTS } from '../lab.js';
@@ -47,6 +48,8 @@ const WATER_MODES = [
   { name: 'Fill', hint: 'Click in a hollow to fill it up to the ring, or to its brim if it is narrower. Drag to fill every hollow under the brush to its brim. For less water, set Depth to the most you want over the lowest point. Shift-click drains a pool.' },
   { name: 'Pool', hint: 'Click to dig a basin with a level rim and fill it: the water reaches the ring, and Depth is in the middle. Shift-click drains a pool; its basin stays.' },
 ];
+// What the button for the opposite, which is Shift on the keyboard, says for each tool that has one (_opposite).
+const OPPOSITE = { raise: 'Dig', lower: 'Lift', paint: 'Pick up', objects: 'Clear', mud: 'Drain', block: 'Trench', ruts: 'Fill in', water: 'Drain' };
 const KEYS = '1234567890-=';   // the key of each tool, in order; the last two by where they are, right of the 0
 // What the Objects tool puts down: each kind in props.js, with a mix of the trees after the trees.
 const KINDS = PROPS.flatMap((p, kind) => (p.old ? [] : [{ kind, name: p.name }, ...(kind === PROP.BROADLEAF ? [{ kind: MIXED, name: 'Mixed' }] : [])]));
@@ -70,7 +73,7 @@ const LAPLESS = `laps need a closed road. Lay the road with the Ruts tool (-) so
 export class Editor {
   /**
    * @param {object} o terrain, base (snapshot of the generated world), ground (TerrainView), trees, markers,
-   *   atmosphere, scene, camera, canvas, hud, truckAt() -> [x, z], onDrive(x, z, heading) (x is null for "back to where the truck was").
+   *   atmosphere, scene, camera, canvas, hud, touching() (whether this user has the fingers on the screen), truckAt() -> [x, z], onDrive(x, z, heading) (x is null for "back to where the truck was").
    *   On a lab pad also: saved (the lab as it is in the project, or null), draft (true when what is shown is this
    *   browser's unsaved version), onLabs() (the list of labs changed), onOpenLab(def) (a lab file was imported)
    */
@@ -89,7 +92,7 @@ export class Editor {
     this.waterMode = 0; this.water = { depth: [W.FULL, 0.4], mud: 0 }; this.pour = null; this.still = null; this.came = null; this.dry = null;   // depth: for each way of working. pour: a stroke that fills. still: where the last click was, { hit, px, py, view }. came: what the last one came to, { text, x, z }. dry: the nearest pool without water
     this.cam = { x: 0, z: 0, y: 10, yaw: 0, pitch: 0.75, dist: 70 };
     this.target = new THREE.Vector3(); this.hit = null; this.over = false; this.px = 0; this.py = 0;
-    this.drag = null; this.pointer = 0; this.stroke = null; this.rampFrom = null; this.road = null; this.snap = null; this.shift = false; this.keys = new Set();
+    this.drag = null; this.pointer = 0; this.stroke = null; this.rampFrom = null; this.road = null; this.snap = null; this.shift = false; this.turned = false; this.look = false; this.hand = false; this.rest = null; this.keys = new Set();   // turned: the opposite is switched on. look: one finger looks round. rest: where a finger last worked
     this.saveAt = 0; this.saving = false; this.mapT = 0; this.readT = 0;
     this._b = new Float64Array(3);
     this.ray = { o: new THREE.Vector3(), d: new THREE.Vector3() };
@@ -125,7 +128,7 @@ export class Editor {
   /** Leave the editor. Returns after any open stroke is closed and the camera overlays are off. */
   exit() {
     if (!this.active) return;
-    this._endStroke(true);
+    this.fingers.lose(); this._endStroke(true); this._lookRound(false); this.rest = null;
     this.active = false; this.drag = null; this.keys.clear(); this.hit = null;
     document.body.classList.remove('editing'); this.root.hidden = true;
     this.scene.fog.density = this.fog0; this.atmosphere.shadowSpan(26);
@@ -149,8 +152,10 @@ export class Editor {
     const left = (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) - (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0);
     c.x += (fx * ahead + fz * left) * speed; c.z += (fz * ahead - fx * left) * speed;
     c.yaw += ((k.has('KeyQ') ? 1 : 0) - (k.has('KeyE') ? 1 : 0)) * dt * 1.4;
+    this.fingers.tick(now);
+    if (!!this.touching?.() !== this.hand) { this.hand = !this.hand; this._hint(); }
     this._place(dt);
-    if (this.over && !this.drag || this.drag === 'tool') this.hit = this._aim(); else if (!this.drag) this.hit = null;
+    if (this.over && !this.drag || this.drag === 'tool') this.hit = this._aim(); else if (!this.drag) this.hit = this.hand ? this._resting() : null;
     if (this.stroke) this._applyStroke(dt);
     if (this.road) this._layRoad(false);
     if (this.laying) this._layThing();
@@ -217,6 +222,9 @@ export class Editor {
     return this._pick(this.px, this.py);
   }
 
+  /** Where the ring is while no finger is on the ground: where one last worked, and once the view has moved in its middle. So the sliders still show what they do. */
+  _resting() { const c = this.cam; return this.rest?.view === this._view() ? this.rest.hit : { x: c.x, z: c.z, y: this._bare(c.x, c.z) }; }
+
   /** What the user has set the view to, to tell whether it is still the same. */
   _view() { const c = this.cam; return `${c.x} ${c.z} ${c.yaw} ${c.pitch} ${c.dist}`; }
 
@@ -235,7 +243,7 @@ export class Editor {
   _startStroke() {
     const h = this.hit, t = this.terrain, tool = TOOLS[this.tool].id;
     if (!h) return;
-    if (tool === 'paint' && this.shift) { this._surface(t.bareSurface(h.x, h.z)); return; }
+    if (tool === 'paint' && this.shift) { this._surface(t.bareSurface(h.x, h.z)); if (this.turned) this._turn(false); return; }
     if (tool === 'mud') {
       this.history.begin('Mud pit');
       if (this.shift) { if (!E.removeMudPit(t, h.x, h.z)) this.hud.toast('There is no mud pit under the cursor to drain.', 2.5); }
@@ -629,7 +637,7 @@ export class Editor {
   _starts(change) {
     const lab = this.lab, c = this.cam, n = lab.starts.length;
     if (change === 'add') {
-      if (n >= MAX_STARTS) { this.hud.toast(`A lab holds ${MAX_STARTS} starts at most, one for each number key. Remove one first.`, 4); return; }
+      if (n >= MAX_STARTS) { this.hud.toast(`A lab holds ${MAX_STARTS} starts at most. Remove one first.`, 4); return; }
       lab.starts.push({ name: `Start ${n + 1}`, x: c.x, z: c.z, heading: c.yaw, tip: '' });
       this.hud.toast(`Start ${n + 1} is where the view is centred, facing the way you look. Key ${(n + 1) % 10} puts the truck there.`, 5);
     } else if (change === 'goal') {
@@ -650,9 +658,9 @@ export class Editor {
   /** Say under the map what starts there are, and which of them has lost its road. */
   _startsText() {
     const lab = this.lab, m = lab.starts.length, timed = lab.starts.filter((q) => q.goal).length;
-    $('ed-starts').textContent = (m ? `${m} start${m === 1 ? '' : 's'}, ${timed ? `${timed} with a finish` : 'none with a finish yet'}. ${m === 1 ? 'Key 1 puts the truck there' : `Keys 1 to ${m % 10} put the truck at them`} when driving.` : 'No starts yet: the truck begins near the south edge. Centre the view where a run should begin, face the way to go, and press Add start.')
+    $('ed-starts').textContent = this.words((m ? `${m} start${m === 1 ? '' : 's'}, ${timed ? `${timed} with a finish` : 'none with a finish yet'}. ${m === 1 ? 'Key 1 puts the truck there' : `Keys 1 to ${m % 10} put the truck at them`} when driving.` : 'No starts yet: the truck begins near the south edge. Centre the view where a run should begin, face the way to go, and press Add start.')
       + this.lost.map((l) => ` No road leads from "${l.name}" to its finish: lay one with the Ruts tool, round any pool.`).join('')
-      + this.once.filter((l) => !this.lost.includes(l)).map((l) => ` "${l.name}" is timed once, not over its laps: ${LAPLESS}`).join('');
+      + this.once.filter((l) => !this.lost.includes(l)).map((l) => ` "${l.name}" is timed once, not over its laps: ${LAPLESS}`).join(''));
   }
 
   async _export() {
@@ -785,6 +793,11 @@ export class Editor {
     for (const [id, i] of [['ed-thing', 0], ['ed-thingh', 1]]) $(id).addEventListener('input', (e) => { const [a, b, fine] = span(i), size = [...(this.things.get(this.kind) || this._thing())]; size[i] = Math.max(a, Math.round(a * Math.pow(b / a, Number(e.target.value) / 100) * fine) / fine); this.things.set(this.kind, size); this._labels(); });
     $('ed-lock').addEventListener('change', (e) => { this.lock = e.target.checked; });
     $('ed-undo').onclick = () => this.undo(); $('ed-redo').onclick = () => this.redo();
+    // Under the thumb on a touch screen. At the touch and not at the click: while another finger is on the ground a tap makes none. A click without a pointer comes from a keyboard or a screen reader.
+    const thumb = (id, fn) => { $(id).addEventListener('pointerdown', (e) => { if (e.button === 0) { e.preventDefault(); navigator.vibrate?.(8); fn(); } }); $(id).addEventListener('click', (e) => { if (e.detail === 0) fn(); }); };
+    thumb('ed-opposite', () => this._turn(!this.turned)); thumb('ed-look', () => this._lookRound(!this.look)); thumb('ed-undo2', () => this.undo()); thumb('ed-redo2', () => this.redo());
+    const fold = (button, box, name) => { $(button).onclick = () => { const on = box.classList.toggle(name); $(button).setAttribute('aria-expanded', String(name === 'folded' ? !on : on)); }; };
+    fold('ed-fold', this.root, 'folded'); fold('ed-more', this.root, 'files');
     $('ed-export').onclick = () => this._export(); $('ed-reset').onclick = () => this._reset();
     $('ed-import').onclick = () => $('ed-file').click();
     $('ed-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) this._import(f); });
@@ -816,8 +829,10 @@ export class Editor {
     [...$('ed-mudmode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.mudMode));
     [...$('ed-watermode').children].forEach((b, j) => b.setAttribute('aria-checked', j === this.waterMode));
     this.came = this.still = null; if (!water) this.dry = null;
+    this._turn(false);   // the next tool begins with what it is for
     $('ed-watermode').hidden = $('ed-water-row').hidden = !water; $('ed-watermud-row').hidden = !water || this.waterMode === 0;
-    $('ed-hint').textContent = water ? WATER_MODES[this.waterMode].hint : MUD_MODES[mud].hint || (lying ? (one ? LAY_HINTS[lying] || LAY_HINTS.one : LAY_HINTS.scatter) : tool.hint);
+    this.hint = water ? WATER_MODES[this.waterMode].hint : MUD_MODES[mud].hint || (lying ? (one ? LAY_HINTS[lying] || LAY_HINTS.one : LAY_HINTS.scatter) : tool.hint);
+    $('ed-fold').textContent = tool.name; this._hint();
     $('ed-laymode').hidden = $('ed-thing-row').hidden = $('ed-thingh-row').hidden = !lying; $('ed-size-row').hidden = one;
     $('ed-mudmode').hidden = !ruts;
     $('ed-muddepth-row').hidden = $('ed-mudthin-row').hidden = mud === 0;
@@ -829,6 +844,23 @@ export class Editor {
     $('ed-lock-row').hidden = tool.id !== 'flatten';
     this._labels();
   }
+
+  /** What the opposite of the tool in hand is called on its button, '' where it has none. */
+  get opposite() { const id = TOOLS[this.tool].id; return this._single() ? 'Take away' : id === 'ruts' && this.mudMode === 2 ? 'Drain' : OPPOSITE[id] || ''; }
+
+  /** Switch the opposite on or off, which is what Shift does while it is held. */
+  _turn(on) {
+    const b = $('ed-opposite');
+    this.turned = this.shift = on;
+    b.textContent = this.opposite || 'No opposite'; b.disabled = !this.opposite; b.setAttribute('aria-pressed', String(on));
+  }
+
+  /** Whether one finger looks round instead of using the tool: the only way to tilt the view with the fingers. */
+  _lookRound(on) { this.look = on; $('ed-look').setAttribute('aria-pressed', String(on)); }
+
+  /** The words of the page for whoever has no keys: also for what the editor says at the top (hud.wording in main.js). */
+  words(text) { return this.hand ? inFingers(text, this.opposite) : text; }
+  _hint() { $('ed-hint').textContent = this.words(this.hint); if (this.lab) this._startsText(); }
 
   _surface(i) {
     this.surface = i;
@@ -860,7 +892,7 @@ export class Editor {
     $('ed-size').value = Math.round(100 * Math.log(this.size / this.sizes.lo) / Math.log(this.sizes.hi / this.sizes.lo));
   }
 
-  _buttons() { $('ed-undo').disabled = !this.history.canUndo; $('ed-redo').disabled = !this.history.canRedo; }
+  _buttons() { $('ed-undo').disabled = $('ed-undo2').disabled = !this.history.canUndo; $('ed-redo').disabled = $('ed-redo2').disabled = !this.history.canRedo; }
 
   _readout() {
     const out = $('ed-status'), h = this.hit, t = this.terrain, f = this.rampFrom, cm = (m) => `${Math.round(m * 100)} cm`;
@@ -891,54 +923,108 @@ export class Editor {
       this.dry = W.dryPools(t).reduce((a, p) => (a && far(a) <= far(p) ? a : p), null);
       const line = this._waterLine(); if (line) text = h ? `${text}\n${line}` : line;
     }
+    text = this.words(text);
     if (out.textContent !== text) out.textContent = text;
   }
 
-  // --- mouse and keys ----------------------------------------------------------------------------
+  // --- fingers, mouse and keys ----------------------------------------------------------------------------
 
   /** Is this another finger than the one that is dragging? It has no say until that one is lifted: a stroke it began would take the place of the open one, whose undo step would be lost. */
   _other(e) { return !!this.drag && e.pointerId !== this.pointer; }
 
+  /** Turn and tilt the view for a drag of so many pixels. */
+  _orbit(dx, dy) { const c = this.cam; c.yaw -= dx * 0.005; c.pitch = clamp(c.pitch + dy * 0.004, 0.12, 1.5); }
+
+  /** Slide the view for a drag of so many pixels: the ground goes with the pointer. */
+  _slide(dx, dy) {
+    const c = this.cam, m = c.dist * 2 * Math.tan(29 * Math.PI / 180) / this.canvas.clientHeight, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+    c.x += (fz * dx + fx * dy / Math.max(0.25, Math.sin(c.pitch))) * m; c.z += (-fx * dx + fz * dy / Math.max(0.25, Math.sin(c.pitch))) * m;
+  }
+
+  /** Bring the view `by` times as far away and turn it, and keep the ground at this point of the screen in place. */
+  _zoom(by, x, y, turn = 0) {
+    const c = this.cam, was = c.dist, h = this._pick(x, y);
+    c.dist = clamp(c.dist * by, 6, 1100); c.yaw += turn;
+    if (!h) return;
+    const k = c.dist / was, dx = (c.x - h.x) * k, dz = (c.z - h.z) * k, s = Math.sin(turn), o = Math.cos(turn);
+    c.x = h.x + dx * o + dz * s; c.z = h.z + dz * o - dx * s;
+  }
+
+  /** What the fingers on the ground do (fingers.js). */
+  _touched() {
+    let before = null, steps = 0;   // the last step there was when the tool began, and how many
+    const at = (x, y) => { this.px = x; this.py = y; };
+    const begin = (x, y) => {
+      at(x, y);
+      if (this.look) { this.drag = 'orbit'; return; }
+      before = this.history.done.at(-1); steps = this.history.done.length; this.drag = 'tool'; this.hit = this._aim(); this._startStroke();
+    };
+    const end = () => {
+      if (this.drag === 'tool') { this.hit = this._aim(); this._endStroke(); this.rest = this.hit && { hit: this.hit, view: this._view() }; }
+      this.drag = null; this.over = false;
+    };
+    return new Fingers({
+      begin,
+      move: (x, y) => { if (this.drag === 'orbit') this._orbit(x - this.px, y - this.py); at(x, y); },
+      end: (x, y) => { at(x, y); end(); },
+      tap: (x, y) => {   // as much as a click does: one touch of the brush, and with Objects one of them at least
+        begin(x, y);
+        if (this.stroke) { if (TOOLS[this.tool].id === 'objects') this.stroke.acc = 1; this._applyStroke(0.1); }
+        end();
+      },
+      stop: (early) => {
+        if (this.drag === 'tool') {
+          this._endStroke(true);
+          if (early && this.history.done.length >= steps && this.history.done.at(-1) !== before) { this._finish(this.history.takeBack(), true); this._buttons(); }
+        }
+        this.drag = null; this.over = false; this.hit = null;
+      },
+      view: ({ x, y, dx, dy, scale, turn }) => { this.over = false; this.hit = null; this._slide(dx, dy); this._zoom(1 / scale, x, y, turn); },
+    });
+  }
+
   _events() {
-    const cv = this.canvas, c = this.cam;
+    const cv = this.canvas, c = this.cam, F = this.fingers = this._touched(), finger = (e) => e.pointerType === 'touch', shift = (e) => { this.shift = e.shiftKey || !!this.turned; };
     cv.addEventListener('pointerenter', () => { this.over = true; });
     cv.addEventListener('pointerleave', () => { this.over = false; });
     cv.addEventListener('contextmenu', (e) => { if (this.active) e.preventDefault(); });
     cv.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
       e.preventDefault(); cv.focus();
-      if (this._other(e)) return;
-      this.pointer = e.pointerId;
+      if (finger(e) ? this.drag && !F.busy : F.busy || this._other(e)) return;   // the mouse or the pen is at work, or the fingers are
+      if (!finger(e)) this.pointer = e.pointerId;
       try { cv.setPointerCapture(e.pointerId); } catch { /* a pointer the browser no longer tracks: carry on without capture */ }
-      this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.over = true;
+      if (finger(e)) {
+        if (!F.busy) { this.px = e.clientX; this.py = e.clientY; shift(e); this.over = !this.look; }
+        F.press(e.pointerId, e.clientX, e.clientY, performance.now() / 1000); return;
+      }
+      this.px = e.clientX; this.py = e.clientY; shift(e); this.over = true;
       if (e.button === 2 || (e.button === 0 && e.altKey)) this.drag = 'orbit';
       else if (e.button === 1 || (e.button === 0 && this.keys.has('Space'))) this.drag = 'pan';
       else if (e.button === 0) { this.drag = 'tool'; this.hit = this._aim(); this._startStroke(); }
     });
     cv.addEventListener('pointermove', (e) => {
-      if (!this.active || this._other(e)) return;
+      if (!this.active) return;
+      if (finger(e)) { F.move(e.pointerId, e.clientX, e.clientY); return; }
+      if (F.busy || this._other(e)) return;
       const dx = e.clientX - this.px, dy = e.clientY - this.py;
-      this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey;
-      if (this.drag === 'orbit') { c.yaw -= dx * 0.005; c.pitch = clamp(c.pitch + dy * 0.004, 0.12, 1.5); }
-      else if (this.drag === 'pan') {
-        const m = c.dist * 2 * Math.tan(29 * Math.PI / 180) / cv.clientHeight, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
-        c.x += (fz * dx + fx * dy / Math.max(0.25, Math.sin(c.pitch))) * m; c.z += (-fx * dx + fz * dy / Math.max(0.25, Math.sin(c.pitch))) * m;
-      }
+      this.px = e.clientX; this.py = e.clientY; shift(e);
+      if (this.drag === 'orbit') this._orbit(dx, dy); else if (this.drag === 'pan') this._slide(dx, dy);
     });
     const up = (e) => {
-      if (!this.active || this._other(e)) return;
+      if (!this.active) return;
+      if (finger(e)) { F.lift(e.pointerId); return; }
+      if (F.busy || this._other(e)) return;
       // A ramp, block or road ends where the pointer is let go, even when no frame was drawn since it last moved.
-      if (this.drag === 'tool') { if (this.rampFrom || this.road || this.pour) { this.px = e.clientX; this.py = e.clientY; this.shift = e.shiftKey; this.hit = this._aim(); } this._endStroke(); }
+      if (this.drag === 'tool') { if (this.rampFrom || this.road || this.pour) { this.px = e.clientX; this.py = e.clientY; shift(e); this.hit = this._aim(); } this._endStroke(); }
       this.drag = null;
     };
     cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', (e) => { if (this.active && !this._other(e)) { this._endStroke(true); this.drag = null; } });
+    cv.addEventListener('pointercancel', (e) => { if (finger(e)) F.lose(e.pointerId); else if (this.active && !F.busy && !this._other(e)) { this._endStroke(true); this.drag = null; } });
     cv.addEventListener('wheel', (e) => {
       if (!this.active) return;
       e.preventDefault();
-      const was = c.dist, h = this._pick(e.clientX, e.clientY);
-      c.dist = clamp(c.dist * Math.exp(clamp(e.deltaY, -240, 240) * 0.0015), 6, 1100);
-      if (h) { const k = 1 - c.dist / was; c.x += (h.x - c.x) * k; c.z += (h.z - c.z) * k; }   // keep the ground under the pointer in place
+      this._zoom(Math.exp(clamp(e.deltaY, -240, 240) * 0.0015), e.clientX, e.clientY);
     }, { passive: false });
 
     const jump = (e) => {
@@ -952,7 +1038,7 @@ export class Editor {
 
     window.addEventListener('keydown', (e) => {
       if (!this.active) return;
-      this.shift = e.shiftKey;
+      shift(e);
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement, mod = e.metaKey || e.ctrlKey;
       if (mod && e.code === 'KeyZ') { e.preventDefault(); if (e.shiftKey) this.redo(); else this.undo(); return; }
       if (mod && e.code === 'KeyY') { e.preventDefault(); this.redo(); return; }
@@ -970,7 +1056,7 @@ export class Editor {
       else if (e.code === 'KeyV') { $('ed-steep').checked = !$('ed-steep').checked; }
       else if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) this.onDrive(c.x, c.z, c.yaw);
     });
-    window.addEventListener('keyup', (e) => { this.keys.delete(e.code); this.shift = e.shiftKey; });
+    window.addEventListener('keyup', (e) => { this.keys.delete(e.code); shift(e); });
     window.addEventListener('blur', () => { this.keys.clear(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.saveAt && !this.saving) this._save(); });   // do not lose the last stroke when the tab is closed
   }

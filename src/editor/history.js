@@ -70,6 +70,13 @@ export class History {
     return o;
   }
 
+  /** Step back and forget the step, as if it had never been: for a stroke that was not meant. Returns the entry, or null. */
+  takeBack() {
+    const o = this.undo();
+    if (o) { this.undone.pop(); this.bytes -= o.bytes; }
+    return o;
+  }
+
   _lists(trees, edited, mud, pools, roads) {
     const t = this.t;
     if (t.trees !== trees) { t.trees = trees; t.indexTrees(); }

@@ -33,6 +33,7 @@ export const TESTS = [
   test('models', 'truck', 1, 'model files (.glb)'),
   test('world', 'ground', 27, 'the open world, its obstacles, trails and pools'),
   test('editor', 'ground', 11, 'the brushes, undo, the saved record'),
+  test('fingers', 'ground', 2, 'the terrain editor on a touch screen: which finger does what, the words without keys'),
   test('labs', 'labs', 14, 'lab files, ruts and pools on a pad, lanes, the dev server'),
   test('trail', 'labs', 82, 'the trail maps, driven to the finish'),
   test('kinds', 'labs', 125, 'the other kinds of track, driven to the finish'),
@@ -82,7 +83,7 @@ export const RULES = [
   { files: 'src/lanes.js', run: 'labs commands baseline mods', only: true, why: 'the timed lanes, which the bench follows and Challenges plays on. The server only passes them on' },
   { files: 'src/trail.js', run: 'trail kinds trials trailForm mods', why: 'the trail maps, and in Challenges the pace that their obstacles allow' },
   { files: 'src/habitat.js src/flora.js src/fauna.js src/wildlife.js src/nature.js', run: 'nature', why: 'undergrowth and animals' },
-  { files: 'src/editor/', run: 'editor labs.test.mjs trailForm startCard', why: 'the terrain editor and what it saves' },
+  { files: 'src/editor/', run: 'editor fingers labs.test.mjs trailForm startCard', why: 'the terrain editor and what it saves' },
   { files: 'labs/', run: 'labs.test.mjs commands baseline props mods online.test.mjs startCard', why: 'the labs themselves: each is driven, listed on the start card and has its gold times, and online games are driven on five of them' },
 
   // What is drawn

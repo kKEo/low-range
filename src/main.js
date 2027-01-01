@@ -291,7 +291,7 @@ async function boot() {
 
   // --- terrain editor ----------------------------------------------------------------------
   const editor = new Editor({
-    terrain, base, ground, trees: woods, markers, atmosphere, scene, camera, canvas, hud,
+    terrain, base, ground, trees: woods, markers, atmosphere, scene, camera, canvas, hud, touching: () => touching,
     saved: labSaved, draft: labDraft,
     onLabs: () => card.tracks(),
     // A lab file was imported: keep it under a name of its own, then open it.
@@ -587,7 +587,7 @@ async function boot() {
   useTouch(handheld.matches);
   window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !touching) useTouch(true); }, true);
   window.addEventListener('keydown', () => { if (touching && !handheld.matches) useTouch(false); });   // back at the keyboard of a laptop with a touch screen
-  hud.wording = (text) => (touching ? mods.tapped(text.replace(/\bPress R\b/g, 'Tap Recover')) : text);
+  hud.wording = (text) => (!touching ? text : editor.active ? editor.words(text) : mods.tapped(text.replace(/\bPress R\b/g, 'Tap Recover')));
   if (terrain.zones.length < 2) touch.mark('Next', { text: 'Start' });
   const showTouch = () => {
     const d = vehicle.drive, on = touching && driving && !editor.active;
