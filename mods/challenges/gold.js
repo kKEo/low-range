@@ -283,8 +283,8 @@ export default {
     "pace": "own"
    },
    "30 cm log at 45°": {
-    "best": 2.5,
-    "pace": 250
+    "best": 4,
+    "pace": 18
    },
    "Two 30 cm logs": {
     "best": 13.8,
@@ -435,8 +435,8 @@ export default {
   "said": "Start line: 4 m to either side, 1052.2 m of road",
   "lanes": {
    "Start line": {
-    "best": 112.7,
-    "pace": 250
+    "best": 122.3,
+    "pace": 33
    }
   }
  },
