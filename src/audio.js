@@ -74,9 +74,35 @@ export class Sound {
     // One looped noise buffer feeds three filters.
     const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), data = buf.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    this.noise = buf; this.hitAt = 0;
     const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true; noise.start();
     const band = (type, freq, q) => { const f = filter(type, freq, q), g = ctx.createGain(); g.gain.value = 0; noise.connect(f); f.connect(g); g.connect(this.master); return { f, g }; };
     this.tyre = band('bandpass', 700, 0.7); this.wind = band('lowpass', 420, 0.5); this.scrape = band('highpass', 1800, 0.8);
+  }
+
+  /** One short burst of the noise through a filter: type, frequency and Q of it, how loud, for how many seconds, and how far the frequency falls. */
+  _burst(type, freq, q, gain, seconds, falls = 1) {
+    const ctx = this.ctx, t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = this.noise; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(freq * falls, t + seconds);
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + seconds);
+    s.connect(f).connect(g).connect(this.master); s.start(t, Math.random() * 1.5, seconds + 0.02);
+  }
+  get _silent() { return !this.ctx || this.muted || this.parked || (this.live && this.ctx.state !== 'running'); }
+
+  /** A hit that did damage. hard: 0 .. 1. Hits that follow each other at once are one. */
+  hit(hard) {
+    if (this._silent || this.ctx.currentTime - this.hitAt < 0.12) return;
+    this.hitAt = this.ctx.currentTime; const k = Math.min(1, Math.max(0, hard));
+    this._burst('lowpass', 190, 1.2, 0.9 + 1.6 * k, 0.16 + 0.12 * k, 0.35); this._burst('bandpass', 900, 1.5, 0.15 + 0.5 * k, 0.09, 0.6);
+  }
+  /** A part breaks: a crack, and metal that rings after it. */
+  snap() {
+    if (this._silent) return;
+    const ctx = this.ctx, t = ctx.currentTime; this._burst('highpass', 2200, 0.7, 0.9, 0.07); this._burst('lowpass', 260, 1, 2.2, 0.3, 0.4);
+    for (const [freq, gain, seconds] of [[412, 0.20, 0.5], [687, 0.14, 0.42], [1130, 0.10, 0.3], [1790, 0.06, 0.2]]) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = freq; g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + seconds);
+      o.connect(g).connect(this.master); o.start(t); o.stop(t + seconds + 0.02);
+    }
   }
 
   toggle() { this.muted = !this.muted; this._level(); return this.muted; }

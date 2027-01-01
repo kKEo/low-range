@@ -43,7 +43,7 @@ its place on a phone, and the choice is made there; **Truck** opens the garage. 
 loaded waits: its row turns amber and says "Not loaded yet", and the main button says what it will do, **Load Pine forest
 and drive** for example. One press loads it and puts you at the wheel; **Keep what is loaded** puts the choices back.
 At the card's foot, **Edit terrain** (on a lab: **Edit lab**) opens the editor, **Controls** lists the keys, and
-**Set-up** has graphics, nature and full screen. `H` brings the card back while driving.
+**Set-up** has graphics, nature, damage and full screen. `H` brings the card back while driving.
 
 **Track** lists what there is to drive: the open world, the trail maps of the project and what is kept in this browser. With
 `make dev` the other labs of the project follow under a heading of their own, **Test labs** (see Lab tracks).
@@ -64,7 +64,7 @@ Game mods has no row where the server offers none, and Company has none on a sit
 | `M`, then `E` `Q` | Manual gearbox, shift up and down |
 | `1` … `9`, `0` | Jump to an obstacle (on a lab track: to a start) |
 | `C` | Camera: chase, driver's seat, bonnet, front axle, rear axle, overhead. Drag to look round, scroll to zoom. |
-| `R` | Recover: back on your wheels |
+| `R` | Recover: back on your wheels, and repaired (see Damage) |
 | `K`, `N`, `P`, `H` | ABS, sound, pause, help |
 | `V` | Nature: trees only, bushes, undergrowth, realistic |
 | `X` | Full screen |
@@ -89,6 +89,27 @@ case and the handbrake. The driver leans with slopes, braking and bends, looks i
 The driver is for show, and adds no weight to the truck. Of other players' drivers you see the steering, the leaning on slopes and
 the looking into bends: pedals, levers and gears are not sent between pages.
 In the garage the seat is empty.
+
+## Damage
+
+Hard hits wear the truck. A small truck seen from above, at the lower left, shows its eleven parts: the four wheels, the four
+springs, the steering, the engine and the body. Each fills up, from green through amber to red, and is crossed out once it is
+broken. On a touch screen the indicator is smaller, and there only once something is worn. It shows from the driver's seat too.
+
+| Part | What wears it | Broken |
+| --- | --- | --- |
+| Wheel | Landing hard, a step or a rock taken too fast, a tree. From half on it wobbles | It comes off and rolls away. The truck limps on with that axle's differential locked (`F`, `G`) |
+| Spring | The suspension hitting its stops | That corner sags |
+| Steering | A front wheel hit from the front or the side. The truck then pulls to that side | The tie rod is gone, and the left front wheel goes its own way |
+| Engine | The nose against something. From half on it loses power | It stops |
+| Body | Whatever hits it, but for the ground under its frame | It is wrecked, and still drives |
+
+Driving the labs as their starts say does no damage to the stock truck. A drop of 2 m costs a wheel about a fifth, and a 50 cm step
+at 54 km/h costs it the whole wheel. `R` repairs everything, and the truck stands for 1 to 5 seconds meanwhile, by how worn its
+worst part was; in a timed run it counts as a recovery. Going to a start repairs it at once.
+
+To be without, switch **Damage** off under **Set-up** on the start card. The choice is kept in the browser, and medals and best times
+are the same with and without. Online games have no damage yet, and with `make dev` other drivers do not see yours.
 
 ## Lab tracks
 
@@ -1107,8 +1128,7 @@ as an event (`'broke'`):
 
 `recover` repairs everything, and holds the truck for 1 to 5 seconds, by how worn its worst part was. A start, or being put
 somewhere, gives a whole truck at once. What is worn is part of `vehicle.getState()` while damage is on.
-So far only the physics knows of it: nothing on the page switches it on or shows it. To try it, type `lowRange.world.damage = true`
-in the browser console.
+What the page makes of it is under Damage, above.
 
 **The tyre model is a part of its own** (`src/physics/tyres.js`), named by `tire.model` in the spec. The step
 finds the contact and the model turns slip into grip, so two models can be driven over the same bench.
@@ -1158,7 +1178,7 @@ merge. GitHub runs all of them on every pull request.
 | Category | Tests | About |
 |---|---|---|
 | `driving` | physics, damage, commands, baseline | 2 min 45 s |
-| `truck` | vehicles, upgrades, suspension, powertrain, driver, models | 45 s |
+| `truck` | vehicles, upgrades, suspension, powertrain, loose, driver, models | 45 s |
 | `ground` | world, editor, props, nature, graphics | 45 s |
 | `labs` | labs, trail, kinds, trials | 3 min 10 s |
 | `page` | trailForm, touch, startCard | 15 s |
@@ -1185,7 +1205,8 @@ What each file checks:
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
 to the step, and the two tyre models against each other. `test/damage.test.mjs` checks what hits wear a truck and by how much, that the
-labs do not, what each broken part does, and the repair. `test/world.test.mjs` generates the real world, drives every obstacle,
+labs do not, what each broken part does, and the repair. `test/loose.test.mjs` checks what is seen of it: that a wheel which came off rolls and comes to rest, how worn and
+lost parts are drawn, and what the dash says. `test/world.test.mjs` generates the real world, drives every obstacle,
 follows both trails from end to end, there and back, and checks the puddles and pools on them: that they are the same every time, hold water, stand where they may, and that the stock truck gets through each pool and round it.
 `test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
 and drives the truck up a ramp made with the Ramp tool. `test/labs.test.mjs` checks the lab file format, the
@@ -1343,6 +1364,8 @@ src/physics/            body, vehicle (bodies, state, the order of the step), co
 src/render/             sun shafts and motion blur (lens), terrain mesh, what the ground looks like (soil), the water of pools (pools), tyre marks (tracks), dirt on the trucks (dirt), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,
                         sky, trees, particles, what lies on the ground (lying: its meshes; grain: what it is made of), plants (plants: their shapes; leaves: texture and wind; flora: the undergrowth), animals (creatures: their shapes; animals: how they move)
+src/damagePanel.js      damage on the page: the switch, the indicator and its words
+src/loose.js            the wheels that came off: where they roll (no drawing, runs under Node)
 src/hud.js, audio.js    instruments and synthesised sound (cross-plane V8 exhaust pulses)
 vendor/                 three.js r187 (MIT), and its glTF loader in vendor/addons/
 ```

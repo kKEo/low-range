@@ -277,7 +277,7 @@ export class StartCard {
    * and what it may do
    *   drive(); load(choice): load the page again at the choice's address, and call depart() just before; edit(); garage(): show the garage on the picked truck (the card has covered itself before, see cover)
    *   makeLab({ name, size, cell, surface, copy }): keep a new lab and open it in the editor, or throw an Error that says what to do
-   *   setNature(level, animals), setGraphics(id), setEffect(id, on), setFull(on), rename(name): each answered through nature(), graphics(), effects(), full(), and by the name as it was taken
+   *   setNature(level, animals), setGraphics(id), setEffect(id, on), setDamage(on), setFull(on), rename(name): each answered through nature(), graphics(), effects(), damage(), full(), and by the name as it was taken
    */
   begin(page) {
     this.page = page; this._know(page);
@@ -352,6 +352,8 @@ export class StartCard {
 
   /** The page fills the screen, or no longer. */
   full(on) { setSwitch(this.fills, on); }
+  /** Does this page's truck take damage? why: why that cannot be switched here, if so. */
+  damage(on, why = '') { setSwitch(this.harm, on); this.harm.disabled = !!why; $('damage-note').textContent = why || (on ? 'Hard hits wear the parts of the truck, until they break. Recover repairs them.' : 'Nothing on the truck wears or breaks.'); }
 
   /** can: this browser has full screen for a page. hint: it has none, and is a phone that can put the game on its home screen instead. */
   screen(can, hint) { this.fills.hidden = !can; $('full-note').hidden = !hint; $('full-sec').hidden = !can && !hint; }
@@ -525,6 +527,7 @@ export class StartCard {
     segments($('nature-pick'), 'nature', page.nature.map((n, i) => [i, n.name, n.tip]), '', (v) => page.setNature(Number(v), this.animalsOn));
     this.effectsOf = new Map(page.effects.map((e) => [e.id, switchOf(e.name, '', (on) => page.setEffect(e.id, on))])); $('effects-row').prepend(...this.effectsOf.values());
     this.animals = switchOf('Animals', '', (on) => page.setNature(this.level, on)); $('animals-row').append(this.animals);
+    this.harm = switchOf('Damage', '', (on) => page.setDamage(on)); $('damage-row').prepend(this.harm);
     this.fills = switchOf('Full screen', '', (on) => page.setFull(on)); $('full-sec').prepend(this.fills);
   }
 

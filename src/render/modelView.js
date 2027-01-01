@@ -8,17 +8,17 @@ import { RIG } from '../model.js';
 import { LOOK, BRAKING } from './truck.js';
 import { Suspension, fitOf } from './suspension.js';
 import { Movers } from './movers.js';
+import { standWheel } from './wheels.js';
 import { Instruments } from './instruments.js';
 import { driverEye } from './cab.js';
 import { Driver } from './driver.js';
 
-const Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
-const _a = new Float64Array(3), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 
 export class ModelView {
   /** root: the model as loaded (see models.js). Throws an Error that says what to do when a part is missing. */
   constructor(scene, vehicle, root) {
-    this.v = vehicle;
+    this.v = vehicle; this.loose = null;   // see TruckView
     const cfg = vehicle.cfg;
     root.updateMatrixWorld(true);
     // Take a part out of the model and stand it in the scene by itself, remembering how it was turned at rest.
@@ -86,11 +86,7 @@ export class ModelView {
     const v = this.v, c = v.chassis, set = (part, b) => part.node.quaternion.set(b.qx, b.qy, b.qz, b.qw);
     this.body.node.position.set(c.px, c.py, c.pz); set(this.body, c).multiply(this.body.rest);
     v.axles.forEach((ax, i) => { const b = ax.body, p = this.axles[i]; p.node.position.set(b.px, b.py, b.pz); set(p, b).multiply(p.rest); });
-    v.wheels.forEach((w, i) => {
-      const b = v.axles[w.axle].body, p = this.wheels[i];
-      b.toWorld(w.lx, 0, 0, _a); p.node.position.set(_a[0], _a[1], _a[2]);
-      set(p, b).multiply(_q.setFromAxisAngle(Y, w.steer)).multiply(_q.setFromAxisAngle(X, w.angle)).multiply(p.rest);
-    });
+    this.wheels.forEach((p, i) => { standWheel(p.node, v, i, this.loose); p.node.quaternion.multiply(p.rest); });
     this.suspension.update(); this.movers.update(); if (this.driver) this.driver.update();
     if (this.instruments) this.instruments.update();
     const k = braking ? BRAKING / LOOK.tail.emissiveIntensity : 1;

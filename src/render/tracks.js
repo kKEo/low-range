@@ -53,7 +53,7 @@ export class Tracks {
     for (const v of vehicles) {
       if (Math.hypot(v.chassis.px - eye.x, v.chassis.pz - eye.z) > NEAR) { this.wheels.delete(v); continue; }
       let W = this.wheels.get(v); if (!W) this.wheels.set(v, W = v.wheels.map(() => null));
-      v.wheels.forEach((w, i) => { W[i] = this._roll(v, w, W[i], dt); });
+      v.wheels.forEach((w, i) => { W[i] = w.off ? null : this._roll(v, w, W[i], dt); });
     }
     for (const v of this.wheels.keys()) if (!vehicles.includes(v)) this.wheels.delete(v);
   }
