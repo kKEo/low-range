@@ -15,7 +15,7 @@ import { REFUSED } from '../src/commands.js';
 import { buildLab, labZones } from '../src/lab.js';
 import { layThing, addRoad, settle, flatten } from '../src/terrainEdit.js';
 import { PROP } from '../src/props.js';
-import { checkMod, parseMods, pageGame, robotBot, API, KEYS_TAKEN } from '../src/mods.js';
+import { checkMod, parseMods, pageGame, robotBot, trackPart, API, KEYS_TAKEN } from '../src/mods.js';
 import { checkJoin } from '../src/together.js';
 import { ROOT, readLab, writeLab } from '../tools/labs.mjs';
 import { rebuildIndex, newMod, load } from '../tools/mods.mjs';
@@ -157,6 +157,12 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
     : `API: read as text, the page hands over every name pageGame reads: ${page.names.length} in mods.start({ ... }) of src/main.js for what it has for every mod, ${own.names.length} in pageGame(game, { ... }) of src/modHost.js for what is the mod's own`);
 }
 
+// API: what a mod's track part is handed as `track`, and the ground reaches it through server/measure.mjs.
+{
+  const got = Object.keys(trackPart({}, () => false)), d = differs(got, API.track, 'API.track'), tool = await text('server/measure.mjs');
+  check(!d && /\.default\(trackPart\(terrain, over\)\)/.test(tool), d ? `API: what trackPart in src/mods.js hands a track part is not what API.track lists: ${d}. ${TODO}` : `API: what a track part is handed as \`track\` has exactly the names of API.track in src/mods.js: ${API.track.join(', ')}`);
+}
+
 // API: what a mod's robot part is handed as `bot`. tools/robot.mjs joins a server as soon as it is loaded, so it is read as text: it has to make the bot with robotBot, and hand it every name robotBot reads.
 {
   const robot = asked(), got = Object.keys(robotBot(robot.it)), d = differs(got, API.bot, 'API.bot'), tool = await text('tools/robot.mjs');
@@ -182,7 +188,7 @@ const { terrain } = await buildLab(await readLab(ROOT, 'steps'));
 
 // API: the README has a line on every name, in the table of its part, and on no other. The table of a part is the one whose first column is headed with it.
 {
-  const part = (/\n## Game mods\n([\s\S]*?)\n## /.exec(await text('README.md')) || [])[1] || '', tables = {}, HEADS = { world: '`world`', game: '`game`', room: '`room`', bot: '`bot`', events: '`e.type`' }, wrong = [];
+  const part = (/\n## Game mods\n([\s\S]*?)\n## /.exec(await text('README.md')) || [])[1] || '', tables = {}, HEADS = { world: '`world`', game: '`game`', room: '`room`', bot: '`bot`', track: '`track`', events: '`e.type`' }, wrong = [];
   let rows = null;
   for (const l of part.split('\n')) {
     const cell = l.startsWith('|') ? l.split('|')[1].trim() : null;

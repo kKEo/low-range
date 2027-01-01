@@ -16,6 +16,8 @@ import { readConfig, ROOT } from '../server/config.mjs';
 import { Store } from '../server/store.mjs';
 import { Limits, Room, place } from '../server/limits.mjs';
 import { Checker, LIMITS, checkTrack } from '../server/check.mjs';
+import { Measurer } from '../server/measure.mjs';
+import { groundHash } from '../src/together.js';
 import { ROOM } from '../server/api.mjs';
 import { Robot, newGame } from '../server/load.mjs';
 import { admin } from '../server/admin.mjs';
@@ -78,7 +80,7 @@ await new Promise((r) => { provider.listen(0, '127.0.0.1', r); });
 const service = `http://127.0.0.1:${provider.address().port}`;
 
 const data = await fs.mkdtemp(path.join(os.tmpdir(), 'low-range-test-')), port = await free();
-const config = { ...readConfig({ PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, DATA_DIR: data, WORKERS: '1', CONTACT: 'help@example.com', OPERATOR: 'A <b>Tester</b>', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'hush' }), endpoints: { google: { token: `${service}/token`, who: `${service}/who` } } };
+const config = { ...readConfig({ PORT: String(port), PUBLIC_URL: `http://localhost:${port}`, DATA_DIR: data, WORKERS: '1', CONTACT: 'help@example.com', OPERATOR: 'A <b>Tester</b>', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'hush' }), measure: false, endpoints: { google: { token: `${service}/token`, who: `${service}/who` } } };
 // Every server listens on the process for errors nobody caught while it is up (guard in tools/modRooms.mjs): what there was before the first one, to compare.
 const listeners = () => ['uncaughtException', 'unhandledRejection'].map((e) => process.listenerCount(e)), unheard = listeners();
 const printed = [], s = await start(config, { say: (...what) => printed.push(what) }), url = `http://localhost:${port}/`;
@@ -299,6 +301,22 @@ const signIn = async (who, browser, change = (u) => u) => {
   await ann.ask('POST', '/api/tracks', { def: await lab({ name: 'Something rude' }), author: 'Ann', id });
   const now = (await bob.ask('GET', '/api/library')).body.tracks[0], file = (await bob.ask('GET', `/api/tracks/${id}/file`)).body;
   check(before === 0 && queue.includes(id) && listed.length === 1 && wild === 0 && now.name === 'My strips' && file.name === 'My strips' && (await bob.ask('GET', `/api/tracks/${id}`)).body.name === 'My strips', 'library: a person lets it in, and a change made afterwards does not show there until it has been looked at too');
+  // What the game mods want to know of a published track is measured once, and comes with it. Its maker cannot write it.
+  {
+    const wait = async () => { await s.measurer.look(); return (await bob.ask('GET', `/api/tracks/${id}/file`)).body.mods; }, was = (await bob.ask('GET', `/api/tracks/${id}/file`)).body.mods, v = s.store.track(id).listed, made = []; const one = s.measurer._one.bind(s.measurer); s.measurer._one = (def) => { made.push(def.name); return one(def); };
+    const got = await wait(), { terrain } = await buildLab((await bob.ask('GET', `/api/tracks/${id}/file`)).body), lanes = Object.keys(got?.challenges?.lanes || {}), twice = (await wait(), made.length), on = (await bob.ask('POST', '/api/games', { kind: 'shared', id })).body, there = s.online.get(on.code).def.mods?.challenges;
+    check(was === undefined && lanes.length === terrain.zones.filter((z) => z.goal).length && lanes.every((n) => got.challenges.lanes[n].best > 1) && got.challenges.ground === groundHash(terrain) && JSON.stringify(terrain.lab.mods) === JSON.stringify(got) && twice === 1 && made.join() === 'My strips' && JSON.stringify(there) === JSON.stringify(got.challenges) && /not yet measured/.test(await admin(s.store, ['show', id])),
+      `measured: a track in the library has its results to beat (${lanes.map((n) => `${n} ${got.challenges.lanes[n].best} s`).join(', ')}). They were measured once, come with its file and into a game on it, and the newer version nobody has let in yet has none`);
+    s.online.end(s.online.get(on.code), 'over');
+    const fake = { challenges: { ground: got.challenges.ground, lanes: { [lanes[0]]: { best: 999, pace: 5 } } }, tours: { stops: [1, 2] } };
+    await ann.ask('POST', '/api/tracks', { def: await lab({ mods: fake }), author: 'Ann', id }); const mine = (await ann.ask('GET', `/api/tracks/${id}/file`)).body.mods, big = await ann.ask('POST', '/api/tracks', { def: await lab({ mods: { tours: { text: 'x'.repeat(5000) } } }), author: 'Ann', id });
+    check(JSON.stringify(mine) === '{"tours":{"stops":[1,2]}}' && big.code === 422 && /tours.*may keep 4000/.test(big.body.error), `measured: what a maker writes into a track for a mod stays, but for what the server measures itself, and too much is refused (${big.body.error})`);
+    const { mods } = s.store.version(id, v), mark = await s.measurer.mark; s.measurer._one = async () => { throw new Error('No such luck.'); }; s.store.run("UPDATE versions SET mods_by = 'older' WHERE track = ? AND version = ?", id, v); const at = printed.length; await s.measurer.look(); await s.measurer.look(); s.measurer._one = one; const after = s.store.version(id, v), said = printed.slice(at).flat().map(String).filter((t) => /No such luck/.test(t));
+    check(after.mods === mods && after.mods_by === mark && said.length === 1 && /can be driven all the same/.test(said[0]), 'measured: when the trucks drive otherwise than they did it is measured anew; where that fails the old results stay, and it is said once');
+    const slow = await new Measurer({ store: s.store, mods: [{ id: 'challenges', parts: ['track'] }], computing: 0 })._one(await lab()), none = await new Measurer({ store: s.store, mods: [{ id: 'challenges', parts: ['track'] }], longest: 30 })._one(await lab()).catch((e) => e.message);
+    check(Object.keys(slow.challenges.lanes).length === 0 && none === 'It took too long.' && (await bob.ask('GET', '/mods/challenges/track.js')).code === 404, 'measured: when the time is up, a lane of which nothing is known has no result; a process that does not end is ended; and the part is not handed to pages');
+    await ann.ask('POST', '/api/tracks', { def: await lab({ name: 'Something rude' }), author: 'Ann', id }); s.online.limits.seen.clear();   // or the uploads below are too many for an hour
+  }
   await bob.ask('POST', `/api/tracks/${id}/report`, { why: 'offensive', said: 'look at this' });
   const reports = await admin(s.store, ['reports']); await admin(s.store, ['hide', id, 'Rude name']); s.online.sweep();
   const bye = await r.hear((m) => m.t === 'bye'), gone = (await bob.ask('GET', `/api/tracks/${id}`)).code, told = (await ann.ask('GET', '/api/tracks')).body.tracks.find((t) => t.id === id);

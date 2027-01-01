@@ -88,7 +88,7 @@ export class Api {
       case 'GET tracks': return { body: { tracks: me ? this.store.tracksOf(me.id).map((t) => this._mine(t)) : [] } };
       case 'POST tracks': return this._save(req, ask);
       case 'GET tracks/:': { const t = this._track(p[1], me); const v = this._version(t, me); return { body: { ...this._seen(t, v), version: v } }; }
-      case 'GET tracks/:/file': { const t = this._track(p[1], me); const v = this._version(t, me); return this._ground(this.store.bytes(t.id, v), () => this.store.version(t.id, v).def, ask); }
+      case 'GET tracks/:/file': { const t = this._track(p[1], me); const v = this._version(t, me); return this._ground(this.store.bytes(t.id, v), () => this.store.file(t.id, v), ask); }
       case 'POST tracks/:': return this._change(p[1], await body(req, 4096), ask);
       case 'DELETE tracks/:': { const t = this._own(p[1], ask); this.store.deleteTrack(t.id); this._did(ask, 'track deleted', { track: t.id, name: t.name }); this.online.endBarred(); return { body: { ok: true } }; }
       case 'POST tracks/:/report': return this._report(p[1], await body(req, 4096), ask);
@@ -198,7 +198,7 @@ export class Api {
       def = await readLab(this.root, id); track = { kind, id, name: def.name };
     } else if (kind === 'shared') {
       const t = this._find(id, me) || no('no track', 404, NO_TRACK), version = this._version(t, me);
-      def = checkLab(JSON.parse(this.store.version(t.id, version).def)); track = { kind, id: t.id, version, name: def.name, author: t.author }; own = !!me && t.account === me.id;
+      def = checkLab(JSON.parse(this.store.file(t.id, version))); track = { kind, id: t.id, version, name: def.name, author: t.author }; own = !!me && t.account === me.id;
     } else no('no track', 400, 'Pick a track for the game.');
     const drivers = Number.isInteger(b.drivers) ? Math.max(1, Math.min(MAX_DRIVERS, b.drivers)) : MAX_DRIVERS;
     const g = this.online.open({ track, def, own, drivers, contact: b.contact !== false, damage: b.damage !== false, listed: b.listed === true, mods: Array.isArray(b.mods) ? b.mods.filter((x) => typeof x === 'string').slice(0, 8) : [], maker: { visit: key ? tabOf(key).visit : '', account: me?.who, guest } });
@@ -271,6 +271,7 @@ export class Api {
     if (me) fits(me, b.def);
     let got;
     try { got = await this.checker.check(b.def); } catch (e) { if (!e.friendly) throw e; this.store.count('tracks refused'); no(e.message.slice(0, 200), e.busy ? 503 : 422, e.message); }
+    this.measurer.clean(got.def);
     let account = me, cookies;
     if (!account) { const g = this.store.guest(''); account = g.account; cookies = [this._cookie('lr_session', g.token, YEAR)]; }
     // The track may have been deleted while it was checked.

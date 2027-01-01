@@ -8,6 +8,7 @@ import { readConfig, ROOT } from './config.mjs';
 import { Store, SWITCHES, isShared } from './store.mjs';
 import { Online } from './online.mjs';
 import { Checker } from './check.mjs';
+import { Measurer } from './measure.mjs';
 import { SignIn } from './signin.mjs';
 import { Limits, place } from './limits.mjs';
 import { readFiles, policy } from './files.mjs';
@@ -52,7 +53,8 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   });
   const tuning = new Tuning(path.join(config.data, TUNING), say); await tuning.look();
   const checker = new Checker({ say, took: (ms) => meters.gauge('check ms', ms) }), signIn = new SignIn({ config, store });
-  const api = new Api({ config, root, store, online, checker, signIn, limits, mods, activity, tuning, say });
+  const measurer = new Measurer({ store, mods, root, say, may: () => !online.draining });   // a server that is replaced leaves it to the new one
+  const api = new Api({ config, root, store, online, checker, measurer, signIn, limits, mods, activity, tuning, say });
   const dashboard = config.adminToken ? await Dashboard.open({ root, config, store, activity, limits, files }) : null;   // none is as good as an address that is not there
   const own = new Set([new URL(config.site).host, `localhost:${config.port}`, `127.0.0.1:${config.port}`]);
 
@@ -143,7 +145,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   });
 
   const switches = () => online.setContact(store.setting('contact', SWITCHES.contact) === 'on');
-  const minute = setInterval(() => { try { limits.tidy(); switches(); } catch (e) { say(e); } tuning.look().catch(say); }, 20e3), hour = setInterval(() => { try { store.tidy(); } catch (e) { say(e); } }, 3600e3);
+  const minute = setInterval(() => { try { limits.tidy(); switches(); } catch (e) { say(e); } tuning.look().catch(say); if (config.measure !== false) measurer.look(); }, 20e3), hour = setInterval(() => { try { store.tidy(); } catch (e) { say(e); } }, 3600e3);
   try { await online.ready; } catch (e) { await online.close(); await activity.close(); store.close(); throw e; }
   try { store.renew(); } catch (e) { say('What was deleted from low-range.db by the servers before this one may still be found in that file, for it could not be written anew. This is tried again at the next start: see that the disk has room for the file twice.', e); }
   switches(); store.tidy();
@@ -158,7 +160,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   const close = () => closing || (closing = (async () => {
     clearInterval(minute); clearInterval(hour); meters.stop();
     activity.note('event', { type: 'closing', data: { games: online.games.size, drivers: online.drivers } });
-    await online.close(); unguard();
+    await measurer.close(); await online.close(); unguard();
     server.closeAllConnections();
     await new Promise((done) => { server.close(done); });
     errors.flush(true); meters.close();
@@ -172,7 +174,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
     while (!closing && online.games.size && Date.now() < until) await new Promise((r) => { setTimeout(r, 1000); });
     return close();
   };
-  return { server, store, api, online, activity, meters, tuning, close, drain, config, port: server.address().port };
+  return { server, store, api, online, activity, meters, tuning, measurer, close, drain, config, port: server.address().port };
 }
 
 /** Where to look at what goes on, for the first words of the server. The token is never among them: they stay in the log. */

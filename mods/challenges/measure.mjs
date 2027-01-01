@@ -1,5 +1,4 @@
-// Finds the result to beat for gold on every timed lane: the best the bench driver manages with the stock truck,
-// over its own careful drive and seven steady speeds, or along a road every whole speed from 8 to 48 km/h. Writes mods/challenges/gold.js.
+// Finds the result to beat for gold on every timed lane of the project's labs (track.js says how), and writes mods/challenges/gold.js.
 // Run: node mods/challenges/measure.mjs [lab id ...] [--all]      (or: make gold)
 //      Labs whose ground and lanes are as they were, and that the truck drives as it did, are skipped; --all measures
 //      them too. How the truck drives is taken from test/baseline.json, so after "make baseline" the labs that it now
@@ -10,34 +9,15 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { World } from '../../src/world.js';
-import { driverFor, secondsFor } from '../../src/driver.js';
 import { buildLab } from '../../src/lab.js';
-import { groundHash } from '../../src/together.js';
-import { ENV } from '../../src/physics/config.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { readBaseline } from '../../tools/baseline.mjs';
-import { Rules } from './rules.js';
-import { PACES, ROAD_PACES, paceOf } from './pace.js';
-import { saidOf, stands } from './said.js';
+import measure, { attempt } from './track.js';
+import { stands } from './said.js';
 
-const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gold.js'), DT = ENV.substep;
+export { attempt };
 
-/** Drive one start at one pace. Returns the attempt as the rules saw it: { cleared, how, time, eggs, total, along }. */
-export function attempt(terrain, zone, pace) {
-  const world = new World(terrain), v = world.add(undefined, zone), rules = world.use('challenges', new Rules(world)), how = paceOf(zone, pace), drive = driverFor(world, zone);
-  world.send({ type: 'transfer', value: how.mode });
-  for (const axle of ['front', 'rear']) world.send({ type: 'lock', axle, value: how.locks });
-  world.send({ type: 'air', value: how.aired });
-  for (let i = 0, n = secondsFor(world, zone, how) / DT; i < n; i++) {
-    if (i % 16 === 0) world.send({ ...drive(v, how, i * DT), dt: 0.016 });
-    world.tick();
-    const end = world.events.find((e) => e.type === 'mod' && e.data.type === 'end');
-    world.events.length = 0;
-    if (end) return end.data;
-  }
-  return rules.close(0) || { cleared: false, how: 'stuck', along: 0 };
-}
+const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gold.js');
 
 /**
  * What gold.js keeps for a lab: { ground, drove, lanes: { '20 cm step': { best, pace } } }. best: null when no pace
@@ -45,15 +25,8 @@ export function attempt(terrain, zone, pace) {
  * is another now, they are out of date (outOfDate). A lab whose lanes say something of themselves has a third mark, said.
  */
 export async function measureLab(id) {
-  const { terrain } = await buildLab(await readLab(ROOT, id)), lanes = {};
-  for (const zone of terrain.zones) {
-    if (!zone.goal) continue;
-    let best = null, pace = 'own';
-    for (const p of zone.follow ? ROAD_PACES : PACES) { const a = attempt(terrain, zone, p); if (a.cleared && (best === null || a.total < best)) { best = a.total; pace = p; } }
-    lanes[zone.name] = { best: best === null ? null : Math.round(best * 10) / 10, pace };
-  }
-  const said = saidOf(terrain);
-  return { ground: groundHash(terrain), drove: droveOf(id, await benchRows()), ...(said && { said }), lanes };
+  const { terrain } = await buildLab(await readLab(ROOT, id)), { ground, ...more } = measure({ terrain, over: () => false });
+  return { ground, drove: droveOf(id, await benchRows()), ...more };
 }
 
 /** The bench rows of test/baseline.json, the project's record of how the truck drives: { 'steps/20 cm step': { hash, ... } }. {} when there is no baseline. */

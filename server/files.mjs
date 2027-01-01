@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 
 const PAGE = ['index.html', 'manifest.webmanifest', 'icons', 'src', 'labs', 'vehicles', 'models', 'mods', 'vendor'];   // as in tools/site.mjs
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.glb': 'model/gltf-binary' };
-const LEFT_OUT = (p) => p === 'vendor/three.cdn.js' || path.basename(p).startsWith('.') || /^mods\/[^/]+\/(server\.js|robot\.js|.*\.mjs)$/.test(p) || !TYPES[path.extname(p)];
+const LEFT_OUT = (p) => p === 'vendor/three.cdn.js' || path.basename(p).startsWith('.') || /^mods\/[^/]+\/(server\.js|robot\.js|track\.js|.*\.mjs)$/.test(p) || !TYPES[path.extname(p)];
 
 /** pages: the files and folders in `root` to read. The dashboard has a folder of its own (dashboard.mjs). */
 export async function readFiles(root, pages = PAGE) {

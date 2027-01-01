@@ -37,6 +37,9 @@ const VERSIONS = [`
   CREATE TABLE reports (id INTEGER PRIMARY KEY, track TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE, why TEXT NOT NULL, said TEXT NOT NULL, made INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0);
   CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
   CREATE TABLE numbers (day TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, what)) WITHOUT ROWID;
+`, `
+  ALTER TABLE versions ADD COLUMN mods TEXT;
+  ALTER TABLE versions ADD COLUMN mods_by TEXT;
 `];
 
 /** An SQLite file that two servers may have open at once, brought up to date when it is opened. activityStore.mjs has one too. */
@@ -175,8 +178,8 @@ export class Store extends DataFile {
       }
       const last = this.version(id, had.version), same = last.hash === sum;
       if (last.def === text) return had;
-      // A new name is a new version too, for a listed name has been approved. A drive proves the ground, so it is kept with the ground.
-      this.run('INSERT INTO versions (track, version, hash, def, facts, proof, proof_car, made) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, had.version + 1, sum, text, known, same ? last.proof : null, same ? last.proof_car : null, now);
+      // A new name is a new version too, for a listed name has been approved. A drive proves the ground, so it is kept with the ground, and so is what was measured on it.
+      this.run('INSERT INTO versions (track, version, hash, def, facts, proof, proof_car, mods, mods_by, made) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, had.version + 1, sum, text, known, ...['proof', 'proof_car', 'mods', 'mods_by'].map((k) => (same ? last[k] : null)), now);
       this.run("UPDATE tracks SET name = ?, tip = ?, author = ?, version = version + 1, changed = ?, listing = CASE listing WHEN 'waiting' THEN 'none' WHEN 'declined' THEN 'none' ELSE listing END WHERE id = ?", def.name, def.tip, author, now, id);
       this.run('DELETE FROM versions WHERE track = ? AND version < ? AND version <> ?', id, had.version - 8, had.listed);   // the last ten, and the one in the library
       this._trim(account, most);
@@ -186,6 +189,19 @@ export class Store extends DataFile {
 
   /** A track with its versions and the reports about it, for good. */
   deleteTrack(id) { this.run('DELETE FROM tracks WHERE id = ?', id); this._deleted(); }
+
+  /**
+   * A version that is in the library, or waits for it, and was not measured for the game mods by the means of `mark` (measure.mjs): { track, version, def }, or null. Those
+   * that never were come first.
+   */
+  unmeasured(mark) {
+    return this.get(`SELECT v.track, v.version, v.def FROM versions v JOIN tracks t ON t.id = v.track WHERE t.hidden = '' AND (v.version = t.listed OR (t.listing = 'waiting' AND v.version = t.version))
+      AND v.mods_by IS NOT ? ORDER BY v.mods_by IS NOT NULL, v.made LIMIT 1`, mark) || null;
+  }
+  /** mods: what its file holds for the mods from now on, as JSON text; null when it could not be measured: then what there was stays. */
+  measured(track, version, mark, mods) { this.run('UPDATE versions SET mods = coalesce(?, mods), mods_by = ? WHERE track = ? AND version = ?', mods, mark, track, version); }
+  /** A version's file as it is handed out: with what was measured for the mods, in place of what it holds for them itself. */
+  file(track, version) { const v = this.version(track, version); return v.mods ? `${v.def.slice(0, -1)},"mods":${v.mods}}` : v.def; }   // the last of two in JSON counts
 
   /** Its maker drove this version from a start to its finish, on the server. */
   prove(track, version, time, car) { this.run('UPDATE versions SET proof = ?, proof_car = ? WHERE track = ? AND version = ? AND (proof IS NULL OR proof > ?)', time, car, track, version, time); }

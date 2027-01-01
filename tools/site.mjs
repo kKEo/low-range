@@ -21,7 +21,7 @@ await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(out, { recursive: true });
 await fs.writeFile(path.join(out, MARK), 'Made by tools/site.mjs, which empties this folder on every build.\n');
 
-const copy = (from, to) => fs.cp(path.join(ROOT, from), path.join(out, to), { recursive: true, filter: (f) => !LEAVE_OUT.has(path.basename(f)) && !/[\\/]mods[\\/][^\\/]+[\\/](server\.js|robot\.js|.*\.mjs)$/.test(f) });   // a mod's parts for the server, and its tools and tests, have no use there
+const copy = (from, to) => fs.cp(path.join(ROOT, from), path.join(out, to), { recursive: true, filter: (f) => !LEAVE_OUT.has(path.basename(f)) && !/[\\/]mods[\\/][^\\/]+[\\/](server\.js|robot\.js|track\.js|.*\.mjs)$/.test(f) });   // a mod's parts for the server, and its tools and tests, have no use there
 await copy('landing', '.');
 for (const f of SIMULATOR) await copy(f, path.join('drive', f));
 
