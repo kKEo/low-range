@@ -37,6 +37,8 @@ import { NATURE } from './flora.js';
 import { Nature } from './nature.js';
 import { GRAPHICS, LIGHT, AUTO, SLOW, LATE, Pace, levelFor, pickedGraphics, keepGraphics, EFFECTS, pickedEffects, keepEffect, effectsFor, lessThan } from './graphics.js';
 import { stockVehicle } from './vehicles.js';
+import { ENV } from './physics/config.js';
+import { tuned } from './tuning.js';
 import { Mods } from './modHost.js';
 import { modsText } from './mods.js';
 import { Predictor } from './predict.js';
@@ -176,7 +178,10 @@ async function boot() {
   if (saved && ((saved.lab || null) !== (lab ? lab.id : null) || (saved.car || 'stock') !== car.cfg.id || (saved.kit || '') !== kit)) saved = null;   // a position kept from another track, another truck or other upgrades means nothing here
   // The world holds the ground, the vehicles and the rules. This page drives one truck in it: the camera, the
   // dash and the sound follow that one, and every key becomes a command to it.
-  const world = new World(terrain), start = terrain.zones[0];
+  // How tough the trucks are is up to the server the page came from (tuning.js). What is wrong with its file is said here only by the dev server, to whoever wrote it.
+  const local = online ? null : (await askServer())?.tuning, { numbers: tuning } = tuned(online ? online.tuning : local?.numbers);
+  const tuningNote = local?.faults?.length ? `There is a mistake in .data/tuning.json. ${local.faults.slice(0, 3).join(' ')} Then load the page again.` : '';
+  const world = new World(terrain, { ...ENV, tuning }), start = terrain.zones[0];
   const vehicle = world.add(car.cfg), me = vehicle.id;
   world.damage = !game && pickedDamage();   // the game server knows of no damage, and drives the truck the same as this page
   // In an online game the server drives the truck as well, and has the last word (see predict.js).
@@ -341,7 +346,7 @@ async function boot() {
   const devServer = !hosted && !online && !!await askServer();
   card.begin({
     ...about, track: { ...about.track, mark: about.track.mark || (!lab && editor.own ? 'Edited' : '') },
-    starts: terrain.zones.length, notes: [labError, carError, modelError, ...mods.notes].filter(Boolean),
+    starts: terrain.zones.length, notes: [labError, carError, modelError, tuningNote, ...mods.notes].filter(Boolean),
     tracks: listLabs, vehicles: () => fleet,
     nature: NATURE, graphics: [{ id: AUTO, name: 'Automatic' }, ...GRAPHICS], effects: EFFECTS, sizes: SIZES, cells: CELLS, cellsFor, surfaces: GROUND_SURFACES.map((sf) => sf.name), newLab: NEW_LAB,
     /** To the wheel. On a phone Drive fills the screen by itself, until the driver leaves full screen. */

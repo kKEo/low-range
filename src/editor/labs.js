@@ -9,7 +9,7 @@ const at = (p) => new URL(`../../${p}`, import.meta.url).href;
 export const hosted = typeof window.claude?.use === 'function' || window.self !== window.top;
 
 let server = null;
-/** What the dev server says about the labs folder: { writable, labs }, or null when the page is served by something else. */
+/** What the dev server says about the labs folder: { writable, labs }, and of .data/tuning.json: tuning, { numbers, faults }; or null when the page is served by something else. */
 export function askServer(fresh = false) {
   if (hosted) return Promise.resolve(null);
   if (!server || fresh) server = fetch(at('api/labs'), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => (j && j.writable && Array.isArray(j.labs) ? j : null)).catch(() => null);

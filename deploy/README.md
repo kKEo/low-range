@@ -140,6 +140,7 @@ low-range-admin room             # how full the space for tracks is, and the 30 
 low-range-admin delete <track>   # delete a track for good, or several; this cannot be undone
 low-range-admin switch games off # no new games; also: uploads, contact
 low-range-admin notice "Back at eight"
+low-range-admin tuning           # how tough the trucks are, for whoever drives alone; "tuning set <name> <number>" changes it
 low-range-admin numbers          # games, drivers and tracks a day
 low-range-admin erase <player>   # take a player off the record of activity; the dashboard shows the whole line
 ```
