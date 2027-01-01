@@ -106,7 +106,7 @@ function lie([left, right], reach, own) {
  * - Its wheels go to the ground there at once, pressed in as far as they were. An axle that finds none in reach hangs on its struts, as low as they let it,
  *   and one that hung before no lower than it did. So a truck that drives off a ledge comes down once, and one in the air flies on. A wheel does not go up
  *   a sheer bank, which stops the real one: it stays as high as it was and is drawn in the bank for a moment, until the poses say what became of it.
- * - Its body goes after its axles softly, on its springs, but at once where a bump stop is flat, or the springs would be drawn past their ends.
+ * - Its body goes after its axles softly, on its springs, but at once where a bump stop is flat or a tyre meets its arch, or the springs would be drawn past their ends.
  * - A truck that no wheel holds, in the air or afloat, goes back to the height its poses give it, or as far below that as it fell since. One on its side or
  *   roof is only moved on.
  * near: 0 .. 1, how much of the way to where it is expected this is; a wheel in the air keeps that much less of its height. fell: how far it is expected to
@@ -117,6 +117,7 @@ function rideOn(v, x, z, turn, near, fell, ride, dt) {
   const { chassis: c, axles, cfg } = v, heading = v.heading + turn, upright = clamp(5 * c.r11 - 2.5, 0, 1), R = cfg.tire.radius;
   const from = v.wheels.map((w) => [...middle(v, w)]), gap = v.wheels.map((w) => clear(v, w)), hangs = gap.map((d) => clamp((d - HANGS[0]) / (HANGS[1] - HANGS[0]), 0, 1)), aloft = Math.min(...hangs);
   const long = axles.map((ax) => ax.struts.map((s) => { c.toWorld(s.cx, s.cy, s.cz, _a); ax.body.toWorld(s.bx, s.by, s.bz, _b); return Math.hypot(_a[0] - _b[0], _a[1] - _b[1], _a[2] - _b[2]); }));
+  const under = v.wheels.map((w) => { const [x, y, z] = middle(v, w); return Math.max(0, cfg.archRoom + axles[w.axle].cfg.y - (x - c.px) * c.r01 - (y - c.py) * c.r11 - (z - c.pz) * c.r21); });   // how far each wheel can still come up under its arch
   // As one piece first, with the body as it rode on the last frame, so that the axles stay where they belong under it. In the air it does not go with the
   // slope but back to where the poses have it, and down by what it fell since.
   let slope = slopeOn(v, x, z); if (ride) slope = ride[4] + (slope - ride[4]) * (1 - Math.exp(-dt / EVEN));
@@ -132,14 +133,17 @@ function rideOn(v, x, z, turn, near, fell, ride, dt) {
     const up = lie(need, ax.struts.map((s, j) => Math.max(0, s.max - long[i][j]) * (1 - hangs[ax.wheels[j].i])), own);
     nudge(ax.body, (up[0] + up[1]) / 2, lean(heading, 0, (up[0] - up[1]) / cfg.track));
     // up: by how much its lower end went up. free: the wheel on its side hangs. room: by how much it can still get shorter.
-    return ax.struts.map((s, j) => ({ x: s.cx, z: s.cz, up: up[j] * own + up[1 - j] * (1 - own), free: up[j] > need[j], room: Math.max(0, long[i][j] - s.bump + cfg.strut.hardAt) }));
+    // A wheel under its arch is no spring: it pushes only once there is no room left.
+    return [...ax.struts.map((s, j) => ({ x: s.cx, z: s.cz, up: up[j] * own + up[1 - j] * (1 - own), free: up[j] > need[j], room: Math.max(0, long[i][j] - s.bump + cfg.strut.hardAt) })),
+      ...ax.wheels.map((w, j) => ({ x: w.lx, z: ax.cfg.z, up: up[j], stop: true, room: under[w.i] }))];
   });
   // Then the body. Every spring moves it as a push at its upper end would, by the body's weight and how that is spread: to where the spring is as long as it
   // was, or, as far as no wheel holds the truck, only up.
   const { mass, ix, iz } = cfg.chassis, go = [0, 0, 0], at = (m, s) => m[0] + m[1] * s.z + m[2] * s.x;
-  for (const s of springs) {
+  // In the second round only what is at its end pushes: a spring further on in the list may have taken some of its room back.
+  for (const soft of [ease, 0]) for (const s of springs) {
     const gone = at(go, s), to = s.up + aloft * ((s.free ? 0 : Math.max(0, s.up)) - s.up);
-    const push = Math.max(s.up - s.room - gone, ease * (to - gone)) / (1 / mass + s.z * s.z / ix + s.x * s.x / iz);
+    const push = Math.max(s.up - s.room - gone, s.stop ? 0 : soft * (to - gone)) / (1 / mass + s.z * s.z / ix + s.x * s.x / iz);
     go[0] += push / mass; go[1] += push * s.z / ix; go[2] += push * s.x / iz;
   }
   nudge(c, go[0], lean(heading, go[1], go[2]));

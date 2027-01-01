@@ -41,6 +41,9 @@ export class Steering {
  * One solid axle and what holds it: every link is a stiff spring-damper between a chassis point and an axle
  * point (its rubber bushings), two coil-over struts carry the weight, and an anti-roll bar ties axle roll to
  * the chassis. Roll centre, anti-squat, axle wrap and articulation come from the link geometry.
+ *
+ * Past the bump stops the tyres meet the wheel arches. The links and struts alone would also hold an axle that has gone
+ * round them, up through the frame, and the truck would be left with its wheels inside the body: the arches stop it on the way.
  */
 export class SolidAxle {
   constructor(v, ax) { this.v = v; this.ax = ax; this.stretched = false; }
@@ -50,6 +53,7 @@ export class SolidAxle {
     this.stretched = false;
     for (let i = 0; i < links.length; i++) this.link(b, links[i]);
     for (let i = 0; i < struts.length; i++) this.strut(b, struts[i]);
+    for (let i = 0; i < ax.wheels.length; i++) this.arch(b, ax.wheels[i]);
     ax.dislocated = this.stretched;
     this.antiRoll();
   }
@@ -111,6 +115,20 @@ export class SolidAxle {
     b.addForceAt(F * dx, F * dy, F * dz, _B[0], _B[1], _B[2]);
     c.addForceAt(-F * dx, -F * dy, -F * dz, _A[0], _A[1], _A[2]);
     s.len = len; s.force = F;
+  }
+
+  // The wheel's height is measured along the body's own up, and the arch pushes that way alone: it has no far side for a wheel to get to.
+  arch(b, w) {
+    const c = this.v.chassis, ux = c.r01, uy = c.r11, uz = c.r21;
+    b.toWorld(w.lx, 0, 0, _B);
+    const x = (_B[0] - c.px) * ux + (_B[1] - c.py) * uy + (_B[2] - c.pz) * uz - this.ax.cfg.y - this.v.cfg.archRoom;
+    if (x <= 0) return;
+    const ac = this.v.cfg.arch;
+    c.velAt(_B[0], _B[1], _B[2], _VA); b.velAt(_B[0], _B[1], _B[2], _VB);
+    const rate = (_VB[0] - _VA[0]) * ux + (_VB[1] - _VA[1]) * uy + (_VB[2] - _VA[2]) * uz;   // > 0 further in
+    const F = rate > 0 ? ac.k * x + ac.c * rate : ac.k * x * ac.back;
+    b.addForceAt(-F * ux, -F * uy, -F * uz, _B[0], _B[1], _B[2]);
+    c.addForceAt(F * ux, F * uy, F * uz, _B[0], _B[1], _B[2]);
   }
 
   antiRoll() {
@@ -314,11 +332,92 @@ export class BodyContacts {
   }
 }
 
-/** Tree trunks and posts against the body: the bumper-height points of the shell meet an upright cylinder (see props.js). */
+const _T = new Float64Array(5);   // where a trunk meets a box: the way out for the box (x, z), how deep it is in, and the place (x, z)
+
+/**
+ * A box seen from above against the trunk t. cx, cz: its middle; ax, az: the way across it, level; half, long: half its width and half its length, which goes
+ * along (-az, ax). Where the trunk's middle is inside the box, the way out is through the nearest side. Returns false when they do not touch.
+ */
+function meets(t, cx, cz, ax, az, half, long) {
+  const dx = t.x - cx, dz = t.z - cz, a = dx * ax + dz * az, l = dz * ax - dx * az;   // the trunk's middle, across and along
+  const pa = clamp(a, -half, half), pl = clamp(l, -long, long);
+  let na = pa - a, nl = pl - l, deep;
+  const d = Math.sqrt(na * na + nl * nl);
+  if (d >= t.r) return false;
+  if (d > 1e-6) { deep = t.r - d; na /= d; nl /= d; } else if (half - Math.abs(a) < long - Math.abs(l)) { deep = t.r + half - Math.abs(a); na = a > 0 ? -1 : 1; nl = 0; } else { deep = t.r + long - Math.abs(l); na = 0; nl = l > 0 ? -1 : 1; }
+  _T[0] = na * ax - nl * az; _T[1] = na * az + nl * ax; _T[2] = deep; _T[3] = cx + pa * ax - pl * az; _T[4] = cz + pa * az + pl * ax;
+  return true;
+}
+
+/**
+ * Tree trunks and posts, upright cylinders (see props.js), against the body and the wheels. Seen from above each of them is a box: the body as far as its
+ * bumper-height points reach (perimeter), a wheel as wide as its tyre and as long as that is high. So no trunk, however thin, gets in between two points.
+ * A body on its side or roof is not that box, and meets them with the points alone.
+ */
 export class Trunks {
-  constructor(v) { this.v = v; }
+  constructor(v) {
+    this.v = v;
+    const P = v.cfg.chassis.perimeter, x = P.map((p) => p[0]), z = P.map((p) => p[2]);
+    this.half = (Math.max(...x) - Math.min(...x)) / 2; this.long = (Math.max(...z) - Math.min(...z)) / 2; this.mid = (Math.max(...z) + Math.min(...z)) / 2;
+    this.lists = new Array(16); this.n = 0;   // what the ground answered round the box that is looked at now
+  }
+
+  // A ground tells the trees of the square a place is in, so a box asks at more than one place round it.
+  near(x, z) {
+    const list = this.v.terrain.propsNear(x, z), L = this.lists;
+    if (!list.length || this.n === L.length) return;
+    for (let i = 0; i < this.n; i++) if (L[i] === list) return;
+    L[this.n++] = list;
+  }
+  /** Is the k-th tree of list i in one of the lists before it as well? */
+  again(i, k) { const L = this.lists, t = L[i][k]; for (let j = 0; j < i; j++) if (L[j].includes(t)) return true; return false; }
 
   apply() {
+    const v = this.v, c = v.chassis, W = v.wheels, cfg = v.cfg, L = this.lists;
+    if (c.r11 > 0.5) {
+      const P = cfg.chassis.perimeter;
+      this.n = 0;
+      for (let i = 0; i < P.length; i++) { const p = P[i]; c.toWorld(p[0], p[1], p[2], _A); this.near(_A[0], _A[2]); }
+      if (this.n !== 0) {
+        const flat = Math.sqrt(c.r00 * c.r00 + c.r20 * c.r20), ax = c.r00 / flat, az = c.r20 / flat;
+        c.toWorld(0, 0, this.mid, _A);
+        const x = _A[0], y = _A[1], z = _A[2];
+        for (let i = 0; i < this.n; i++) for (let k = 0; k < L[i].length; k++) {
+          const t = L[i][k];
+          if (!meets(t, x, z, ax, az, this.half, this.long) || this.again(i, k)) continue;
+          // As high there as the box is: on a slope the nose is higher or lower than its middle.
+          const h = y - (c.r01 * (_T[3] - x) + c.r21 * (_T[4] - z)) / c.r11;
+          if (h <= t.y + t.h * t.solid) this.push(c, h, cfg.trees);   // above the trunk there are only branches
+        }
+      }
+    } else this.points();
+    const R = cfg.tire.radius, half = cfg.tire.width / 2;
+    for (let i = 0; i < W.length; i++) {
+      const w = W[i], flat = Math.sqrt(w.sx * w.sx + w.sz * w.sz);
+      if (flat < 0.5) continue;                            // the wheel lies on its side
+      const ax = w.sx / flat, az = w.sz / flat;
+      this.n = 0; this.near(w.cx - R * az, w.cz + R * ax); this.near(w.cx + R * az, w.cz - R * ax);
+      for (let j = 0; j < this.n; j++) for (let k = 0; k < L[j].length; k++) {
+        const t = L[j][k];
+        if (w.cy - R * 0.5 <= t.y + t.h * t.solid && meets(t, w.cx, w.cz, ax, az, half, R) && !this.again(j, k)) this.push(v.axles[w.axle].body, w.cy, cfg.wheelTrees);
+      }
+    }
+  }
+
+  // What meets() found, as a push on the body b at the height y.
+  push(b, y, s) {
+    const nx = _T[0], nz = _T[1], x = _T[3], z = _T[4];
+    b.velAt(x, y, z, _VA);
+    const vn = _VA[0] * nx + _VA[2] * nz;                 // < 0 further in
+    if (vn >= s.free) return;
+    let N = vn < 0 ? s.k * _T[2] - s.c * vn : s.k * _T[2] * s.back * (1 - vn / s.free);   // nothing springs back from a tree, nor bursts away from one it was put down on
+    if (N > s.most) N = s.most;
+    const tx = _VA[0] - vn * nx, tz = _VA[2] - vn * nz, f = s.mu * N / (Math.sqrt(tx * tx + tz * tz) + 0.05);
+    b.addForceAt(N * nx - f * tx, 0, N * nz - f * tz, x, y, z);
+    this.v.scrape += Math.abs(vn) * N * 2e-4;
+  }
+
+  points() {
     const v = this.v, T = v.terrain, c = v.chassis, pts = v.cfg.chassis.perimeter, tr = v.cfg.trees;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
@@ -326,14 +425,10 @@ export class Trunks {
       const list = T.propsNear(_A[0], _A[2]);
       for (let k = 0; k < list.length; k++) {
         const t = list[k], dx = _A[0] - t.x, dz = _A[2] - t.z, d2 = dx * dx + dz * dz;
-        if (d2 >= t.r * t.r || d2 < 1e-6 || _A[1] > t.y + t.h * t.solid) continue;   // above the trunk: only branches there
-        const d = Math.sqrt(d2), nx = dx / d, nz = dz / d;
-        c.velAt(_A[0], _A[1], _A[2], _VA);
-        const vn = _VA[0] * nx + _VA[2] * nz;
-        const N = Math.max(0, tr.k * (t.r - d) - tr.c * vn);
-        const tx = _VA[0] - vn * nx, tz = _VA[2] - vn * nz, tl = Math.sqrt(tx * tx + tz * tz) + 0.05, f = tr.mu * N / tl;
-        c.addForceAt(N * nx - f * tx, 0, N * nz - f * tz, _A[0], _A[1], _A[2]);
-        v.scrape += Math.abs(vn) * N * 2e-4;
+        if (d2 >= t.r * t.r || d2 < 1e-6 || _A[1] > t.y + t.h * t.solid) continue;
+        const d = Math.sqrt(d2);
+        _T[0] = dx / d; _T[1] = dz / d; _T[2] = t.r - d; _T[3] = _A[0]; _T[4] = _A[2];
+        this.push(c, _A[1], tr);
       }
     }
   }

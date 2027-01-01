@@ -17,6 +17,7 @@ import { buildTrees } from '../src/render/world.js';
 import { KEPT } from './shader.mjs';
 import { ENV } from '../src/physics/config.js';
 import { World } from '../src/world.js';
+import { Vehicle } from '../src/physics/vehicle.js';
 import { buildLab, newLab, labDef, labToText, labFromText } from '../src/lab.js';
 import * as E from '../src/terrainEdit.js';
 import { ROOT, readLab, writeLab } from '../tools/labs.mjs';
@@ -75,8 +76,6 @@ const pad = async () => buildLab(newLab('props', 'Props', { size: 64, cell: 0.5 
 }
 
 // What the truck meets: a post stops it at bumper height, where it passes over a sapling as thin, whose trunk ends below the bumper.
-// (Head on and at a crawl. The body meets a trunk at a few points along the bumper and the contact is a spring as
-// deep as the trunk is thick, so a thin post can still slip between two points, and a fast truck goes through one.)
 {
   const P = PROPS[PROP.POST];
   const run = async (kind) => {
@@ -89,6 +88,25 @@ const pad = async () => buildLab(newLab('props', 'Props', { size: 64, cell: 0.5 
   };
   const post = await run(PROP.POST), sapling = await run(PROP.CONIFER);
   check(Math.abs(post.nose) < 0.15 && Math.abs(post.kmh) < 1 && sapling.nose > 1 && sapling.kmh > 3, `collider: driven at it at 4 km/h, the truck is held with its nose ${Math.abs(post.nose * 100).toFixed(0)} cm from the middle of a post, and rolls on over a sapling of the same size (its nose ${sapling.nose.toFixed(1)} m past it at ${sapling.kmh.toFixed(0)} km/h)`);
+}
+
+// A tree is solid all along the truck: met anywhere across its front at 14 km/h it stops the truck or turns it aside, and never gets far in between the wheels.
+// Trees stand on the borders of the 8 m squares too, in which the ground looks for them.
+{
+  const { terrain: t } = await pad(); let worst = 0, where = '', past = 0, n = 0;
+  for (const [x, z] of [[0.05, 0.05], [0.2, 3], [4, 7.9]]) for (const off of [-0.9, -0.45, 0, 0.3, 0.6, 1.0]) {
+    t.trees = [{ x, z, y: t.heightAt(x, z), r: 0.17, h: 7, kind: PROP.CONIFER, rot: 0 }]; t.indexTrees();
+    const v = new Vehicle(t); v.reset(x - off, z - 6, 0);
+    for (const b of [v.chassis, ...v.axles.map((a) => a.body)]) b.vz = 4; for (const w of v.wheels) w.omega = 10;
+    let deep = -1;
+    for (let i = 0; i < 2500; i++) {
+      if (i % 16 === 0) v.applyDriver(0.4, 0, 0, 0, 0.016); v.step(ENV.substep);
+      const c = v.chassis, dx = x - c.px, dz = z - c.pz, a = Math.abs(dx * c.r00 + dz * c.r20), l = dx * c.r02 + dz * c.r22;
+      deep = Math.max(deep, Math.min(0.92 - a, l > 0 ? 2.15 - l : 2.2 + l));
+    }
+    n++; if (deep > worst) { worst = deep; where = `${off} m off its middle`; } if (Math.abs(off) < 0.7 && v.chassis.pz > z) past++;
+  }
+  check(worst < 0.15 && !past, `collider: in ${n} drives at a tree, 34 cm thick, its middle gets ${(worst * 100).toFixed(0)} cm into the truck at most (${where}), and ${past || 'no'} truck ends up behind a tree that stood before its bumper`);
 }
 
 // --- what lies on the ground ---

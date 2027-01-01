@@ -5,6 +5,8 @@ import { analyticGround, checkGround, GROUND } from '../src/physics/ground.js';
 import { STOCK } from '../src/physics/config.js';
 import { buildVehicle, mergeSpec, configFaults } from '../src/physics/build.js';
 import { TYRE_MODELS } from '../src/physics/tyres.js';
+import { applyUpgrades, kitNamed } from '../src/upgrades.js';
+import SWB from '../vehicles/swb.js';
 import { Terrain } from '../src/terrain.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
 import { SURF, SURFACES, GROUND_SURFACES, FLUIDS, LEGACY_SURFACES, FILE_VERSION, surfaceTable } from '../src/surfaces.js';
@@ -261,6 +263,27 @@ test('hits a 0.3 m ledge at 15 km/h and a jump at 60 km/h', () => {
   });
   assert.ok(finite(j) && !j.upsideDown, 'crashed on landing');
   return `ledge: peak tyre load ${(peak / 1000).toFixed(1)} kN, reseats ${v.reseats}; jump: ${air} ms airborne, apex ${top.toFixed(2)} m, landing peak ${(peakJ / 1000).toFixed(1)} kN, reseats ${j.reseats}`;
+});
+
+// The links and springs of an axle fit in a second place too, with the axle above the frame. Only the wheel arches keep it from getting there.
+test('no wheel ends up inside the body, however hard it is hit', () => {
+  const at = new Float64Array(3), up = (v, w) => { const c = v.chassis, ax = v.axles[w.axle]; ax.body.toWorld(w.lx, 0, 0, at); return c.r01 * (at[0] - c.px) + c.r11 * (at[1] - c.py) + c.r21 * (at[2] - c.pz) - ax.cfg.y - v.cfg.archRoom; };
+  const fitted = (kit) => buildVehicle(applyUpgrades(STOCK, kitNamed(kit)).spec, ENV), short = buildVehicle(mergeSpec(STOCK, SWB.overrides), ENV), told = [];
+  const all = [0.3, 0.5, 0.65, 0.8, 1.2].flatMap((h) => [4, 6, 8, 11, 14, 18, 22, 28].flatMap((speed) => [0, 1].flatMap((drop) => [[h, false, speed, drop], [h * 1.1, true, speed, drop]])));
+  for (const [name, cfg, hits] of [['the stock truck', VEHICLE, all], ['the short one', short, all.filter((_, i) => i % 5 === 0)], ['Trail', fitted('trail'), all.filter((_, i) => i % 5 === 1)], ['Rock crawler', fitted('rock'), all.filter((_, i) => i % 5 === 2)]]) {
+    let most = -1;
+    for (const [h, half, speed, drop] of hits) {
+      const v = new Vehicle(new Ground((x, z) => (half && x < 0) || z < 6 ? 0 : z < 6.05 ? (z - 6) / 0.05 * h : h), cfg);
+      v.reset(0, 0, 0); for (const b of [v.chassis, ...v.axles.map((a) => a.body)]) { b.vz = speed; b.py += drop; } for (const w of v.wheels) w.omega = speed / cfg.tire.radius;
+      const what = `${name}, a step of ${h.toFixed(2)} m${half ? ' on one side' : ''} at ${(speed * 3.6).toFixed(0)} km/h${drop ? ', dropped from 1 m' : ''}`;
+      run(v, 3, () => { for (const w of v.wheels) { const x = up(v, w); if (x > most) most = x; } });
+      assert.ok(finite(v), `${what}: lost`);
+      for (const w of v.wheels) assert.ok(up(v, w) < 0.04, `${what}: wheel ${w.i} is left ${(up(v, w) * 100).toFixed(0)} cm past its arch`);
+    }
+    assert.ok(most < 0.13, `${name}: a wheel got ${(most * 100).toFixed(0)} cm past its arch`);
+    told.push(`${name} ${hits.length} hits, ${(most * 100).toFixed(0)} cm`);
+  }
+  return `none is left there; the furthest one got past its arch for a moment: ${told.join('; ')}`;
 });
 
 test('tracks straight under full throttle (no torque steer)', () => {

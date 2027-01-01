@@ -18,6 +18,9 @@ export const AXLES = 2;
 // the axle when the wheelbase changes; the middle of the body stretches or shrinks to fit.
 const ARCH = 0.65;
 
+/** The wheel arches: their radius, about where the axle sits before a lift (drawn in render/body.js), and the least room a tyre has under one when its axle is as far up as it goes. */
+export const ARCH_RADIUS = 0.60, ARCH_GAP = 0.01;
+
 /**
  * Where a point of a body made for axles at f0 (front) and r0 (rear) goes when the axles are at f1 and r1:
  * a function of z. The overhangs keep their length, the middle takes up the difference.
@@ -91,7 +94,9 @@ export function buildVehicle(spec, env, typed = null) {
     for (const s of [1, -1]) for (const [y, z] of [[r, r], [r, -r], [-r, r], [-r, -r]]) ground.push([s * (spec.track / 2 + out), y, z]);
     return { ...copy(a), load: loads[i], links: a.links.map((l) => [l[0], l[1], a.z + l[2], l[3], l[4], l[5]]), ground };
   });
-  return { ...copy(spec), wheelbase, rideHeight: axleHeight - front.y, axles };
+  // How far a wheel may come up before its tyre meets the arch. A lift raises the body, and the arches with it.
+  const archRoom = ARCH_RADIUS - ARCH_GAP + (spec.fit ? spec.fit.lift : 0) - tire.radius;
+  return { ...copy(spec), wheelbase, rideHeight: axleHeight - front.y, archRoom, axles };
 }
 
 /**
