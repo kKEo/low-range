@@ -3,10 +3,11 @@
 // a truck at the start and names the lane of a round through those rules, and counts the attempts that they ended. What a page reports there is not read.
 import { Match, paceOn } from './match.js';
 import gold from './gold.js';
+import { sent } from './said.js';
 
 export default async (room) => {
   // The result to beat goes by the lab's id and the lane's name. A player's track may have those of one of the project's labs and be another: such a result makes a round longer at most (ROUND in match.js).
-  const lab = await room.lab(), id = lab?.id, pace = paceOn(lab?.trail), lanes = (await room.lanes()).map((l) => ({ ...l, best: gold[id]?.lanes?.[l.name]?.best, pace }));
+  const lab = await room.lab(), id = lab?.id, pace = paceOn(lab?.trail), lanes = (await room.lanes()).map((l) => ({ ...l, best: (sent(lab) || gold[id])?.lanes?.[l.name]?.best, pace }));
   if (!lanes.length) return {};
   const find = (key) => { for (const d of room.drivers) if (d.key === key) return d; return null; };
   const refereed = room.server === 'game';

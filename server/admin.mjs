@@ -96,7 +96,7 @@ export async function admin(store, [what, ...rest], record = {}, tuning = '') {
     case 'show': {
       const t = track(), v = store.version(t.id, t.version), f = JSON.parse(v.facts);
       return [row(t), t.tip, `sharing ${t.sharing}, listing ${t.listing}${t.listed ? `, version ${t.listed} is in the library` : ''}${t.hidden ? `, TAKEN DOWN: ${t.hidden}` : ''}, ${t.plays} games`,
-        `${f.size} m pad, ${f.starts} starts, ${f.lanes} timed, ${f.trees} trees, ${f.pits} mud pits, costs ${f.cost} ms a second`, v.proof === null ? 'not yet driven to a finish by its maker' : `driven by its maker in ${v.proof} s (${v.proof_car})`,
+        `${f.size} m pad, ${f.starts} starts, ${f.lanes} timed, ${f.trees} trees, ${f.pits} mud pits, costs ${f.cost} ms a second`, v.proof === null ? 'not yet driven to a finish by its maker' : `driven by its maker in ${v.proof} s (${v.proof_car})`, v.mods ? `measured for the game mods ${Object.keys(JSON.parse(v.mods)).join(', ') || 'with nothing found'}` : v.mods_by ? 'could not be measured for the game mods: see the server\'s log' : 'not yet measured for the game mods: that is done once it is sent in',
         ...store.list('SELECT * FROM reports WHERE track = ? ORDER BY made DESC LIMIT 20', t.id).map((r) => `report ${r.id}${r.done ? ' (done)' : ''}, ${day(r.made)}: ${r.why}. ${r.said}`)].filter(Boolean).join('\n');
     }
     case 'file': { const t = track(), to = rest[1] || `${t.id}.json`; await fs.writeFile(to, store.version(t.id, t.version).def); return `Version ${t.version} is in ${to}. To look at it: L, then Import, in the simulator.`; }

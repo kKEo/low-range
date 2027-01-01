@@ -198,7 +198,7 @@ let alone;
 
 // One driver for all three. With a steering law of its own in the bench, the gold times or the robots, one of them could learn to follow a path and the others would still drive straight at the finish.
 {
-  const DRIVE = ['tools/bench.mjs', 'mods/challenges/measure.mjs', 'mods/challenges/robot.js'], own = [];
+  const DRIVE = ['tools/bench.mjs', 'mods/challenges/track.js', 'mods/challenges/robot.js'], own = [];
   for (const f of [...DRIVE, 'mods/challenges/pace.js']) {
     const code = await fs.readFile(path.join(ROOT, f), 'utf8'), why = [/atan2/.test(code) && 'works out an angle itself (atan2)', DRIVE.includes(f) && !/^import [^;]+ from '(?:\.\.\/)+src\/driver\.js';$/m.test(code) && 'does not import src/driver.js'].filter((w) => w);
     if (why.length) own.push(`${f} ${why.join(' and ')}`);

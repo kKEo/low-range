@@ -4,7 +4,7 @@ import { EGGS, PER_EGG, MEDALS, medal, toBeat as wordsOf, total, inWords } from 
 import { Poles, POLES } from './poles.js';
 import gold from './gold.js';
 import { matchView, STYLE as MATCH_STYLE } from './matchView.js';
-import { stands } from './said.js';
+import { stands, sent } from './said.js';
 
 const STYLE = `
 .ch-side { position: absolute; top: 64px; right: 16px; width: 268px; display: flex; flex-direction: column; gap: 8px; }
@@ -54,10 +54,12 @@ export default (game) => {
   // The starts are asked of the game (game.zones) wherever they are used, and no copy is kept: the editor makes a new list of them.
   const { rules, terrain, lab } = game, lanes = [];   // the timed lanes, by their place among the starts. One list for good, emptied and filled again: matchView holds it too
   let measured = {};                                  // the results to beat for gold, by the lane's name: only those that were measured on the ground and the lanes as they are now
+  let own = null;                                     // those of a track that players share, which the server measured
   /** Read the timed lanes and the results to beat off the starts and the ground as they are now: at the start, and whenever the editor may have changed them (ground). */
   const read = () => {
     lanes.length = 0; lanes.push(...game.lanes.map((l) => l.index));
-    measured = lanes.length && gold[lab.id] && stands(gold[lab.id], terrain, game.lanes) ? gold[lab.id].lanes : {};
+    own = lanes.length && sent(lab) && stands(sent(lab), terrain, game.lanes) ? sent(lab) : null;
+    measured = own ? own.lanes : lanes.length && gold[lab.id] && stands(gold[lab.id], terrain, game.lanes) ? gold[lab.id].lanes : {};
   };
   const none = () => el('p', '', `Challenges are driven on tracks with timed lanes. ${lab ? 'This one has none: give a start a finish in the lab editor (L). Or pick' : 'Pick'} one under Track, for example Pine forest, and press the main button, which then loads it.`);
   read();
@@ -68,7 +70,7 @@ export default (game) => {
   }
 
   // --- medals: kept in this browser, by lab and lane ------------------------------------------------
-  const bestOf = (i) => measured[game.zones[i].name]?.best, keyOf = (i) => `${lab.id}/${game.zones[i].name}`;
+  const bestOf = (i) => measured[game.zones[i].name]?.best, keyOf = (i) => `${lab.id}${own ? `@${own.ground}` : ''}/${game.zones[i].name}`;   // two players may give their tracks the same id, so there the ground goes with it
   let medals = game.store.get('medals', {});
   /** Take note of a cleared lane. Returns { medal, isBest }. */
   const keep = (a) => {
@@ -77,7 +79,7 @@ export default (game) => {
     game.store.set('medals', medals); fillCard();
     return { medal: m, more: m > (had?.medal || 0), isBest };
   };
-  const toBeat = (i) => wordsOf(bestOf(i), game.server === 'dev');
+  const toBeat = (i) => wordsOf(bestOf(i), game.server);
 
   function fillCard() {
     if (!lanes.length) { solo.replaceChildren(none()); return; }   // the editor took the last timed lane away: the mod's section says what it says of a lab without one

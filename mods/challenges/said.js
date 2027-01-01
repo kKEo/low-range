@@ -18,3 +18,6 @@ export function saidOf(terrain, lanes = lanesOf(terrain)) {
 
 /** Do the results `was`, a lab's entry in gold.js, belong to this ground and these lanes? */
 export const stands = (was, terrain, lanes) => was.ground === groundHash(terrain) && was.said === saidOf(terrain, lanes);
+
+/** The results the game server measured on a track that was published (track.js), as they came with it; null for a track without. */
+export const sent = (lab) => { const own = lab?.mods?.challenges; return own && typeof own.ground === 'string' && own.lanes && typeof own.lanes === 'object' ? own : null; };

@@ -38,6 +38,13 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 // Names and ids.
 check(slug('Logs, 30 cm') === 'logs-30-cm' && slug('  Żółw & co.  ') === 'zolw-co' && slug('!!!') === 'lab' && slug('x'.repeat(80)).length === 40, `slug: "Logs, 30 cm" -> ${slug('Logs, 30 cm')}`);
 
+// What game mods keep in a lab file: plain data under the id of each, of a limited size. It outlives a save in the editor.
+{
+  const plain = newLab('kept', 'Kept'), mods = { tours: { stops: [[1, 2], [3, 4]], note: 'x' } }, { terrain, base } = await buildLab(checkLab({ ...plain, mods: { ...mods, 'Not An Id': { a: 1 }, horn: 7 } })), saved = labFromText(labToText(await labDef(terrain, base))).mods;
+  const no = (m) => { try { checkLab({ ...plain, mods: m }); return ''; } catch (e) { return e.message; } }, long = no({ tours: { text: 'x'.repeat(4000) } }), many = no(Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`m${i}`, {}]))), odd = [null, 5, [], {}, { horn: 'x' }].every((m) => !('mods' in checkLab({ ...plain, mods: m })));
+  check(JSON.stringify(saved) === JSON.stringify(mods) && JSON.stringify(terrain.lab.mods) === JSON.stringify(mods) && odd && !('mods' in plain) && /may keep 4000\. Take some out/.test(long) && /9 game mods.*8 may/.test(many), 'mods: what a mod keeps in a lab file is still there after a save, what is none is dropped, and too much is refused with what to do');
+}
+
 // A trail map's file carries the recipe it was grown from as a note (src/trail.js). The note outlives a save, it is no more than those five entries, and the kind of track and the level of obstacles where there is one, and one that makes no sense is dropped.
 {
   const note = { v: 1, seed: 2847561239, biome: 'pine-forest', ground: 'hardpack', profile: 'uphill' }, plain = newLab('noted', 'Noted'), keep = (trail) => checkLab({ ...plain, trail }).trail, { terrain, base } = await buildLab(checkLab({ ...plain, trail: { ...note, more: 'x'.repeat(1e5) } }));

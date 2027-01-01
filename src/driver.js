@@ -2,7 +2,7 @@
 // It is not the driver who sits in the cab (render/driver.js). Nothing here draws, so it runs under Node.
 //
 // Three drive with it: the bench (tools/bench.mjs), which says what each lab expects of a truck; the gold times of
-// the challenges mod (mods/challenges/measure.mjs); and that mod's robots in a match (mods/challenges/robot.js).
+// the challenges mod (mods/challenges/track.js); and that mod's robots in a match (mods/challenges/robot.js).
 // So the result to beat for gold is one that the bench driver drove, and the robots steer as it does.
 // They ask for a driver with driverFor: on a lane that is a road it follows the road, on any other it steers straight at the finish.
 //

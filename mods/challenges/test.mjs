@@ -9,11 +9,12 @@ import { flatten } from '../../src/terrainEdit.js';
 import { analyticGround } from '../../src/physics/ground.js';
 import { ROOT, readLab, rebuildIndex } from '../../tools/labs.mjs';
 import { serpentine, driveAlong, lengthOf } from '../../test/serpentine.mjs';
+import measure from './track.js';
 import { EGGS, total, better, medal, toBeat, inWords } from './score.js';
 import { Rules } from './rules.js';
 import { Poles } from './poles.js';
 import { attempt, measureLab, benchRows, droveOf, outOfDate } from './measure.mjs';
-import { saidOf, stands } from './said.js';
+import { saidOf, stands, sent } from './said.js';
 import serverPart from './server.js';
 import { Game } from '../../server/game.mjs';
 import { TICK } from '../../src/online.js';
@@ -47,10 +48,10 @@ const ground = async (id) => (await buildLab(await readLab(ROOT, id))).terrain;
   const a = { cleared: true, time: 10, eggs: 10, total: total(10, 10), along: 1 }, b = { cleared: true, time: 4, eggs: 8, total: total(4, 8), along: 1 }, c = { cleared: false, along: 0.9 }, d = { cleared: false, along: 0.2 };
   check(b.total === 14 && [d, b, c, a].sort(better).map((x) => x.along + (x.total || 0)).join() === '11,15,0.9,0.2', 'score: 4 s with two broken eggs is 14 s and loses to 10 s with none; a lane not cleared comes after, by how far it was driven');
   check(medal(c, 20) === 0 && medal(b, 12) === 1 && medal(a, 9) === 2 && medal(b, 14.1) === 3 && medal(a, null) === 3 && medal(a, undefined) === 2 && /4\.0 s \+ 2 broken eggs \(10 s\) = 14\.0 s/.test(inWords(b)), 'medals: bronze for clearing, silver for ten eggs, gold for beating the bench driver, or for clearing what it cannot; no gold on a lane that was not measured');
-  const player = toBeat(undefined, false), own = toBeat(undefined, true);
-  check(!/make gold/.test(player) && /Silver/.test(player) && /ten eggs/.test(player) && /make gold/.test(own) && toBeat(null, false).startsWith('Gold: just clear it') && toBeat(12.34, true) === 'Gold: under 12.3 s', `medals: on a lane that was not measured a driver reads "${player}", and "make gold" is named only where the page runs from the project's folder`);
-  const asks = /wordsOf\(bestOf\(i\), game\.server === 'dev'\)/.test(await fs.readFile(new URL('./page.js', import.meta.url), 'utf8'));
-  check(asks, `medals: read as text, mods/challenges/page.js ${asks ? 'says "make gold" only where the dev server serves the page' : 'does not ask whether the dev server serves the page (game.server === \'dev\') before it says "make gold"'}`);
+  const player = toBeat(undefined, null), own = toBeat(undefined, 'dev'), game = toBeat(undefined, 'game');
+  check(!/make gold/.test(player + game) && /once it is published/.test(game) && /Silver/.test(game) && /Silver/.test(player) && /ten eggs/.test(player) && /make gold/.test(own) && toBeat(null, null).startsWith('Gold: just clear it') && toBeat(12.34, 'dev') === 'Gold: under 12.3 s', `medals: on a lane that was not measured a driver reads "${player}", and "make gold" is named only where the page runs from the project's folder`);
+  const asks = /wordsOf\(bestOf\(i\), game\.server\)/.test(await fs.readFile(new URL('./page.js', import.meta.url), 'utf8'));
+  check(asks, `medals: read as text, mods/challenges/page.js ${asks ? 'says "make gold" only where the dev server serves the page' : 'does not say where the page is (game.server) when it asks for the words, and so may say "make gold" to a player who has no project'}`);
 }
 
 const steps = await ground('steps');
@@ -200,6 +201,14 @@ const { terrain: winding } = await serpentine();
     for (const at of [0, far, 2 * far, 2 * far - 9, far / 3]) { n = 0; try { poles.stand(lane, at); } catch (e) { told.push(`${far} m out, at ${at} m: ${e.message}`); break; } if (n > 808) told.push(`${far} m out: ${n} poles were moved`); }
   }
   check(!told.length, told.length ? `poles: on a lane far too long for its numbers ${told.join('; ')}. See stand in mods/challenges/poles.js` : 'poles: on a lane so long that adding 1 to its length changes nothing, no more are moved at a time than there are');
+}
+
+// The track part, which the game server runs on a track that players publish: it finds what "make gold" found, and keeps to its time.
+{
+  const t = await ground('steps'), { drove, ...kept } = gold.steps, full = measure({ terrain: t, over: () => false }); let n = 0;
+  const early = measure({ terrain: t, over: () => n++ > 2 }), none = measure({ terrain: { zones: [{ name: 'a', x: 0, z: 0 }] }, over: () => false }), lab = { mods: { challenges: full } };
+  check(JSON.stringify(full) === JSON.stringify(kept) && Object.keys(early.lanes).length < 4 && Object.values(early.lanes).every((l) => l.best > 0) && none === null && stands(sent(lab), t) && [null, {}, { mods: { challenges: { ground: 'x' } } }, { mods: { challenges: 'x' } }].every((l) => sent(l) === null),
+    `track part: it finds on the steps lab what gold.js holds. Cut short, it says what it knows of ${Object.keys(early.lanes).length} of 4 lanes and nothing of the others; a track without a timed lane has nothing`);
 }
 
 // Gold: there for every timed lane, not out of date for the ground or for the way the truck drives, and never for flooring it where there is something to drive over.

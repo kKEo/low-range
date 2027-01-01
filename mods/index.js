@@ -8,7 +8,8 @@ export default [
       "rules",
       "page",
       "server",
-      "robot"
+      "robot",
+      "track"
     ]
   },
   {

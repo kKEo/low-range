@@ -71,6 +71,22 @@ function checkStart(raw, i, half) {
 /** The recipe a trail map was grown from (trail.js), as a clean copy; null for anything that is not one. It is a note, and nothing is built from it: so it is kept also when it names a biome this version does not have. One without a kind is a trail's. */
 const checkTrail = (r) => (r && typeof r === 'object' && Number.isInteger(r.v) && r.v >= 1 && r.v <= 99 && Number.isInteger(r.seed) && r.seed >= 0 && r.seed <= 0xffffffff && [r.kind ?? 'trail', r.biome, r.ground, r.profile, r.obstacles ?? 'none'].every((id) => typeof id === 'string' && ID.test(id)) ? { v: r.v, ...(r.kind != null && { kind: r.kind }), seed: r.seed, biome: r.biome, ground: r.ground, profile: r.profile, ...(r.obstacles != null && { obstacles: r.obstacles }) } : null);
 
+const MODS = 8, MOD_TEXT = 4000;   // how many game mods may keep something in a lab file, and how many characters of JSON each
+/** What game mods keep in a lab file, { <mod id>: plain data }, as a clean copy; null for nothing. It is for the mod alone: the simulator builds nothing from it. Throws an Error that says what to do. */
+export function checkMods(raw, name = 'lab') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const [id, data] of Object.entries(raw)) {
+    if (!ID.test(id) || !data || typeof data !== 'object') continue;
+    const text = JSON.stringify(data);
+    if (text.length > MOD_TEXT) fail(`The game mod "${id}" keeps ${text.length} characters in the lab file "${name}", and may keep ${MOD_TEXT}. Take some out under "mods" in the file.`);
+    out[id] = JSON.parse(text);
+  }
+  const n = Object.keys(out).length;
+  if (n > MODS) fail(`${n} game mods keep something in the lab file "${name}", and ${MODS} may. Take some out under "mods" in the file.`);
+  return n ? out : null;
+}
+
 /** What a lab start expects of a vehicle: true (it gets to the finish), false, or undefined when the lab does not say. */
 export const expected = (zone, car = 'stock') => (typeof zone.expect === 'boolean' ? (car === 'stock' ? zone.expect : undefined) : zone.expect ? zone.expect[car] : undefined);
 
@@ -96,6 +112,8 @@ export function checkLab(raw) {
   if (Number.isFinite(raw.order)) def.order = raw.order;
   const trail = checkTrail(raw.trail);
   if (trail) def.trail = trail;
+  const mods = checkMods(raw.mods, name);
+  if (mods) def.mods = mods;
   return Object.assign(def, { size, cell, level, surface, surfaces: surfaceTable(), starts, data: raw.data || '' });
 }
 
@@ -163,8 +181,8 @@ export function labZones(lab) {
  */
 export async function buildLab(def, header = undefined) {
   const terrain = Terrain.flat(def);
-  const { id, name, tip, order, trail, size, cell, level, surface } = def;
-  terrain.lab = { id, name, tip, order, trail, size, cell, level, surface, starts: def.starts.map((s) => ({ ...s })) };
+  const { id, name, tip, order, trail, mods, size, cell, level, surface } = def;
+  terrain.lab = { id, name, tip, order, trail, mods, size, cell, level, surface, starts: def.starts.map((s) => ({ ...s })) };
   terrain.zones = labZones(terrain.lab);
   const base = snapshotBase(terrain);
   if (def.data) {

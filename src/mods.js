@@ -17,6 +17,7 @@
 //   rules.js    runs with the simulation: export default (world) => ({ step(dt), command(cmd), event(e), message(m) })
 //   page.js     panels, keys and drawing: export default (game) => ({ frame(dt, now), event(e), ... })
 //   server.js   messages between drivers: export default (room) => ({ join(driver), message(driver, m), run(driver, run), event(driver, data), ... })
+//   track.js    what the mod wants to know of a track that is published, found out once by the game server: export default ({ terrain, over }) => data
 //   robot.js    what the robot driver of tools/robot.mjs does with it: export default (bot) => ({ message(m), drive(dt), event(e) })
 //
 // Every part and every function in it may be left out. README.md, "Game mods", describes them all.
@@ -25,12 +26,12 @@ export const FORMAT = 'low-range-mod';
 // What a mod's `version` has to be. It counts two things: a change to the fields of mod.js, and every change that takes a name of API away
 // or changes what it means, since a mod that was written before may then be wrong without knowing. A name that is added to API does not count.
 export const VERSION = 1;
-export const PARTS = ['rules', 'page', 'server', 'robot'];
+export const PARTS = ['rules', 'page', 'server', 'robot', 'track'];
 export const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /**
  * What a mod may count on, name by name: what its rules find in the `world` they are given (world.js), what its page part is handed as `game`
- * (pageGame below), its server part as `room` (_open in tools/modRooms.mjs) and its robot part as `bot` (robotBot below), and the events its rules
+ * (pageGame below), its server part as `room` (_open in tools/modRooms.mjs), its robot part as `bot` (robotBot below) and its track part as `track` (trackPart below), and the events its rules
  * are told (`e.type` in event(e), see world.js).
  * README.md, "Game mods", has a line on each. test/mods.test.mjs holds these lists, the code and the README together: a name that is added
  * or taken away in one of them alone fails it. Whatever else a part can reach through these is the simulator's own, and may change.
@@ -41,6 +42,7 @@ export const API = {
     'THREE', 'layer', 'card', 'scene', 'rules', 'net', 'key', 'listen', 'lockEditor', 'fadeOthers', 'store', 'zones', 'lanes', 'driving', 'driver', 'light'],
   room: ['name', 'server', 'drivers', 'lab', 'lanes', 'send', 'tell', 'rule', 'note', 'every'],
   bot: ['world', 'truck', 'terrain', 'name', 'send'],
+  track: ['terrain', 'over'],
   events: ['run', 'edge', 'broke', 'start', 'moved', 'ground'],
 };
 
@@ -111,3 +113,9 @@ export function pageGame(page, own) {
 export function robotBot(robot) {
   return { world: robot.world, truck: robot.truck, terrain: robot.terrain, name: robot.name, send: robot.send };
 }
+
+/**
+ * What a mod's track part is handed as `track`, as the two above do it for theirs: the ground of a track that was published, and over(), which says when the time for it is up.
+ * What the part returns is kept with the track, and is in its `lab.mods[<the mod's id>]` from then on (server/measure.mjs).
+ */
+export function trackPart(terrain, over) { return { terrain, over }; }

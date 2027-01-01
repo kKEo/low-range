@@ -619,7 +619,8 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   *Save this track* under *My tracks*. It is for you alone until you copy its link. Before
   anyone else drives a track the server checks it: its size, how much is on it, and that a truck can be driven on it. To
   get it into the library, *Player tracks*, drive one of its lanes to the finish in a game, sign in, and press *Publish*;
-  whoever runs the server looks at it first. A later change is not shown there until it has been looked at too.
+  whoever runs the server looks at it first. A later change is not shown there until it has been looked at too. A published track has gold
+  medals to win in Challenges: the server measures the results to beat.
 - **How large tracks may be.** A track may have a pad of up to 512 m and take 6 MB as it is sent: a trail map of 512 m has up
   to 2.7 MB, and 5.6 MB once all of its ground was worked over by hand. Whoever joins a game on it loads that much, or three
   quarters of it where the proxy packs it. Its list of roads, mud pits and pools may take 0.5 MB; as many
@@ -716,7 +717,8 @@ none. On the long trail of Pine forest the bench driver, which steers round noth
 measured at every whole speed from 8 to 48 km/h, for which eggs break hangs on the speed, and the robots drive only at those. The numbers are in `mods/challenges/score.js`. The results to beat are in `mods/challenges/gold.js`:
 `make gold` measures the labs that are new or have changed, your own ones too; another `"side"` for a lane is a change
 as well. Until then a lab has no gold to win, and neither has a copy of a starter lab with other lanes. A driver whose page does
-not run from the project's folder is told that silver is the most there.
+not run from the project's folder is told that silver is the most there. Tracks that players share are measured by the game server, once they are published
+(see **What the server finds out about a track** below).
 After `make baseline`, `make gold` also measures again the labs that the truck now drives differently, and `make test`
 fails until it has.
 
@@ -740,6 +742,9 @@ fails until it has.
 - `robot.js` is what the robot driver does with the mod: `export default (bot) => ({ message(m), drive(dt), event(e) })`
   (`tools/robot.mjs`). `drive(dt)` returns true when it drove the truck for this frame, and `event(e)` is told what a page
   part is told, of the robot's truck.
+
+- `track.js` finds something out about a track that is published, once, on the game server: `export default ({ terrain, over }) => data`
+  (`server/measure.mjs`). See **What the server finds out about a track** below.
 
 Every function may be left out. A mod may bring its own tests in `test.mjs`; `make test` runs them. After adding or
 removing a folder by hand, `make mods` rebuilds the list; the dev server does it too when it starts.
@@ -837,13 +842,31 @@ The robot part gets a `bot`:
 | `name` | The robot's name |
 | `send(m)` | A message to the mod's part on the server, as `net.send` of a page part |
 
+The track part gets a `track`:
+
+| `track` | What it is |
+| --- | --- |
+| `terrain` | The ground of the track, as `world.ground` is, with its starts in `terrain.zones` |
+| `over()` | Is the time up? Ask it between two pieces of work, and return what was found by then |
+
+**What a lab file keeps for a mod.** A lab file may have a field `mods`, `{ <mod id>: { ... } }`: plain data, up to 4,000 characters
+of JSON for each of up to 8 mods. The simulator makes nothing of it and keeps it over a save in the editor. A mod finds its own in
+`lab.mods?.<id>`, where `lab` is what the page part, the rules and `room.lab()` have.
+
+**What the server finds out about a track.** When a player sends a track in for the library, the game server runs the `track.js` of the mods it
+offers on it, and what each returns is in `lab.mods.<id>` for everyone who loads the track from then on. For Challenges that is the
+result to beat for gold on each lane. It takes from a few seconds to some minutes, so it is done in a process of its own that gives way to the games, one track
+after another. After 300 seconds of computing `over()` says so. What a maker writes into the file for such a mod is dropped. Each version of a
+track is measured once, and again when a file changes that decides how the trucks drive (`DRIVING` in `server/measure.mjs`) or one of the mod's.
+Tracks that were in the library before are measured too. When it fails, the track is there without it, and the server's log says why.
+
 Three rules go with the tables:
 
 1. **The ground is asked, not read.** `probe`, `surfaceAt`, `fluidAt` and `propsNear` (`src/physics/ground.js`) answer
    for everything that is on the ground, and `lanes` says where the timed lanes run. The arrays behind them are the
    simulator's own: what is put on the ground later may not be in them.
 2. **A mod's `.js` files are published.** The game server and `make site` hand them to whoever asks, all but
-   `server.js` and `robot.js`; a file that ends in `.mjs` is held back too (`server/files.mjs`, `tools/site.mjs`). What
+   `server.js`, `robot.js` and `track.js`; a file that ends in `.mjs` is held back too (`server/files.mjs`, `tools/site.mjs`). What
    only the server may read goes into `server.js`, or into a `.mjs` beside it.
 3. **The rules of two mods do not see each other's commands.** The first that answers a command ends the round
    (`_mods` in `src/world.js`): the mods after it in the address are not asked about that command at all, and nobody is
@@ -1294,7 +1317,7 @@ runs it, a page that drives ahead of it over a slow line, that page and server a
 Challenges, and that a truck near the page's own rides the ground where it is drawn, over rocks, ruts, a log and a ledge, down
 a hill, against a bank and through the air.
 `test/server.test.mjs` checks the game server through its door: files, games and which mods it offers them, damage in a game and who is told of it, players' tracks from saving to the library,
-how large they may be, signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
+how large they may be, what is measured of them for the mods, signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
 `test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one
 file, and that whatever happens to it the server goes on.
 `test/report.test.mjs` checks what the page tells the server about itself and about driving alone, that nothing is told twice or
