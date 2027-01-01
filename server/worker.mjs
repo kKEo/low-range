@@ -1,7 +1,7 @@
 // A core's share of the games. The main thread has the connections; it passes on what the pages send, and sends on
 // what comes back from here. Everything that happened in one round goes over in one message.
 //
-//   in    { open, track, shared, contact, drivers, mods, record }    track: a lab's def, or null for the open world; shared: whether a player shares it; mods: the ids of its game mods, whose rules go on every
+//   in    { open, track, shared, contact, damage, tuning, drivers, mods, record }    track: a lab's def, or null for the open world; shared: whether a player shares it; mods: the ids of its game mods, whose rules go on every
 //                                                                    truck's world here, and which are to know the lanes and where everyone is
 //         { join, id, hello }, { lose, id, line }, { leave, id }, { input, id, l }, { contact, on }, { close }   each names its game by its code
 //         { rule, id, mod, m }    something for the rules of that mod on that driver's world;   { unrule, mod }    its rules come off the game
@@ -45,7 +45,7 @@ async function open(m) {
     const terrain = m.track ? (await buildLab(m.track, m.shared ? SHARED_HEADER : undefined)).terrain : world, rules = await rulesOf(code, m.mods);
     if (games.get(code) !== slot) return;
     slot.game = new Game({
-      code, terrain, contact: m.contact, drivers: m.drivers, record: m.record, rules,
+      code, terrain, contact: m.contact, damage: m.damage, tuning: m.tuning, drivers: m.drivers, record: m.record, rules,
       say: (id, message) => out.push([code, id, JSON.stringify(message)]),
       sendBytes: (id, bytes) => out.push([code, id, bytes]),
       happened: (e) => happened.push({ code, ...e }),

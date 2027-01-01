@@ -131,7 +131,7 @@ export class OnlineCard {
     const { game } = this.page, t = game.track;
     $('game-in').hidden = false;
     $('game-code').textContent = game.code;
-    $('game-name').textContent = `${t.name}${t.author ? `, by ${t.author}` : ''}. ${count(game.limit, 'driver', 'drivers')} at most${game.contact ? '' : ', no contact'}.`;
+    $('game-name').textContent = `${t.name}${t.author ? `, by ${t.author}` : ''}. ${count(game.limit, 'driver', 'drivers')} at most${game.contact ? '' : ', no contact'}${game.damage ? '' : ', no damage'}.`;
     $('game-copy').addEventListener('click', () => copy(linkTo(`game=${game.code}`), (text) => this.say(text)));
     $('game-leave').addEventListener('click', () => { this.page.leave(); go(t.kind === 'lab' ? `lab=${t.id}${this._truck()}` : t.kind === 'shared' ? `track=${t.id}${this._truck()}` : this._truck().slice(1)); });
   }
@@ -172,7 +172,7 @@ export class OnlineCard {
       making = true;
       try {
         const invite = $('game-invite').value.trim();
-        const g = await ask('POST', 'games', { kind: t.kind, id: t.id, drivers: Number(form.querySelector('input[name="game-drivers"]:checked').value), contact: $('game-contact').checked, listed: $('game-listed').checked, mods: modBoxes.filter((b) => b.checked).map((b) => b.value), invite });
+        const g = await ask('POST', 'games', { kind: t.kind, id: t.id, drivers: Number(form.querySelector('input[name="game-drivers"]:checked').value), contact: $('game-contact').checked, damage: $('game-damage').checked, listed: $('game-listed').checked, mods: modBoxes.filter((b) => b.checked).map((b) => b.value), invite });
         if (invite) store.set('invite', invite);
         go(`game=${g.code}${this._truck()}`);
       } catch (err) {
@@ -225,7 +225,7 @@ export class OnlineCard {
     const { games } = await ask('GET', 'games');
     $('games-list').replaceChildren(...games.map((g) => {
       const full = g.drivers >= g.limit;
-      return h('li', {}, h('span', {}, `${g.track.name} `, h('i', {}, `· ${g.drivers} of ${g.limit}${g.contact ? '' : ' · no contact'}${full ? ' · full' : ''}`)), full ? null : button('Join', () => go(`game=${g.code}${this._truck()}`, this.info.draining), { label: `Join the game on ${g.track.name}` }));
+      return h('li', {}, h('span', {}, `${g.track.name} `, h('i', {}, `· ${g.drivers} of ${g.limit}${g.contact ? '' : ' · no contact'}${g.damage ? '' : ' · no damage'}${full ? ' · full' : ''}`)), full ? null : button('Join', () => go(`game=${g.code}${this._truck()}`, this.info.draining), { label: `Join the game on ${g.track.name}` }));
     }));
     $('games-none').hidden = games.length > 0;
   }

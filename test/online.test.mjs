@@ -3,7 +3,11 @@
 // of that page breaks no egg in the Challenges mod, and how the page draws another truck that is near.
 // Run: node test/online.test.mjs
 import { World } from '../src/world.js';
-import { VEHICLE } from '../src/physics/config.js';
+import { VEHICLE, ENV } from '../src/physics/config.js';
+import { analyticGround } from '../src/physics/ground.js';
+import { PARTS, WHEEL, SPRING, STEERING, ENGINE, BODY } from '../src/physics/damage.js';
+import { SURF } from '../src/surfaces.js';
+import { tuned } from '../src/tuning.js';
 import { Vehicle } from '../src/physics/vehicle.js';
 import { TruckContacts } from '../src/physics/contact.js';
 import { steer } from '../src/driver.js';
@@ -13,7 +17,7 @@ import { ROOT, readLab } from '../tools/labs.mjs';
 import { loadVehicle } from '../tools/vehicles.mjs';
 import { gzipSync } from 'node:zlib';
 import { TICK, TICK_STEPS, checkHello, checkInput, packTruck, packSnapshot, readSnapshot, unroll } from '../src/online.js';
-import { poseSize, checkPose, Ghost } from '../src/together.js';
+import { poseSize, checkPose, Ghost, packDamage, checkDamage, applyDamage, Harm, DAMAGE_EVERY } from '../src/together.js';
 import { Predictor, displace } from '../src/predict.js';
 import { Game, LINGER, IDLE, NOTE, NOTES } from '../server/game.mjs';
 import { Tally } from '../src/tally.js';
@@ -219,15 +223,15 @@ const surfaces = (await buildLab(await readLab(ROOT, 'surfaces'))).terrain;
  * is not the stock truck. see(v, now, page, g), if a driver brings it, is called every frame with each other truck as that
  * driver's page draws it: replayed by its Ghost, then brought forward, as src/render/others.js does it.
  */
-function online(terrain, lag, jitter, drivers, seconds, each = () => {}, still = () => false) {
+function online(terrain, lag, jitter, drivers, seconds, each = () => {}, still = () => false, rules = {}) {
   let now = 0, seed = 7; const wire = [], order = new Map(), pages = new Map(), cfgOf = (id) => drivers[id - 1].cfg || VEHICLE;
   const random = () => { seed = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296; };
   const post = (line, fn) => { const at = Math.max(now + lag + random() * jitter, order.get(line) || 0); order.set(line, at); wire.push([at, fn]); };
-  const g = new Game({ code: 'AAAAAA', terrain, say: (id, m) => { for (const p of pages.values()) if (!id || id === p.id) post(`to ${p.id}`, () => p.hear(m)); }, sendBytes: (id, b) => post(`to ${id}`, () => pages.get(id).snapshot(readSnapshot(b.buffer))) });
+  const g = new Game({ code: 'AAAAAA', terrain, ...rules, say: (id, m) => { for (const p of pages.values()) if (!id || id === p.id) post(`to ${p.id}`, () => p.hear(m)); }, sendBytes: (id, b) => post(`to ${id}`, () => pages.get(id).snapshot(readSnapshot(b.buffer))) });
   drivers.forEach((d, i) => {
-    const id = i + 1, w = new World(terrain); w.add(cfgOf(id)); if (d.use) d.use(w);
+    const id = i + 1, w = new World(terrain, { ...ENV, tuning: rules.tuning || ENV.tuning }); w.damage = !!rules.damage; w.add(cfgOf(id)); if (d.use) d.use(w);
     const meet = (other) => { page.p.meet(other, cfgOf(other)); if (d.see) page.ghosts.set(other, new Ghost(new Vehicle(terrain, cfgOf(other)))); };
-    const page = { id, w, p: new Predictor(w, (m) => post(`from ${id}`, () => g.input(id, m.l))), jumps: 0, ghosts: new Map(), hear(m) { if (m.t === 'welcome') { page.p.start(m.tick, lag * 2); for (const q of m.peers) meet(q.id); } else if (m.t === 'peer' && m.id !== id) meet(m.id); },
+    const page = { id, w, p: new Predictor(w, (m) => post(`from ${id}`, () => g.input(id, m.l))), jumps: 0, ghosts: new Map(), hear(m) { if (m.t === 'welcome') { page.p.start(m.tick, lag * 2); for (const q of m.peers) meet(q.id); } else if (m.t === 'peer' && m.id !== id) meet(m.id); d.hear?.(m, now); },
       snapshot(s) { page.p.snapshot(s); for (const o of s.others) page.ghosts.get(o.id)?.push(o.pose, now); } };
     pages.set(id, page); g.join(id, { name: 'x', car: 'stock', kit: '', key: `page${id}aaaaaa`, cfg: cfgOf(id) });
     if (d.put) g.drivers.get(id).world.send({ type: 'place', ...d.put });
@@ -294,6 +298,50 @@ function online(terrain, lag, jitter, drivers, seconds, each = () => {}, still =
   check(calm.counted && calm.corrections === 0 && calm.told === 0 && calm.broken === 0, `prediction: with the rules of Challenges on, the page stops from 40 km/h over a line of 100 to 120 ms without being corrected, the rules are told of no move, and no egg breaks (${calm.corrections} corrections, ${calm.told} moves told, ${calm.broken} broken)${calm.why || often(calm)}`);
   const todo = late.broken > calm.broken ? ". Predictor.snapshot has to tell the world that it moved the truck (World.moved), and the rules have to take the truck's speed from there" : late.broken || late.unheard ? '' : '. A line that breaks no egg shows nothing here: let it stand still for longer';
   check(late.counted && late.corrections > 0 && late.told === late.corrections && late.unheard > 0 && late.broken === 0, `prediction: when the line stands still for 0.3 s as the brake goes on, the page is corrected ${late.corrections} times and the rules are told of ${late.told} moves. That costs rules that are not told of them ${late.unheard} eggs, and the rules of Challenges ${late.broken || 'none'}${late.why || todo || often(late)}`);
+}
+
+// Damage. The page breaks its truck at once, and the server has the last word: both have to come to the same.
+const field = (f, surf = SURF.DIRT) => Object.assign(analyticGround(f, surf), { zones: [], half: 0 }), bits = (v) => v.damage.broken, wears = (v) => PARTS.map((_, i) => v.damage.wear(i)), names = (b) => PARTS.filter((_, i) => b >> i & 1).map((p) => p.name).join(', ') || 'nothing';
+{
+  const ledge = field((x, z) => (z < 70 ? 0 : z < 70.05 ? (z - 70) * 10 : 0.5), SURF.ASPHALT), broke = [];
+  const { g, pages } = online(ledge, 0.05, 0.015, [{ put: { x: 0, z: 0, heading: 0 }, drive: (t, page) => { for (const e of page.w.events.splice(0)) if (e.type === 'broke') broke.push(e.part.id); return page.p.v.chassis.pz < 90 ? [1, 0, 0, 0] : [0, 0, 0, 1]; } }], 18, undefined, undefined, { damage: true });
+  // At the end, where it stands: before that the page is some ticks ahead, and its truck has met what the server's has not.
+  const real = g.drivers.get(1).vehicle, mine = pages.get(1).p.v, { corrections } = pages.get(1).p.stats, worst = Math.max(...wears(mine).map((w, i) => Math.abs(w - wears(real)[i])));
+  check(bits(real) && bits(mine) === bits(real) && worst < 0.02 && corrections === 0 && broke.length === new Set(broke).size && PARTS.every((p, i) => !(bits(real) >> i & 1) || broke.includes(p.id)), `damage: a truck hits a 50 cm step at speed over a line of 100 to 130 ms. Page and server agree on what broke (${names(bits(real))}), without a correction, the page says each part once, and the rest is as worn on both to within ${(worst * 100).toFixed(1)} %`);
+}
+{
+  // What only the server saw, on a truck that stands still, where nothing else differs. Then R, on the page.
+  const ground = field(() => 0), seen = {}, at = (now, t) => Math.abs(now - t) < 0.0084;
+  const { g, pages } = online(ground, 0.05, 0.01, [{ put: { x: 0, z: 0, heading: 0 }, drive: (now, page) => { if (at(now, 8)) page.p.send({ type: 'recover' }); return [now > 8 ? 1 : 0, 0, 0, 0]; } }], 15, (now, game, all) => {
+    const v = game.drivers.get(1).vehicle, D = v.damage, m = all.get(1).p.v;
+    if (at(now, 4)) { D.state[ENGINE] = 0.3; D.refresh(); } if (at(now, 4.5)) seen.worn = m.damage.wear(ENGINE);
+    if (at(now, 5)) { D.state[WHEEL + 1] = 1; D.refresh(); } if (at(now, 5.5)) seen.off = m.wheels[1].off;
+    if (at(now, 8.5)) { seen.mended = [bits(m), bits(v)]; seen.wait = [m.damage.wait, D.wait]; } if (at(now, 12.5)) seen.held = [m.chassis.pz, v.chassis.pz];
+  }, undefined, { damage: true });
+  const away = [pages.get(1).p.v.chassis.pz, g.drivers.get(1).vehicle.chassis.pz];
+  check(Math.abs(seen.worn - 0.3) < 1e-6 && seen.off && seen.mended.join() === '0,0' && Math.abs(seen.wait[0] - seen.wait[1]) < 0.25 && seen.wait[1] > 4 && Math.max(...seen.held.map(Math.abs)) < 0.6 && Math.min(...away) > 3 && Math.abs(away[0] - away[1]) < 2, `damage: what only the server saw the page takes over within half a second, a worn engine as well as a wheel that is off. R repairs the truck on both, which hold it for ${seen.wait[1].toFixed(1)} s more half a second later, and then it drives`);
+}
+{
+  // What the others are told, by a game: once for each change, and whoever comes later too.
+  const said = [], make = (damage, tuning) => new Game({ code: 'AAAAAA', terrain: field(() => 0), damage, tuning, say: (id, m) => said.push([id, m]), sendBytes() {} }), who = (n) => ({ name: `D${n}`, car: 'stock', kit: '', key: `key${n}aaaaaa`, cfg: VEHICLE }), of = (id) => said.filter(([to, m]) => m.t === 'damage' && (!id || to === id)).map(([, m]) => m);
+  const g = make(true); g.join(1, who(1)); g.join(2, who(2)); const D = g.drivers.get(1).vehicle.damage, run = (s) => { for (let i = 0; i < s / TICK; i++) g.step(); };
+  run(1); const quiet = of().length; D.state[WHEEL] = 1; D.refresh(); run(1); const once = of(2), own = of(1).length; g.join(3, who(3)); const late = said.filter(([to, m]) => to === 3 && m.t === 'welcome')[0][1].peers, first = said.filter(([to, m]) => to === 2 && m.t === 'peer').at(-1)[1];
+  for (let i = 0; i < 2 / TICK; i++) { D.state[BODY] = Math.min(0.9, i * TICK * 0.45); g.step(); } const often = of(2).length - once.length; said.length = 0; D.state[SPRING] = 1; g.step(); g.step(); g.step(); const now = of(2).length; g.drivers.get(1).world.send({ type: 'recover' }); run(1); const back = of(2).slice(now);
+  check(quiet === 0 && once.length === 1 && own === 0 && once[0].id === 1 && once[0].d[WHEEL] === 100 && checkDamage(once[0].d) && late.find((p) => p.id === 1).d[WHEEL] === 100 && !late.find((p) => p.id === 2).d && !first.d && often > 3 && often <= 2 / DAMAGE_EVERY + 2 && now === 1 && back.length === 1 && back[0].d.length === 0,
+    `damage: the others hear once that a wheel is off and once that it is repaired, and whoever comes later finds it so; of a body that is worn more and more they hear ${often} times in two seconds, and its own driver nothing`);
+  said.length = 0; const plain = make(false), old = make(undefined); for (const x of [plain, old]) { x.join(1, who(1)); x.join(2, who(2)); const v = x.drivers.get(1).vehicle; v.damage.load(WHEEL, 1e7); v.chassis.py += 6; for (const a of v.axles) a.body.py += 6; for (let i = 0; i < 3 / TICK; i++) x.step(); }
+  const sizes = [g, plain, old].map((x) => x.drivers.get(1).state.length);
+  check(!of().length && plain.drivers.get(1).vehicle.damage.worst === 0 && sizes[0] > sizes[1] && sizes[1] === new World(flat).add().stateSize && sizes[2] === sizes[1], `damage: a game without it says nothing of it, a fall of 6 m does nothing, and its snapshots are as long as ever (${sizes[1]} numbers a truck, and ${sizes[0]} with damage)`);
+  const weak = make(true, tuned({ 'damage.wheel.from': 7000, 'damage.wheel.takes': 50 }).numbers), firm = make(true), drop = (x) => { x.join(1, who(1)); const v = x.drivers.get(1).vehicle; v.chassis.py += 0.8; for (const a of v.axles) a.body.py += 0.8; for (let i = 0; i < 2 / TICK; i++) x.step(); return bits(v) & 15; };
+  check(drop(weak) === 15 && drop(firm) === 0, 'damage: a game goes by the numbers it was made with');
+}
+{
+  // What is sent, and a truck that is only drawn made to look like it.
+  const a = new Vehicle(flat), b = new Vehicle(flat), g = new Ghost(b); a.damage.on = true; const none = packDamage(a); a.damage.state[WHEEL + 2] = 1; a.damage.state[STEERING] = 0.999; a.damage.state[BODY] = 0.5; a.damage.state[PARTS.length + 1] = 0.17; a.damage.refresh(); const d = packDamage(a); applyDamage(b, JSON.parse(JSON.stringify(d)));
+  const same = bits(b) === bits(a) && b.wheels[2].off && Math.abs(b.damage.dent(1) - 0.17) < 1e-9 && !(bits(b) >> STEERING & 1); applyDamage(b, []); const whole = !b.wheels[2].off && !b.damage.on && b.damage.worst === 0;
+  const bad = [null, 'x', [1], new Array(23).fill(-1), new Array(23).fill(101), new Array(23).fill(0.5), new Array(23).fill(NaN), { length: 0 }].every((x) => checkDamage(x) === null), h = new Harm(), news = [h.news(a, 0), h.news(a, 1)];
+  g.push([0, ...new Array(21).fill(0).map((_, i) => (i % 7 === 6 ? 1 : 0)), 0, 0, 0, 0, 0, 0, 0, 0, 800, 0], 0); g.push([0.05, ...new Array(21).fill(0).map((_, i) => (i % 7 === 6 ? 1 : i % 7 === 2 ? 0.5 : 0)), 1, 1, 1, 1, 0, 0, 0, 0, 800, 0], 0.05); g.apply(0.15);
+  check(none.length === 0 && d.length === 23 && d[STEERING] === 99 && same && whole && bad && news[0].join() === d.join() && news[1] === null && Math.abs(b.chassis.vz - 10) < 1e-6 && Math.abs(b.wheels[0].omega - 20) < 1e-6, 'damage: what is told of it makes another truck look the same, nearly broken is not broken, nonsense is refused, and a wheel that comes off a truck that is only drawn has its speed from the poses');
 }
 
 // Another truck near this page's is drawn where it is expected to be now, and rides the ground there (Predictor.bring).

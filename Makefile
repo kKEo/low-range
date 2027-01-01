@@ -64,8 +64,8 @@ starter-labs: node ## Put back any missing starter lab (FORCE=1 writes them all 
 online: node ## Run the game server for online games here, to try it out (needs Node.js 24; another port: PORT=8401; with a dashboard: ADMIN_TOKEN=<24 characters or more>)
 	@PORT=$(if $(filter 8377,$(PORT)),8400,$(PORT)) node server/server.mjs
 
-load: node ## Fill a game server of your own with robot drivers and measure it (make load URL=http://localhost:8400 DRIVERS=32; with the rules of game mods on every truck: MODS=challenges)
-	@node server/load.mjs --url $(if $(filter http://$(HOST):$(PORT)/,$(URL)),http://localhost:8400,$(URL)) --drivers $(or $(DRIVERS),32) $(if $(MODS),--mods $(MODS),)
+load: node ## Fill a game server of your own with robot drivers and measure it (make load URL=http://localhost:8400 DRIVERS=32; with the rules of game mods on every truck: MODS=challenges; without damage: DAMAGE=off)
+	@node server/load.mjs --url $(if $(filter http://$(HOST):$(PORT)/,$(URL)),http://localhost:8400,$(URL)) --drivers $(or $(DRIVERS),32) $(if $(MODS),--mods $(MODS),) $(if $(DAMAGE),--damage $(DAMAGE),)
 
 admin: node ## Look over players' tracks, turn the game server's switches, erase a player from the record (make admin DO="queue")
 	@node server/admin.mjs $(DO)

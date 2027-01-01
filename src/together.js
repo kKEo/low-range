@@ -10,13 +10,15 @@
 //   page to server   { t: 'join', room, ground, name, car, kit }   room: which track; ground: its fingerprint (groundHash);
 //                                                               kit: the upgrades on the car (kitText in upgrades.js), may be left out
 //                    { t: 'pose', p: [...] }                    see packPose
+//                    { t: 'damage', d }                         how worn this page's truck is now, see packDamage
 //                    { t: 'leave' }
 //                    { t: 'mod', mod, m }                       a message of a game mod to its part on the server
 //                                                               (its 'join' then also has mods: [ids] and key, see mods.js)
-//   server to page   { t: 'welcome', id, peers: [{ id, name, car, kit }] }
+//   server to page   { t: 'welcome', id, peers: [{ id, name, car, kit, d }] }   d: as in 'damage', where there is any
 //                    { t: 'peer', id, name, car, kit }          someone came
 //                    { t: 'left', id }                          someone went
 //                    { t: 'pose', id, p }                       someone's pose
+//                    { t: 'damage', id, d }                     someone's truck is worn otherwise than before
 //                    { t: 'refused', why }                      'ground': the others there drive on other ground;
 //                                                               'full', 'busy', 'malformed'
 //                    { t: 'mod', mod, m }                       a message of a game mod's part on the server
@@ -25,6 +27,7 @@
 import { parseKit, kitText } from './upgrades.js';
 import { parseMods } from './mods.js';
 import { PROPS } from './props.js';
+import { PARTS, PLACES } from './physics/damage.js';
 
 export const POSES_PER_SECOND = 20;
 /** How far behind the newest pose a truck is drawn, seconds: long enough to have a later pose to steer towards. */
@@ -104,6 +107,48 @@ export function checkPose(p) {
   return p;
 }
 
+// --- damage ------------------------------------------------------------------------------------------------
+//
+// What the others see of how worn a truck is: of each part 0 .. 100, where 100 is broken and nothing else is, then how deep each dent is, in centimetres.
+// An empty list for a whole truck. It is told when it changes, and apart from the poses: those come all the time.
+
+/** At most this often, in seconds, the others are told that a truck is a little more worn. What breaks and what is repaired they hear at once. */
+export const DAMAGE_EVERY = 0.2;
+const HARM = PARTS.length + PLACES;
+
+export function packDamage(v) {
+  const D = v.damage, d = [];
+  if (!D.on || D.sum === 0) return d;
+  for (let i = 0; i < PARTS.length; i++) { const w = D.wear(i); d.push(w >= 1 ? 100 : Math.min(99, Math.round(w * 100))); }
+  for (let i = 0; i < PLACES; i++) d.push(Math.round(D.dent(i) * 100));
+  return d.some((x) => x > 0) ? d : [];
+}
+
+/** Damage as it came over the wire, checked, or null. */
+export const checkDamage = (d) => (Array.isArray(d) && (d.length === 0 || d.length === HARM) && d.every((x, i) => Number.isInteger(x) && x >= 0 && x <= (i < PARTS.length ? 100 : 50)) ? d : null);
+
+/** Make a truck that is only drawn as worn as that. */
+export function applyDamage(v, d) {
+  const D = v.damage; D.on = d.length > 0;
+  if (d.length) for (let i = 0; i < HARM; i++) D.state[i] = d[i] / 100;
+  D.refresh();
+}
+
+/** What is new to tell the others of a truck's damage, for whoever drives it: news(v, now) is a list as from packDamage, or null for nothing. now: seconds. */
+export class Harm {
+  constructor() { this.told = []; this.sum = 0; this.broken = 0; this.at = -Infinity; }
+  news(v, now) {
+    const { sum, broken } = v.damage;
+    if (sum === this.sum && broken === this.broken) return null;
+    if (broken === this.broken && sum > this.sum && now - this.at < DAMAGE_EVERY) return null;
+    this.sum = sum; this.broken = broken;
+    const d = packDamage(v);
+    if (d.join() === this.told.join()) return null;
+    this.told = d; this.at = now;
+    return d;
+  }
+}
+
 /** Was a truck put somewhere between these two poses, as a start or a recovery does it? No truck drives at 60 m/s or spins at 20 rad/s. */
 const put = (a, b) => { const dt = b[0] - a[0]; return Math.hypot(b[1] - a[1], b[2] - a[2], b[3] - a[3]) > 60 * dt || 2 * Math.acos(Math.min(1, Math.abs(a[4] * b[4] + a[5] * b[5] + a[6] * b[6] + a[7] * b[7]))) > 20 * dt; };
 
@@ -162,6 +207,7 @@ export class Ghost {
     const v = this.v, mix = (j) => a[j] + (b[j] - a[j]) * k;
     let n = 1;
     const body = (body) => {
+      if (span > 0) { body.vx = (b[n] - a[n]) / span; body.vy = (b[n + 1] - a[n + 1]) / span; body.vz = (b[n + 2] - a[n + 2]) / span; }   // for what comes off it
       body.px = mix(n); body.py = mix(n + 1); body.pz = mix(n + 2);
       // The short way round between the two turns, then back to unit length.
       const s = a[n + 3] * b[n + 3] + a[n + 4] * b[n + 4] + a[n + 5] * b[n + 5] + a[n + 6] * b[n + 6] < 0 ? -1 : 1;
@@ -172,7 +218,7 @@ export class Ghost {
     };
     body(v.chassis);
     for (const ax of v.axles) body(ax.body);
-    for (const w of v.wheels) w.angle = mix(n++);
+    for (const w of v.wheels) { if (span > 0) w.omega = (b[n] - a[n]) / span; w.angle = mix(n++); }
     for (const w of v.wheels) w.steer = mix(n++);
     v.drive.w[0] = mix(n++) * Math.PI / 30;
     this.braking = (k < 0.5 ? a[n] : b[n]) > 0.5;

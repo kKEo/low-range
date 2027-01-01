@@ -179,11 +179,11 @@ async function boot() {
   // The world holds the ground, the vehicles and the rules. This page drives one truck in it: the camera, the
   // dash and the sound follow that one, and every key becomes a command to it.
   // How tough the trucks are is up to the server the page came from (tuning.js). What is wrong with its file is said here only by the dev server, to whoever wrote it.
-  const local = online ? null : (await askServer())?.tuning, { numbers: tuning } = tuned(online ? online.tuning : local?.numbers);
+  const local = online ? null : (await askServer())?.tuning, { numbers: tuning } = tuned(game ? game.tuning : online ? online.tuning : local?.numbers);   // a game keeps those it was made with
   const tuningNote = local?.faults?.length ? `There is a mistake in .data/tuning.json. ${local.faults.slice(0, 3).join(' ')} Then load the page again.` : '';
   const world = new World(terrain, { ...ENV, tuning }), start = terrain.zones[0];
   const vehicle = world.add(car.cfg), me = vehicle.id;
-  world.damage = !game && pickedDamage();   // the game server knows of no damage, and drives the truck the same as this page
+  world.damage = game ? game.damage === true : pickedDamage();   // before the Predictor, for the state of the truck is longer with it
   // In an online game the server drives the truck as well, and has the last word (see predict.js).
   const predictor = game ? new Predictor(world, (m) => line && line.say(m)) : null;
   // Whoever drives alone is seen by nobody but this page, so it tells the server's record of the drive. In a game the server sees
@@ -381,7 +381,7 @@ async function boot() {
   setNature(nature.level, nature.on);
 
   // --- damage: on or off, in Set-up on the start card ---
-  const setDamage = (on) => { if (!game) world.damage = on; card.damage(world.damage, game ? 'Trucks take no damage in online games yet.' : ''); };
+  const setDamage = (on) => { if (!game) world.damage = on; card.damage(world.damage, !game ? '' : world.damage ? 'In this game trucks take damage: whoever made it decided that.' : 'In this game trucks take no damage: whoever made it decided that.'); };
   setDamage(world.damage);
 
   // --- graphics: full or light, and the effects, in Set-up on the start card. Automatic is light on a phone, and wherever full is too slow even without effects -----
@@ -468,6 +468,7 @@ async function boot() {
         const own = !cfgs.has(m.id);
         if (own || m.outcome === 'cleared') hud.toast(m.outcome === 'cleared' ? `${own ? 'You' : m.name} cleared ${lane(m.zone)} in ${m.time.toFixed(1)} s${m.recoveries ? `, with ${m.recoveries} ${m.recoveries === 1 ? 'recovery' : 'recoveries'}` : ''}.` : `${lane(m.zone)}: not cleared, the truck went over. Press R to recover, or the start's number key to try again.`, own ? 10 : 4);
       },
+      damage(m) { others.damage(m.id, m.d, performance.now() / 1000); },
       contact(m) { predictor.contacts.on = m.on; hud.toast(m.on ? 'Trucks can push each other again.' : 'Trucks pass through each other for now.', 4); },
       refused: over, bye: over,
       mod(m) { mods.message(m.mod, m.m); },
@@ -483,6 +484,7 @@ async function boot() {
       peer(p) { meet(p); whoIsHere(); hud.toast(`${p.name} is on this track too.`, 4); },
       left(id) { const o = others.remove(id); whoIsHere(); if (o) hud.toast(`${o.name} has left.`, 3); },
       pose(id, p) { others.pose(id, p, performance.now() / 1000); },
+      damage(id, d) { others.damage(id, d, performance.now() / 1000); },
       refused(why, drivers) {
         others.clear(); mods.line(0);
         tellCompany(why === 'ground' ? `${drivers === 1 ? 'Someone is' : `${drivers} drivers are`} on this track, but on other ground than yours: one of you has changes kept in one browser only. Save the lab into the project (L, then Save lab) and reload, to drive together.`
@@ -656,7 +658,7 @@ async function boot() {
         zoneT = 0;
         hud.zone(run ? `${lab.name} · ${run.label}` : terrain.placeName(c.px, c.pz));
       }
-      effects.emit(vehicle, dt); effects.steam(vehicle, dt); effects.update(dt, canvas.clientHeight, atmosphere.sun);
+      effects.emit(vehicle, dt); effects.steam(vehicle, dt); for (const v of others.vehicles()) effects.steam(v, dt); effects.update(dt, canvas.clientHeight, atmosphere.sun);
       sound.update(vehicle.drive.rpm, vehicle.drive.throttleOut, vehicle.speed, effects.slide, effects.rough, vehicle.scrape + vehicle.wading * Math.abs(vehicle.speed) * 0.03);
     }
     mods.tell('frame', dt, now);

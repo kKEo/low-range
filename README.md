@@ -109,7 +109,8 @@ at 54 km/h costs it the whole wheel. `R` repairs everything, and the truck stand
 worst part was; in a timed run it counts as a recovery. Going to a start repairs it at once.
 
 To be without, switch **Damage** off under **Set-up** on the start card. The choice is kept in the browser, and medals and best times
-are the same with and without. Online games have no damage yet, and with `make dev` other drivers do not see yours.
+are the same with and without. In an online game the game decides: whoever makes it leaves **Trucks take damage** ticked, or not.
+What breaks on a truck all the others there see too, with `make dev` as well: the wheel that comes off, the dents and the smoke.
 
 ### How tough the trucks are
 
@@ -135,7 +136,7 @@ make admin DO="tuning reset damage.wheel.takes"   # without a name: all of them
 ```
 
 Then load the page again: a change counts for pages loaded after it. The dev server has it at once, the game server within half a
-minute and without a start. Whoever is driving keeps the numbers they have. A mistake in the file stops nothing. A wrong name or a value
+minute and without a start. Whoever is driving keeps the numbers they have, and an online game those it was made with. A mistake in the file stops nothing. A wrong name or a value
 out of range is left out, and of a file that is not valid JSON nothing is taken. `tuning` says what to put right, and so do the start
 card with `make dev` and the log of the game server. A page on GitHub Pages has no server behind it, and drives with the numbers as built in.
 
@@ -573,7 +574,7 @@ make dev HOST=192.168.1.20          # your address; then both open http://192.16
 "Alone" or, for example, "2 others here". Drivers are put together by
 track: every lab is one, the open world another. They must also be on the same ground: each page sends a
 fingerprint of its ground, and a page whose ground differs (a lab with changes kept in one browser only) is
-told so and drives alone until the lab is saved into the project. The messages are described in
+told so and drives alone until the lab is saved into the project. How worn a truck is its own page says, when it changes. The messages are described in
 `src/together.js`; the server's part is `tools/drive.mjs`, on a small WebSocket implementation of its own
 (`tools/ws.mjs`), so the project still has no dependencies.
 
@@ -602,6 +603,10 @@ The robots of `make load` are left out there until you switch on *Robots too*.
   little ahead of the server, and corrects itself when the server disagrees (`src/predict.js`). So a page
   cannot claim a place or a time it did not drive, and trucks can **push each other** (`src/physics/contact.js`), unless the game was made
   without that.
+- **Damage** is the server's word as well, unless the game was made without. A page breaks its own truck at once, and where the server has
+  it otherwise, the page takes over the server's truck. What a page says of damage is not listened to. The others get a small message
+  when a truck is worn otherwise than before (`damage`, at most five times a second and truck while nothing breaks), and whoever comes
+  later gets it with the list of drivers. A game without damage sends none of this.
 - **The other trucks** are drawn from what the server says of them, a quarter of a second late or so. One within 8 metres of
   yours is drawn where it has got to by now, since that is where you bump into it, and it rides the ground there: its wheels go
   down into the ruts and up over the rocks and logs, and its body follows on its springs. Between 8 and 15 metres the one way
@@ -761,7 +766,7 @@ The rules get the `world` (`src/world.js`), in the page as on the bench and in a
 | --- | --- |
 | `'run'` | A timed run ended: `e.car`, `e.outcome` (`'cleared'` or `'failed'`) and `e.run` |
 | `'edge'` | A truck went off the map and was put back at the first start: `e.car`, `e.zone` |
-| `'broke'` | A part of a truck broke: `e.car`, and `e.part` with its `id` (`'wheel-fl'`, `'engine'`) and its `name`. Only where damage is on |
+| `'broke'` | A part of a truck broke: `e.car`, and `e.part` with its `id` (`'wheel-fl'`, `'engine'`) and its `name`. Only where damage is on, in an online game as its maker chose; there the rules on the server are told of it too |
 | `'start'` | A truck was put at a start: `e.car`, `e.zone` |
 | `'moved'` | A truck was put somewhere without being driven there, as by the server's correction in an online game: `e.car`. Its speed may jump with it |
 | `'ground'` | The ground, the water on it or its starts were changed under the trucks, as in the editor: what the rules worked out from the ground is out of date |
@@ -861,7 +866,8 @@ What the rules cost is measured with `make load MODS=challenges`, against a game
 laptop with eight cores, one worker with 32 robot drivers was 38 to 41 % busy and 9 to 11 ms late, with the rules of
 Challenges on every truck and without them alike; a worker may be 60 ms late. Timed by itself, a game of eight trucks on
 timed runs takes about 1 % longer to compute with those rules. So a worker takes as many drivers as before
-(`DRIVERS_PER_WORKER`). The server lets one address have 24 lines, so more robots than that have to come from two.
+(`DRIVERS_PER_WORKER`). The same goes for damage (`make load DAMAGE=off` is without): with 32 robots flat out over the steps a worker
+was 34 to 44 % busy and 8 to 14 ms late with it and without, and sent each driver 49 kB a second in place of 47. The server lets one address have 24 lines, so more robots than that have to come from two.
 
 A mod that throws an error is switched off, on the page or on the server, wherever it happened. The driver, or the
 terminal, is told what to do, and the game goes on. On the server that holds for what a part's functions throw, for the
@@ -1280,14 +1286,14 @@ each change to a shader still finds its place in three.js. Tyre marks and dirt a
 buttons of game mods, down to a horn that another driver hears, and that none of the controls lies over another.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
 the ground its shapes, that the ground query goes over them without a jump, and how the truck gets over logs and rocks.
-`test/together.test.mjs` checks driving together: the WebSocket, who is told what, a truck drawn from another's
+`test/together.test.mjs` checks driving together: the WebSocket, who is told what, how worn a truck is among it, a truck drawn from another's
 poses, also when it is put somewhere else and when its sender's clock loses time or drifts, the ground's fingerprint, and two
 pages' worth of it through a real server.
 `test/online.test.mjs` checks online games without a network: the messages, trucks that push each other, a game as the server
-runs it, a page that drives ahead of it over a slow line, that the server's correction of that page breaks no egg in
+runs it, a page that drives ahead of it over a slow line, that page and server agree on what broke, that the server's correction of that page breaks no egg in
 Challenges, and that a truck near the page's own rides the ground where it is drawn, over rocks, ruts, a log and a ledge, down
 a hill, against a bank and through the air.
-`test/server.test.mjs` checks the game server through its door: files, games and which mods it offers them, players' tracks from saving to the library,
+`test/server.test.mjs` checks the game server through its door: files, games and which mods it offers them, damage in a game and who is told of it, players' tracks from saving to the library,
 how large they may be, signing in, the operator's tool, what goes on record and who is recognised, what the privacy page promises, and closing down.
 `test/activity.test.mjs` checks the record of activity: writing, asking, summing up, throwing away and erasing, two servers on one
 file, and that whatever happens to it the server goes on.

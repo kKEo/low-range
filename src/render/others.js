@@ -3,7 +3,8 @@
 
 import * as THREE from '../../vendor/three.module.js';
 import { Vehicle } from '../physics/vehicle.js';
-import { Ghost } from '../together.js';
+import { Ghost, DELAY, checkDamage, applyDamage } from '../together.js';
+import { LooseWheels } from '../loose.js';
 import { vehicleView } from './views.js';
 import { Coat } from './dirt.js';
 
@@ -41,15 +42,15 @@ export class Others {
   /** Where driver `id`'s truck is drawn: { x, y, z }, or null while it is not. */
   at(id) { const o = this.list.get(id); if (!o || !o.ghost || !o.holder.visible) return null; const c = o.ghost.v.chassis; return { x: c.px, y: c.py, z: c.pz }; }
 
-  /** Someone is on this track: { id, name, car, kit }. Their truck appears once its first poses have come. */
+  /** Someone is on this track: { id, name, car, kit, d }, d: how worn their truck is, if it is. Their truck appears once its first poses have come. */
   async add(peer) {
-    const o = { name: peer.name, car: peer.car, ghost: null, view: null, holder: new THREE.Group(), early: [] };
+    const o = { name: peer.name, car: peer.car, ghost: null, view: null, holder: new THREE.Group(), early: [], worn: checkDamage(peer.d) || [], news: [] };
     this.list.set(peer.id, o);
     const cfg = await this.loadCfg(peer.car, peer.kit || ''), vehicle = new Vehicle(this.terrain, cfg);
     if (this.list.get(peer.id) !== o) return;   // gone again meanwhile
     o.view = (await vehicleView(o.holder, vehicle)).view;
     o.coat = new Coat(vehicle, o.view); o.tag = nameTag(peer.name); o.holder.add(o.tag);
-    o.ghost = new Ghost(vehicle);
+    o.ghost = new Ghost(vehicle); o.loose = new LooseWheels(vehicle); o.view.loose = o.loose.list; applyDamage(vehicle, o.worn);
     for (const [p, at] of o.early) o.ghost.push(p, at);
     o.early = null; o.holder.visible = false;
     if (this.list.get(peer.id) === o) this.scene.add(o.holder);
@@ -72,6 +73,16 @@ export class Others {
   }
 
   /**
+   * Driver `id`'s truck is worn like this now: see packDamage in together.js. It is seen when the truck is drawn where it was then (DELAY), or a wheel would
+   * come off ahead of the rock. now: seconds on this page's clock.
+   */
+  damage(id, d, now) {
+    const o = this.list.get(id);
+    if (!o || !checkDamage(d)) return;
+    if (o.ghost) o.news.push({ d, at: now + DELAY, spin: o.ghost.v.wheels.map((w) => w.omega) }); else o.worn = d;   // one that is not drawn yet gets it then
+  }
+
+  /**
    * Place every truck for this frame. eye: where the camera is, to leave out what cannot be made out from there.
    * adjust(id, vehicle, dt), if set, may move a truck on before it is drawn (see predict.js). dt: seconds since it was last drawn (see Ghost).
    * own: this page's chassis. With `fade` set, a truck nearer to it than that is drawn see-through and without its name.
@@ -80,10 +91,15 @@ export class Others {
     for (const [id, o] of this.list) {
       if (!o.ghost) continue;
       const on = o.ghost.apply(now);
+      while (o.news.length && (!on || now >= o.news[0].at)) {
+        const { d, spin } = o.news.shift(), { wheels } = o.ghost.v, off = wheels.map((w) => w.off);
+        applyDamage(o.ghost.v, d);
+        wheels.forEach((w, i) => { if (w.off && !off[i]) w.omega = spin[i]; });   // one that is off turns no more on its truck, but it rolls away as fast as it went
+      }
       o.holder.visible = on;
       if (!on) continue;
       if (this.adjust) this.adjust(id, o.ghost.v, o.ghost.dt);
-      o.view.update(o.ghost.braking); o.coat.update(this.terrain, o.ghost.dt);
+      o.loose.update(Math.min(o.ghost.dt, 0.1)); o.view.update(o.ghost.braking); o.coat.update(this.terrain, o.ghost.dt);
       const c = o.ghost.v.chassis;
       o.view.near(!eye || Math.hypot(eye.x - c.px, eye.y - c.py, eye.z - c.pz) < 30);
       o.tag.position.set(c.px, c.py + 2.1, c.pz);

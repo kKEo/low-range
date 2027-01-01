@@ -12,6 +12,7 @@ import { TICK, TICK_STEPS, axes as rounded } from './online.js';
 import { applyCommand } from './commands.js';
 import { Body } from './physics/body.js';
 import { TruckContacts } from './physics/contact.js';
+import { alike } from './physics/damage.js';
 
 const KEPT = 256;               // ticks that can be gone back over
 const SAME = { place: 0.01, turn: 0.004, speed: 0.06 };   // closer than this the server's truck is this one
@@ -155,6 +156,7 @@ export class Predictor {
   constructor(world, say) {
     this.world = world; this.v = world.vehicles[0]; this.say = say;
     this.contacts = new TruckContacts(); this.me = this.contacts.add(this.v.chassis, this.v.cfg, this.v);
+    this.wearAt = this.v.stateSize - this.v.parts.reduce((n, p) => n + (p.state ? p.state.length : 0), 0);   // where in its state the damage begins: what its parts carry comes last, and damage is the first of them
     this.others = new Map();      // id -> { entry, body } where another truck is expected to be now; ride: how its body rides where it is drawn (see bring)
     this.live = false;
     this.next = 1;                // the tick that comes next
@@ -310,7 +312,7 @@ export class Predictor {
   _same(a, b) {
     const place = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), speed = Math.hypot(a[7] - b[7], a[8] - b[8], a[9] - b[9]);
     const turn = 1 - Math.abs(a[3] * b[3] + a[4] * b[4] + a[5] * b[5] + a[6] * b[6]);
-    return place < SAME.place && speed < SAME.speed && turn < SAME.turn * SAME.turn / 8;
+    return place < SAME.place && speed < SAME.speed && turn < SAME.turn * SAME.turn / 8 && (!this.v.damage.on || alike(a, b, this.wearAt));
   }
 
   _again(input) {

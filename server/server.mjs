@@ -43,7 +43,7 @@ export async function start(config, { root = ROOT, say: print = console.error } 
   limits.hit = (what) => meters.count(`limited ${what}`);
   meters.look('What went wrong', () => errors.flush());
   const online = new Online({
-    config, root, mods: mods.map((m) => m.id), say, activity, meters, limits,
+    config, root, mods: mods.map((m) => m.id), say, activity, meters, limits, tuning: () => tuning.numbers,
     count: (what, n) => { try { store.count(what, n); } catch (e) { say('Not counted:', e.message); } },
     // A track may be offered to everyone once its maker has driven it to a finish here.
     ran({ game, driver, run }) { if (run.outcome === 'cleared' && game.track.kind === 'shared' && driver.account && store.track(game.track.id)?.account === driver.account) store.prove(game.track.id, game.track.version, run.time, driver.car); },

@@ -165,6 +165,22 @@ const join = (game, more = {}) => { const r = new Robot(url, { game, ...more });
   for (const r of robots) r.close();
 }
 
+// Damage: the server says what broke, by the numbers the game was made with.
+{
+  const numbers = path.join(data, 'tuning.json'); await fs.writeFile(numbers, '{ "damage.wheel.from": 9000, "damage.wheel.takes": 10 }'); await s.tuning.look();
+  const g = await newGame(url, { kind: 'lab', id: 'steps', listed: true }); await fs.rm(numbers); await s.tuning.look();
+  const plain = await newGame(url, { kind: 'lab', id: 'steps', damage: false, listed: true }), cards = (await bob.ask('GET', '/api/games')).body.games, [one, other] = [await bob.ask('GET', `/api/games/${g.code}`), await bob.ask('GET', `/api/games/${plain.code}`)].map((r) => r.body);
+  check(g.damage && !plain.damage && cards.find((x) => x.code === g.code).damage && cards.find((x) => x.code === plain.code).damage === false && one.tuning['damage.wheel.takes'] === 10 && other.tuning['damage.wheel.takes'] === BUILT_IN['damage.wheel.takes'] && !cards[0].tuning, 'damage: a game has it unless its maker says no, which the list of open games tells; and it keeps the numbers it was made with when the server gets others');
+  const fast = () => [1, 0, 0, 0], a = join(g.code, { name: 'Ann', drive: fast }), b = join(g.code, { name: 'Bob', drive: () => [0, 0, 0, 1] }), x = join(plain.code, { drive: fast }), y = join(plain.code, { drive: () => [0, 0, 0, 1] }), wa = await a.hear((m) => m.t === 'welcome'); await Promise.all([b, x, y].map((r) => r.hear((m) => m.t === 'welcome')));
+  b.say({ t: 'damage', d: new Array(23).fill(100) }); b.say({ t: 'damage', id: wa.id, d: new Array(23).fill(100) });   // a page is not believed
+  const broke = await b.hear((m) => m.t === 'damage' && m.d.slice(0, 4).includes(100), 20000); await sleep(300); const c = join(g.code, { name: 'Cy' }), late = (await c.hear((m) => m.t === 'welcome')).peers, hers = late.find((p) => p.id === wa.id), his = late.find((p) => p.id === b.id);
+  const from = b.said.length; a.drive = () => [0, 0, 0, 1]; await sleep(1500); a.commands.push({ type: 'start', value: 0 }); await until(() => b.said.slice(from).some((m) => m.t === 'damage' && !m.d.length)); const mended = b.said.slice(from).some((m) => m.t === 'damage' && m.id === wa.id && !m.d.length), texts = b.said.filter((m) => m.t === 'damage').map((m) => JSON.stringify(m.d));
+  check(broke.id === wa.id && hers.d.slice(0, 4).includes(100) && !his.d && !a.said.some((m) => m.t === 'damage') && mended && texts.every((t, i) => t !== texts[i - 1]), `damage: the others are told once per change (${texts.length} times), whoever comes later sees what is broken, a start makes it whole for all, and what a page says of damage nobody hears`);
+  check(![...x.said, ...y.said].some((m) => m.t === 'damage') && x.state.length === a.state.length - 26 && x.snapshots > 20, 'damage: a game without it says nothing of it, and its snapshots are as they were');
+  for (const r of [a, b, c, x, y]) r.close();
+  for (const { code } of [g, plain]) s.online.end(s.online.games.get(code), 'empty');   // or the checks below find the server full
+}
+
 // Tracks.
 const lab = async (more = {}) => ({ ...(await readLab(ROOT, 'surfaces')), id: 'mine', name: 'My strips', ...more });
 {

@@ -33,10 +33,11 @@ export class Online {
   /**
    * config: from config.mjs. mods: ids of the game mods a game may have. ran({ game, driver, run }): a timed run ended.
    * may(game): false for a game that has to end, for example since its track was taken down or is private again. activity: where it is all put on record. meters: how it goes, see meters.mjs.
+   * tuning(): the numbers a new game is played with (src/tuning.js).
    * limits: how much of it one address may have there (limits.mjs, 'come' and 'did'); left out, there is no limit.
    */
-  constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY, meters = NO_METERS, limits = null }) {
-    Object.assign(this, { config, root, count, ran, may, say, activity, meters, limits, offered: mods });
+  constructor({ config, root, mods = [], count = () => {}, ran = () => {}, may = () => true, say = console.error, activity = NOBODY, meters = NO_METERS, limits = null, tuning = () => undefined }) {
+    Object.assign(this, { config, root, count, ran, may, say, activity, meters, limits, tuning, offered: mods });
     this.games = new Map(); this.lines = new Set(); this.nextId = 1; this.draining = false; this.closed = false;
     this.contact = true;
     this.ending = new Map(); this.ended = null;   // games that are over, but whose worker has yet to say how the drives in them ended
@@ -211,24 +212,24 @@ export class Online {
    * Make a game. track: { kind: 'world' | 'lab' | 'shared', id, version, name }; def: its lab, or null for the open world. own: it is a player's track, and its maker makes the game.
    * maker: { visit, account, guest }, who made it, for the record. Returns the game, or null when there is no room for one.
    */
-  open({ track, def, own = false, drivers, contact, listed, mods, maker = {} }) {
+  open({ track, def, own = false, drivers, contact, damage = false, listed, mods, maker = {} }) {
     const worker = this.full() ? null : this._pick();
     if (!worker) return null;
     let code; do code = newCode(6); while (this.games.has(code) || this.ending.has(code));
     const g = {
-      code, track, def, own, worker, limit: Math.max(1, Math.min(MAX_DRIVERS, drivers)), contact: contact && this.contact, wanted: contact, listed,
+      code, track, def, own, worker, limit: Math.max(1, Math.min(MAX_DRIVERS, drivers)), contact: contact && this.contact, wanted: contact, damage, tuning: this.tuning(), listed,
       mods: mods.filter((id) => this.offered.includes(id)), lanes: [], drivers: new Map(), coming: new Map(), made: Date.now(), emptySince: Date.now(), seen: 0,
       id: newId(), drives: new Map(), keys: new Map(), most: 0, noted: 0,   // for the record: its name there, the drives by driver, each with the address it comes from ('' for one that is not on record), and by the key of the tab with the account
     };
     this.games.set(code, g);
-    worker.thread.postMessage({ open: code, track: def, shared: track.kind === 'shared', contact: g.contact, drivers: g.limit, mods: g.mods, record: this.activity.on });
+    worker.thread.postMessage({ open: code, track: def, shared: track.kind === 'shared', contact: g.contact, damage, tuning: g.tuning, drivers: g.limit, mods: g.mods, record: this.activity.on });
     this.activity.note('game', { id: g.id, code, kind: track.kind, track: track.id, version: track.version, name: track.name, places: g.limit, contact: g.contact, listed: g.listed, mods: g.mods, visit: maker.visit, account: maker.account, guest: maker.guest });
     this.count('games');
     return g;
   }
 
   /** What a page may know of a game. */
-  static card(g) { return { code: g.code, track: g.track, drivers: g.drivers.size, limit: g.limit, contact: g.contact, listed: g.listed, mods: g.mods }; }
+  static card(g) { return { code: g.code, track: g.track, drivers: g.drivers.size, limit: g.limit, contact: g.contact, damage: g.damage, listed: g.listed, mods: g.mods }; }
   list() { return [...this.games.values()].filter((g) => g.listed && (g.drivers.size || Date.now() - g.made < EMPTY)).sort((a, b) => b.drivers.size - a.drivers.size).slice(0, 50).map(Online.card); }
 
   /** Trucks may touch, or may not, in every game there is. */
