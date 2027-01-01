@@ -82,7 +82,7 @@ export class Api {
       case 'GET labs': return { body: { writable: false } };   // the page asks this to find a dev server, which this is not
       case 'GET games': return { body: { games: this.online.list() } };
       case 'POST games': return this._newGame(await body(req, 4096), ask);
-      case 'GET games/:': return { body: Online.card(this._game(p[1])) };
+      case 'GET games/:': { const g = this._game(p[1]); return { body: { ...Online.card(g), tuning: g.tuning } }; }   // tuning: the numbers this game is played with, for the page to drive by the same
       case 'GET games/:/track': { const g = this._game(p[1]); return this._ground(this._weight(g.def), () => `{"track":${JSON.stringify(g.track)},"def":${JSON.stringify(g.def)}}`, ask); }
       case 'GET library': return this._library(url.searchParams);
       case 'GET tracks': return { body: { tracks: me ? this.store.tracksOf(me.id).map((t) => this._mine(t)) : [] } };
@@ -201,7 +201,7 @@ export class Api {
       def = checkLab(JSON.parse(this.store.version(t.id, version).def)); track = { kind, id: t.id, version, name: def.name, author: t.author }; own = !!me && t.account === me.id;
     } else no('no track', 400, 'Pick a track for the game.');
     const drivers = Number.isInteger(b.drivers) ? Math.max(1, Math.min(MAX_DRIVERS, b.drivers)) : MAX_DRIVERS;
-    const g = this.online.open({ track, def, own, drivers, contact: b.contact !== false, listed: b.listed === true, mods: Array.isArray(b.mods) ? b.mods.filter((x) => typeof x === 'string').slice(0, 8) : [], maker: { visit: key ? tabOf(key).visit : '', account: me?.who, guest } });
+    const g = this.online.open({ track, def, own, drivers, contact: b.contact !== false, damage: b.damage !== false, listed: b.listed === true, mods: Array.isArray(b.mods) ? b.mods.filter((x) => typeof x === 'string').slice(0, 8) : [], maker: { visit: key ? tabOf(key).visit : '', account: me?.who, guest } });
     if (!g) { this.store.count('games refused'); no('busy', 503, 'The server is full just now. Try again in a few minutes, or join a game.'); }
     if (kind === 'shared') this.store.run('UPDATE tracks SET plays = plays + 1 WHERE id = ?', id);
     this._did(ask, 'game made', {}, { game: g.id });

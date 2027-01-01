@@ -148,6 +148,10 @@ try {
   await sleep(120);
   check(refused.why === 'ground' && refused.drivers === 2 && wd.peers.length === 0 && pb.id === wa.id && pb.p.length === 32 && pb.p[8] === 1 && !a.inbox.some((m) => m.t === 'pose') && !b.inbox.some((m) => m.t === 'pose') && !d.inbox.some((m) => m.t === 'pose' || m.t === 'peer') && (await a.got('refused')).why === 'malformed',
     'server: a pose goes to the others on the same track and to nobody else; a driver on other ground is refused ("ground") and passes nothing on; nonsense is dropped');
+  // How worn a truck is: to the others there, and to whoever comes later.
+  const worn = new Array(23).fill(0); worn[0] = 100; b.inbox.length = 0; c.say({ t: 'damage', d: worn }); a.say({ t: 'damage', d: [1, 2] }); a.say({ t: 'damage', d: 'no' }); a.say({ t: 'damage', d: worn });
+  const hurt = await b.got('damage'), e = await page(); e.say({ t: 'join', room: 'lab-steps', ground: H, name: 'Eve' }); const we = await e.got('welcome'); a.say({ t: 'damage', d: [] }); const mended = await b.got('damage'); await sleep(60);
+  check(hurt.id === wa.id && hurt.d[0] === 100 && mended.d.length === 0 && we.peers.find((p) => p.id === wa.id).d[0] === 100 && !we.peers.find((p) => p.id === wb.id).d && !b.inbox.some((m) => m.t === 'damage') && !d.inbox.some((m) => m.t === 'damage') && !a.inbox.some((m) => m.t === 'damage'), 'server: how worn a truck is goes to the others on the track and to whoever comes later; nonsense and a driver on other ground are not heard'); e.ws.close(); await b.got('left'); await a.got('left'); b.inbox.length = a.inbox.length = 0;
   for (let i = 0; i < 100; i++) a.say({ t: 'pose', p: pose });
   await sleep(250);
   const flood = b.inbox.filter((m) => m.t === 'pose').length; b.inbox.length = 0;

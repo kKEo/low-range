@@ -131,9 +131,9 @@ const broken = (v, ...parts) => { for (const p of parts) v.damage.state[p] = 1; 
   check(b && digest(a) === digest(b) && all(a).join() === all(b).join(), `state: taken over ${at} ms into a hit that breaks ${PARTS.filter((_, i) => a.damage.broken >> i & 1).map((p) => p.name).join(', ')}, another truck goes on the same to the last bit, and is as worn at the end`);
 }
 
-// The game server does not know of damage yet. Should a part break there all the same, the game goes on.
+// On the game server damage is off unless the game was made with it (test/online.test.mjs drives one that was). A part that breaks there does not end the game.
 {
-  const g = new Game({ code: 'AAAAAA', terrain: Object.assign(flat(), { zones: [], half: 0 }), say() {}, sendBytes() {} }); g.join(1, { name: 'A', car: 'stock', kit: '', key: 'aaaaaaaa', cfg: VEHICLE });
-  const d = g.drivers.get(1); g.step(); const off = !d.world.damage; d.world.damage = true; broken(d.vehicle, WHEEL); let said = ''; try { for (let i = 0; i < 4; i++) g.step(); } catch (e) { said = e.message; }
-  check(off && !said && d.vehicle.wheels[0].off && g.tick === 5, said ? `game: a part that breaks ends the game: ${said}` : 'game: on the game server damage is off, and a part that breaks would not end a game');
+  const g = new Game({ code: 'AAAAAA', terrain: Object.assign(flat(), { zones: [], half: 0 }), say() {}, sendBytes() {}, damage: true }), plain = new Game({ code: 'BBBBBB', terrain: g.terrain, say() {}, sendBytes() {} }); for (const x of [g, plain]) x.join(1, { name: 'A', car: 'stock', kit: '', key: 'aaaaaaaa', cfg: VEHICLE });
+  const d = g.drivers.get(1); g.step(); const off = d.world.damage && !plain.drivers.get(1).world.damage; broken(d.vehicle, WHEEL); let said = ''; try { for (let i = 0; i < 4; i++) g.step(); } catch (e) { said = e.message; }
+  check(off && !said && d.vehicle.wheels[0].off && g.tick === 5, said ? `game: a part that breaks ends the game: ${said}` : 'game: on the game server damage is off unless the game was made with it, and a part that breaks does not end a game');
 }

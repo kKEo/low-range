@@ -11,7 +11,7 @@ export class Effects {
     this.fx = new Particles(scene);
     this.share = 1;         // how much of it all is thrown up: less with light graphics
     this.acc = new Map();   // per vehicle: the share of a particle each wheel has saved up
-    this.puff = new Map();  // per vehicle: the share of a puff from under the bonnet
+    this.puff = new WeakMap(); // per vehicle: the share of a puff from under the bonnet
     this.slide = 0;         // after emit: how much the tyres of that vehicle slide, summed over its wheels
     this.rough = 0;         // and how rough the ground under them is, 0 .. 1 (both are for the sound)
   }

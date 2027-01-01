@@ -4,6 +4,9 @@
 import { World } from '../src/world.js';
 import { TruckContacts } from '../src/physics/contact.js';
 import { Tally } from '../src/tally.js';
+import { Harm } from '../src/together.js';
+import { ENV } from '../src/physics/config.js';
+import { BUILT_IN } from '../src/tuning.js';
 import { TICK, TICK_STEPS, TICKS_PER_SNAPSHOT, NEUTRAL, checkInput, packTruck, packSnapshot } from '../src/online.js';
 
 const HOLD = 12;              // ticks for which the last input goes on when none comes
@@ -19,11 +22,12 @@ export class Game {
    * happened(e), for whoever keeps count: { type: 'run', id, ..., lane, car, kit }, { type: 'left', id, why }, and, unless record is
    * false, what a driver did since the last time (see tally.js): { type: 'tally', id, totals, route, events }.
    * { type: 'trouble', why, stack }: something went wrong that does not end the game.
+   * damage: do hard hits wear the trucks and break their parts? tuning: by which numbers (src/tuning.js), for as long as the game lasts.
    * rules: [[id, make], ...], the rules of the game's mods (rules.js of each), which are put on every driver's world: there they see what the server sees.
    * What they note of a truck is told as { type: 'note', id, mod, data }, and rules that fail and are taken off the game as { type: 'rules failed', mod, why, stack }.
    */
-  constructor({ code, terrain, contact = true, drivers = 8, record = true, rules = [], say, sendBytes, happened = () => {} }) {
-    Object.assign(this, { code, terrain, limit: drivers, record, rules: [...rules], say, sendBytes, happened });
+  constructor({ code, terrain, contact = true, damage = false, tuning = BUILT_IN, drivers = 8, record = true, rules = [], say, sendBytes, happened = () => {} }) {
+    Object.assign(this, { code, terrain, damage, env: { ...ENV, tuning }, limit: drivers, record, rules: [...rules], say, sendBytes, happened });
     this.contacts = new TruckContacts(); this.contacts.on = contact;
     this.drivers = new Map();      // id -> what is kept of a driver
     this.tick = 0; this.clock = null; this.lost = 0;
@@ -33,7 +37,9 @@ export class Game {
   get size() { return this.drivers.size; }
   /** Drivers with a page behind them. */
   get here() { let n = 0; for (const d of this.drivers.values()) if (!d.gone) n++; return n; }
-  peers(except) { return [...this.drivers.values()].filter((d) => d.id !== except).map(({ id, name, car, kit }) => ({ id, name, car, kit })); }
+  /** A driver as the others are told of them, with how worn the truck is. */
+  _peer({ id, name, car, kit, harm }) { return { id, name, car, kit, ...(harm.told.length ? { d: harm.told } : {}) }; }
+  peers(except) { return [...this.drivers.values()].filter((d) => d.id !== except).map((d) => this._peer(d)); }
 
   /**
    * A driver comes, or comes back: with the key of one who is here, the page takes that truck over.
@@ -46,14 +52,14 @@ export class Game {
       if (d.car !== car || d.kit !== kit) { this.leave(d.id, 'other vehicle'); break; }   // back in another truck
       if (other) { this._tell(d, true); this.happened({ type: 'left', id: d.id, why: 'other account' }); d.tally = this._tally(d.vehicle); }
       d.gone = 0; d.line = id; d.waiting.clear(); d.idle = 0;
-      if (d.name !== name) { d.name = name; this._others(d.id, { t: 'peer', id: d.id, name, car, kit }); }
+      if (d.name !== name) { d.name = name; this._others(d.id, { t: 'peer', ...this._peer(d) }); }
       this._welcome(d);
       return d.id;
     }
     if (this.size >= this.limit) return null;
-    const world = new World(this.terrain), vehicle = world.add(cfg);
+    const world = new World(this.terrain, this.env); world.damage = this.damage; const vehicle = world.add(cfg);
     for (const [mod, make] of this.rules) this._use(world, mod, make);
-    const d = { id, line: id, name, car, kit, key, world, vehicle, tally: this._tally(vehicle), entry: this.contacts.add(vehicle.chassis, cfg, vehicle), waiting: new Map(), next: 1, axes: NEUTRAL, missed: 0, gone: 0, idle: 0, noted: 0, state: new Float64Array(vehicle.stateSize) };
+    const d = { id, line: id, name, car, kit, key, world, vehicle, tally: this._tally(vehicle), entry: this.contacts.add(vehicle.chassis, cfg, vehicle), waiting: new Map(), next: 1, axes: NEUTRAL, missed: 0, gone: 0, idle: 0, noted: 0, harm: new Harm(), state: new Float64Array(vehicle.stateSize) };
     this._others(id, { t: 'peer', id, name, car, kit });
     this.drivers.set(id, d);
     this._welcome(d);
@@ -169,7 +175,9 @@ export class Game {
       if (d.gone && (this.tick - d.gone) * TICK > LINGER) this.leave(d.id, 'line lost');
       else if (d.idle * TICK > IDLE) { this.say(d.id, { t: 'bye', why: 'idle' }); this.leave(d.id, 'idle'); }
     }
-    if (this.tick % TICKS_PER_SNAPSHOT === 0) this._snapshot([...this.drivers.values()]);
+    if (this.tick % TICKS_PER_SNAPSHOT !== 0) return;
+    if (this.damage) for (const d of this.drivers.values()) { const worn = d.harm.news(d.vehicle, this.tick * TICK); if (worn) this._others(d.id, { t: 'damage', id: d.id, d: worn }); }
+    this._snapshot([...this.drivers.values()]);
   }
 
   _event(d, e) {

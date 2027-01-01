@@ -1,6 +1,6 @@
 // Fills a game server with robots that drive, to see how many drivers it carries. Each robot costs next to nothing here,
 // since it simulates no truck: it sends inputs and looks at how the snapshots come. Point it only at a server of your own.
-// Run: node server/load.mjs --url http://localhost:8400 [--drivers 32] [--per-game 8] [--seconds 30] [--track steps] [--mods challenges] [--invite <code>]
+// Run: node server/load.mjs --url http://localhost:8400 [--drivers 32] [--per-game 8] [--seconds 30] [--track steps] [--mods challenges] [--damage off] [--invite <code>]
 // --mods: the game mods of every game, whose rules the server then has on each truck: what they cost shows in how the workers keep up.
 // The server's record leaves robots out only when they come from its own computer, or with its ADMIN_TOKEN: set that here too.
 import { pathToFileURL } from 'node:url';
@@ -46,11 +46,11 @@ export async function newGame(url, options, headers = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const arg = (name, otherwise) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : otherwise; };
-  const url = arg('url', 'http://localhost:8400/').replace(/\/?$/, '/'), drivers = Number(arg('drivers', 32)), per = Number(arg('per-game', 8)), seconds = Number(arg('seconds', 30)), track = arg('track', 'steps'), mods = arg('mods', '').split(',').filter(Boolean);
+  const url = arg('url', 'http://localhost:8400/').replace(/\/?$/, '/'), drivers = Number(arg('drivers', 32)), per = Number(arg('per-game', 8)), seconds = Number(arg('seconds', 30)), track = arg('track', 'steps'), mods = arg('mods', '').split(',').filter(Boolean), damage = arg('damage', 'on') !== 'off';
   const headers = process.env.ADMIN_TOKEN ? { Authorization: `Bearer ${process.env.ADMIN_TOKEN}` } : {}, robots = [], sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
   try {
     for (let left = drivers; left > 0; left -= per) {
-      const g = await newGame(url, { kind: track === 'world' ? 'world' : 'lab', id: track === 'world' ? '' : track, drivers: per, mods, invite: arg('invite', '') }, { ...headers, 'X-Low-Range-Tab': `robot${process.pid}load` });
+      const g = await newGame(url, { kind: track === 'world' ? 'world' : 'lab', id: track === 'world' ? '' : track, drivers: per, mods, damage, invite: arg('invite', '') }, { ...headers, 'X-Low-Range-Tab': `robot${process.pid}load` });
       for (let i = 0; i < Math.min(per, left); i++) robots.push(new Robot(url, { game: g.code, name: `Robot ${robots.length + 1}`, headers }));
     }
     await Promise.all(robots.map((r) => r.hear((m) => m.t === 'welcome' || m.t === 'refused')));
@@ -60,6 +60,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } catch (e) { console.error(`Stopped with ${robots.length} robots: ${e.message}`); process.exitCode = 1; }
   const gaps = robots.flatMap((r) => r.gaps).sort((a, b) => a - b), at = (p) => (gaps[Math.floor(gaps.length * p)] || 0).toFixed(0);
   const speed = robots.reduce((s, r) => s + (r.ack - r.from) * TICK / seconds, 0) / (robots.length || 1);
+  console.log(`The trucks take ${damage ? '' : 'no '}damage.`);
   if (mods.length) console.log(`With the game mods ${mods.join(', ')} in every game.`);
   console.log(`${robots.filter((r) => r.id).length} of ${drivers} drivers on, ${robots.filter((r) => r.ws.readyState === 1).length} still there after ${seconds} s.`);
   console.log(`A snapshot every ${at(0.5)} ms (it should be ${Math.round(TICK * TICKS_PER_SNAPSHOT * 1000)}), 99 of 100 within ${at(0.99)} ms, the longest wait ${at(0.99999)} ms.`);

@@ -34,6 +34,15 @@ const FADES = 0.5;                  // from this much wear on the engine loses p
 const LEAST = 0.4;                  // this share of its torque is left when it is about to stop
 const SCRATCH = 0.02;               // less wear than this takes no time
 
+/**
+ * Is a truck as worn in state b as in state a? at: where the wear begins in them, which are lists made by vehicle.getState(). What is broken has to be the same,
+ * and the rest to within what nobody sees or feels.
+ */
+export function alike(a, b, at) {
+  for (let i = at; i < at + N; i++) if ((a[i] >= 1) !== (b[i] >= 1) || Math.abs(a[i] - b[i]) > 0.02) return false;
+  return Math.abs(a[at + WAIT] - b[at + WAIT]) < 0.1;
+}
+
 export class Damage {
   constructor(v) {
     const T = v.env.tuning, of = (what) => Float64Array.from(KINDS, (k) => T[`damage.${k}.${what}`]);

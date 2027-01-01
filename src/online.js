@@ -13,8 +13,9 @@
 //                    { t: 'in', l: [[n, fwd, back, steer, hand, [command, ...]], ...] }   the last one only where there are any
 //                    { t: 'mod', mod, m }                        to a game mod's part on the server (see together.js)
 //                    { t: 'ping', at }
-//   server to page   { t: 'welcome', id, tick, peers, results, contact }   the first tick is `tick`
-//                    { t: 'peer', id, name, car, kit }, { t: 'left', id }
+//   server to page   { t: 'welcome', id, tick, peers, results, contact }   the first tick is `tick`; peers: as in 'peer'
+//                    { t: 'peer', id, name, car, kit, d }, { t: 'left', id }   d: as in 'damage', where there is any
+//                    { t: 'damage', id, d }                      a truck is worn otherwise than before (packDamage in together.js). Of its own truck a page has it in the state
 //                    { t: 'run', id, name, zone, outcome, time, roll, pitch, recoveries, best }   a timed run ended, on the server's clock
 //                    { t: 'edge', id }
 //                    { t: 'contact', on }                        trucks may touch, or no longer
