@@ -44,7 +44,7 @@ export const STOCK = {
       [0.28, -0.36, 1.05], [-0.28, -0.36, 1.05], [0.28, -0.36, 0.3], [-0.28, -0.36, 0.3],
       [0.28, -0.36, -0.45], [-0.28, -0.36, -0.45], [0.28, -0.36, -1.15], [-0.28, -0.36, -1.15],
     ],
-    // Bumper-height points tested against tree trunks.
+    // Bumper-height points: how far the body reaches against tree trunks.
     perimeter: [
       [0.85, 0, 2.12], [0, 0, 2.15], [-0.85, 0, 2.12], [0.92, 0, 0.7], [-0.92, 0, 0.7],
       [0.92, 0, -0.9], [-0.92, 0, -0.9], [0.85, 0, -2.18], [0, 0, -2.2], [-0.85, 0, -2.18],
@@ -139,7 +139,11 @@ export const STOCK = {
   low: 2.72,
 
   body: { k: 2.0e5, c: 9000, kt: 1.5e5, ct: 2000, mu: 0.5 },   // shell-to-ground contact
-  trees: { k: 6.0e5, c: 1.5e4, mu: 0.4 },                      // bumper against a tree trunk: stiffness, damping, friction
+  // The body and a wheel against a tree trunk: stiffness, damping, friction, and the most it can push, N. On the way out each gives
+  // the share `back` of its push, less the faster it goes, and nothing from `free` m/s on.
+  trees: { k: 6.0e5, c: 1.5e4, mu: 0.4, most: 5.0e5, back: 0.3, free: 1 },
+  wheelTrees: { k: 1.2e6, c: 1.5e4, mu: 0.3, most: 2.5e5, back: 0.3, free: 1 },
+  arch: { k: 3.0e6, c: 2.0e4, back: 0.15 },                     // a tyre against its wheel arch. back: the share of its push it gives on the way out
 };
 
 // Three values of the stock truck were set by hand when it was tuned, and differ from what buildVehicle would

@@ -102,10 +102,10 @@ function measure(kit) {
   run(v, 3, rest);   // held by the brakes
   const N = v.wheels.reduce((s, w) => s + w.N, 0);
   out.uphill = v.wheels.reduce((s, w) => s + (w.side > 0 ? w.N : 0), 0) / N;
-  // Opposite corners up, 26 cm and then 46: how much the least loaded wheel still carries, and how far the axles twist against each other.
+  // Opposite corners up, 26 cm and then 42, which is about as far as an axle can twist under the wheel arches: how much the least loaded wheel still carries, and how far the axles twist against each other.
   const ramp = (q) => Math.max(0, Math.min(1, 0.5 + q / 0.8));
   const twisted = (h) => run(new Vehicle(analyticGround((x, z) => h * (ramp(x) * ramp(z) + ramp(-x) * ramp(-z)), SURF.ASPHALT), cfg), 4, rest);
-  v = twisted(0.46); out.far = Math.min(...v.wheels.map((w) => w.N)) / 1000;
+  v = twisted(0.42); out.far = Math.min(...v.wheels.map((w) => w.N)) / 1000;
   v = twisted(0.26);
   out.least = Math.min(...v.wheels.map((w) => w.N)) / 1000; out.twist = Math.abs(v.axles[0].roll - v.axles[1].roll) * DEG;
   // How far a hanging wheel drops: the truck held up by its body.
@@ -132,7 +132,7 @@ if (process.argv.includes('--print')) for (const kit of picks) console.log((kit 
   const off = of('bars-off');
   check(off.lean > s.lean * 1.05 && off.least > s.least && off.twist > s.twist, `anti-roll bars: disconnected, the truck leans ${off.lean.toFixed(1)}° instead of ${s.lean.toFixed(1)}°, and the lightest wheel on twisted ground keeps ${off.least.toFixed(2)} kN instead of ${s.least.toFixed(2)}`);
   const long = of('dampers-long');
-  check(Math.abs(long.droop - s.droop - 0.06) < 1e-9 && long.far > s.far + 0.1, `long-travel dampers: a wheel can drop ${(long.droop * 100).toFixed(1)} cm instead of ${(s.droop * 100).toFixed(1)}, and on ground twisted by 46 cm the lightest wheel keeps ${long.far.toFixed(2)} kN instead of ${s.far.toFixed(2)}`);
+  check(Math.abs(long.droop - s.droop - 0.06) < 1e-9 && long.far > s.far + 0.1, `long-travel dampers: a wheel can drop ${(long.droop * 100).toFixed(1)} cm instead of ${(s.droop * 100).toFixed(1)}, and on ground twisted by 42 cm the lightest wheel keeps ${long.far.toFixed(2)} kN instead of ${s.far.toFixed(2)}`);
   const t33 = of('tyres-33'), t35 = of('lift-5.tyres-35'), t37 = of('lift-5.tyres-37');
   check(t33.axleClearance > s.axleClearance + 0.005 && t35.axleClearance > s.axleClearance + 0.03 && t37.axleClearance > s.axleClearance + 0.055 && t35.to80 > l5.to80 + 0.05 && t37.to80 > t35.to80 && t37.pull < s.pull * 0.9,
     `tyres: ${cm(s.axleClearance)}, ${cm(t33.axleClearance)}, ${cm(t35.axleClearance)} and ${cm(t37.axleClearance)} cm under the axles for 32, 33, 35 and 37 inch; to 80 km/h takes ${[s, t33, t35, t37].map((m) => m.to80.toFixed(1)).join(', ')} s`);

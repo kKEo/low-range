@@ -16,6 +16,8 @@
 // - Axle gears: 4.10 suits 32 and 33 inch tyres, 4.56 a 35, 4.88 a 37 (Jeep re-gearing charts).
 // What the parts weigh and how they are fitted beyond that is this simulator's own estimate.
 
+import { ARCH_RADIUS, ARCH_GAP } from './physics/build.js';
+
 const choice = (id, name, tip) => ({ id, name, tip });
 
 /** What can be fitted. The first choice of every option is the vehicle as it comes. */
@@ -111,8 +113,7 @@ const BRACKET_DROP = 1;                // of the lift
 
 // --- does it fit? ------------------------------------------------------------------------------------------
 
-const ARCH = 0.60;                     // the wheel arch: its radius, about where the axle sits before a lift (drawn in render/truck.js)
-const ARCH_GAP = 0.01, COIL_GAP = 0.004;   // the least room left over
+const COIL_GAP = 0.004;                // the least room left over between a tyre and its spring; for the wheel arch see physics/build.js
 const COIL = 0.08;                     // outer radius of a spring with its wire
 const CRUSH = 0.06;                    // how far a bump stop is squeezed before it is flat (strut.hardAt in the stock spec)
 
@@ -130,7 +131,7 @@ export function tyreRoom(spec) {
   const lift = spec.fit ? spec.fit.lift : 0, L = spec.axles[0].z - spec.axles[1].z, half = spec.track / 2;
   let arch = Infinity, coil = Infinity;
   for (const a of spec.axles) {
-    arch = Math.min(arch, ARCH + lift - spec.tire.radius - Math.max(rise(a, spec.track), a.bumpTravel + CRUSH));
+    arch = Math.min(arch, ARCH_RADIUS + lift - spec.tire.radius - Math.max(rise(a, spec.track), a.bumpTravel + CRUSH));
     const turn = a.steer ? inside(spec.steer.max, L, half) : 0;
     coil = Math.min(coil, (half - a.springX) * Math.cos(turn) - spec.tire.width / 2 - COIL);
   }

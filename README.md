@@ -858,7 +858,7 @@ The driver (`src/render/driver.js`) is not part of the model and does not count 
 model that has a `steering_wheel`, and expects the seat, wheel and pedals where the built-in cab has them.
 
 The physics can take the body's contact points from the model too: empties named `hull_*` (where the shell
-can touch the ground), `perimeter_*` (bumper-height points against tree trunks) and `float_*` (the columns
+can touch the ground), `perimeter_*` (bumper-height points: how far the body reaches against tree trunks) and `float_*` (the columns
 that carry the body when wading), in the order of their names. The bench reads the same file, so the page
 and the tests drive the same points. A model whose axles or wheels do not sit where the vehicle has them is
 refused with a message that says which part is where.
@@ -1062,6 +1062,11 @@ Everything in `src/physics/` is plain JavaScript with no dependency on the rende
 - **Contacts.** The body shell, axle housings and tyre sidewalls touch the ground through penalty contacts
   with bristle friction, so the truck can high-centre, slide on its sills and come to rest on its side. They touch
   it at points: along the axle housings one every 10 to 14 cm, so a narrow rock between the wheels is felt too.
+- **Wheel arches.** Past its bump stops an axle is stopped by the tyres meeting their arches. The links and springs
+  alone would also hold an axle that has gone up round them, through the frame, and the wheels would stay inside the body.
+  How far a wheel may come up (`archRoom`) follows from the arch, the tyre and the lift.
+- **Trees and posts** are solid all along the truck, seen from above: the body as far as its `perimeter` points reach,
+  and each wheel as a box of its own. Only what is higher than a trunk passes over it. What a body on its side meets, its points meet.
 
 The terrain (`src/terrain.js`) is a seeded 2049 × 2049 heightfield on a 0.5 m grid. The physics samples the
 exact triangles the renderer draws at the closest level of detail.
