@@ -807,6 +807,12 @@ the game (`server/game.mjs`). Each of those worlds holds one truck, so to the ru
 
 A game without mods has no rules on its trucks, and pays nothing for this.
 
+What the rules cost is measured with `make load MODS=challenges`, against a game server of your own. On 2027-01-01, on a
+laptop with eight cores, one worker with 32 robot drivers was 38 to 41 % busy and 9 to 11 ms late, with the rules of
+Challenges on every truck and without them alike; a worker may be 60 ms late. Timed by itself, a game of eight trucks on
+timed runs takes about 1 % longer to compute with those rules. So a worker takes as many drivers as before
+(`DRIVERS_PER_WORKER`). The server lets one address have 24 lines, so more robots than that have to come from two.
+
 A mod that throws an error is switched off, on the page or on the server, wherever it happened. The driver, or the
 terminal, is told what to do, and the game goes on. On the server that holds for what a part's functions throw, for the
 timers of `room.every`, for the promises they return, and for an error nobody caught whose lines name the mod's folder,
