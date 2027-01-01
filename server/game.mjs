@@ -175,6 +175,7 @@ export class Game {
   _event(d, e) {
     if (e.type === 'edge') { this._look(d, 'event', e); this.say(0, { t: 'edge', id: d.id }); return; }
     if (e.type === 'mod') { this._note(d, e); return; }
+    if (e.type !== 'run') return;
     const zone = this.terrain.zones.indexOf(e.run.zone), round = (x) => Math.round(x * 1000) / 1000, key = `${d.key} ${zone}`, had = this.results.get(key);
     const run = { id: d.id, name: d.name, zone, outcome: e.outcome, time: round(e.run.time), roll: round(e.run.roll), pitch: round(e.run.pitch), recoveries: e.run.recoveries };
     run.best = e.outcome === 'cleared' && (!had || run.time < had.time);

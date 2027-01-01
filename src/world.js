@@ -9,6 +9,7 @@
 import { Vehicle } from './physics/vehicle.js';
 import { VEHICLE, ENV } from './physics/config.js';
 import { applyCommand, REFUSED } from './commands.js';
+import { PARTS } from './physics/damage.js';
 import { Run, EDGE } from './lab.js';
 import { lanesOf, marksOf } from './lanes.js';
 
@@ -24,7 +25,9 @@ export class World {
     this.runs = [];       // per vehicle: the timed run it is on (lab.js), or null
     this.queue = [];      // commands waiting for their step, soonest first
     this.log = null;      // set to [] to record every command as it takes effect
-    // What happened, for whoever shows it: { type: 'run', car, outcome, run }, { type: 'edge', car, zone }, and what the rules of a mod
+    this.broke = [];      // per vehicle: the parts that were broken after the last step, as Damage.broken has them
+    this._damage = false;
+    // What happened, for whoever shows it: { type: 'run', car, outcome, run }, { type: 'edge', car, zone }, { type: 'broke', car, part } with a part of PARTS in physics/damage.js, and what the rules of a mod
     // noted of a truck (see note): { type: 'mod', mod, car, data }. The page empties the list every frame. Without a listener it stays
     // short: one entry per run or edge, and what the mods note.
     this.events = [];
@@ -37,7 +40,7 @@ export class World {
    * Add the rules of a game mod (see mods.js). They look on and may turn commands down, but add no forces, so
    * a truck drives the same with them. Each function is optional:
    *   step(dt)       after the vehicles have moved, every fixed step: a thousand times a second, so make no objects
-   *   event(e)       what happened: 'run' and 'edge' as in `events`, 'start' { car, zone } when a truck was put at a start,
+   *   event(e)       what happened: 'run', 'edge' and 'broke' as in `events`, 'start' { car, zone } when a truck was put at a start,
    *                  'moved' { car } when one was put somewhere for a reason that is not driving (see moved), and 'ground'
    *                  when the ground, the water on it or its starts were changed under the trucks (see groundChanged)
    *   command(cmd)   before a command is carried out. Return nothing to let it pass, { refuse: 'why' } to turn it
@@ -78,6 +81,10 @@ export class World {
 
   _happened(e) { this.events.push(e); if (this.mods.length) this._mods('event', e); }
 
+  /** Do hard hits wear the trucks out, and break their parts? Off unless it is switched on, and then for every truck here. Switched either way, they are whole. */
+  get damage() { return this._damage; }
+  set damage(on) { this._damage = !!on; for (const v of this.vehicles) v.damage.on = this._damage; this.broke.fill(0); }
+
   /** The lab track this ground is, or null in the open world. */
   get lab() { return this.ground.lab || null; }
   get time() { return this.step * this.dt; }
@@ -96,7 +103,8 @@ export class World {
   add(cfg = VEHICLE, zone = this.ground.zones[0]) {
     const v = new Vehicle(this.ground, cfg, this.env);
     v.id = this.vehicles.length;
-    this.vehicles.push(v); this.runs.push(null);
+    v.damage.on = this._damage;
+    this.vehicles.push(v); this.runs.push(null); this.broke.push(0);
     if (zone) { v.reset(zone.x, zone.z, zone.heading); this._arm(v.id, zone); }
     return v;
   }
@@ -137,9 +145,17 @@ export class World {
         const zone = this.ground.zones[0];
         if (zone) { this._start(i, zone); this._happened({ type: 'edge', car: i, zone }); continue; }
       }
+      if (this._damage && V[i].damage.broken !== this.broke[i]) this._broken(i);
       if (run) { const outcome = run.update(V[i], dt); if (outcome) this._happened({ type: 'run', car: i, outcome, run }); }
     }
     this.step++;
+  }
+
+  // Told once for each part, and for one that a server's truck brought along just the same.
+  _broken(car) {
+    const now = this.vehicles[car].damage.broken, fresh = now & ~this.broke[car];
+    this.broke[car] = now;
+    for (let i = 0; i < PARTS.length; i++) if (fresh >> i & 1) this._happened({ type: 'broke', car, part: PARTS[i] });
   }
 
   // The world's own commands, which touch its rules as well as a vehicle:

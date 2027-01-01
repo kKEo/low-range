@@ -362,7 +362,7 @@ test('which wheels steer, brake and take the handbrake comes from the config', (
 test('the step is a list of parts, and a new part is added without touching it', () => {
   const v = new Vehicle(new Ground(() => 0, SURF.ASPHALT)), plain = new Vehicle(new Ground(() => 0, SURF.ASPHALT));
   const names = v.parts.map((p) => p.constructor.name).join(', ');
-  assert.equal(names, 'Steering, SolidAxle, SolidAxle, Tyres, BodyContacts, Trunks, Aero, Wading, Brakes, Driveline');
+  assert.equal(names, 'Damage, Steering, SolidAxle, SolidAxle, Tyres, BodyContacts, Trunks, Aero, Wading, Brakes, Driveline');
   // A dead weight dragged on a rope: it pulls back on the chassis, harder the faster it goes, and counts the metres.
   class Drag {
     constructor(truck) { this.v = truck; this.state = new Float64Array(1); this.afters = 0; }
@@ -378,7 +378,7 @@ test('the step is a list of parts, and a new part is added without touching it',
   drive(v, 1, 1, 0); v.setState(s);
   assert.ok(drag.state[0] === metres && s[s.length - 1] === metres);
   v.reset(0, 0, 0); assert.equal(drag.state[0], 0);
-  return `${v.parts.length - 1} parts make up the step (${names}); with a drag added as an eleventh the truck reaches ${v.kmh.toFixed(0)} km/h in 6 s instead of ${plain.kmh.toFixed(0)}, and the drag's own count travels with the vehicle's state`;
+  return `${v.parts.length - 1} parts make up the step (${names}); with a drag added as the last the truck reaches ${v.kmh.toFixed(0)} km/h in 6 s instead of ${plain.kmh.toFixed(0)}, and the drag's own count travels with the vehicle's state`;
 });
 
 test('tyre models: the brush model against a steady-state slip model', () => {

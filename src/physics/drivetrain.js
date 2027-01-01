@@ -32,6 +32,7 @@ export class Drivetrain {
     this.release = false;   // the transfer case lets go of the front axle for a moment (see Vehicle.step: the handbrake)
     this.lockF = false; this.lockR = false;
     this.manual = false;
+    this.power = 1; this.stopped = false;   // how much of its torque the engine gives, and whether it has stopped (damage.js)
     this.reset();
   }
 
@@ -102,7 +103,8 @@ export class Drivetrain {
     const idleThr = clamp(err * e.idleKp + this.idleI, 0, 0.6);
     let th = this.shiftT > 0 ? throttle * 0.35 : throttle;
     if (th < idleThr) th = idleThr;
-    if (this.revCut) th = 0;
+    if (this.revCut || this.stopped) th = 0;
+    if (this.power !== 1) th *= this.power;
     const drag = e.fricA + e.fricB * rpm;
     const Te = th * (this.torqueAt(rpm) + drag) - drag;
     this.engineTq = Te; this.throttleOut = th;

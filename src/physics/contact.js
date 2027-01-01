@@ -43,7 +43,7 @@ export class TruckContacts {
 
   /** Take on a truck. body: its chassis. cfg: the vehicle's config. vehicle: the vehicle that is to feel it, or null for one that is not simulated here. */
   add(body, cfg, vehicle = null) {
-    const e = { body, points: [...cfg.chassis.perimeter, ...cfg.chassis.hull], boxes: boxesOf(cfg.chassis.hull), f: new Float64Array(6), x: body.px, y: body.py, z: body.pz, through: new Set(), hits: 0 };
+    const e = { body, points: [...cfg.chassis.perimeter, ...cfg.chassis.hull], boxes: boxesOf(cfg.chassis.hull), f: new Float64Array(6), x: body.px, y: body.py, z: body.pz, through: new Set(), hits: 0, damage: vehicle ? vehicle.damage : null };
     if (vehicle) vehicle.addPart(new Pushed(e));
     this.list.push(e);
     this._placed(e);
@@ -110,6 +110,8 @@ export class TruckContacts {
         const tx = vx - vn * wx, ty = vy - vn * wy, tz = vz - vn * wz, f = PUSH.mu * N / (Math.sqrt(tx * tx + ty * ty + tz * tz) + 0.05);
         this._force(a, A, N * wx - f * tx, N * wy - f * ty, N * wz - f * tz);
         this._force(b, B, f * tx - N * wx, f * ty - N * wy, f * tz - N * wz);
+        if (a.damage) a.damage.hit(p[0], p[1], p[2], N);
+        if (b.damage) b.damage.hit(lx, ly, lz, N);
         break;
       }
     }

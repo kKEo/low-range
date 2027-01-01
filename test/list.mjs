@@ -23,6 +23,7 @@ const test = (name, category, seconds, what, more) => ({ name, category, seconds
  */
 export const TESTS = [
   test('physics', 'driving', 8, 'the truck on analytic ground, the tyre models'),
+  test('damage', 'driving', 20, 'what wears and breaks a truck, what a broken part does, the repair'),
   test('vehicles', 'truck', 1, 'vehicle files, building a vehicle from its spec'),
   test('upgrades', 'truck', 10, 'what fits, what each upgrade does to the driving'),
   test('suspension', 'truck', 1, 'the drawn running gear holds together'),
