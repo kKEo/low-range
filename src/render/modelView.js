@@ -7,8 +7,9 @@ import * as THREE from '../../vendor/three.module.js';
 import { RIG } from '../model.js';
 import { LOOK, BRAKING } from './truck.js';
 import { Suspension, fitOf } from './suspension.js';
-import { Movers } from './movers.js';
+import { Movers, MOVING } from './movers.js';
 import { standWheel } from './wheels.js';
+import { Wreck, shellOf } from './dents.js';
 import { Instruments } from './instruments.js';
 import { driverEye } from './cab.js';
 import { Driver } from './driver.js';
@@ -59,6 +60,8 @@ export class ModelView {
     this.glow = this.tail.map((m) => m.emissiveIntensity);
     this.suspension = new Suspension(scene, vehicle);
     this.movers = new Movers(vehicle, (name) => this.body.node.getObjectByName(name));
+    // What moves in the cab keeps its shape, see TruckView.
+    this.wreck = new Wreck(vehicle, shellOf(this.body.node, this.body.rest, (o) => (o.name !== 'bonnet' && MOVING.includes(o.name))), this.movers, () => this.glass.keys());
     // The driver is not part of the model. One that has no steering wheel to hold has no cab to sit in either.
     this.driver = this.body.node.getObjectByName('steering_wheel') ? new Driver(vehicle, this.movers) : null;
     if (this.driver) { this.driver.group.quaternion.copy(this.body.rest).invert(); this.body.node.add(this.driver.group); }
@@ -87,7 +90,7 @@ export class ModelView {
     this.body.node.position.set(c.px, c.py, c.pz); set(this.body, c).multiply(this.body.rest);
     v.axles.forEach((ax, i) => { const b = ax.body, p = this.axles[i]; p.node.position.set(b.px, b.py, b.pz); set(p, b).multiply(p.rest); });
     this.wheels.forEach((p, i) => { standWheel(p.node, v, i, this.loose); p.node.quaternion.multiply(p.rest); });
-    this.suspension.update(); this.movers.update(); if (this.driver) this.driver.update();
+    this.suspension.update(); this.movers.update(); this.wreck.update(); if (this.driver) this.driver.update();
     if (this.instruments) this.instruments.update();
     const k = braking ? BRAKING / LOOK.tail.emissiveIntensity : 1;
     this.tail.forEach((m, i) => { m.emissiveIntensity = this.glow[i] * k; });

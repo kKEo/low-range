@@ -28,7 +28,7 @@ export const TESTS = [
   test('upgrades', 'truck', 10, 'what fits, what each upgrade does to the driving'),
   test('suspension', 'truck', 1, 'the drawn running gear holds together'),
   test('powertrain', 'truck', 30, 'the drawn engine, gearbox, exhaust and steering'),
-  test('loose', 'truck', 2, 'what is seen of damage: the wheel that rolls away, worn parts as drawn, the words'),
+  test('loose', 'truck', 2, 'what is seen of damage: the wheel that rolls away, worn parts and dents as drawn, steam, the words'),
   test('driver', 'truck', 1, 'the figure at the wheel'),
   test('models', 'truck', 1, 'model files (.glb)'),
   test('world', 'ground', 27, 'the open world, its obstacles, trails and pools'),
@@ -86,7 +86,7 @@ export const RULES = [
   { files: 'labs/', run: 'labs.test.mjs commands baseline props mods online.test.mjs startCard', why: 'the labs themselves: each is driven, listed on the start card and has its gold times, and online games are driven on five of them' },
 
   // What is drawn
-  { files: 'src/loose.js src/damagePanel.js src/render/wheels.js', run: 'loose vehicles touch startCard', why: 'damage as the page shows it' },
+  { files: 'src/loose.js src/damagePanel.js src/render/wheels.js src/render/dents.js', run: 'loose vehicles touch startCard', why: 'damage as the page shows it' },
   { files: 'src/render/truck.js src/render/body.js src/render/cab.js src/render/driver.js src/render/instruments.js src/render/movers.js src/render/shapes.js src/render/suspension.js src/render/powertrain.js src/render/models.js src/render/modelView.js src/render/preview.js src/render/views.js src/render/others.js src/render/dirt.js src/render/tracks.js', run: 'vehicles suspension powertrain driver models', why: 'the truck as it is drawn' },
   { files: 'src/render/terrainMesh.js src/render/soil.js src/render/pools.js src/render/groundMap.js src/render/cameraRig.js src/render/lens.js src/graphics.js', run: 'graphics vehicles', why: 'the ground as it is drawn, and what is laid over the picture' },
   { files: 'src/render/world.js src/render/effects.js src/render/lying.js src/render/grain.js', run: 'labs.test.mjs props graphics vehicles', why: 'what is drawn on the ground' },
