@@ -87,19 +87,19 @@
   },
   "twist/40 cm bumps": {
    "cleared": true,
-   "time": 24.813,
+   "time": 24.886,
    "roll": 12.3,
    "pitch": 5,
    "left": 2.5,
-   "hash": "bad0e99cbbb99224"
+   "hash": "b22735a231ab0f38"
   },
   "twist/55 cm bumps": {
    "cleared": true,
-   "time": 25.923,
-   "roll": 15.2,
-   "pitch": 6.8,
+   "time": 25.741,
+   "roll": 14.2,
+   "pitch": 6.7,
    "left": 2.5,
-   "hash": "57ff8b66391202c4"
+   "hash": "ef8c9f28ebd377e8"
   },
   "side-slopes/20° bank": {
    "cleared": true,
@@ -279,19 +279,19 @@
   },
   "rocks/Rocks to 40 cm": {
    "cleared": true,
-   "time": 32.833,
+   "time": 32.775,
    "roll": 14.2,
-   "pitch": 6.6,
+   "pitch": 6.5,
    "left": 3,
-   "hash": "5f871149e66a6b4b"
+   "hash": "274fe12e1d3e04c0"
   },
   "rocks/Rocks to 60 cm": {
    "cleared": true,
-   "time": 33.14,
-   "roll": 20.2,
-   "pitch": 10.1,
+   "time": 33.145,
+   "roll": 20.3,
+   "pitch": 10.3,
    "left": 3,
-   "hash": "e8c2ec601bbeb882"
+   "hash": "c59b2658f86dd862"
   },
   "ruts/Grass ruts, 7 cm": {
    "cleared": true,
@@ -504,26 +504,26 @@
   "boulders/Rocks to 50 cm": {
    "cleared": false,
    "time": 58.792,
-   "roll": 15.7,
+   "roll": 14.2,
    "pitch": 7,
    "left": 22.54,
-   "hash": "95d69b96509502ee"
+   "hash": "99a1c4695aac1699"
   },
   "boulders/Left, right, left": {
    "cleared": true,
-   "time": 26.312,
+   "time": 26.377,
    "roll": 9.6,
    "pitch": 4.9,
    "left": 3,
-   "hash": "d555bae9a63e0b47"
+   "hash": "f9c6cd9c25228714"
   },
   "forest-trail/Fallen logs": {
    "cleared": true,
-   "time": 22.693,
+   "time": 22.691,
    "roll": 12,
    "pitch": 11.5,
    "left": 3,
-   "hash": "5a5784f7038a0a3b"
+   "hash": "a1f1618c678e0e26"
   },
   "forest-trail/Between the trees": {
    "cleared": true,
@@ -615,27 +615,27 @@
   },
   "puddles-and-pools/Hidden holes": {
    "cleared": true,
-   "time": 21.066,
+   "time": 21.062,
    "roll": 10.3,
    "pitch": 8.7,
    "left": 3,
-   "hash": "74c9b99855a1b5b4"
+   "hash": "8ff6ac741586c288"
   },
   "pine-forest/Trail head": {
    "cleared": true,
-   "time": 92.884,
-   "roll": 11.7,
-   "pitch": 14.3,
+   "time": 92.982,
+   "roll": 13.1,
+   "pitch": 14.5,
    "left": 3.99,
-   "hash": "d0d844d22f6aab54"
+   "hash": "ff9b3dd5831a033b"
   },
   "boulder-gully/Trail head": {
    "cleared": true,
-   "time": 95.334,
+   "time": 95.316,
    "roll": 13.5,
    "pitch": 20.2,
    "left": 4,
-   "hash": "f6b51d644b323500"
+   "hash": "69a402d78985d14d"
   },
   "quarry-ring/Start line": {
    "cleared": true,
@@ -679,19 +679,19 @@
   },
   "trials-ground/Section 3": {
    "cleared": true,
-   "time": 64.681,
+   "time": 64.693,
    "roll": 12.3,
    "pitch": 22.2,
    "left": 4,
-   "hash": "e33113141a83de3a"
+   "hash": "48fb4b90bc84df58"
   },
   "trials-ground/Section 4": {
    "cleared": true,
-   "time": 44.459,
-   "roll": 11.7,
+   "time": 44.479,
+   "roll": 12.5,
    "pitch": 22.9,
    "left": 4,
-   "hash": "3da0affc496606cc"
+   "hash": "1fa4533b9a358595"
   }
  },
  "mixed": [
@@ -745,15 +745,15 @@
   },
   {
    "name": "into a tree at a crawl",
-   "hash": "2d5f8d707e57cb1e",
-   "x": 80.004,
-   "z": 17.507,
-   "kmh": 0.7,
+   "hash": "93d9b1e37f0009d5",
+   "x": 80.003,
+   "z": 17.577,
+   "kmh": 0,
    "finite": true
   },
   {
    "name": "dirt, 4H: manual gearbox through three gears",
-   "hash": "416308f9417b980b",
+   "hash": "e496b25acb14ad24",
    "x": -19.938,
    "z": -46.195,
    "kmh": 0.2,
@@ -845,19 +845,19 @@
     },
     "twist/40 cm bumps": {
      "cleared": true,
-     "time": 24.623,
+     "time": 24.686,
      "roll": 12.1,
      "pitch": 6.2,
      "left": 2.5,
-     "hash": "690e89c3734e894f"
+     "hash": "85a396bf35b2eeff"
     },
     "twist/55 cm bumps": {
      "cleared": true,
-     "time": 27.82,
-     "roll": 14.9,
+     "time": 28.528,
+     "roll": 14,
      "pitch": 8,
      "left": 2.5,
-     "hash": "e7921c619a466533"
+     "hash": "7bf95849419aa715"
     },
     "side-slopes/20° bank": {
      "cleared": true,
@@ -893,11 +893,11 @@
     },
     "side-slopes/40° bank": {
      "cleared": false,
-     "time": 16.775,
-     "roll": 85.3,
+     "time": 16.757,
+     "roll": 85.4,
      "pitch": 23.1,
-     "left": 32.73,
-     "hash": "fec7aee5dee393d1"
+     "left": 33.07,
+     "hash": "cb38438727eb2d59"
     },
     "breakover/Ridge, 12° faces": {
      "cleared": true,
@@ -1037,19 +1037,19 @@
     },
     "rocks/Rocks to 40 cm": {
      "cleared": true,
-     "time": 32.751,
+     "time": 32.76,
      "roll": 15.1,
      "pitch": 7.7,
      "left": 3,
-     "hash": "dcef290944ecade3"
+     "hash": "06d28a5696d8f898"
     },
     "rocks/Rocks to 60 cm": {
      "cleared": true,
-     "time": 32.842,
+     "time": 32.927,
      "roll": 20.8,
-     "pitch": 13.2,
+     "pitch": 13.3,
      "left": 3,
-     "hash": "8f241ca6c6153aec"
+     "hash": "369c218a72966610"
     },
     "ruts/Grass ruts, 7 cm": {
      "cleared": true,
@@ -1189,11 +1189,11 @@
     },
     "logs/30 cm log at 45°": {
      "cleared": true,
-     "time": 13.662,
-     "roll": 12,
+     "time": 13.67,
+     "roll": 11.9,
      "pitch": 5.7,
      "left": 2.5,
-     "hash": "89bba8300d3f55d8"
+     "hash": "b402f347496bbfad"
     },
     "logs/Two 30 cm logs": {
      "cleared": true,
@@ -1253,35 +1253,35 @@
     },
     "boulders/Rocks to 35 cm": {
      "cleared": true,
-     "time": 26.632,
+     "time": 26.631,
      "roll": 11.9,
      "pitch": 6.5,
      "left": 3,
-     "hash": "af94eaa72cf57759"
+     "hash": "45af82149b0c476a"
     },
     "boulders/Rocks to 50 cm": {
      "cleared": false,
      "time": 58.797,
-     "roll": 15.3,
-     "pitch": 8.5,
-     "left": 22.77,
-     "hash": "83f627879d81db2d"
+     "roll": 13.8,
+     "pitch": 8.4,
+     "left": 22.35,
+     "hash": "e06e6ffda02e649f"
     },
     "boulders/Left, right, left": {
      "cleared": true,
-     "time": 26.227,
-     "roll": 11.3,
-     "pitch": 6.4,
+     "time": 26.185,
+     "roll": 11.2,
+     "pitch": 6.3,
      "left": 3,
-     "hash": "6061f6473cc510b1"
+     "hash": "9245b5dcf25f53c2"
     },
     "forest-trail/Fallen logs": {
      "cleared": true,
-     "time": 22.422,
+     "time": 22.421,
      "roll": 12.3,
      "pitch": 14.9,
      "left": 3,
-     "hash": "956aeded8aba6a4f"
+     "hash": "92a5fa3742dba7c5"
     },
     "forest-trail/Between the trees": {
      "cleared": true,
@@ -1373,27 +1373,27 @@
     },
     "puddles-and-pools/Hidden holes": {
      "cleared": true,
-     "time": 20.93,
+     "time": 20.957,
      "roll": 10,
-     "pitch": 9.9,
+     "pitch": 10,
      "left": 3,
-     "hash": "3284aecd57654541"
+     "hash": "79ac80df2ec99a05"
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 93.052,
-     "roll": 15.2,
-     "pitch": 16.6,
+     "time": 93.064,
+     "roll": 16.4,
+     "pitch": 16.9,
      "left": 4,
-     "hash": "424c77f08a42b862"
+     "hash": "051798e05458a4d4"
     },
     "boulder-gully/Trail head": {
      "cleared": true,
-     "time": 94.291,
-     "roll": 13.5,
+     "time": 94.21,
+     "roll": 11.8,
      "pitch": 22.3,
      "left": 4,
-     "hash": "32304fe2b0902f02"
+     "hash": "03fe01947c0eb7fc"
     },
     "quarry-ring/Start line": {
      "cleared": true,
@@ -1441,15 +1441,15 @@
      "roll": 10.3,
      "pitch": 23.1,
      "left": 4,
-     "hash": "58ba02d0552572fc"
+     "hash": "06374c1c7756664c"
     },
     "trials-ground/Section 4": {
      "cleared": true,
-     "time": 44.087,
-     "roll": 12.6,
-     "pitch": 27.1,
+     "time": 44.16,
+     "roll": 13.8,
+     "pitch": 27.9,
      "left": 4,
-     "hash": "172fa8b75a3d8195"
+     "hash": "ac826eb34f68df51"
     }
    },
    "mixed": [
@@ -1503,15 +1503,15 @@
     },
     {
      "name": "into a tree at a crawl",
-     "hash": "625ba0cd36989371",
-     "x": 80.01,
-     "z": 17.752,
+     "hash": "697d316c2506e7bc",
+     "x": 80.006,
+     "z": 17.757,
      "kmh": 0,
      "finite": true
     },
     {
      "name": "dirt, 4H: manual gearbox through three gears",
-     "hash": "aa353962fb51c284",
+     "hash": "976e2a7011578ea0",
      "x": -20.024,
      "z": -54.2,
      "kmh": 4.7,
@@ -1603,19 +1603,19 @@
     },
     "twist/40 cm bumps": {
      "cleared": true,
-     "time": 24.78,
+     "time": 24.875,
      "roll": 12.3,
      "pitch": 5,
      "left": 2.5,
-     "hash": "935051308fb3523e"
+     "hash": "0e4f99ae6ae76426"
     },
     "twist/55 cm bumps": {
      "cleared": true,
-     "time": 25.923,
-     "roll": 15.2,
-     "pitch": 6.8,
+     "time": 25.741,
+     "roll": 14.2,
+     "pitch": 6.7,
      "left": 2.5,
-     "hash": "51c8d93e90254c44"
+     "hash": "45fffb1493220790"
     },
     "side-slopes/20° bank": {
      "cleared": true,
@@ -1795,19 +1795,19 @@
     },
     "rocks/Rocks to 40 cm": {
      "cleared": true,
-     "time": 32.829,
+     "time": 32.775,
      "roll": 14.2,
-     "pitch": 6.6,
+     "pitch": 6.5,
      "left": 3,
-     "hash": "f6e369f2b0f28e1c"
+     "hash": "31eae89f0f5abf5d"
     },
     "rocks/Rocks to 60 cm": {
      "cleared": true,
-     "time": 33.111,
-     "roll": 20.1,
+     "time": 33.108,
+     "roll": 20.3,
      "pitch": 10.2,
      "left": 3,
-     "hash": "347053eb2ae9d1f5"
+     "hash": "b30e82991724e76b"
     },
     "ruts/Grass ruts, 7 cm": {
      "cleared": true,
@@ -2020,26 +2020,26 @@
     "boulders/Rocks to 50 cm": {
      "cleared": false,
      "time": 58.792,
-     "roll": 15.7,
+     "roll": 14.2,
      "pitch": 7,
      "left": 22.54,
-     "hash": "f9ddf88c485c783e"
+     "hash": "b9f3dd4bb6cb700f"
     },
     "boulders/Left, right, left": {
      "cleared": true,
-     "time": 26.311,
+     "time": 26.268,
      "roll": 9.6,
      "pitch": 4.9,
      "left": 3,
-     "hash": "4a30c2f6ccb93134"
+     "hash": "d37640e1834c2a47"
     },
     "forest-trail/Fallen logs": {
      "cleared": true,
-     "time": 22.692,
+     "time": 22.693,
      "roll": 12,
      "pitch": 11.5,
      "left": 3,
-     "hash": "fc8301f028c193e4"
+     "hash": "c4fb047f735ae3b1"
     },
     "forest-trail/Between the trees": {
      "cleared": true,
@@ -2131,27 +2131,27 @@
     },
     "puddles-and-pools/Hidden holes": {
      "cleared": true,
-     "time": 21.067,
+     "time": 21.058,
      "roll": 10.3,
      "pitch": 8.7,
      "left": 3,
-     "hash": "72e88009d917d6c3"
+     "hash": "77d2bd9963f593a5"
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.973,
-     "roll": 11.7,
-     "pitch": 14.3,
+     "time": 92.96,
+     "roll": 12.9,
+     "pitch": 14.5,
      "left": 4,
-     "hash": "e7151407191b2d5b"
+     "hash": "b5b6c273bea09521"
     },
     "boulder-gully/Trail head": {
      "cleared": true,
-     "time": 95.354,
+     "time": 95.429,
      "roll": 13.5,
      "pitch": 20.2,
      "left": 4,
-     "hash": "b9e40990b358142c"
+     "hash": "93d5c310455cdde6"
     },
     "quarry-ring/Start line": {
      "cleared": true,
@@ -2195,19 +2195,19 @@
     },
     "trials-ground/Section 3": {
      "cleared": true,
-     "time": 64.678,
+     "time": 64.692,
      "roll": 12.3,
      "pitch": 22.2,
      "left": 4,
-     "hash": "84dc94eacb4a2cc4"
+     "hash": "af19a1bdb06217f9"
     },
     "trials-ground/Section 4": {
      "cleared": true,
-     "time": 44.458,
-     "roll": 11.7,
+     "time": 44.478,
+     "roll": 12.5,
      "pitch": 22.9,
      "left": 4,
-     "hash": "72c09d9d1143b867"
+     "hash": "365521c5c742d2a1"
     }
    },
    "mixed": [
@@ -2261,15 +2261,15 @@
     },
     {
      "name": "into a tree at a crawl",
-     "hash": "887681037da10dbb",
-     "x": 80.004,
-     "z": 17.506,
-     "kmh": 0.7,
+     "hash": "f8767ca8672bcf6e",
+     "x": 80.003,
+     "z": 17.577,
+     "kmh": 0,
      "finite": true
     },
     {
      "name": "dirt, 4H: manual gearbox through three gears",
-     "hash": "07246c42686ac5f0",
+     "hash": "69df899601b47406",
      "x": -19.936,
      "z": -46.196,
      "kmh": 0.2,
@@ -2371,11 +2371,11 @@
     },
     "twist/55 cm bumps": {
      "cleared": true,
-     "time": 26.059,
+     "time": 26.055,
      "roll": 15.3,
      "pitch": 6.8,
      "left": 2.5,
-     "hash": "1386ee62330b90bc"
+     "hash": "e33cbe737d98edfb"
     },
     "side-slopes/20° bank": {
      "cleared": true,
@@ -2563,11 +2563,11 @@
     },
     "rocks/Rocks to 60 cm": {
      "cleared": true,
-     "time": 33.409,
+     "time": 33.349,
      "roll": 21.5,
-     "pitch": 10.5,
+     "pitch": 10.6,
      "left": 3,
-     "hash": "9dd4c902343f57bc"
+     "hash": "f949e40d871a8f91"
     },
     "ruts/Grass ruts, 7 cm": {
      "cleared": true,
@@ -2899,11 +2899,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.65,
+     "time": 92.675,
      "roll": 12.4,
-     "pitch": 17.3,
+     "pitch": 17.5,
      "left": 4,
-     "hash": "0b0899ad6b0e8137"
+     "hash": "f883c72096648ca0"
     },
     "boulder-gully/Trail head": {
      "cleared": true,
@@ -2911,7 +2911,7 @@
      "roll": 14.8,
      "pitch": 21.2,
      "left": 4,
-     "hash": "1d8efcf8a281e5da"
+     "hash": "f0d2c9993c58ee43"
     },
     "quarry-ring/Start line": {
      "cleared": true,
@@ -2963,11 +2963,11 @@
     },
     "trials-ground/Section 4": {
      "cleared": true,
-     "time": 44.363,
-     "roll": 11.4,
+     "time": 44.371,
+     "roll": 11.5,
      "pitch": 23.4,
      "left": 4,
-     "hash": "8d9023a7e993e607"
+     "hash": "b3353a6d3987de19"
     }
    },
    "mixed": [
@@ -3021,15 +3021,15 @@
     },
     {
      "name": "into a tree at a crawl",
-     "hash": "d9adcdabf7830c31",
+     "hash": "dafc15f96703bf1d",
      "x": 80.003,
-     "z": 17.487,
-     "kmh": 0.2,
+     "z": 17.577,
+     "kmh": 0,
      "finite": true
     },
     {
      "name": "dirt, 4H: manual gearbox through three gears",
-     "hash": "bcd55e5e778d367c",
+     "hash": "1acb6fd95a708ec3",
      "x": -20.004,
      "z": -44.238,
      "kmh": -0.1,
@@ -3121,19 +3121,19 @@
     },
     "twist/40 cm bumps": {
      "cleared": true,
-     "time": 24.97,
-     "roll": 15.8,
+     "time": 24.973,
+     "roll": 16,
      "pitch": 5.8,
      "left": 2.5,
-     "hash": "a848faa691270f46"
+     "hash": "734b0bac43365a40"
     },
     "twist/55 cm bumps": {
      "cleared": true,
-     "time": 26.27,
-     "roll": 19.1,
+     "time": 26.088,
+     "roll": 17.4,
      "pitch": 7.4,
      "left": 2.5,
-     "hash": "f1160a9afa906718"
+     "hash": "470345c93126ecb1"
     },
     "side-slopes/20° bank": {
      "cleared": true,
@@ -3153,27 +3153,27 @@
     },
     "side-slopes/30° bank": {
      "cleared": true,
-     "time": 28.777,
-     "roll": 46.4,
+     "time": 28.739,
+     "roll": 45.5,
      "pitch": 15.3,
      "left": 3,
-     "hash": "2448739462623cc0"
+     "hash": "4e39159671e4e132"
     },
     "side-slopes/35° bank": {
      "cleared": false,
-     "time": 15.209,
-     "roll": 86.1,
+     "time": 16.579,
+     "roll": 87.8,
      "pitch": 17.9,
-     "left": 36.77,
-     "hash": "7c8d5ce6c35bfaa6"
+     "left": 34.59,
+     "hash": "69cdc9b73fc9e809"
     },
     "side-slopes/40° bank": {
      "cleared": false,
-     "time": 14.368,
-     "roll": 84.3,
-     "pitch": 20.9,
-     "left": 38.16,
-     "hash": "962e4d222ba5a0e4"
+     "time": 14.791,
+     "roll": 89.1,
+     "pitch": 21,
+     "left": 37.57,
+     "hash": "b97451fa302c4802"
     },
     "breakover/Ridge, 12° faces": {
      "cleared": true,
@@ -3321,11 +3321,11 @@
     },
     "rocks/Rocks to 60 cm": {
      "cleared": true,
-     "time": 33.551,
-     "roll": 28.6,
-     "pitch": 10.5,
+     "time": 33.421,
+     "roll": 28.4,
+     "pitch": 10.7,
      "left": 3,
-     "hash": "8bd90d0cdac04868"
+     "hash": "7ac1bb881c749ba4"
     },
     "ruts/Grass ruts, 7 cm": {
      "cleared": true,
@@ -3553,11 +3553,11 @@
     },
     "forest-trail/Fallen logs": {
      "cleared": true,
-     "time": 22.28,
-     "roll": 11.9,
-     "pitch": 13.5,
+     "time": 22.418,
+     "roll": 12,
+     "pitch": 13.1,
      "left": 3,
-     "hash": "1fb80786a271371e"
+     "hash": "2a02c34b22cbd3b7"
     },
     "forest-trail/Between the trees": {
      "cleared": true,
@@ -3649,35 +3649,35 @@
     },
     "puddles-and-pools/Hidden holes": {
      "cleared": true,
-     "time": 21.166,
+     "time": 21.207,
      "roll": 10.9,
-     "pitch": 9.8,
+     "pitch": 9.7,
      "left": 3,
-     "hash": "b98c7654bd542f50"
+     "hash": "d1dd1c7c1ec45552"
     },
     "pine-forest/Trail head": {
      "cleared": true,
      "time": 92.874,
-     "roll": 18.8,
+     "roll": 17.8,
      "pitch": 14.6,
-     "left": 3.99,
-     "hash": "babe700d5faf01c9"
+     "left": 4,
+     "hash": "643882a8260cffaa"
     },
     "boulder-gully/Trail head": {
      "cleared": true,
-     "time": 94.792,
-     "roll": 15.6,
-     "pitch": 22.2,
+     "time": 94.598,
+     "roll": 13.4,
+     "pitch": 22.4,
      "left": 4,
-     "hash": "ac651fcd82ffb949"
+     "hash": "9d41d2fad9d94bb2"
     },
     "quarry-ring/Start line": {
      "cleared": true,
-     "time": 150.801,
+     "time": 150.786,
      "roll": 9.7,
      "pitch": 9.9,
      "left": 4,
-     "hash": "0f8eba008cc3a968"
+     "hash": "abcc697cfc24e43e"
     },
     "fire-break/Trail head": {
      "cleared": true,
@@ -3717,15 +3717,15 @@
      "roll": 17.3,
      "pitch": 22.9,
      "left": 4,
-     "hash": "679467622e45e25c"
+     "hash": "0d493af945417e27"
     },
     "trials-ground/Section 4": {
      "cleared": true,
-     "time": 44.397,
+     "time": 44.374,
      "roll": 15.6,
      "pitch": 24.7,
      "left": 4,
-     "hash": "42ee03635681b229"
+     "hash": "fe1074c3acf79325"
     }
    },
    "mixed": [
@@ -3747,15 +3747,15 @@
     },
     {
      "name": "dirt, 4H: a swerve each way, then a handbrake turn",
-     "hash": "65c3960f829574bf",
-     "x": -24.648,
-     "z": 61.935,
-     "kmh": -44.2,
+     "hash": "c9aa5eb047942ac0",
+     "x": -24.647,
+     "z": 61.931,
+     "kmh": -43.8,
      "finite": true
     },
     {
      "name": "dirt, 4H: reverse from rest, then forward again",
-     "hash": "2c9c31363859213c",
+     "hash": "78d11b9d8c792b33",
      "x": 19.951,
      "z": -68.425,
      "kmh": 50.3,
@@ -3763,7 +3763,7 @@
     },
     {
      "name": "mud pit, 4L locked, aired down",
-     "hash": "cbc29311734da5ef",
+     "hash": "060977721cf46912",
      "x": 0.319,
      "z": 41.991,
      "kmh": 21.4,
@@ -3771,7 +3771,7 @@
     },
     {
      "name": "sand, 4H, aired down: a long bend",
-     "hash": "7ac85384c43395b0",
+     "hash": "5db455323b749064",
      "x": 43.216,
      "z": 39.121,
      "kmh": 54.5,
@@ -3779,15 +3779,15 @@
     },
     {
      "name": "into a tree at a crawl",
-     "hash": "7e0a27a81662ccac",
-     "x": 80.004,
-     "z": 17.585,
-     "kmh": 0.2,
+     "hash": "2568869e71a1f31c",
+     "x": 80.003,
+     "z": 17.578,
+     "kmh": 0,
      "finite": true
     },
     {
      "name": "dirt, 4H: manual gearbox through three gears",
-     "hash": "bd964422d1dbac96",
+     "hash": "21f3131e6c2942e0",
      "x": -19.961,
      "z": -47.701,
      "kmh": 7,
@@ -3887,11 +3887,11 @@
     },
     "twist/55 cm bumps": {
      "cleared": true,
-     "time": 27.438,
+     "time": 26.481,
      "roll": 15.5,
      "pitch": 8.2,
      "left": 2.5,
-     "hash": "4fded527f375015f"
+     "hash": "4484834f2ce126ef"
     },
     "side-slopes/20° bank": {
      "cleared": true,
@@ -3927,11 +3927,11 @@
     },
     "side-slopes/40° bank": {
      "cleared": false,
-     "time": 17.372,
-     "roll": 84.7,
+     "time": 17.383,
+     "roll": 84.9,
      "pitch": 34.7,
-     "left": 32.08,
-     "hash": "b73f76f67bd35cbc"
+     "left": 32.09,
+     "hash": "cb4f9b5e3f791cd8"
     },
     "breakover/Ridge, 12° faces": {
      "cleared": true,
@@ -4079,11 +4079,11 @@
     },
     "rocks/Rocks to 60 cm": {
      "cleared": true,
-     "time": 33.097,
+     "time": 33.154,
      "roll": 21.9,
-     "pitch": 13.4,
+     "pitch": 13.2,
      "left": 3,
-     "hash": "d6acf8f8c4e1a894"
+     "hash": "61746f8166d1098b"
     },
     "ruts/Grass ruts, 7 cm": {
      "cleared": true,
@@ -4415,11 +4415,11 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.777,
-     "roll": 16.3,
-     "pitch": 18.2,
+     "time": 92.784,
+     "roll": 16.4,
+     "pitch": 18.5,
      "left": 4,
-     "hash": "cce4751bb7793073"
+     "hash": "a34f531ff2d05ffb"
     },
     "boulder-gully/Trail head": {
      "cleared": true,
@@ -4479,11 +4479,11 @@
     },
     "trials-ground/Section 4": {
      "cleared": true,
-     "time": 44.151,
+     "time": 44.152,
      "roll": 12.7,
-     "pitch": 26.1,
+     "pitch": 26,
      "left": 4,
-     "hash": "f28d705e70b93252"
+     "hash": "6a863fd63391cf5e"
     }
    },
    "mixed": [
@@ -4537,15 +4537,15 @@
     },
     {
      "name": "into a tree at a crawl",
-     "hash": "09ebe5dbdb19ec25",
-     "x": 80.011,
-     "z": 17.752,
+     "hash": "ac51a21676944ee2",
+     "x": 80.006,
+     "z": 17.756,
      "kmh": 0,
      "finite": true
     },
     {
      "name": "dirt, 4H: manual gearbox through three gears",
-     "hash": "d33dc957eff27933",
+     "hash": "071cb97aa98cda1c",
      "x": -19.972,
      "z": -51.801,
      "kmh": 3,
@@ -4637,19 +4637,19 @@
     },
     "twist/40 cm bumps": {
      "cleared": true,
-     "time": 24.666,
+     "time": 24.709,
      "roll": 14.8,
      "pitch": 7.3,
      "left": 2.5,
-     "hash": "915695c2f2accc68"
+     "hash": "22e3b8a1e1267d43"
     },
     "twist/55 cm bumps": {
      "cleared": true,
-     "time": 25.444,
-     "roll": 16.5,
+     "time": 25.6,
+     "roll": 16.2,
      "pitch": 9.3,
      "left": 2.5,
-     "hash": "c76b45ae80a5919e"
+     "hash": "709ea55e5112594e"
     },
     "side-slopes/20° bank": {
      "cleared": true,
@@ -4669,27 +4669,27 @@
     },
     "side-slopes/30° bank": {
      "cleared": true,
-     "time": 28.629,
-     "roll": 46.6,
+     "time": 28.567,
+     "roll": 45.6,
      "pitch": 16.3,
      "left": 3,
-     "hash": "de2b015bc2183791"
+     "hash": "ca701f3fb1b94fa7"
     },
     "side-slopes/35° bank": {
      "cleared": false,
-     "time": 15.373,
-     "roll": 88.5,
+     "time": 17.943,
+     "roll": 85.6,
      "pitch": 18.9,
-     "left": 36.18,
-     "hash": "3cc436fe1c83e636"
+     "left": 31.51,
+     "hash": "eed74324a2ba7544"
     },
     "side-slopes/40° bank": {
      "cleared": false,
-     "time": 14.469,
-     "roll": 79.5,
-     "pitch": 22,
-     "left": 38.05,
-     "hash": "2c7664f7f8950777"
+     "time": 15.084,
+     "roll": 88.5,
+     "pitch": 22.1,
+     "left": 36.56,
+     "hash": "318e393ef41bccc8"
     },
     "breakover/Ridge, 12° faces": {
      "cleared": true,
@@ -4829,19 +4829,19 @@
     },
     "rocks/Rocks to 40 cm": {
      "cleared": true,
-     "time": 32.98,
-     "roll": 21.4,
+     "time": 32.96,
+     "roll": 21.3,
      "pitch": 7.8,
      "left": 3,
-     "hash": "0b6a0693832734df"
+     "hash": "3c4983ac1a20ed20"
     },
     "rocks/Rocks to 60 cm": {
      "cleared": true,
-     "time": 33.289,
-     "roll": 28.5,
+     "time": 33.238,
+     "roll": 27.6,
      "pitch": 12.5,
      "left": 3,
-     "hash": "81c3a4b1ff425565"
+     "hash": "568b5e2a94e72c66"
     },
     "ruts/Grass ruts, 7 cm": {
      "cleared": true,
@@ -4981,11 +4981,11 @@
     },
     "logs/30 cm log at 45°": {
      "cleared": true,
-     "time": 13.433,
-     "roll": 15.7,
+     "time": 13.325,
+     "roll": 16.2,
      "pitch": 7,
      "left": 2.5,
-     "hash": "cfddbb8b7509da51"
+     "hash": "a3e2d3a57060111f"
     },
     "logs/Two 30 cm logs": {
      "cleared": true,
@@ -5061,19 +5061,19 @@
     },
     "boulders/Left, right, left": {
      "cleared": true,
-     "time": 25.679,
-     "roll": 11.7,
-     "pitch": 8,
+     "time": 25.771,
+     "roll": 10.7,
+     "pitch": 7.9,
      "left": 3,
-     "hash": "d5592513a3d3c565"
+     "hash": "bf96db219a5b2d5f"
     },
     "forest-trail/Fallen logs": {
      "cleared": true,
-     "time": 22.401,
+     "time": 22.376,
      "roll": 13.1,
-     "pitch": 16.3,
+     "pitch": 16.4,
      "left": 3,
-     "hash": "0e94ededdc517199"
+     "hash": "581b30876cbd0b4d"
     },
     "forest-trail/Between the trees": {
      "cleared": true,
@@ -5173,27 +5173,27 @@
     },
     "pine-forest/Trail head": {
      "cleared": true,
-     "time": 92.831,
-     "roll": 21.5,
+     "time": 92.862,
+     "roll": 22.2,
      "pitch": 16.8,
      "left": 4,
-     "hash": "2af4765ddc45f843"
+     "hash": "240d05955f4f3045"
     },
     "boulder-gully/Trail head": {
      "cleared": true,
-     "time": 93.156,
-     "roll": 14.2,
+     "time": 92.938,
+     "roll": 14.3,
      "pitch": 26.7,
      "left": 4,
-     "hash": "103d2dd9af2adf7f"
+     "hash": "cdbcd155c19ca76d"
     },
     "quarry-ring/Start line": {
      "cleared": true,
-     "time": 150.717,
+     "time": 150.738,
      "roll": 9.5,
      "pitch": 10.4,
      "left": 3.99,
-     "hash": "33af050e0e4bb7b0"
+     "hash": "89bb40c005b23730"
     },
     "fire-break/Trail head": {
      "cleared": true,
@@ -5221,11 +5221,11 @@
     },
     "trials-ground/Section 2": {
      "cleared": true,
-     "time": 23.065,
-     "roll": 13.6,
-     "pitch": 26.6,
+     "time": 23.133,
+     "roll": 13.1,
+     "pitch": 28.5,
      "left": 4,
-     "hash": "06cff6ae8a1a0c44"
+     "hash": "ed8fc7b00bf55e82"
     },
     "trials-ground/Section 3": {
      "cleared": true,
@@ -5237,11 +5237,11 @@
     },
     "trials-ground/Section 4": {
      "cleared": true,
-     "time": 43.882,
-     "roll": 14.4,
-     "pitch": 27.3,
+     "time": 43.852,
+     "roll": 14.7,
+     "pitch": 27.4,
      "left": 4,
-     "hash": "6b0fdba4b57900f2"
+     "hash": "15a9e47446a5eea6"
     }
    },
    "mixed": [
@@ -5263,15 +5263,15 @@
     },
     {
      "name": "dirt, 4H: a swerve each way, then a handbrake turn",
-     "hash": "b0529c717ae8bf83",
-     "x": -26.653,
-     "z": 71.841,
-     "kmh": -51.6,
+     "hash": "16a31678615d8d2a",
+     "x": -26.646,
+     "z": 71.828,
+     "kmh": -51.3,
      "finite": true
     },
     {
      "name": "dirt, 4H: reverse from rest, then forward again",
-     "hash": "7f2543877927f199",
+     "hash": "a0296711a6ad0ce1",
      "x": 20.206,
      "z": -71.96,
      "kmh": 50.8,
@@ -5279,7 +5279,7 @@
     },
     {
      "name": "mud pit, 4L locked, aired down",
-     "hash": "3191ebb06aec1b04",
+     "hash": "fe50827ba790986f",
      "x": 0.121,
      "z": 41.154,
      "kmh": 21.5,
@@ -5287,7 +5287,7 @@
     },
     {
      "name": "sand, 4H, aired down: a long bend",
-     "hash": "aced3b7de46940df",
+     "hash": "cf74c5fc15fb7da6",
      "x": 43.074,
      "z": 43.051,
      "kmh": 58.4,
@@ -5295,15 +5295,15 @@
     },
     {
      "name": "into a tree at a crawl",
-     "hash": "c7fba41bbca590bd",
-     "x": 80.029,
+     "hash": "edbe7001161df45b",
+     "x": 80.007,
      "z": 17.757,
      "kmh": 0,
      "finite": true
     },
     {
      "name": "dirt, 4H: manual gearbox through three gears",
-     "hash": "01e08bce8f36f34a",
+     "hash": "4a6e0cf3c9fb820b",
      "x": -19.908,
      "z": -54.283,
      "kmh": 7.5,

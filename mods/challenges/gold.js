@@ -50,18 +50,18 @@ export default {
  },
  "twist": {
   "ground": "eaa45c572a52b2ad",
-  "drove": "ae3d1dc71097473e",
+  "drove": "a0601e0857e4bac4",
   "lanes": {
    "25 cm bumps": {
     "best": 4.8,
     "pace": 35
    },
    "40 cm bumps": {
-    "best": 16.7,
-    "pace": 8
+    "best": 18.2,
+    "pace": 18
    },
    "55 cm bumps": {
-    "best": 25.9,
+    "best": 25.7,
     "pace": "own"
    }
   }
@@ -182,19 +182,19 @@ export default {
  },
  "rocks": {
   "ground": "72ad1378a270655a",
-  "drove": "4a8a6d613d3618a9",
+  "drove": "b14bb931deee0061",
   "lanes": {
    "Rocks to 25 cm": {
     "best": 5.3,
     "pace": 35
    },
    "Rocks to 40 cm": {
-    "best": 9.1,
-    "pace": 18
+    "best": 12,
+    "pace": 25
    },
    "Rocks to 60 cm": {
-    "best": 18.8,
-    "pace": 12
+    "best": 26.5,
+    "pace": 5
    }
   }
  },
@@ -321,7 +321,7 @@ export default {
  },
  "boulders": {
   "ground": "522fd8efe927c9c9",
-  "drove": "6d6b390404df5467",
+  "drove": "3beff19dd277117f",
   "said": "Rocks to 20 cm: 3 m to either side; Rocks to 35 cm: 3 m to either side; Rocks to 50 cm: 3 m to either side; Left, right, left: 1.25 m to either side",
   "lanes": {
    "Rocks to 20 cm": {
@@ -333,18 +333,18 @@ export default {
     "pace": 8
    },
    "Rocks to 50 cm": {
-    "best": 54.6,
-    "pace": 250
+    "best": 41.8,
+    "pace": 12
    },
    "Left, right, left": {
-    "best": 14.1,
-    "pace": 250
+    "best": 15.6,
+    "pace": 8
    }
   }
  },
  "forest-trail": {
   "ground": "46715dea0bb3c16c",
-  "drove": "3fd5cf3149e1ba5c",
+  "drove": "363f215db290f090",
   "lanes": {
    "Fallen logs": {
     "best": 21.2,
@@ -355,14 +355,14 @@ export default {
     "pace": 250
    },
    "Rocks and stumps": {
-    "best": 4.4,
-    "pace": 250
+    "best": 7.5,
+    "pace": 25
    }
   }
  },
  "puddles-and-pools": {
   "ground": "493123f85e36aa06",
-  "drove": "8dac7d28951663ed",
+  "drove": "9ef30c3d6fa77c7a",
   "said": "One side wet: 1.25 m to either side; Soft pool: 1.25 m to either side; Deep soft pool: 1.25 m to either side; Hidden holes: 2 m to either side",
   "lanes": {
    "5 cm puddles": {
@@ -409,22 +409,22 @@ export default {
  },
  "pine-forest": {
   "ground": "58e77add0b0244f7",
-  "drove": "4cc875d37a89a634",
+  "drove": "09c61247e26cc33a",
   "said": "Trail head: 4 m to either side, 643.0 m of road",
   "lanes": {
    "Trail head": {
-    "best": 110.6,
-    "pace": 32
+    "best": 112.2,
+    "pace": 250
    }
   }
  },
  "boulder-gully": {
   "ground": "4b8f8b38a0852712",
-  "drove": "9943a3d4526043d4",
+  "drove": "acb49afc37238f28",
   "said": "Trail head: 4 m to either side, 219.7 m of road",
   "lanes": {
    "Trail head": {
-    "best": 32,
+    "best": 32.2,
     "pace": 30
    }
   }
@@ -464,7 +464,7 @@ export default {
  },
  "trials-ground": {
   "ground": "12cd226c6e1d780a",
-  "drove": "f56b93e600fbc8bd",
+  "drove": "00b5c912bd087b1a",
   "said": "Section 1: 4 m to either side, 57.8 m of road; Section 2: 4 m to either side, 64.6 m of road; Section 3: 4 m to either side, 88.6 m of road; Section 4: 4 m to either side, 116.5 m of road",
   "lanes": {
    "Section 1": {
@@ -477,11 +477,11 @@ export default {
    },
    "Section 3": {
     "best": 16.6,
-    "pace": 250
+    "pace": 34
    },
    "Section 4": {
-    "best": 22,
-    "pace": 29
+    "best": 26.8,
+    "pace": 34
    }
   }
  }
