@@ -10,7 +10,8 @@ export default [
       "server",
       "robot",
       "track"
-    ]
+    ],
+    "keeps": "results"
   },
   {
     "id": "horn",

@@ -12,6 +12,8 @@ import { tuningCommand, FILE as TUNING } from './tuning.mjs';
 import { clean } from '../src/online.js';
 
 const HELP = `Tracks
+  results <track>            the best results that stand in the tables of a track, each with its number; a lab goes by its id, for example steps
+  strike <number>            take the player of that result out of all tables, for good
   queue                      tracks waiting for the library
   show <track>               one track: its facts, its reports
   file <track> [to]          write the track's lab file, to look at in the editor (Import)
@@ -112,6 +114,16 @@ export async function admin(store, [what, ...rest], record = {}, tuning = '') {
     case 'hide': { const t = track(), why = reason(); store.run('UPDATE tracks SET hidden = ? WHERE id = ?', why, t.id); return `"${t.name}" is taken down.`; }
     case 'unhide': { const t = track(); store.run("UPDATE tracks SET hidden = '' WHERE id = ?", t.id); return `"${t.name}" is back.`; }
     case 'reports': return store.list('SELECT r.*, t.name FROM reports r JOIN tracks t ON t.id = r.track WHERE done = 0 ORDER BY made').map((r) => `${r.id}  ${day(r.made)}  ${r.track}  ${r.name}: ${r.why}. ${r.said}`).join('\n') || 'No open reports.';
+    case 'results': {
+      const id = String(rest[0] || ''), t = store.track(id.toUpperCase());
+      if (!id) wrong('Say which track, for example: results steps, or results <track> with the ten letters of a track that players share.');
+      const rows = store.list('SELECT id, key, value FROM modkeeps WHERE track = ? AND account IS NOT NULL ORDER BY key, id', t ? `shared:${t.id}` : `lab:${id.toLowerCase()}`).map((r) => ({ ...r, value: JSON.parse(r.value) }));
+      return rows.sort((a, b) => a.key.localeCompare(b.key) || (a.value?.total ?? 0) - (b.value?.total ?? 0)).map((r) => `${String(r.id).padStart(6)}  ${r.key}  ${r.value?.name ?? 'no name'}  ${r.value?.total ?? ''}`).join('\n') || `No results are kept for "${id}".`;
+    }
+    case 'strike': {
+      const r = store.get('SELECT account, value FROM modkeeps WHERE id = ? AND account IS NOT NULL', Number(rest[0]) || 0) || wrong('There is no such result. "results <track>" tells the numbers.');
+      store.show(r.account, 'barred'); return `"${JSON.parse(r.value)?.name ?? 'This player'}" is out of all tables, and cannot get back in.`;
+    }
     case 'done': return store.run('UPDATE reports SET done = 1 WHERE id = ?', Number(rest[0]) || 0).changes ? 'Done.' : wrong('There is no such report.');
     case 'ban': { const t = track(); store.all(() => { store.run('UPDATE accounts SET banned = 1 WHERE id = ?', t.account); store.run("UPDATE tracks SET hidden = 'Account closed' WHERE account = ? AND hidden = ''", t.account); }); return `The maker of "${t.name}" is kept out.`; }
     case 'room': {

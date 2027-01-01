@@ -1,7 +1,9 @@
 // The server's part: one match a track. It keeps the referee's clock going and tells every page what to show.
 // On the dev server the pages report their attempts. The game server drives the trucks and has the rules of this mod on each: there the match holds
 // a truck at the start and names the lane of a round through those rules, and counts the attempts that they ended. What a page reports there is not read.
+import { createHash } from 'node:crypto';
 import { Match, paceOn } from './match.js';
+import { Tables } from './tables.js';
 import gold from './gold.js';
 import { sent } from './said.js';
 
@@ -11,6 +13,9 @@ export default async (room) => {
   if (!lanes.length) return {};
   const find = (key) => { for (const d of room.drivers) if (d.key === key) return d; return null; };
   const refereed = room.server === 'game';
+  // The best results on this track, over all games. A new name or tip does not make it another track, but anything that is driven on does.
+  const { name, tip, order, mods, ...ground } = lab, tables = refereed ? new Tables({ store: room.store, lanes, mark: createHash('sha256').update(JSON.stringify(ground)).digest('hex').slice(0, 16) }) : null;
+  const post = (to = room.drivers) => { if (tables) for (const d of to) room.send(d, { tables: tables.view(d) }); };
   let due = false;
   const show = (driver) => room.send(driver, { view: match.view(driver.key) });
   const match = new Match({
@@ -39,14 +44,15 @@ export default async (room) => {
   };
   const flush = () => { if (!due) return; note(); due = false; for (const d of room.drivers) { rule(d); show(d); } };
   room.every(200, () => { match.tick(); flush(); });
+  if (tables) room.every(20000, () => { if (tables.read()) post(); });   // what came in from other games on this track
   return {
-    join(driver) { if (match.players.has(driver.key)) match.join(driver.key, driver.name, match.players.get(driver.key).robot); rule(driver); show(driver); flush(); },
+    join(driver) { if (match.players.has(driver.key)) match.join(driver.key, driver.name, match.players.get(driver.key).robot); rule(driver); show(driver); post([driver]); flush(); },
     leave(driver) { told.delete(driver); match.leave(driver.key); flush(); },
     /**
      * What the rules noted of this driver's truck, on the server that drives it. The end of an attempt counts, unless the truck hardly left the start. The page is
      * told all of it: it shows the server's count where its own differs.
      */
-    event(driver, n) { if (n.type === 'end' && (n.cleared || n.along > 0.02)) match.report(driver.key, n, true); room.send(driver, { note: n }); flush(); },
+    event(driver, n) { if (n.type === 'end' && (n.cleared || n.along > 0.02)) match.report(driver.key, n, true); room.send(driver, { note: n }); const place = n.type === 'end' && tables ? tables.offer(driver, n) : 0; if (place) { room.send(driver, { place, lane: n.lane }); post(); } flush(); },
     message(driver, m) {
       const { key, name } = driver;
       if (m.do === 'open') match.open(key, name, m.rounds, m.lane);

@@ -99,6 +99,7 @@ export class Api {
       }
       case 'POST visit': this._limit('visit', who, TOO_MUCH); return this._visit(await body(req, REPORT), ask);
       case 'POST follow': return this._follow(await body(req, 4096), ask);
+      case 'POST results': return this._results(await body(req, 4096), ask);
       default:
     }
     return no(404, 'The server has nothing at this address.');
@@ -107,12 +108,12 @@ export class Api {
   /** tuning: the numbers a page drives alone with (src/tuning.js). activity: what the page needs to know about the record: how many days it is kept, and whether this browser is recognised when it comes back. null when there is none. */
   _online(ask) {
     const { config, activity } = this, { who, me, guest, gpc, cookie } = ask, useless = cookie && (gpc || !activity.on);
-    return { cookies: useless && this.limits.take('follow', who) ? this._unfollow(ask) : undefined, body: { activity: activity.on ? { days: config.activityDays, follow: guest !== '', gpc } : null, online: true, draining: this.online.draining, games: this._switch('games') === 'on', uploads: this._switch('uploads') === 'on', contact: this.online.contact, tuning: this.tuning.numbers, notice: this._switch('notice'), invite: config.invites.length > 0, mods: this.mods, signIn: this.signIn.offered, reasons: WHY, me: me ? { name: me.name, signedIn: me.signedIn } : null } };
+    return { cookies: useless && this.limits.take('follow', who) ? this._unfollow(ask) : undefined, body: { activity: activity.on ? { days: config.activityDays, follow: guest !== '', gpc } : null, online: true, draining: this.online.draining, games: this._switch('games') === 'on', uploads: this._switch('uploads') === 'on', contact: this.online.contact, tuning: this.tuning.numbers, notice: this._switch('notice'), invite: config.invites.length > 0, mods: this.mods, signIn: this.signIn.offered, reasons: WHY, me: me ? { name: me.name, signedIn: me.signedIn, results: me.shown } : null } };
   }
 
   /** What was done in this tab before signing in is theirs too, and goes with the account. */
   _forget({ me, key, guest }) {
-    this.store.forget(me.id);
+    this.store.forget(me.id); this.online.named(me.id);
     if (key) this.activity.note('visit', { id: tabOf(key).visit, account: me.who, guest });
     this.activity.note('erase', { player: `a:${me.who}` });
   }
@@ -170,6 +171,18 @@ export class Api {
     if (key) this.activity.note('visit', { id: tabOf(key, ours).visit, account: me?.who, guest });
     this._did({ ...ask, guest }, 'follow yes');
     return { body: { follow: true }, cookies: [this._cookie('lr_guest', token, YEAR)] };
+  }
+
+  /** May game mods keep this player's results here and show them to others with the driver's name? Only for whoever is signed in, for only they can take it back from anywhere. */
+  _results(b, ask) {
+    const { who, me } = ask;
+    if (typeof b.show !== 'boolean') no(400, 'The request does not say yes or no. Load the page again.');
+    if (!me?.signedIn) no(403, 'Sign in first, under Track, My tracks. Only then can your results be yours the next time you come.', { signIn: true });
+    if (me.banned || me.shown === 'barred') no(403, 'Whoever runs this server took your results out of the tables. Write to them if that is a mistake: the Terms say how.');
+    this._limit('follow', who, 'This was changed many times in a short time. Wait a few minutes, then try again.');
+    const answer = b.show ? 'yes' : 'no';
+    if (me.shown !== answer) { this.store.show(me.id, answer); this.online.named(me.id); this._did(ask, b.show ? 'results yes' : 'results no'); }
+    return { body: { results: answer } };
   }
 
   /** Recognise this browser no longer, nor what it did before. Returns the cookies to send for that: none when it has none. */

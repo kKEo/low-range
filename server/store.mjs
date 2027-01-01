@@ -16,6 +16,8 @@ export const busy = (e) => [5, 6].includes((e?.errcode ?? 0) & 255);
 
 const DAY = 86400e3;
 const SESSION_DAYS = 180;
+/** What game mods may keep: characters of a key and of a value as JSON, entries under one key, and entries of one mod on one track. */
+export const KEEP = { key: 80, value: 1000, entries: 500, all: 5000 };
 const AT_ONCE = 20e6;                    // bytes of earlier versions that one save drops at most: to overwrite them holds everybody up, about 5 ms a megabyte
 
 // Each entry brings the file one version on. Entries are only ever added: a file made by an older server gets the new ones.
@@ -40,6 +42,11 @@ const VERSIONS = [`
 `, `
   ALTER TABLE versions ADD COLUMN mods TEXT;
   ALTER TABLE versions ADD COLUMN mods_by TEXT;
+`, `
+  ALTER TABLE accounts ADD COLUMN shown TEXT NOT NULL DEFAULT '';
+  CREATE TABLE modkeeps (id INTEGER PRIMARY KEY, mod TEXT NOT NULL, track TEXT NOT NULL, key TEXT NOT NULL, account INTEGER REFERENCES accounts(id) ON DELETE CASCADE, value TEXT NOT NULL, changed INTEGER NOT NULL);
+  CREATE INDEX modkeeps_key ON modkeeps(mod, track, key);
+  CREATE INDEX modkeeps_account ON modkeeps(account);
 `];
 
 /** An SQLite file that two servers may have open at once, brought up to date when it is opened. activityStore.mjs has one too. */
@@ -100,7 +107,7 @@ export class Store extends DataFile {
 
   /** who: its name in the record of activity. The number alone will not do, for SQLite may give that of a deleted account to a new one. */
   account(id) {
-    const a = this.get('SELECT id, name, made, banned FROM accounts WHERE id = ?', id);
+    const a = this.get('SELECT id, name, made, banned, shown FROM accounts WHERE id = ?', id);
     return a ? { ...a, who: `${a.id}.${a.made}`, signedIn: !!this.get('SELECT 1 FROM identities WHERE account = ? LIMIT 1', id) } : null;
   }
 
@@ -135,7 +142,7 @@ export class Store extends DataFile {
   forget(account) {
     this.all(() => {
       if (!this.run("UPDATE accounts SET name = '' WHERE id = ? AND banned = 1 AND EXISTS (SELECT 1 FROM identities WHERE account = accounts.id)", account).changes) { this.run('DELETE FROM accounts WHERE id = ?', account); return; }
-      this.run('DELETE FROM tracks WHERE account = ?', account); this.run('DELETE FROM sessions WHERE account = ?', account);
+      this.run('DELETE FROM tracks WHERE account = ?', account); this.run('DELETE FROM sessions WHERE account = ?', account); this.run('DELETE FROM modkeeps WHERE account = ?', account);
     });
     this._deleted();
   }
@@ -188,7 +195,7 @@ export class Store extends DataFile {
   }
 
   /** A track with its versions and the reports about it, for good. */
-  deleteTrack(id) { this.run('DELETE FROM tracks WHERE id = ?', id); this._deleted(); }
+  deleteTrack(id) { this.run('DELETE FROM tracks WHERE id = ?', id); this.run('DELETE FROM modkeeps WHERE track = ?', `shared:${id}`); this._deleted(); }
 
   /**
    * A version that is in the library, or waits for it, and was not measured for the game mods by the means of `mark` (measure.mjs): { track, version, def }, or null. Those
@@ -206,6 +213,51 @@ export class Store extends DataFile {
   /** Its maker drove this version from a start to its finish, on the server. */
   prove(track, version, time, car) { this.run('UPDATE versions SET proof = ?, proof_car = ? WHERE track = ? AND version = ? AND (proof IS NULL OR proof > ?)', time, car, track, version, time); }
 
+  // --- what game mods keep here (room.store in tools/modRooms.mjs): by mod, by track and by key, for a track as a whole or for a player. Of a player only once they said yes to it,
+  // and only until they take that back.
+
+  /** May mods keep something of this player and show it to others, with their name? yes, no, or 'barred' when the operator took them out. Anything but a yes deletes what there is. */
+  show(account, answer) {
+    this.all(() => { this.run('UPDATE accounts SET shown = ? WHERE id = ?', answer, account); if (answer !== 'yes') this.run('DELETE FROM modkeeps WHERE account = ?', account); });
+    if (answer !== 'yes') this._deleted();
+  }
+
+  /** The name mods know a player by: the same each time, and nobody can tell from it who it is. '' for whoever did not say yes, or is kept out. */
+  modName(account) {
+    const a = account ? this.account(account) : null;
+    return a && a.signedIn && !a.banned && a.shown === 'yes' ? this._modName(a) : '';
+  }
+  _modName({ id, made }) {
+    if (!this.salt) { this.run("INSERT INTO settings (name, value) VALUES ('mods salt', ?) ON CONFLICT (name) DO NOTHING", secret()); this.salt = this.setting('mods salt'); }
+    return hash(`${this.salt} ${id}.${made}`).slice(0, 20);
+  }
+
+  /** What mod `mod` keeps on `track`. A player is named by the number of their account; 0 is the track as a whole. */
+  keeps(mod, track) {
+    const of = (account) => (account ? 'account = ?' : 'account IS ?'), who = (account) => account || null, fits = (key) => typeof key === 'string' && key.length > 0 && key.length <= KEEP.key;
+    return {
+      get: (key, account = 0) => { const r = fits(key) ? this.get(`SELECT value FROM modkeeps WHERE mod = ? AND track = ? AND key = ? AND ${of(account)}`, mod, track, key, who(account)) : null; return r ? JSON.parse(r.value) : null; },
+      set: (key, value, account = 0) => {
+        const text = JSON.stringify(value);
+        if (!fits(key) || text === undefined || text.length > KEEP.value) return false;
+        return this.all(() => {
+          if (account && !this.modName(account)) return false;
+          if (this.run(`UPDATE modkeeps SET value = ?, changed = ? WHERE mod = ? AND track = ? AND key = ? AND ${of(account)}`, text, this.now(), mod, track, key, who(account)).changes) return true;
+          const n = this.get('SELECT count(*) AS everything, count(CASE WHEN key = ? THEN 1 END) AS here FROM modkeeps WHERE mod = ? AND track = ?', key, mod, track);
+          if (n.here >= KEEP.entries || n.everything >= KEEP.all) return false;
+          this.run('INSERT INTO modkeeps (mod, track, key, account, value, changed) VALUES (?, ?, ?, ?, ?, ?)', mod, track, key, who(account), text, this.now());
+          return true;
+        });
+      },
+      all: (key) => this.list('SELECT k.value, a.id, a.made FROM modkeeps k JOIN accounts a ON a.id = k.account WHERE k.mod = ? AND k.track = ? AND k.key = ? AND a.banned = 0 ORDER BY k.changed, k.id', mod, track, key).map((r) => ({ account: this._modName(r), value: JSON.parse(r.value) })),
+      drop: (key, name = '') => {
+        if (!name) return this.run('DELETE FROM modkeeps WHERE mod = ? AND track = ? AND key = ? AND account IS NULL', mod, track, key).changes > 0;
+        const r = this.list('SELECT k.id AS row, a.id, a.made FROM modkeeps k JOIN accounts a ON a.id = k.account WHERE k.mod = ? AND k.track = ? AND k.key = ?', mod, track, key).find((x) => this._modName(x) === name);
+        return !!r && this.run('DELETE FROM modkeeps WHERE id = ?', r.row).changes > 0;
+      },
+    };
+  }
+
   // --- switches an operator can turn while the server runs, and how much goes on
 
   setting(name, otherwise = '') { return this.get('SELECT value FROM settings WHERE name = ?', name)?.value ?? otherwise; }
@@ -218,6 +270,7 @@ export class Store extends DataFile {
     this.run('DELETE FROM sessions WHERE seen < ?', now - SESSION_DAYS * DAY);
     this.run('DELETE FROM signins WHERE made < ?', now - 600e3);
     this.run('DELETE FROM accounts WHERE banned = 0 AND made < ? AND NOT EXISTS (SELECT 1 FROM sessions WHERE account = accounts.id) AND NOT EXISTS (SELECT 1 FROM identities WHERE account = accounts.id) AND NOT EXISTS (SELECT 1 FROM tracks WHERE account = accounts.id)', now - DAY);
+    this.run("DELETE FROM modkeeps WHERE track LIKE 'shared:%' AND substr(track, 8) NOT IN (SELECT id FROM tracks)");   // of tracks that went with their maker's account, or that a server before this one deleted
     this.run('DELETE FROM numbers WHERE day < ?', new Date(now - 400 * DAY).toISOString().slice(0, 10));
     this.wipe = true; this._wipe(0);   // also what went without tidy(): old versions of tracks, sessions that were ended
   }

@@ -5,6 +5,7 @@ import { Poles, POLES } from './poles.js';
 import gold from './gold.js';
 import { matchView, STYLE as MATCH_STYLE } from './matchView.js';
 import { stands, sent } from './said.js';
+import { line as resultOf } from './tables.js';
 
 const STYLE = `
 .ch-side { position: absolute; top: 64px; right: 16px; width: 268px; display: flex; flex-direction: column; gap: 8px; }
@@ -21,8 +22,11 @@ const STYLE = `
 .ch-medal.bronze { background: #c07a45; box-shadow: none; } .ch-medal.silver { background: #cfd4d6; box-shadow: none; } .ch-medal.gold { background: #ffc93c; box-shadow: none; }
 .ch-list { display: grid; align-items: center; grid-template-columns: auto 1fr auto; gap: 3px 10px; margin: 6px 0 0; font-size: 14px; line-height: 1.3; }
 .ch-list span:nth-child(3n) { color: var(--khaki); font: 12px/1.5 var(--mono); }
+.ch-bests:not(:empty) { margin-top: 12px; } .ch-best { margin: 10px 0 0; } .ch-best b { font-weight: 600; } .ch-best ol { margin: 3px 0 0; padding: 0; list-style: none; }
+.ch-best li { display: grid; grid-template-columns: 1.8em 1fr auto; gap: 8px; font-size: 14px; line-height: 1.4; } .ch-best li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-best li :last-child { font: 12px/1.6 var(--mono); color: var(--khaki); } .ch-best .me { font-weight: 700; color: var(--amber); }
 .mod-card[data-mod="challenges"] { padding-top: 10px; border-top: 1px solid rgba(236, 229, 208, 0.18); font-size: 15px; line-height: 1.3; }
-.mod-card[data-mod="challenges"] p { margin: 0; }
+.mod-card[data-mod="challenges"] p:not(.ch-best) { margin: 0; }
 @media (max-width: 900px) { .ch-side { top: 16px; width: 226px; } .ch-eggs i { width: 14px; height: 19px; } }
 /* Where the driver uses touch, the panels keep clear of the controls (#touch in index.html): they stand under the buttons, above the pedals. A low screen, a phone's above all, has no room there. On one they stand below the truck, between the side the left thumb steers on and the handbrake, and are as small as that takes. */
 body.touching .ch-side { top: calc(172px + var(--safe-t)); right: calc(12px + var(--safe-r)); max-height: calc(100% - 396px - var(--safe-t) - var(--safe-b)); }
@@ -81,13 +85,24 @@ export default (game) => {
   };
   const toBeat = (i) => wordsOf(bestOf(i), game.server);
 
+  // --- the best results on this track, over all games on it: the server keeps them, and tells them in a game (tables.js)
+  let tables = null;
+  const tableOf = (i) => tables?.lanes.find((t) => t.lane === i);
+  function fillTables() {
+    if (game.server !== 'game' || !tables || !lanes.length) { best.replaceChildren(); return; }
+    const some = lanes.map((i) => [i, tableOf(i)]).filter(([, t]) => t);
+    best.replaceChildren(el('p', '', some.length ? 'The best results in online games on this track:' : 'Nobody stands in the table of best results on this track yet.'),
+      ...some.map(([i, t]) => el('div', 'ch-best', [el('b', '', game.zones[i]?.name || ''), el('ol', '', t.top.map((r, n) => el('li', n + 1 === t.own ? 'me' : '', [el('span', '', `${n + 1}.`), el('span', '', r.name), el('span', '', resultOf(r))]))), ...(t.own > t.top.length ? [el('p', '', `You are number ${t.own} of ${t.of}.`)] : [])])),
+      ...(tables.in ? [] : [el('p', 'ch-best', 'Yours do not count there. For that, sign in under Track, My tracks, before you join a game, and allow it under Set-up.')]));
+  }
+
   function fillCard() {
     if (!lanes.length) { solo.replaceChildren(none()); return; }   // the editor took the last timed lane away: the mod's section says what it says of a lab without one
     const all = Object.values(medals), n = (m) => all.filter((x) => x.medal === m).length, list = el('div', 'ch-list');
     for (const i of lanes) { const had = medals[keyOf(i)]; list.append(dot(had?.medal || 0), el('span', '', game.zones[i].name), el('span', '', had ? `${had.total.toFixed(1)} s` : toBeat(i).startsWith('Gold: under') ? `gold ${bestOf(i).toFixed(1)} s` : '')); }
     solo.replaceChildren(el('p', '', `Ten eggs on board. A hard knock breaks some, and each broken egg adds ${PER_EGG} s. Medals so far: ${n(3)} gold, ${n(2)} silver, ${n(1)} bronze.`), list);
   }
-  const solo = el('div'); game.card.append(solo); fillCard();
+  const solo = el('div'), best = el('div', 'ch-bests'); game.card.append(solo, best); fillCard();
 
   // --- the panel ------------------------------------------------------------------------------------
   const title = el('h3'), eggs = el('div', 'ch-eggs', Array.from({ length: EGGS }, () => el('i'))), now = el('p', 'ch-now'), beat = el('span'), keys = el('span', 'for-keys'), panel = el('section', 'ch panel', [title, eggs, now, el('small', '', [beat, keys])]);   // for-keys: not shown where the driver uses touch (index.html)
@@ -138,14 +153,15 @@ export default (game) => {
     set(title, game.zones[a.lane].name);
     [...eggs.children].forEach((n, i) => n.classList.toggle('broken', i >= a.eggs)); eggs.setAttribute('aria-label', `${a.eggs} of ${EGGS} eggs whole`);
     if (a.out) set(now, 'Out of the lane'); else now.replaceChildren(`${total(a.time, a.eggs).toFixed(1)} s`, el('span', '', a.eggs < EGGS ? `  ${a.time.toFixed(1)} + ${(EGGS - a.eggs) * PER_EGG}` : ''));
-    set(beat, `${toBeat(a.lane)}${had ? `. Your best: ${had.total.toFixed(1)} s` : ''}.`.replace('..', '.')); set(keys, ` R starts again. ${match.hint}`);
+    const first = tableOf(a.lane)?.top[0];
+    set(beat, `${toBeat(a.lane)}${had ? `. Your best: ${had.total.toFixed(1)} s` : ''}${first ? `. First here: ${first.name}, ${first.total.toFixed(1)} s` : ''}.`.replace('..', '.')); set(keys, ` R starts again. ${match.hint}`);
   };
 
   return {
-    message(m) { if (m.view) match.take(m.view); if (m.note) heard(m.note, true); },
-    line(online) { match.line(online); },
+    message(m) { if (m.view) match.take(m.view); if (m.note) heard(m.note, true); if (m.tables) { tables = m.tables; fillTables(); } if (m.place) game.toast(`${game.zones[m.lane]?.name}: you are ${m.place === 1 ? 'first' : `number ${m.place}`} in the table of best results.`, 7); },
+    line(online) { match.line(online); if (!online) { tables = null; fillTables(); } },
     /** The driver is back from the editor, and the ground or its starts may be other ones. The rules were told first, so the poles are stood afresh along a lane of the ground as it is now. */
-    ground() { read(); fillCard(); show(); },
+    ground() { read(); fillCard(); fillTables(); show(); },
     /** Of the driver's own truck: what the rules noted of it comes here, in the frame it happened in. */
     event(e) { if (e.type === 'mod') heard(e.data); },
     frame(dt) {

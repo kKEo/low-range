@@ -72,7 +72,7 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 #card { position: fixed; z-index: 2; left: calc(24px + var(--safe-l)); top: var(--card-top); width: min(400px, calc(100% - 48px)); max-height: calc(100% - var(--card-top) - 24px); overflow: auto; display: flex; flex-direction: column; padding: 20px 24px 18px; background: rgba(20, 20, 15, 0.88); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-left: 4px solid var(--amber); }
 #card.hidden { display: none; }
 #card.error { border-left-color: var(--signal); }
-#card.error :is(.rows, .bottom, #ask, #legal) { display: none; }
+#card.error :is(.rows, .bottom, #ask, #tell, #legal) { display: none; }
 :is(#card, #sheet) button { border-radius: 0; cursor: pointer; }
 :is(#card, #sheet) a { color: var(--khaki); }
 :is(#card, #sheet) :focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
@@ -135,14 +135,15 @@ html, body { height: 100%; margin: 0; overflow: hidden; background: var(--soot);
 .foot .chip { flex: 1; }
 
 /* On the game server (src/onlineCard.js): the question about recognising the browser, one line at the foot, and the server's own pages. */
-#ask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font: 14px/1.3 var(--body); }
-#ask p { margin: 0; }
-#ask-q { flex: 1 1 180px; min-width: 0; }
+:is(#ask, #tell) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font: 14px/1.3 var(--body); }
+:is(#ask, #tell) p { margin: 0; }
+:is(#ask-q, #tell-q) { flex: 1 1 180px; min-width: 0; }
 #ask-more { flex: 1 0 100%; padding-top: 2px; color: var(--khaki); }
 .mini { padding: 4px 6px 3px; border: 1px solid var(--khaki); font: 600 14px/1.1 var(--body); color: var(--bone); background: none; }
 .mini:hover { border-color: var(--bone); background: rgba(236, 229, 208, 0.12); }
 #card .mini:disabled { color: var(--khaki); border-color: rgba(165, 157, 131, 0.4); cursor: default; }
 #ask .link { margin-left: 2px; }
+#tell a { margin-left: 2px; color: var(--khaki); }
 .legal { display: flex; gap: 14px; margin: 10px 0 0; font: 14px/1.3 var(--body); }
 #ask + .legal { margin-top: 6px; }
 
@@ -261,7 +262,7 @@ button.switch:not(:disabled):hover { background: rgba(236, 229, 208, 0.07); }
 #join-code { width: 9ch; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.08em; }
 #report-said { width: 100%; }
 #report-why .opt-name { font-weight: 400; }
-#follow-text { flex: 1 1 200px; }
+#follow-text, #tell-text { flex: 1 1 200px; } #tell-state:not([hidden]) { margin-top: 12px; }
 #follow-state[hidden] + .legal { margin-top: 0; }
 .say b { font-weight: 600; }
 .list { margin: 0; padding: 0; list-style: none; }
@@ -411,8 +412,8 @@ body.editing #view, body.editing #view:active { cursor: crosshair; }
   .bottom { margin-top: 12px; }
   .keyline { margin-top: 8px; }
   .foot { margin-top: 10px; }
-  #ask { margin-top: 10px; padding-top: 8px; }
-  #ask:not([hidden]) + .legal { display: none; }
+  :is(#ask, #tell) { margin-top: 10px; padding-top: 8px; }
+  :is(#ask, #tell):not([hidden]) ~ .legal { display: none; }
 }
 /* A low window: the card draws in a little, so that it still shows whole. */
 @media (max-height: 640px) and (min-height: 501px) {
@@ -526,8 +527,8 @@ body.touching #sheet .opt input { margin: 0; }
   .keyline { display: none !important; }
   .foot { margin: 0 0 0 auto; }
   .foot .chip { flex: 0 0 auto; padding-left: 12px; padding-right: 12px; }
-  #ask { margin-top: 8px; padding-top: 6px; }
-  #ask:not([hidden]) + .legal { display: none; }   /* while the question is asked, Terms and Privacy are in Set-up, and Privacy under Why */
+  :is(#ask, #tell) { margin-top: 8px; padding-top: 6px; }
+  :is(#ask, #tell):not([hidden]) ~ .legal { display: none; }   /* while the question is asked, Terms and Privacy are in Set-up, and Privacy under Why */
   .legal { margin-top: 2px; }
   #sheet { --pad: 18px; animation: none !important; left: 0 !important; top: 0 !important; bottom: var(--act-h, 64px); width: var(--cardw); max-height: none; padding-left: var(--safe-l); background: var(--soot); -webkit-backdrop-filter: none; backdrop-filter: none; border-top: 0; border-left: 4px solid var(--amber); border-bottom: 1px solid var(--line); }
   .sheet-head { padding: calc(8px + var(--safe-t)) 18px 6px; }
@@ -550,7 +551,7 @@ body.touching #sheet .opt input { margin: 0; }
   #trail-facts { grid-area: 2 / 1; padding: 6px 0 0; font-size: 14px; }
   #trail-picks :is(input, button) { scroll-margin-top: 8px; }
   body.sheet-open #card > :not(.bottom) { visibility: hidden; }
-  body.sheet-open #card :is(.foot, #ask, #legal, #keep) { display: none; }
+  body.sheet-open #card :is(.foot, #ask, #tell, #legal, #keep) { display: none; }
   body.touching #attitude { display: none; }
   #workshop { grid-template-columns: minmax(0, 1fr) minmax(320px, 48%); grid-template-rows: none; }
   .ws-facts { display: none; }
@@ -643,6 +644,12 @@ body.touching #sheet .opt input { margin: 0; }
       <button id="open-controls" type="button" class="chip" data-sheet="controls" aria-haspopup="dialog" aria-expanded="false">Controls</button>
       <button id="open-setup" type="button" class="chip" data-sheet="setup" aria-haspopup="dialog" aria-expanded="false" disabled>Set-up</button>
     </div>
+  </div>
+  <div id="tell" role="group" aria-labelledby="tell-q" hidden>
+    <p id="tell-q">May your best results in online games be shown to others, with your driver name?</p>
+    <button id="tell-yes" type="button" class="mini">Yes</button>
+    <button id="tell-no" type="button" class="mini">No</button>
+    <a id="tell-privacy" target="_blank" rel="noopener">Privacy</a>
   </div>
   <div id="ask" role="group" aria-labelledby="ask-q" hidden>
     <p id="ask-q">May this server recognise this browser next time?</p>
@@ -764,6 +771,7 @@ body.touching #sheet .opt input { margin: 0; }
         <div class="sec" id="full-sec"><p class="hint" id="full-note" hidden>For full screen on an iPhone, use Share, then Add to Home Screen, and open the game from there.</p></div>
         <div class="sec" id="server-sec" hidden>
           <div class="btns" id="follow-state" hidden><p class="say" id="follow-text" tabindex="-1"></p><button id="follow-change" type="button" class="btn" aria-describedby="follow-text"></button></div>
+          <div class="btns" id="tell-state" hidden><p class="say" id="tell-text" tabindex="-1"></p><button id="tell-change" type="button" class="btn" aria-describedby="tell-text"></button></div>
           <p class="legal" id="setup-legal"></p>
         </div>
       </div>

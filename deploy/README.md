@@ -136,6 +136,7 @@ low-range-admin queue            # tracks that wait for the library
 low-range-admin file <track>     # one track's file, to look at in the editor (Import)
 low-range-admin approve <track> <version>   # the one you looked at; or: decline <track> <reason>
 low-range-admin reports          # what players reported; hide <track> <reason> takes a track down
+low-range-admin results <track>  # the best results that stand in its tables; "strike <number>" takes a player out of all tables for good
 low-range-admin room             # how full the space for tracks is, and the 30 largest; "room 100" lists 100
 low-range-admin delete <track>   # delete a track for good, or several; this cannot be undone
 low-range-admin switch games off # no new games; also: uploads, contact

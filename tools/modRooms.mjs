@@ -9,12 +9,15 @@
 //
 //   room.name             'lab-steps', or 'world'
 //   room.server           'dev' on the dev server, where every page drives its own truck, and 'game' on the game server, which drives them all and has the mod's rules on each
-//   room.drivers          a Set of { id, key, name, car, kit, pose }: `key` stays the same when a driver reloads the page,
-//                         `pose` is the newest one (see together.js), or null
+//   room.drivers          a Set of { id, key, name, car, kit, pose, account }: `key` stays the same when a driver reloads the page,
+//                         `pose` is the newest one (see together.js), or null. `account` is a name for a signed-in player that is the same each time they come
+//                         and says nothing else, once they agreed that mods keep their results and show them with their name; '' for everyone else, and on the dev server
 //   room.lab()            the lab as its file has it, or null in the open world and for a lab that is only in a browser (a promise)
 //   room.lanes()          the timed lanes of that lab, as plain data (src/lanes.js); none where room.lab() is null (a promise)
 //   room.send(driver, m)  to one driver;   room.tell(m, except)   to all of them, or all but one
 //   room.rule(driver, m)  to the mod's rules on that driver's world, as their message(m), where the server drives the trucks: plain data. It does nothing on the dev server
+//   room.store            what the mod keeps on this track, on a server that has a database (src: server/store.mjs). get(key, driver), set(key, value, driver) for one driver,
+//                         without the driver for the track as a whole; all(key) for everybody's as [{ account, value }]; drop(key, account). On the dev server nothing is kept
 //   room.every(ms, fn)    a timer that ends with the room
 //   room.note(what, data) something for the server's record of activity, where it keeps one. A list `table` in the data may name
 //                         drivers by their `key`; the record gets the drive of each in its place. No names: they are known from the drive
@@ -72,10 +75,10 @@ export class ModRooms {
    * called(room name): the words for a room in what the server says; left out, its name. For a server whose rooms go by a name that is not to be printed: on the
    * game server it is the game's code, which lets people in.
    * server: what room.server says. toRules(room name, mod id, me, m): what a part has for its rules on a driver's world, and dropped(room name, mod id): a part has stopped, and its rules are
-   * to come off that track. Both are for a server that drives the trucks, and are left out by one that does not.
+   * to come off that track. keeps(room name, mod id): where a mod's part keeps things, as Store.keeps in server/store.mjs, or null for nowhere. All three are for a server that drives the trucks, and are left out by one that does not.
    */
-  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null, lanesOf = null, note = () => {}, called = (name) => name, server = 'dev', toRules = () => {}, dropped = () => {} }) {
-    this.note = note; this.called = called; this.server = server; this.toRules = toRules; this.dropped = dropped;
+  constructor({ root, allowed = null, linger = 60000, most = 128, say = console.error, labOf = null, lanesOf = null, note = () => {}, called = (name) => name, server = 'dev', toRules = () => {}, dropped = () => {}, keeps = () => null }) {
+    this.keeps = keeps; this.note = note; this.called = called; this.server = server; this.toRules = toRules; this.dropped = dropped;
     this.labOf = labOf || ((name) => (name.startsWith('lab-') ? readLab(root, name.slice(4)).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }) : Promise.resolve(null)));
     this.lanesOf = lanesOf || (async (name) => { const def = await this.labOf(name); return def ? lanesOn((await buildLab(def)).terrain) : []; });
     this.root = root; this.allowed = allowed && new Set(allowed); this.linger = linger; this.most = most; this.say = say;
@@ -91,7 +94,7 @@ export class ModRooms {
   async join(me, room, ground, ids) {
     const mine = me.modded = new Map(), was = me.driver;   // a new list for every join: a late answer to an old one is dropped
     if (!ids.length) return;
-    const driver = me.driver = was || { get id() { return me.id; }, get key() { return me.key; }, get name() { return me.name; }, get car() { return me.car; }, get kit() { return me.kit; }, get pose() { return me.pose; }, me };
+    const driver = me.driver = was || { get id() { return me.id; }, get key() { return me.key; }, get name() { return me.name; }, get car() { return me.car; }, get kit() { return me.kit; }, get pose() { return me.pose; }, get account() { return me.modName || ''; }, me };
     for (const id of ids) {
       const may = await this.allows(id);
       if (me.modded !== mine) return;                     // gone, or on another track, meanwhile
@@ -170,8 +173,24 @@ export class ModRooms {
       tell: (m, except) => { if (at.dead) return; const text = JSON.stringify({ t: 'mod', mod: id, m }); for (const d of at.drivers) if (d !== except) d.me.conn.send(text); },
       rule: (driver, m) => { if (!at.dead && at.drivers.has(driver)) this.toRules(name, id, driver.me, m); },
       note: (what, data) => { try { this.note(name, id, String(what), data); } catch { /* the mod can do nothing about it */ } },
+      store: this._store(at),
       every: (ms, fn) => { if (at.closed) return; const t = setInterval(() => this._try(at, fn), ms); t.unref?.(); at.timers.push(t); },
     }) || {};
+  }
+
+  /** room.store: as game.store of a page whose browser keeps nothing, where there is no place for it or the database does not answer. That ends no mod: it is told, and can go on. */
+  _store(at) {
+    const on = (what, otherwise) => (...args) => {
+      const keep = at.dead ? null : this.keeps(at.name, at.id);
+      if (!keep) return otherwise;
+      try { return what(keep, ...args); } catch (e) { this.say(`The mod "${at.id}" could not reach what it keeps in the database, so a result may be missing. The game goes on. If this comes again, see that the disk is not full and that no other program has the database open.\n  ${lines(e)}`); return otherwise; }
+    };
+    return {
+      get: on((k, key, driver) => (driver && !driver.account ? null : k.get(key, driver?.me.account)), null),
+      set: on((k, key, value, driver) => (driver && !driver.account ? false : k.set(key, value, driver?.me.account)), false),
+      all: on((k, key) => k.all(key), []),
+      drop: on((k, key, account) => k.drop(key, account), false),
+    };
   }
 
   _call(at, hook, ...args) { if (!at.dead && at.part[hook]) this._try(at, () => at.part[hook](...args)); }
