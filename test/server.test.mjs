@@ -635,6 +635,7 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   const { rows } = await recorded('metrics', { from: 0 }, (x) => x.rows.some((y) => y.c['requests auth 3xx'])), names = new Set(rows.flatMap((x) => [...Object.keys(x.g), ...Object.keys(x.c)]));
   const [one] = rows, wanted = ['cpu', 'memory', 'heap', 'loop', 'load', 'machine free', 'disk free', 'file store', 'file activity', 'games', 'drivers', 'lines', 'worker busy', 'worker late', 'worker 1 busy', 'worker 1 late', 'worker 1 drivers', 'request ms', 'request ms page', 'request ms api', 'check ms', 'bytes in', 'bytes out', 'messages in', 'requests page 2xx', 'requests page 4xx', 'requests api 2xx', 'requests api 4xx', 'requests auth 3xx', 'requests health 2xx', 'errors'];
   check(wanted.every((n) => names.has(n)) && one.c['bytes out'] > 1e4 && one.g.memory[0] > 30 && rows.every((x, i) => !i || x.at > rows[i - 1].at) && ![...names].some((n) => /[/?.:]/.test(n)), `measured: ${names.size} things in ${rows.length} minutes; missing: ${wanted.filter((n) => !names.has(n)).join(', ') || 'none'}`);
+  s.meters._note = () => {};   // the counters begin anew when a minute ends, and it may end during any of the next checks: till they are through it does not
   const line = [...s.online.lines].find((l) => l.name && l.game?.code === g.code), had = { ...s.meters.c };
   Object.defineProperty(line.conn, 'waiting', { configurable: true, value: 200 * 1024 }); await until(() => (s.meters.c['snapshots skipped'] || 0) > (had['snapshots skipped'] || 0)); Object.defineProperty(line.conn, 'waiting', { configurable: true, value: 2e6 }); await r.closed;
   check(line.written === line.conn.socket.bytesWritten && s.meters.c['pages hung up on'] > (had['pages hung up on'] || 0), 'measured: snapshots a slow page does not get, pages hung up on, and the bytes of a line up to its end');
@@ -651,6 +652,7 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
     for (const x of [wish('/nope'), wish('/api/play', `Host: localhost:${port}\r\nOrigin: http://elsewhere\r\n`), wish('/api/play').replace('Version: 13', 'Version: 8')]) { const q = raw(); q.write(x); await until(() => q.got); q.destroy(); }
     check(more('lines refused') === 3, 'measured: connections of pages that were refused');
   }
+  delete s.meters._note;
   // Errors: a sign-in, a game that breaks, and a request that does.
   const at = printed.length; await new Browser().ask('GET', '/auth/google/callback?state=nonsense&code=hush'); const bad = open({ data: 7 }), bad2 = open({ data: 7 }); await until(() => !s.online.get(bad.code) && !s.online.get(bad2.code));
   s.online.list = () => { throw new TypeError('no list, says 192.0.2.7'); }; const broken = await bob.ask('GET', '/api/games'); delete s.online.list;
@@ -753,13 +755,15 @@ let ending;
 {
   const g = await newGame(url, { kind: 'lab', id: 'steps' }), r = join(g.code); await r.hear((m) => m.t === 'welcome'); ending = s.online.get(g.code).id; await sleep(1200);
   const done = s.drain(1); await sleep(50);
+  // The minute may end between the request that is refused and the end of the server. So that one is looked for from its minute on, and the last sample goes by a count of its own, made as the meters close.
+  const from = Math.floor(Date.now() / 60e3) * 60e3, shutMeters = s.meters.close; s.meters.close = function () { this.count('at the end'); shutMeters.call(this); };
   const refused = await bob.ask('POST', '/api/games', { kind: 'lab', id: 'steps' }), still = (await bob.ask('GET', '/api/online')).body.draining && s.online.games.size > 0, late = join(g.code), in2 = await late.hear((m) => m.t === 'welcome');
   for (const x of [...s.online.games.values()]) s.online.end(x, 'closing');
   await done; let shut = 0; s.online.attach({ close(code) { shut = code; } }, '192.0.2.1');
   check(shut === 1001 && refused.code === 503 && refused.body.moved && still && in2.id && r.said.some((m) => m.t === 'bye') && await why(() => fetch(url)) !== '', 'closing: no new games, those there are go on and can still be joined, and with the last one the server ends');
   const kept = new ActivityStore(path.join(data, 'activity.db')), end = kept.ask('game', { id: ending }), log = kept.ask('events', { type: 'started,closing' }).rows.map((e) => e.type), still2 = kept.list('SELECT id FROM drives WHERE ended IS NULL').length + kept.list('SELECT id FROM games WHERE ended IS NULL').length; kept.close();
   const kept2 = new ActivityStore(path.join(data, 'activity.db')), rows = kept2.ask('metrics', { from: 0 }).rows; kept2.close();
-  check(rows.at(-1).at === Math.floor(rows.at(-1).at / 60e3) * 60e3 && rows.at(-1).c['requests api 5xx'] >= 1 && !s.meters.on, 'closing: the last measurements are on record too');
+  check(rows.every((r) => r.at % 60e3 === 0) && rows.at(-1).c['at the end'] === 1 && rows.some((r) => r.at >= from && r.c['requests api 5xx'] >= 1) && !s.meters.on, 'closing: the last measurements are on record too');
   check(end.game.why === 'closing' && end.drives.length === 2 && end.drives.every((d) => d.why === 'closing') && end.drives.some((d) => d.seconds >= 1 && d.points > 0) && still2 === 0 && log.join() === 'closing,started', 'closing: the ends of the last games are on record, up to where the trucks were');
   // The same server when it is to keep no record.
   const o = await start({ ...config, activityDays: 0 }, { say: () => {} }), well = (await bob.ask('GET', '/healthz')).code, g0 = await newGame(url, { kind: 'lab', id: 'steps' }), r0 = join(g0.code), in0 = await r0.hear((m) => m.t === 'welcome');
