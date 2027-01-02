@@ -316,10 +316,21 @@ const field = (f, surf = SURF.DIRT) => Object.assign(analyticGround(f, surf), { 
     const v = game.drivers.get(1).vehicle, D = v.damage, m = all.get(1).p.v;
     if (at(now, 4)) { D.state[ENGINE] = 0.3; D.refresh(); } if (at(now, 4.5)) seen.worn = m.damage.wear(ENGINE);
     if (at(now, 5)) { D.state[WHEEL + 1] = 1; D.refresh(); } if (at(now, 5.5)) seen.off = m.wheels[1].off;
-    if (at(now, 8.5)) { seen.mended = [bits(m), bits(v)]; seen.wait = [m.damage.wait, D.wait]; } if (at(now, 12.5)) seen.held = [m.chassis.pz, v.chassis.pz];
+    if (at(now, 8.5)) { seen.mended = [bits(m), bits(v)]; seen.wait = [m.recovery.wait, v.recovery.wait]; } if (at(now, 12.5)) seen.held = [m.chassis.pz, v.chassis.pz];
   }, undefined, { damage: true });
   const away = [pages.get(1).p.v.chassis.pz, g.drivers.get(1).vehicle.chassis.pz];
   check(Math.abs(seen.worn - 0.3) < 1e-6 && seen.off && seen.mended.join() === '0,0' && Math.abs(seen.wait[0] - seen.wait[1]) < 0.25 && seen.wait[1] > 4 && Math.max(...seen.held.map(Math.abs)) < 0.6 && Math.min(...away) > 3 && Math.abs(away[0] - away[1]) < 2, `damage: what only the server saw the page takes over within half a second, a worn engine as well as a wheel that is off. R repairs the truck on both, which hold it for ${seen.wait[1].toFixed(1)} s more half a second later, and then it drives`);
+}
+{
+  // Recovered from the top of a rock, without damage in the game: page and server each look for a place, and have to find the same.
+  const ground = field((x, z) => 0.75 * Math.exp(-(((x * x + z * z) / 0.18) ** 2)) + 0.05 * Math.sin(1.3 * x) * Math.sin(0.9 * z)), seen = {}, at = (now, t) => Math.abs(now - t) < 0.0084;
+  const { g, pages } = online(ground, 0.05, 0.01, [{ put: { x: 0, z: 0, heading: 0.3 }, drive: (now, page) => { if (at(now, 5) || at(now, 5.3)) (seen.said ??= []).push(page.p.send({ type: 'recover' })); return [now > 5 ? 1 : 0, 0, 0, 0]; } }], 9, (now, game, all) => {
+    const v = game.drivers.get(1).vehicle, m = all.get(1).p.v, c = v.chassis, d = m.chassis;
+    if (at(now, 4.9)) { seen.from = [c.px, c.pz]; seen.before = all.get(1).p.stats.corrections; }
+    if (at(now, 5.7)) { seen.gap = Math.hypot(c.px - d.px, c.py - d.py, c.pz - d.pz); seen.far = Math.hypot(c.px - seen.from[0], c.pz - seen.from[1]); seen.wait = [v.recovery.wait, m.recovery.wait]; seen.after = all.get(1).p.stats.corrections; }
+  });
+  const away = [pages.get(1).p.v.chassis, g.drivers.get(1).vehicle.chassis].map((c) => Math.hypot(c.px, c.pz));
+  check(seen.far > 0.4 && seen.far < 2.5 && seen.gap < 0.02 && seen.said.join() === ',recovering' && seen.wait.every((w) => w > 0.1 && w < 0.5) && seen.after === seen.before && Math.min(...away) > 4, `recovery: a truck on a rock is put ${seen.far.toFixed(1)} m away by page and server alike, to within ${(seen.gap * 1000).toFixed(1)} mm and without a correction, and after a second it drives on`);
 }
 {
   // What the others are told, by a game: once for each change, and whoever comes later too.

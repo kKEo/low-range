@@ -18,7 +18,7 @@ export const TABLE = [
   ...part('engine', 'Engine', 4.5e4, 18000, 'The nose against anything'),
   ...part('body', 'Body', 3.2e4, 22000, 'The body against anything, but for what its frame bears from below'),
   row('damage.trees', 1, 0, 10, '', 'The share of a tree\'s push that counts as damage. The crash itself stays the same'),
-  row('damage.repair.least', 1, 0, 60, 's', 'How long the repair of a scratch takes'),
+  row('damage.repair.least', 1, 0, 60, 's', 'How long the repair of a scratch takes, and how long a whole truck stands that is recovered'),
   row('damage.repair.most', 5, 0, 60, 's', 'How long the repair of a broken part takes'),
 ];
 

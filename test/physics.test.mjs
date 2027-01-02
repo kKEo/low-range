@@ -362,7 +362,7 @@ test('which wheels steer, brake and take the handbrake comes from the config', (
 test('the step is a list of parts, and a new part is added without touching it', () => {
   const v = new Vehicle(new Ground(() => 0, SURF.ASPHALT)), plain = new Vehicle(new Ground(() => 0, SURF.ASPHALT));
   const names = v.parts.map((p) => p.constructor.name).join(', ');
-  assert.equal(names, 'Damage, Steering, SolidAxle, SolidAxle, Tyres, BodyContacts, Trunks, Aero, Wading, Brakes, Driveline');
+  assert.equal(names, 'Recovery, Damage, Steering, SolidAxle, SolidAxle, Tyres, BodyContacts, Trunks, Aero, Wading, Brakes, Driveline');
   // A dead weight dragged on a rope: it pulls back on the chassis, harder the faster it goes, and counts the metres.
   class Drag {
     constructor(truck) { this.v = truck; this.state = new Float64Array(1); this.afters = 0; }

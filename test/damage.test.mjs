@@ -5,6 +5,7 @@ import { Vehicle } from '../src/physics/vehicle.js';
 import { analyticGround } from '../src/physics/ground.js';
 import { TruckContacts } from '../src/physics/contact.js';
 import { PARTS, PLACES, WHEEL, SPRING, STEERING, ENGINE, BODY } from '../src/physics/damage.js';
+import { SETTLE } from '../src/physics/recovery.js';
 import { VEHICLE, ENV } from '../src/physics/config.js';
 import { tuned, BUILT_IN, TABLE } from '../src/tuning.js';
 import { SURF } from '../src/surfaces.js';
@@ -47,7 +48,7 @@ const broken = (v, ...parts) => { for (const p of parts) v.damage.state[p] = 1; 
   const [s1, s2, t1, t2] = [step({}), step({ 'damage.trees': 0.5 }), tree({}), tree({ 'damage.trees': 0.5 })];
   check(all(s1).join() === all(s2).join() && wheel(s1) > 0 && t2.damage.wear(BODY) < t1.damage.wear(BODY) * 0.5 && t2.damage.wear(ENGINE) < t1.damage.wear(ENGINE) * 0.5 && Math.abs(t1.chassis.pz - t2.chassis.pz) < 1e-9, `tuning: with half of a tree's push counted, a tree wears the body by ${pc(t2.damage.wear(BODY))} in place of ${pc(t1.damage.wear(BODY))} and stops the truck at the same place, and a step wears what it did`);
   const long = broken(fresh(flat(), { tuning: { 'damage.repair.most': 11 } }), WHEEL), short = broken(fresh(flat(), { tuning: { 'damage.repair.least': 0, 'damage.repair.most': 0 } }), WHEEL); for (const v of [long, short]) v.recover();
-  check(long.damage.wait === 11 && short.damage.wait === 0 && short.damage.worst === 0, 'tuning: the repair takes the time that is set, or none');
+  check(long.recovery.wait === 11 && short.recovery.wait === SETTLE && short.damage.worst === 0, `tuning: the repair takes the time that is set, or with none the ${SETTLE} s in which the truck sinks onto its wheels`);
   const w = new World(flat(), { ...ENV, tuning: tuned({ 'damage.trees': 0.3 }).numbers }); check(w.add(VEHICLE, { x: 0, z: 0, heading: 0 }).damage.trees === 0.3 && new World(flat()).add(VEHICLE, { x: 0, z: 0, heading: 0 }).damage.trees === 1, 'tuning: a world hands its numbers to the trucks in it');
 }
 {
@@ -104,13 +105,13 @@ const broken = (v, ...parts) => { for (const p of parts) v.damage.state[p] = 1; 
     const world = new World(flat()); world.damage = true; world.events.length = 0; const v = world.add(VEHICLE, { x: 0, z: 0, heading: 0 });
     for (let i = 0; i < 500; i++) world.tick();
     for (const [p, x] of wear) v.damage.state[p] = x; v.damage.refresh(); world.tick();
-    world.send({ type: 'recover' }); const wait = v.damage.wait, whole = v.damage.worst === 0 && !v.damage.broken && v.wheels.every((w) => !w.off); let gone = 0;
+    world.send({ type: 'recover' }); const { wait } = v.recovery, whole = v.damage.worst === 0 && !v.damage.broken && v.wheels.every((w) => !w.off); let gone = 0;
     for (let i = 0; i < 8000 && !gone; i++) { if (i % 16 === 0) world.send({ type: 'drive', fwd: 1, back: 0, steer: 0, hand: 0, dt: 0.016 }); if (i === 1000) world.send({ type: 'recover' }); world.tick(); if (v.chassis.pz > 0.3) gone = i / 1000; }
     return { wait, whole, gone };
   };
   const none = run([]), half = run([[BODY, 0.5]]), off = run([[WHEEL, 1]]);
-  check(none.wait === 0 && none.whole && half.wait === 3 && half.whole && off.wait === 5 && off.whole && off.gone > 5 && off.gone < 6.5 && half.gone > 3 && half.gone < 4.5,
-    `repair: a wheel that is off takes ${off.wait} s, and with the pedal down all the while, and R pressed a second time, the truck is away after ${off.gone.toFixed(1)} s; a body worn by half takes ${half.wait} s; a whole truck is not held`);
+  check(none.wait === 1 && none.whole && none.gone > 1 && none.gone < 2.5 && half.wait === 3 && half.whole && off.wait === 5 && off.whole && off.gone > 5 && off.gone < 6.5 && half.gone > 3 && half.gone < 4.5,
+    `repair: a wheel that is off takes ${off.wait} s, and with the pedal down all the while, and R pressed a second time, the truck is away after ${off.gone.toFixed(1)} s; a body worn by half takes ${half.wait} s; a whole truck is held for ${none.wait} s`);
 }
 {
   const { terrain } = await buildLab(await readLab(ROOT, 'steps')), world = new World(terrain), heard = []; world.damage = true;
@@ -118,7 +119,7 @@ const broken = (v, ...parts) => { for (const p of parts) v.damage.state[p] = 1; 
   const v = world.add(VEHICLE, terrain.zones[0]), run = world.runs[0];
   for (let i = 0; i < 6000 && run.state !== 'running'; i++) { if (i % 16 === 0) world.send({ type: 'drive', fwd: 0.4, back: 0, steer: 0, hand: 0, dt: 0.016 }); world.tick(); }
   broken(v, WHEEL + 1, ENGINE); world.tick(); world.tick(); const told = world.events.filter((e) => e.type === 'broke'), first = told.map((e) => e.part.id).join();
-  world.send({ type: 'recover' }); world.tick(); const counted = run.recoveries; broken(v, SPRING); world.tick(); world.send({ type: 'start', value: 0 }); const at = [v.damage.wait, v.damage.worst];
+  world.send({ type: 'recover' }); world.tick(); const counted = run.recoveries; broken(v, SPRING); world.tick(); world.send({ type: 'start', value: 0 }); const at = [v.recovery.wait, v.damage.worst];
   check(first === 'wheel-fr,engine' && told.every((e) => e.car === 0 && e.part.name) && heard.join() === 'wheel-fr,engine,spring-fl' && counted === 1 && at[0] === 0 && at[1] === 0, `events: each part that breaks is told once, to the page and to the rules of a mod (${heard.join(', ')}); in a timed run R counts as a recovery; a start gives a whole truck at once`);
   broken(v, WHEEL); world.damage = false; world.tick();
   check(!v.wheels[0].off && v.damage.worst === 0 && !world.damage, 'switched off while a wheel is missing, the truck is whole again');

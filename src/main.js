@@ -546,7 +546,11 @@ async function boot() {
     KeyB() { if (send({ type: 'air', value: !vehicle.aired }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} cannot air its tyres down on the move.`); return; } hud.toast(vehicle.aired ? `Tyres aired down to ${fit.airDown.low} bar: longer footprint, more grip on sand, mud and rock.` : `Tyres back at ${fit.airDown.road} bar road pressure.`); },
     KeyK() { if (send({ type: 'abs', value: !vehicle.abs }) === REFUSED.NOT_FITTED) { hud.toast(`${vehicle.cfg.name} has no ABS: its wheels can lock.`); return; } hud.toast(vehicle.abs ? 'ABS on (it switches itself off in low range).' : 'ABS off: the wheels can lock.'); },
     KeyC() { hud.toast(`Camera: ${rig.next()}`, 1.5); },
-    KeyR() { send({ type: 'recover' }); const { wait } = vehicle.damage; hud.toast(mendWords(wait), Math.max(2, wait)); },
+    KeyR() {
+      const worn = vehicle.damage.worst > 0, result = send({ type: 'recover' }), { wait } = vehicle.recovery;
+      if (result === null) mends = worn;
+      if (wait > 0) hud.toast(mendWords(wait, mends), Math.max(2, wait));   // a mod may have done something else instead, and has its own to say
+    },
     KeyN() { hud.toast(sound.toggle() ? 'Sound off.' : 'Sound on.', 1.5); },
     KeyV() { setNature((nature.level + 1) % NATURE.length, nature.on); hud.toast(`Nature: ${NATURE[nature.level].name}. ${NATURE[nature.level].tip}`, 3); },
     KeyP() { if (line) { hud.toast('An online game does not stop: the others drive on.'); return; } paused = !paused; hud.toast(paused ? 'Paused. Press P to carry on.' : 'Running.', paused ? 1e6 : 1.5); },
@@ -609,7 +613,7 @@ async function boot() {
   const IDLE = [0, 0, 0, 0], padKey = (code) => act(code);
   let last = performance.now(), zoneT = 0, roofT = 0;
   let runSaid = '', runT = 0;   // what was said of the last timed run, and for how many seconds that is still news
-  let worn = 0, mending = 0;   // how worn the truck was after the last frame, all its parts together, and how long its repair still took
+  let worn = 0, mending = 0, mends = false;   // how worn the truck was after the last frame, all its parts together, for how long a recovery still held it, and whether that one had anything to repair
   let lapsOf = null, lapsSeen = 0;   // the timed run that was looked at last, and how many of its laps were over then
   /** Is the eye high enough above the truck's floor for the body to hide what is under the bonnet and the floor? */
   const hidesBelly = (c, eye) => {
@@ -644,8 +648,8 @@ async function boot() {
       if (world.damage) {
         const D = vehicle.damage, was = worn; worn = D.sum;
         if (worn > was + 0.01 && !broke) sound.hit((worn - was) * 3);
-        if (mending > 0 && !D.wait && mending <= ran + 0.01) hud.toast('Repaired. Drive on.', 2);   // a start ends the wait as well, and has its own to say
-        mending = D.wait;
+        if (mends && mending > 0 && !vehicle.recovery.wait && mending <= ran + 0.01) hud.toast('Repaired. Drive on.', 2);   // a start ends the wait as well, and has its own to say
+        mending = vehicle.recovery.wait;
       }
       loose.update(ran);
       if (report && alone) report.step(ran, driving && (!game || report.drive !== null || fwd > 0 || back > 0));   // whom a game left alone drives on once they touch a pedal
@@ -676,7 +680,7 @@ async function boot() {
     const seated = driving && !editor.active && rig.inCab;
     document.body.classList.toggle('in-cab', seated && hasDials); truck.seated(seated); truck.wreck.onBonnet(driving && !editor.active && rig.onBonnet);
     showTouch();
-    hud.update(vehicle, dt); harm.update(vehicle.damage, world.damage && driving && !editor.active);
+    hud.update(vehicle, dt); harm.update(vehicle.damage, vehicle.recovery.wait, world.damage && driving && !editor.active);
     lens.among(terrain.trees, focus.x, focus.z, dt);
     if (!workshop.open) { lens.render(scene, camera, driving && !paused && !editor.active ? { dt, vehicles: [vehicle, ...others.vehicles()] } : null, rig.cut); rig.cut = false; }
   }

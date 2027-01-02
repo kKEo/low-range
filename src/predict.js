@@ -13,9 +13,10 @@ import { applyCommand } from './commands.js';
 import { Body } from './physics/body.js';
 import { TruckContacts } from './physics/contact.js';
 import { alike } from './physics/damage.js';
+import { clear } from './physics/recovery.js';
 
 const KEPT = 256;               // ticks that can be gone back over
-const SAME = { place: 0.01, turn: 0.004, speed: 0.06 };   // closer than this the server's truck is this one
+const SAME = { place: 0.01, turn: 0.004, speed: 0.06, held: 0.1 };   // closer than this the server's truck is this one
 const TOUCH = 12;               // metres within which another truck may be bumped into before the next snapshot
 const SNAP = 3;                 // metres from which a jump is shown as one
 const FADE = 0.11;              // seconds in which a jump fades to a third
@@ -48,7 +49,6 @@ export function displace(v, d, q) {
 
 // --- another truck, drawn where it is expected to be: it rides the ground there ----------------------------
 
-const TREAD = Array.from({ length: 13 }, (_, i) => [i / 6 - 1, Math.sqrt(1 - (i / 6 - 1) ** 2)]);   // points along the lower half of a tyre, in radii: how far ahead of its middle, and how far below it
 const _g = new Float64Array(3), _a = new Float64Array(3), _b = new Float64Array(3);
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 /** A small turn of a truck with this heading: its nose up by `pitch` and its left side up by `roll`, radians. */
@@ -58,13 +58,6 @@ const nudge = (body, up, q) => displace({ chassis: body, axles: [] }, [0, up, 0]
 
 /** Where the middle of a wheel is. The list is used again by the next call. */
 const middle = (v, w) => v.axles[w.axle].body.toWorld(w.lx, 0, 0, _a);
-/** How far a wheel is above its seat, which is the lowest its middle can be where it is, for the ground under its tread. Less than nothing where the ground presses the tyre in. */
-function clear(v, w) {
-  const b = v.axles[w.axle].body, [x, y, z] = middle(v, w), R = v.cfg.tire.radius, way = Math.atan2(b.r02, b.r22) + w.steer, fx = R * Math.sin(way), fz = R * Math.cos(way);
-  let seat = -Infinity;
-  for (const [ahead, below] of TREAD) { v.terrain.probe(x + ahead * fx, z + ahead * fz, _g); seat = Math.max(seat, _g[0] + below * R); }
-  return y - seat;
-}
 
 /**
  * How steep the ground goes up on the way of a truck that is moved on by x and z: metres a metre, less than nothing for down. It is the mean of the middle
@@ -156,7 +149,7 @@ export class Predictor {
   constructor(world, say) {
     this.world = world; this.v = world.vehicles[0]; this.say = say;
     this.contacts = new TruckContacts(); this.me = this.contacts.add(this.v.chassis, this.v.cfg, this.v);
-    this.wearAt = this.v.stateSize - this.v.parts.reduce((n, p) => n + (p.state ? p.state.length : 0), 0);   // where in its state the damage begins: what its parts carry comes last, and damage is the first of them
+    this.heldAt = this.v.stateSize - this.v.parts.reduce((n, p) => n + (p.state ? p.state.length : 0), 0);   // where in its state the seconds are for which a recovery holds it, and after them the damage: what its parts carry comes last, and these two are the first of them
     this.others = new Map();      // id -> { entry, body } where another truck is expected to be now; ride: how its body rides where it is drawn (see bring)
     this.live = false;
     this.next = 1;                // the tick that comes next
@@ -312,7 +305,7 @@ export class Predictor {
   _same(a, b) {
     const place = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), speed = Math.hypot(a[7] - b[7], a[8] - b[8], a[9] - b[9]);
     const turn = 1 - Math.abs(a[3] * b[3] + a[4] * b[4] + a[5] * b[5] + a[6] * b[6]);
-    return place < SAME.place && speed < SAME.speed && turn < SAME.turn * SAME.turn / 8 && (!this.v.damage.on || alike(a, b, this.wearAt));
+    return place < SAME.place && speed < SAME.speed && turn < SAME.turn * SAME.turn / 8 && Math.abs(a[this.heldAt] - b[this.heldAt]) < SAME.held && (!this.v.damage.on || alike(a, b, this.heldAt + 1));
   }
 
   _again(input) {

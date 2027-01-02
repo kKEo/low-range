@@ -178,7 +178,7 @@ const join = (game, more = {}) => { const r = new Robot(url, { game, ...more });
   const broke = await b.hear((m) => m.t === 'damage' && m.d.slice(0, 4).includes(100), 20000); await sleep(300); const c = join(g.code, { name: 'Cy' }), late = (await c.hear((m) => m.t === 'welcome')).peers, hers = late.find((p) => p.id === wa.id), his = late.find((p) => p.id === b.id);
   const from = b.said.length; a.drive = () => [0, 0, 0, 1]; await sleep(1500); a.commands.push({ type: 'start', value: 0 }); await until(() => b.said.slice(from).some((m) => m.t === 'damage' && !m.d.length)); const mended = b.said.slice(from).some((m) => m.t === 'damage' && m.id === wa.id && !m.d.length), texts = b.said.filter((m) => m.t === 'damage').map((m) => JSON.stringify(m.d));
   check(broke.id === wa.id && hers.d.slice(0, 4).includes(100) && !his.d && !a.said.some((m) => m.t === 'damage') && mended && texts.every((t, i) => t !== texts[i - 1]), `damage: the others are told once per change (${texts.length} times), whoever comes later sees what is broken, a start makes it whole for all, and what a page says of damage nobody hears`);
-  check(![...x.said, ...y.said].some((m) => m.t === 'damage') && x.state.length === a.state.length - 26 && x.snapshots > 20, 'damage: a game without it says nothing of it, and its snapshots are as they were');
+  check(![...x.said, ...y.said].some((m) => m.t === 'damage') && x.state.length === a.state.length - 25 && x.snapshots > 20, 'damage: a game without it says nothing of it, and its snapshots are as they were');
   for (const r of [a, b, c, x, y]) r.close();
   for (const { code } of [g, plain]) s.online.end(s.online.games.get(code), 'empty');   // or the checks below find the server full
 }
@@ -548,9 +548,10 @@ const guestOf = (browser, name) => { const { account, token } = s.store.guest(na
   // One address gets only so much on record. The games know nothing of that, and a drive that is on record keeps its sums.
   {
     const all = s.online.limits, g = (await cy.ask('POST', '/api/games', { kind: 'lab', id: 'surfaces' })).body, id = s.online.get(g.code).id; s.online.limits = new Limits({ come: [2, 1e9], did: [3, 1e9] });
-    const busy = (key) => { const r = join(g.code, { name: key, key, drive: () => [1, 0, 0, 0] }); r.commands.push(...Array.from({ length: 6 }, () => ({ type: 'recover' }))); return r; };
+    // A whole truck waits 1 s after a recovery, so the six presses come one after another, each after that wait.
+    const busy = (key) => { const r = join(g.code, { name: key, key, drive: () => [1, 0, 0, 0] }); r.done = (async () => { for (let i = 0; i < 6; i++) { r.commands.push({ type: 'recover' }); await sleep(1100); } })(); return r; };
     const [one, two] = [busy('manydrives11'), busy('manydrives22')]; await there(one); await there(two); await sleep(1000); const three = busy('manydrives33'), in3 = await there(three); await sleep(500); const lost = join('AAAAAA', { key: 'manydrives44' }); await lost.closed;
-    three.close(); await sleep(200); const again = busy('manydrives33'), back = await there(again); for (const r of [one, two, again]) r.say({ t: 'leave' }); await Promise.all([one, two, again].map((r) => r.closed));
+    three.close(); await sleep(200); const again = busy('manydrives33'), back = await there(again); await Promise.all([one.done, two.done, again.done]); for (const r of [one, two, again]) r.say({ t: 'leave' }); await Promise.all([one, two, again].map((r) => r.closed));
     const r = await recorded('game', { id }, (x) => x?.drives.length === 2 && x.drives.every((d) => d.ended)), did = r.events.filter((e) => !['joined', 'left', 'game made'].includes(e.type)), strangers = await Promise.all(['manydrives33', 'manydrives44'].map((k) => recorded('player', { id: `v:${fingerprint('tab', k)}` }, () => true)));
     check(in3.id && back.id === in3.id && r.drives.length === 2 && r.drives.every((d) => d.why === 'left' && d.recoveries === 6 && d.metres > 0) && did.length === 3 && did.every((e) => e.type === 'recovered') && strangers.join() === ',', `record: an address that begins many drives and does much in them is let in as ever, but not all of it goes on record (${r.drives.length} drives, ${did.length} events)`);
     s.online.limits = all;

@@ -10,6 +10,7 @@
 import { SURFACES, FLUIDS } from '../surfaces.js';
 import { TYRE_MODELS } from './tyres.js';
 import { Damage, WHEEL, SPRING, STEERING } from './damage.js';
+import { Recovery } from './recovery.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -561,8 +562,8 @@ export class Driveline {
   }
 }
 
-/** The parts of a truck on solid axles, in the order they run. Damage comes first: the others go by it. */
+/** The parts of a truck on solid axles, in the order they run. Recovery and damage come first: the others go by them. */
 export function buildParts(v) {
-  v.damage = new Damage(v);
-  return [v.damage, new Steering(v), ...v.axles.map((ax) => new SolidAxle(v, ax)), new Tyres(v), new BodyContacts(v), new Trunks(v), new Aero(v), new Wading(v), new Brakes(v), new Driveline(v)];
+  v.recovery = new Recovery(v); v.damage = new Damage(v);
+  return [v.recovery, v.damage, new Steering(v), ...v.axles.map((ax) => new SolidAxle(v, ax)), new Tyres(v), new BodyContacts(v), new Trunks(v), new Aero(v), new Wading(v), new Brakes(v), new Driveline(v)];
 }

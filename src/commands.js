@@ -13,7 +13,8 @@
 //   (a vehicle takes these four only as far as it is fitted for them: see "features" in its spec)
 //   { type: 'gearbox', value: 'manual' | 'auto' }
 //   { type: 'shift', value: 1 | -1 }                manual gearbox: one gear up or down, through R, N, 1 ..
-//   { type: 'recover' }                             back on its wheels, where it is, and repaired
+//   { type: 'recover' }                             back on its wheels, where it is or as near as it can stand, and
+//                                                   repaired: it is held for the seconds that takes (v.recovery.wait)
 //
 // Commands set a value; they never toggle. Sent twice, or late, a command still means the same.
 // The world adds two of its own, which also touch its rules: 'start' and 'place' (see world.js).
@@ -27,6 +28,7 @@ export const REFUSED = {
   AUTOMATIC: 'automatic',        // shifting by hand needs the manual gearbox
   ROLLING_BACK: 'rolling-back',  // stop before leaving reverse
   ROLLING: 'rolling',            // stop before selecting reverse
+  RECOVERING: 'recovering',      // it is being recovered already, and that goes no faster
   MOD: 'mod',                    // a game mod does not allow it just now; World.said has its words for the driver
 };
 
@@ -64,7 +66,7 @@ export function applyCommand(v, cmd) {
       if (cmd.value === 1) { if (d.gear === -1 && v.speed < -1) return REFUSED.ROLLING_BACK; d.select(d.gear + 1); return null; }
       if (cmd.value === -1) { if (d.gear === 0 && v.speed > 1) return REFUSED.ROLLING; d.select(d.gear - 1); return null; }
       return REFUSED.UNKNOWN;
-    case 'recover': v.recover(); return null;
+    case 'recover': return v.recover() ? null : REFUSED.RECOVERING;
     default: return REFUSED.UNKNOWN;
   }
 }

@@ -21,6 +21,7 @@ import { Drivetrain, TRANSFER } from './drivetrain.js';
 import { VEHICLE, ENV } from './config.js';
 import { buildParts } from './components.js';
 import { checkGround } from './ground.js';
+import { place, SETTLE } from './recovery.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -105,7 +106,7 @@ export class Vehicle {
 
   /** Put the truck on the ground at (x, z), nose towards heading (radians, 0 = +Z), with every part whole. */
   reset(x, z, heading) {
-    const T = this.terrain, c = this.chassis, cfg = this.cfg;
+    const T = this.terrain, cfg = this.cfg;
     T.probe(x, z, _G);
     let nx = -_G[1], ny = 1, nz = -_G[2];
     const nl = 1 / Math.hypot(nx, ny, nz); nx *= nl; ny *= nl; nz *= nl;
@@ -113,9 +114,15 @@ export class Vehicle {
     const d = fx * nx + fy * ny + fz * nz;
     fx -= d * nx; fy -= d * ny; fz -= d * nz;
     const fl = 1 / Math.hypot(fx, fy, fz); fx *= fl; fy *= fl; fz *= fl;
-    const lx = ny * fz - nz * fy, ly = nz * fx - nx * fz, lz = nx * fy - ny * fx;   // left = up x forward
     const hgt = cfg.rideHeight + 0.03;
-    c.px = x + nx * hgt; c.py = _G[0] + ny * hgt; c.pz = z + nz * hgt;
+    this._put(x + nx * hgt, _G[0] + ny * hgt, z + nz * hgt, nx, ny, nz, fx, fy, fz);
+  }
+
+  // Put the truck down, whole and at rest: its middle at (x, y, z), its roof towards n and its nose towards f, which are 1 long and square to each other.
+  _put(x, y, z, nx, ny, nz, fx, fy, fz) {
+    const c = this.chassis;
+    const lx = ny * fz - nz * fy, ly = nz * fx - nx * fz, lz = nx * fy - ny * fx;   // left = up x forward
+    c.px = x; c.py = y; c.pz = z;
     c.setBasis(lx, ly, lz, nx, ny, nz, fx, fy, fz); c.stop();
     for (const ax of this.axles) {
       const b = ax.body;
@@ -132,17 +139,23 @@ export class Vehicle {
     this.throttle = 0; this.brake = 0; this.steer = 0; this.steerIn = 0; this.handbrake = 0;
   }
 
-  /** Back on its wheels where it is, and whole again. What was worn takes its time: for that long the truck stands (applyDriver). */
+  /**
+   * Back on its wheels, whole again, and unhurt by it: where it is, or at the nearest place where it can stand (recovery.js). It is held there for
+   * as long as the repair takes, and a whole truck for as long as a scratch does. Returns false while it is held already: asked for twice, nothing is faster.
+   */
   recover() {
-    const D = this.damage, wait = Math.max(D.wait, D.repair);   // asked for twice, it does not go faster
-    this.reset(this.chassis.px, this.chassis.pz, this.heading);
-    D.wait = wait;
+    const R = this.recovery;
+    if (R.wait > 0) return false;
+    const wait = Math.max(SETTLE, this.damage.repair), p = place(this);
+    this._put(p.x, p.y, p.z, p.nx, p.ny, p.nz, p.fx, p.fy, p.fz);
+    R.wait = wait;
+    return true;
   }
 
   /** Driver inputs, once per frame (the 'drive' command). fwd / back are the two pedals of a keyboard or pad (0..1). */
   applyDriver(fwd, back, steer, handbrake, dt) {
     const d = this.drive, v = this.speed;
-    if (this.damage.wait > 0) { fwd = 0; back = 0; handbrake = 1; }   // it is being repaired
+    if (this.recovery.wait > 0) { fwd = 0; back = 0; steer = 0; handbrake = 1; }   // it is being repaired
     let thr = fwd, brk = back;
     if (!d.manual) {
       // Automatic: holding "back" at a standstill selects reverse, holding "forward" selects drive.
