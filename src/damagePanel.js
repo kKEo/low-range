@@ -22,8 +22,8 @@ export function brokenWords(damage) {
   return `Broken: ${list([...some(WHEEL, SPRING, 'wheels'), ...some(SPRING, STEERING, 'springs'), ...on.filter((i) => i >= STEERING).map((i) => PARTS[i].name)])}. ${help}`;
 }
 
-/** What R did, for a truck that now stands for `wait` seconds. */
-export const mendWords = (wait) => (wait > 0 ? `Back on your wheels. The repair takes ${seconds(wait)}.` : 'Recovered: back on your wheels.');
+/** What R did, for a truck that is held for `wait` seconds now. mends: was anything worn? */
+export const mendWords = (wait, mends) => `Back on your wheels. ${mends ? 'The repair takes' : 'You can drive on in'} ${seconds(wait)}.`;
 
 /** How a part is shown for its wear: how full, and as which colour of the page. What is broken is full and crossed out. */
 export const lookOf = (wear) => ({ full: wear < 0.01 ? 0 : Math.max(0.12, Math.min(1, wear)), colour: wear < 0.34 ? 'moss' : wear < 0.67 ? 'amber' : 'signal', crossed: wear >= 1 });
@@ -41,13 +41,13 @@ export class DamagePanel {
     this.mono = css('--mono'); this.shown = ''; this.words = '';
   }
 
-  /** Show how worn a truck is. on: is there damage at all, and somebody at the wheel? */
-  update(damage, on) {
+  /** Show how worn a truck is. held: the seconds for which a recovery still holds it. on: is there damage at all, and somebody at the wheel? */
+  update(damage, held, on) {
     const el = this.canvas; if (el.hidden === on) el.hidden = !on;
     if (!on) { this.shown = ''; return; }
-    el.classList.toggle('hurt', damage.worst >= 0.01 || damage.wait > 0);   // a small screen has it only then (index.html)
+    el.classList.toggle('hurt', damage.worst >= 0.01 || held > 0);   // a small screen has it only then (index.html)
     const w = el.clientWidth, h = el.clientHeight; if (!w) return;
-    const wait = Math.ceil(damage.wait), key = `${w} ${h} ${wait} ${PARTS.map((_, i) => Math.round(damage.wear(i) * 50)).join()} ${damage.broken}`;
+    const wait = Math.ceil(held), key = `${w} ${h} ${wait} ${PARTS.map((_, i) => Math.round(damage.wear(i) * 50)).join()} ${damage.broken}`;
     if (key === this.shown) return;
     this.shown = key;
     const words = wait ? `Damage: being repaired, ${seconds(wait)} to go` : `Damage: ${list(PARTS.map((p, i) => [p.name, Math.round(damage.wear(i) * 100)]).filter(([, x]) => x > 0).map(([name, x]) => (x >= 100 ? `${name} broken` : `${name} ${x} %`))) || 'none'}`;

@@ -64,7 +64,7 @@ Game mods has no row where the server offers none, and Company has none on a sit
 | `M`, then `E` `Q` | Manual gearbox, shift up and down |
 | `1` … `9`, `0` | Jump to an obstacle (on a lab track: to a start) |
 | `C` | Camera: chase, driver's seat, bonnet, front axle, rear axle, overhead. Drag to look round, scroll to zoom. |
-| `R` | Recover: back on your wheels, and repaired (see Damage) |
+| `R` | Recover: back on your wheels, where you are or at the nearest place where the truck can stand, and repaired (see Damage) |
 | `K`, `N`, `P`, `H` | ABS, sound, pause, help |
 | `V` | Nature: trees only, bushes, undergrowth, realistic |
 | `X` | Full screen |
@@ -106,7 +106,9 @@ broken. On a touch screen the indicator is smaller, and there only once somethin
 
 Driving the labs as their starts say does no damage to the stock truck. A drop of 2 m costs a wheel about a fifth, and a 50 cm step
 at 54 km/h costs it the whole wheel. `R` repairs everything, and the truck stands for 1 to 5 seconds meanwhile, by how worn its
-worst part was; in a timed run it counts as a recovery. Going to a start repairs it at once.
+worst part was. A whole truck stands for 1 second, also with Damage switched off. Being recovered does no damage of its own: the truck is set down
+softly, and where there is a rock under its floor, a tree in the way or the ground is too steep, it is put at the nearest better place, 3 m away at most.
+In a timed run it counts as a recovery. Going to a start repairs it at once.
 
 To be without, switch **Damage** off under **Set-up** on the start card. The choice is kept in the browser, and medals and best times
 are the same with and without. In an online game the game decides: whoever makes it leaves **Trucks take damage** ticked, or not.
@@ -127,7 +129,7 @@ other than built in:
 | `damage.<part>.from` | `wheel` 65000, `spring` 115000, `steering` 35000, `engine` 45000, `body` 32000 N | Only what a load has above this counts. Higher: small hits do nothing |
 | `damage.<part>.takes` | `wheel` 3200, `spring` 1200, `steering` 2000, `engine` 18000, `body` 22000 N s | How much of that breaks the part. Twice as high: half the damage |
 | `damage.trees` | 1 | The share of a tree's push that counts as damage. The crash itself stays the same |
-| `damage.repair.least`, `damage.repair.most` | 1 s, 5 s | How long a scratch takes to repair, and a broken part |
+| `damage.repair.least`, `damage.repair.most` | 1 s, 5 s | How long a scratch takes to repair, and a broken part. A whole truck that is recovered stands as long as with a scratch, and half a second at least, in which it sinks onto its wheels |
 
 ```sh
 make admin DO="tuning"                            # all of them, and which are changed
@@ -1187,7 +1189,7 @@ All tuning values of the stock truck are in its spec in `src/physics/config.js`,
 change some of them (see Vehicles above).
 
 **The step is a list of parts** (`src/physics/components.js`). Each part adds its forces to the bodies, then
-the vehicle moves the bodies on: damage, steering, each axle with its links and springs, the tyres, the body's
+the vehicle moves the bodies on: recovery, damage, steering, each axle with its links and springs, the tyres, the body's
 contacts, tree trunks, air, wading, the brakes, the driveline. Which wheels steer, which carry the handbrake
 and how the brake force is split come from the vehicle's config. A winch, a trailer hitch or another kind of
 suspension is a new part, not an edit to the step:
@@ -1203,7 +1205,7 @@ vehicle.addPart(new Drag(vehicle));
 A part may have `after(dt)`, run once the bodies have moved, and a `state` array that travels with
 `vehicle.getState()`. Parts run a thousand times a second, so they must not make objects or arrays.
 
-**Damage** (`src/physics/damage.js`) is the first part of the step, and off unless `world.damage` is set to `true`. Eleven
+**Damage** (`src/physics/damage.js`) is the second part of the step, and off unless `world.damage` is set to `true`. Eleven
 parts of a truck then wear, each from 0 to 1, by the share of a load above a limit, for as long as that lasts. The limits are in
 `src/tuning.js` and come with the world (`new World(ground, { ...ENV, tuning })`), which keeps them for as long as it lasts; what a
 server may change of them is under Damage, above. Driving the labs as their starts say stays below the built-in ones. At 1 a part is
@@ -1217,10 +1219,18 @@ broken, and the world tells it as an event (`'broke'`):
 | Engine | The nose against anything | It loses power from half on. Broken, it stops |
 | Body | The body against anything, but for what its frame bears from below | It has dents, at twelve places |
 
-`recover` repairs everything, and holds the truck for 1 to 5 seconds (unless set otherwise), by how worn its worst part was. A start, or being put
-somewhere, gives a whole truck at once. What is worn is part of `vehicle.getState()` while damage is on.
+`recover` repairs everything, and holds the truck for 1 to 5 seconds (unless set otherwise), by how worn its worst part was (see Recovery, below). A start, or
+being put somewhere, gives a whole truck at once. What is worn is part of `vehicle.getState()` while damage is on.
 What the page makes of it is under Damage, above. The dents are drawn by `src/render/dents.js`: with the first one the truck gets a copy of its
 shapes with enough corners to bend, and after a repair it has the old ones back. What the truck touches is the same with and without.
+
+**Recovery** (`src/physics/recovery.js`) is the first part of the step. `vehicle.recover()` asks `place(v)` where the truck can stand: for a place it works out
+from the ground under the four wheels, the axles and the body how the truck would lean there and how high it would have to be, and how bad that is, with 0 for
+good. Too steep, too twisted, held up by a rock under the floor, a tree in the way, or a wheel on the edge of something it would slip off all count. It looks where
+the truck is and then further out, to 3 m; where nothing is good it takes the least bad. That takes a millisecond or a few, outside the step. The truck is put
+there just above the ground, and `vehicle.recovery.wait` has the seconds for which the part then holds it: it sinks slowly onto its springs, the pedals do nothing,
+and nothing wears it. Asked for again meanwhile, `recover` is turned down (`'recovering'`) and does not count. The seconds are part of `vehicle.getState()`.
+`vehicle.reset(x, z, heading)`, which a start uses, looks at nothing but the ground under the middle of the truck.
 
 **The tyre model is a part of its own** (`src/physics/tyres.js`), named by `tire.model` in the spec. The step
 finds the contact and the model turns slip into grip, so two models can be driven over the same bench.
@@ -1269,7 +1279,7 @@ merge. GitHub runs all of them on every pull request.
 
 | Category | Tests | About |
 |---|---|---|
-| `driving` | physics, damage, commands, baseline | 2 min 45 s |
+| `driving` | physics, damage, recovery, commands, baseline | 3 min 5 s |
 | `truck` | vehicles, upgrades, suspension, powertrain, loose, driver, models | 45 s |
 | `ground` | world, editor, fingers, props, nature, graphics | 45 s |
 | `labs` | labs, trail, kinds, trials | 3 min 10 s |
@@ -1297,7 +1307,8 @@ What each file checks:
 `test/physics.test.mjs` checks the vehicle on analytic ground (settling, holding slopes, acceleration, braking,
 cornering, differential locks, landings), the ground contract, the layout read from the config, a part added
 to the step, and the two tyre models against each other. `test/damage.test.mjs` checks what hits wear a truck and by how much, that the
-labs do not, what each broken part does, the repair, and that the numbers of `src/tuning.js` do what they say. `test/loose.test.mjs` checks what is seen of it: that a wheel which came off rolls and comes to rest, how worn and
+labs do not, what each broken part does, the repair, and that the numbers of `src/tuning.js` do what they say. `test/recovery.test.mjs` recovers trucks at 300 places on and beside
+the lanes of the roughest tracks, where none may be worn or fall over, and with one thing at a time in the way. `test/loose.test.mjs` checks what is seen of it: that a wheel which came off rolls and comes to rest, how worn and
 lost parts are drawn, that a dent pushes in what is near it and no more and a repair takes it out again, and what the dash says. `test/world.test.mjs` generates the real world, drives every obstacle,
 follows both trails from end to end, there and back, and checks the puddles and pools on them: that they are the same every time, hold water, stand where they may, and that the stock truck gets through each pool and round it.
 `test/editor.test.mjs` checks every brush, ruts and roads, pools and the Water tool, the map, undo and redo, the saved record and its file format,
@@ -1454,7 +1465,7 @@ Dockerfile              the game server's container image
 tools/                  the build of the public site, dev server with its WebSocket and the relay for driving together, a robot driver, labs and vehicles
                         folder upkeep, the starter labs, the models, the bench, the baseline, and the runner of the tests (test), which picks those that a change concerns
 test/                   the tests, and their list with the categories and the files each stands for (list)
-src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), damage (what wears and breaks), tyres (tyre models),
+src/physics/            body, vehicle (bodies, state, the order of the step), components (the parts of the step), damage (what wears and breaks), recovery (back on its wheels), tyres (tyre models),
                         ground (what a ground must answer), drivetrain, config (the stock truck's spec), build (spec to config)
 src/render/             sun shafts and motion blur (lens), terrain mesh, what the ground looks like (soil), the water of pools (pools), tyre marks (tracks), dirt on the trucks (dirt), their dents (dents), the ground from above as a small map (groundMap), the drawn truck (truck), its shell (body), engine, gearbox and exhaust (powertrain), dashboard and seats (cab) with
                         the dials (instruments), what moves in them (movers) and who sits there (driver), its frame and running gear (suspension), the garage's preview, the model view and loader, other drivers' trucks, camera rig, wheel effects,

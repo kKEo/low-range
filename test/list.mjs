@@ -24,6 +24,7 @@ const test = (name, category, seconds, what, more) => ({ name, category, seconds
 export const TESTS = [
   test('physics', 'driving', 8, 'the truck on analytic ground, the tyre models'),
   test('damage', 'driving', 20, 'what wears and breaks a truck, what a broken part does, the repair'),
+  test('recovery', 'driving', 19, 'back on its wheels: where the truck is put, that it does no damage, how long it is held'),
   test('vehicles', 'truck', 1, 'vehicle files, building a vehicle from its spec'),
   test('upgrades', 'truck', 10, 'what fits, what each upgrade does to the driving'),
   test('suspension', 'truck', 1, 'the drawn running gear holds together'),
@@ -65,6 +66,7 @@ export const TESTS = [
  */
 export const RULES = [
   // How the truck drives
+  { files: 'src/physics/recovery.js', run: 'recovery damage online.test.mjs commands', only: true, why: 'where a recovery puts the truck, and that it does no harm. Nothing else of the driving asks for it' },
   { files: 'src/physics/contact.js src/predict.js', run: 'online.test.mjs', why: 'trucks that meet, and driving ahead of the server: only online games have that' },
   { files: 'src/tuning.js', run: 'damage server.test.mjs labs.test.mjs startCard', only: true, why: 'how much damage a hit does, and the file that says so. The others drive without damage' },
   { files: 'src/physics/', run: 'driving truck world labs.test.mjs props online.test.mjs', only: true, why: 'how the truck drives: the tests that drive it and look at how it goes. The others need a truck, whichever way it drives' },

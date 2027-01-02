@@ -4,7 +4,7 @@
 // body. Only the part of a load above a limit counts, for as long as it lasts, and it adds up until the truck is repaired:
 // wear = (load - from) * seconds / takes, with the numbers of ../tuning.js as the world has them (env.tuning). Driving as the labs are driven stays below the limits.
 //
-// It is a part of the step like any other (see components.js), and the first one: it sets what the others go by, which is
+// It is a part of the step like any other (see components.js), and comes before all that drives: it sets what the others go by, which is
 // a factor of exactly 1 while a thing is whole. The others say what they feel as they work (load, hit, torn). What it carries is in `state`,
 // so it travels with the state of the vehicle. It is off unless it is asked for (World.damage); then nothing wears and nothing is carried.
 
@@ -24,15 +24,14 @@ export const PLACES = 12;
 const NOSE = 3;                     // the first three of them
 
 // What is carried: the wear, the depth of every dent in metres, which way the steering is bent (-1 .. 1, above 0 to the left), the angle of a front
-// wheel that has come off its tie rod, and the seconds a repair still takes.
-const N = PARTS.length, DENTS = N, BENT = N + PLACES, LOOSE = BENT + 1, WAIT = BENT + 2, SIZE = BENT + 3, NOTHING = new Float64Array(0);
+// wheel that has come off its tie rod.
+const N = PARTS.length, DENTS = N, BENT = N + PLACES, LOOSE = BENT + 1, SIZE = BENT + 2, NOTHING = new Float64Array(0);
 
 const WEAK = { spring: 0.35, damper: 0.15 };   // what is left of a broken spring and its damper
 const PULL = 0.07;                  // radians by which the wheels are off when the steering is bent as far as it goes
 const DENT = 0.5, DEEPEST = 0.25;   // metres of dent for all the wear a body takes, and the deepest at one place
 const FADES = 0.5;                  // from this much wear on the engine loses power, and
 const LEAST = 0.4;                  // this share of its torque is left when it is about to stop
-const SCRATCH = 0.02;               // less wear than this takes no time
 
 /**
  * Is a truck as worn in state b as in state a? at: where the wear begins in them, which are lists made by vehicle.getState(). What is broken has to be the same,
@@ -40,7 +39,7 @@ const SCRATCH = 0.02;               // less wear than this takes no time
  */
 export function alike(a, b, at) {
   for (let i = at; i < at + N; i++) if ((a[i] >= 1) !== (b[i] >= 1) || Math.abs(a[i] - b[i]) > 0.02) return false;
-  return Math.abs(a[at + WAIT] - b[at + WAIT]) < 0.1;
+  return true;
 }
 
 export class Damage {
@@ -76,11 +75,10 @@ export class Damage {
   get worst() { let w = 0; for (let i = 0; i < N; i++) if (this._state[i] > w) w = this._state[i]; return w; }
   /** How worn all of them are together. */
   get sum() { let w = 0; for (let i = 0; i < N; i++) w += this._state[i]; return w; }
-  /** Seconds until the truck may drive on after a repair. */
-  get wait() { return this._state[WAIT]; }
-  set wait(s) { if (this._on) this._state[WAIT] = s; }
-  /** How long it takes to repair what is worn now. */
-  get repair() { const w = this.worst; return w < SCRATCH ? 0 : this.least + (this.most - this.least) * w; }
+  /** Seconds it takes to repair what is worn now. A whole truck takes as long as a scratch. */
+  get repair() { return this.least + (this.most - this.least) * this.worst; }
+  /** Does what the truck feels now wear it? Not while it is being recovered (recovery.js). */
+  get counts() { return this._on && !(this.v.recovery.wait > 0); }
 
   /** Work out what the wear means for the rest of the truck. After anything else than a step has changed it. */
   refresh() {
@@ -95,8 +93,6 @@ export class Damage {
 
   apply(dt) {
     if (!this._on) return;
-    const S = this._state;
-    if (S[WAIT] > 0) S[WAIT] = Math.max(0, S[WAIT] - dt);
     this.refresh();
     if (this.broken >> STEERING & 1) this.trail(dt);
   }
@@ -105,14 +101,14 @@ export class Damage {
 
   /** A load of F newtons on part i during this step. */
   load(i, F) {
-    if (!this._on) return;
+    if (!this.counts) return;
     const from = this.from[i], S = this._state;
     if (F > from) S[i] = Math.min(1, S[i] + (F - from) * this.dt / this.takes[i]);
   }
 
   /** A front wheel is pushed across or back with F newtons. side: 1 for the left one, -1 for the right one. The wheels then point to the side that was hit. */
   knock(side, F) {
-    if (!this._on) return;
+    if (!this.counts) return;
     const S = this._state, was = S[STEERING];
     this.load(STEERING, F);
     S[BENT] = clamp(S[BENT] + side * (S[STEERING] - was), -1, 1);
@@ -120,7 +116,7 @@ export class Damage {
 
   /** The body is hit at (x, y, z) in chassis coordinates with F newtons. A hit is spread over many of its points, so what one place gets is added up over the step (after). */
   hit(x, y, z, F) {
-    if (!this._on || (y < this.floor && z > this.ends[0] && z < this.ends[1])) return;
+    if (!this.counts || (y < this.floor && z > this.ends[0] && z < this.ends[1])) return;
     const P = this.places; let at = 0, least = Infinity;
     for (let i = 0; i < PLACES; i++) { const p = P[i], d = (x - p[0]) * (x - p[0]) + (y - p[1]) * (y - p[1]) + (z - p[2]) * (z - p[2]); if (d < least) { least = d; at = i; } }
     this.hits[at] += F; this.struck = true;
@@ -132,7 +128,7 @@ export class Damage {
     for (let i = 0; i < PLACES; i++) {
       const F = H[i]; H[i] = 0;
       if (i < NOSE) nose += F;
-      if (F <= from) continue;
+      if (F <= from || !this.counts) continue;
       const worn = (F - from) * this.dt / takes;
       S[BODY] = Math.min(1, S[BODY] + worn); S[DENTS + i] = Math.min(DEEPEST, S[DENTS + i] + worn * DENT);
     }
@@ -140,7 +136,7 @@ export class Damage {
   }
 
   /** Axle a was torn off its links and had to be put back under the truck: that breaks both its springs. */
-  torn(a) { if (this._on) { this._state[SPRING + 2 * a] = 1; this._state[SPRING + 2 * a + 1] = 1; } }
+  torn(a) { if (this.counts) { this._state[SPRING + 2 * a] = 1; this._state[SPRING + 2 * a + 1] = 1; } }
 
   // --- the steering ---
 
