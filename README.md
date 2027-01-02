@@ -1080,6 +1080,21 @@ updated instead of showing dry holes.
 | `Enter` | Drive here |
 | `L` or `Esc` | Back to the truck where it stood |
 
+**On a touch screen** the same editor works with the fingers:
+
+| Fingers | Action |
+| --- | --- |
+| One finger | Use the tool: drag, or tap for what is a click with the mouse |
+| Two fingers | Slide the view, pinch to zoom, twist to turn |
+| **Look round**, then one finger | Turn and tilt the view, until the button is tapped again |
+| **Dig**, **Drain**, **Clear** and so on | The opposite of the tool in hand, which is `Shift` on the keyboard. It stays on until it is tapped again or another tool is picked. |
+| **Undo**, **Redo** | Under the right thumb |
+
+The tool begins a moment after a finger rests or moves, and what it did in the first half second is taken back when a second finger lands. So
+putting two fingers down leaves the ground alone. While no finger is on the ground, the ring shows where one last worked, or the
+middle of the view, so that the sliders still show what they do. The name of the tool at the top left folds the tools away, and **File** has
+Export, Import and Reset. A phone has to be held sideways, as for driving, and has no map in the corner.
+
 The map in the corner shows the whole world; click it to move the view.
 
 **Saving.** Edits are saved in the browser (IndexedDB) a moment after each stroke and loaded the next time the
@@ -1256,7 +1271,7 @@ merge. GitHub runs all of them on every pull request.
 |---|---|---|
 | `driving` | physics, damage, commands, baseline | 2 min 45 s |
 | `truck` | vehicles, upgrades, suspension, powertrain, loose, driver, models | 45 s |
-| `ground` | world, editor, props, nature, graphics | 45 s |
+| `ground` | world, editor, fingers, props, nature, graphics | 45 s |
 | `labs` | labs, trail, kinds, trials | 3 min 10 s |
 | `page` | trailForm, touch, startCard | 15 s |
 | `online` | together, online | 15 s |
@@ -1323,6 +1338,8 @@ truck's way, that a bush leaves the driving alone, and that every shape is sound
 tyre goes with the ground where it touches it, and that the streaks are as long at any frame rate; and the water of pools as it is drawn: that
 its edge is where the ground meets its level, or the mud in a rut, near and far, that it is drawn anew when it changes, and that the camera stays over it. It also checks the ground's relief and shade, the shadows far off, the haze, the dust and the rings, and that
 each change to a shader still finds its place in three.js. Tyre marks and dirt are in `test/vehicles.test.mjs`.
+`test/fingers.test.mjs` checks the terrain editor under the fingers: that two of them move the view and leave the ground alone, what a tap, a drag and the
+button for the opposite do to the ground, and that no hint speaks of a key or a click.
 `test/touch.test.mjs` checks the touch controls: how far a finger steers and presses, how keys, gamepad and fingers add up, and the
 buttons of game mods, down to a horn that another driver hears, and that none of the controls lies over another.
 `test/props.test.mjs` checks the kinds of trees and posts, their ids in files, and what stops the truck; and of what lies on
@@ -1379,6 +1396,7 @@ src/commands.js         driver commands as data, and what a truck does with each
 src/driver.js           the bench driver, not the one in the cab: steers a truck to a finish, straight or along a road, for the bench, the gold times and the robots in a match (no drawing, runs under Node)
 src/input.js            keyboard and gamepad, and the touch controls' axes
 src/touch.js            the controls on a touch screen
+src/editor/fingers.js   the terrain editor on a touch screen: which finger does what, and the words without keys (runs under Node)
 src/fullscreen.js       filling the screen
 manifest.webmanifest    name, icon (icons/) and full screen for the game on a phone's home screen
 src/surfaces.js         the ground surfaces and fluids, and their ids in files

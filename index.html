@@ -488,6 +488,38 @@ body.touching.at-wheel #toast { top: calc(30px + var(--safe-t)); left: calc(182p
 #turn { display: none; position: fixed; inset: 0; z-index: 10; place-content: center; justify-items: center; gap: 18px; padding: 24px; text-align: center; font: 400 28px/1.1 var(--display); letter-spacing: 0.04em; background: var(--soot); }
 #turn i { width: 92px; height: 50px; border: 3px solid var(--amber); border-radius: 8px; }
 @media (pointer: coarse) and (orientation: portrait) { #turn { display: grid; } }
+/* The terrain editor under the fingers (src/editor/fingers.js): the tools fold away at the left, files behind a button of their own, and under the right thumb
+   the opposite of the tool, looking round, undo and redo. */
+#ed-files { display: contents; }
+body.touching #editor, body.touching #editor * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+body.touching.editing :is(.top, .dash) { display: none; }
+body.touching #editor button { min-height: 44px; touch-action: manipulation; }
+body.touching #editor .ed-side button { justify-content: center; }
+body.touching :is(.ed-tools, .ed-check) b { display: none; }
+body.touching .ed-row input { height: 32px; margin: 0; }
+body.touching .ed-check { min-height: 40px; }
+body.touching .ed-check input { width: 22px; height: 22px; }
+body.touching #editor #ed-fold { top: calc(8px + var(--safe-t)); left: calc(10px + var(--safe-l)); width: 232px; padding: 2px 14px 0; text-align: left; background: var(--panel); border-left: 4px solid var(--amber); }
+#ed-fold::after { content: '▾'; float: right; }
+.folded #ed-fold::after { content: '▸'; }
+body.touching #editor.folded #ed-fold { width: 132px; }
+body.touching .folded .ed-side { display: none; }
+body.touching .ed-side { top: calc(58px + var(--safe-t)); left: calc(10px + var(--safe-l)); width: 232px; max-height: calc(100% - 68px - var(--safe-t) - var(--safe-b)); padding: 10px 12px; touch-action: pan-y; overscroll-behavior: contain; }
+body.touching .ed-side .ed-keys { display: grid; }
+body.touching .ed-side .for-keys { display: none; }
+body.touching .ed-bar { top: calc(8px + var(--safe-t)); right: calc(10px + var(--safe-r)); padding: 0; background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.touching .ed-bar > button:not(#ed-drive, #ed-savelab) { background: var(--panel); }
+body.touching :is(#ed-undo, #ed-redo, .ed-bar .gap) { display: none; }
+body.touching #ed-files { display: none; }
+body.touching .files #ed-files { position: absolute; top: 50px; right: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; background: var(--panel); }
+body.touching #ed-saved { display: block; grid-column: 1 / -1; padding: 4px 2px; }
+body.touching #ed-thumb { right: calc(12px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); display: grid; grid-template-columns: 92px 92px; gap: 8px; touch-action: none; }
+body.touching #editor #ed-thumb button { height: 52px; padding: 2px 4px 0; border: 1px solid rgba(236, 229, 208, 0.35); background: var(--panel); touch-action: none; }
+body.touching #editor #ed-thumb button[aria-pressed="true"] { color: var(--soot); background: var(--amber); }
+body.touching #ed-map { right: calc(12px + var(--safe-r)); bottom: calc(144px + var(--safe-b)); }
+body.touching #ed-status { left: calc(254px + var(--safe-l)); right: calc(218px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); transform: none; width: fit-content; max-width: none; padding: 5px 10px 4px; font-size: 11px; pointer-events: none; }
+body.touching .folded #ed-status { left: calc(10px + var(--safe-l)); }
+body.touching.editing #toast { top: calc(60px + var(--safe-t)); left: calc(254px + var(--safe-l)); right: calc(12px + var(--safe-r)); transform: none; width: fit-content; max-width: 460px; margin: 0 auto; padding: 6px 12px; font-size: 15px; }
 /* What a finger presses is 44 px high at least. */
 body.touching :is(#card, #sheet) :is(button, select, input[type="text"], .opt, .check), body.touching #workshop button { min-height: 44px; }
 body.touching .icon { width: 44px; }
@@ -837,7 +869,8 @@ body.touching #sheet .opt input { margin: 0; }
 </section>
 
 <section id="editor" hidden aria-label="Terrain editor">
-  <div class="ed-side panel">
+  <button id="ed-fold" class="for-touch" type="button" aria-expanded="true" aria-controls="ed-side" title="Show or hide the tools"></button>
+  <div id="ed-side" class="ed-side panel">
     <div id="ed-tools" class="ed-tools" role="radiogroup" aria-label="Tool"></div>
     <p id="ed-hint"></p>
     <label class="ed-row" id="ed-size-row"><span id="ed-size-name">Radius</span><output id="ed-size-out"></output><input id="ed-size" type="range" min="0" max="100"></label>
@@ -867,7 +900,7 @@ body.touching #sheet .opt input { margin: 0; }
       <label class="ed-check"><input id="ed-steep" type="checkbox">Mark steep ground<b>V</b></label>
       <small>Amber is steeper than 25°, red steeper than 40°: about the limit in low range on rock.</small>
     </div>
-    <dl class="ed-keys">
+    <dl class="ed-keys for-keys">
       <dt>Drag</dt><dd>Use the tool</dd>
       <dt>Right-drag</dt><dd>Look round (or Alt-drag)</dd>
       <dt>Space-drag</dt><dd>Slide the view (or middle button)</dd>
@@ -878,16 +911,28 @@ body.touching #sheet .opt input { margin: 0; }
       <dt>Enter</dt><dd>Drive here</dd>
       <dt>L · Esc</dt><dd>Back to the truck</dd>
     </dl>
+    <dl class="ed-keys for-touch">
+      <dt>One finger</dt><dd>Use the tool</dd>
+      <dt>Two fingers</dt><dd>Slide the view, pinch to zoom, twist to turn</dd>
+      <dt>Look round</dt><dd>While it is on, one finger turns and tilts the view</dd>
+    </dl>
   </div>
   <div class="ed-bar panel">
     <button id="ed-undo" type="button">Undo</button><button id="ed-redo" type="button">Redo</button>
     <span class="gap"></span>
     <button id="ed-savelab" type="button" hidden>Save lab</button>
+    <button id="ed-more" class="for-touch" type="button" aria-expanded="false" aria-controls="ed-files">File</button>
+    <span id="ed-files">
     <button id="ed-export" type="button">Export</button><button id="ed-import" type="button">Import</button><button id="ed-reset" type="button">Reset</button>
     <input id="ed-file" type="file" accept=".lrt,.json,.js" hidden aria-label="Terrain or lab file to import">
     <span id="ed-saved" role="status"></span>
+    </span>
     <button id="ed-back" type="button">Back to the truck</button>
     <button id="ed-drive" type="button">Drive here</button>
+  </div>
+  <div id="ed-thumb" class="for-touch" role="group" aria-label="Under the thumb">
+    <button id="ed-opposite" type="button" aria-pressed="false"></button><button id="ed-look" type="button" aria-pressed="false">Look round</button>
+    <button id="ed-undo2" type="button">Undo</button><button id="ed-redo2" type="button">Redo</button>
   </div>
   <canvas id="ed-map" class="panel" aria-label="Map of the whole world. Click to move the view there."></canvas>
   <div id="ed-status" class="panel" role="status"></div>
